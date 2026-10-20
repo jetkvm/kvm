@@ -423,6 +423,11 @@ func redactConfigForDiagnostics(c *Config) Config {
 		redacted.MqttConfig = &mqttConfig
 	}
 
+	if redacted.WireguardConfig != nil {
+		wireguardConfig := redacted.WireguardConfig.Masked()
+		redacted.WireguardConfig = &wireguardConfig
+	}
+
 	redacted.NetworkConfig = redacted.NetworkConfig.Redacted()
 
 	return redacted
