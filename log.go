@@ -35,6 +35,7 @@ var (
 	usbLogger       = logging.GetSubsystemLogger("usb")
 	tailscaleLogger = logging.GetSubsystemLogger("tailscale")
 	apiLogger       = logging.GetSubsystemLogger("api")
+	wireguardLogger = logging.GetSubsystemLogger("wireguard")
 	// external components
 	ginLogger = logging.GetSubsystemLogger("gin")
 )
