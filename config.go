@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/jetkvm/kvm/internal/sync"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 
+	"github.com/guregu/null/v6"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
@@ -395,6 +397,34 @@ func saveConfig(path string) error {
 
 	logger.Info().Str("path", path).Msg("config saved")
 	return nil
+}
+
+// redactConfigForDiagnostics returns a copy of c without its secrets, for the
+// diagnostics download. Nested settings that hold a secret are copied before
+// it is removed, so c is not changed.
+func redactConfigForDiagnostics(c *Config) Config {
+	redacted := *c
+	redacted.CloudToken = ""
+	redacted.LocalAuthToken = ""
+	redacted.HashedPassword = ""
+	redacted.GoogleIdentity = ""
+
+	if c.MqttConfig != nil {
+		mqttConfig := *c.MqttConfig
+		mqttConfig.Password = ""
+		redacted.MqttConfig = &mqttConfig
+	}
+
+	// a proxy URL can carry credentials, as in http://user:pass@proxy:3128
+	if c.NetworkConfig != nil && c.NetworkConfig.HTTPProxy.String != "" {
+		if proxyURL, err := url.Parse(c.NetworkConfig.HTTPProxy.String); err == nil && proxyURL.User != nil {
+			networkConfig := *c.NetworkConfig
+			networkConfig.HTTPProxy = null.StringFrom(proxyURL.Redacted())
+			redacted.NetworkConfig = &networkConfig
+		}
+	}
+
+	return redacted
 }
 
 func ensureConfigLoaded() {
