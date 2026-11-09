@@ -16,6 +16,7 @@ import (
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/network/types"
 	"github.com/jetkvm/kvm/internal/sync"
+	"github.com/jetkvm/kvm/internal/tesmart"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -135,6 +136,7 @@ type Config struct {
 	AudioEnabled         bool                 `json:"audio_enabled"`
 	OSServices           *OSServicesConfig    `json:"os_services"`
 	APIAccess            APIAccessConfig      `json:"api_access"`
+	HdmiSwitch           *tesmart.Config      `json:"hdmi_switch"`
 }
 
 // GetUpdateAPIURL returns the update API URL
@@ -231,6 +233,7 @@ func getDefaultConfig() Config {
 			EnableActions:     true,
 			DebounceMs:        500,
 		},
+		HdmiSwitch: tesmart.DefaultConfig(),
 	}
 }
 
@@ -320,6 +323,9 @@ func LoadConfig() {
 
 	if loadedConfig.MqttConfig == nil {
 		loadedConfig.MqttConfig = getDefaultConfig().MqttConfig
+	}
+	if loadedConfig.HdmiSwitch == nil {
+		loadedConfig.HdmiSwitch = getDefaultConfig().HdmiSwitch
 	}
 
 	if !slices.Contains(keyboard.Systems, loadedConfig.KeyboardTargetSystem) {
