@@ -18,6 +18,7 @@ import (
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/network/types"
 	"github.com/jetkvm/kvm/internal/sync"
+	"github.com/jetkvm/kvm/internal/tesmart"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/jetkvm/kvm/internal/wireguard"
 
@@ -147,8 +148,8 @@ type Config struct {
 	AudioEnabled         bool                 `json:"audio_enabled"`
 	OSServices           *OSServicesConfig    `json:"os_services"`
 	APIAccess            APIAccessConfig      `json:"api_access"`
-
-	UsbPointerType usbgadget.PointerType `json:"usb_pointer_type"`
+	UsbPointerType       usbgadget.PointerType `json:"usb_pointer_type"`
+	HdmiSwitch           *tesmart.Config       `json:"hdmi_switch"`
 }
 
 // GetUpdateAPIURL returns the update API URL
@@ -251,6 +252,7 @@ func getDefaultConfig() Config {
 		WireguardConfig: defaultWireguardConfig(),
 
 		UsbPointerType: usbgadget.PointerMouse,
+		HdmiSwitch:     tesmart.DefaultConfig(),
 	}
 }
 
@@ -346,6 +348,9 @@ func LoadConfig() {
 
 	if loadedConfig.MqttConfig == nil {
 		loadedConfig.MqttConfig = getDefaultConfig().MqttConfig
+	}
+	if loadedConfig.HdmiSwitch == nil {
+		loadedConfig.HdmiSwitch = getDefaultConfig().HdmiSwitch
 	}
 
 	if loadedConfig.WireguardConfig == nil {
