@@ -6,7 +6,7 @@ import { PlusIcon } from "@phosphor-icons/react/Plus";
 import { SlidersHorizontalIcon } from "@phosphor-icons/react/SlidersHorizontal";
 import { TerminalIcon } from "@phosphor-icons/react/Terminal";
 import { TrashIcon } from "@phosphor-icons/react/Trash";
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useRTCStore, useUiStore, useTerminalStore } from "@/hooks/stores";
 import { isOnDevice } from "@/main";
@@ -115,6 +115,9 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
   const [networkStatus, setNetworkStatus] = useState<SerialNetworkStatus | null>(null);
   const [portDraft, setPortDraft] = useState("2217");
   const [recovery, setRecovery] = useState(0);
+  // Counts edits, so a recovery read that started before the latest one can't
+  // replace it.
+  const editCount = useRef(0);
 
   // Failsafe notifications can change send while an edit is in flight.
   // Reload only on a new channel or an explicit retry.
@@ -151,8 +154,12 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
   useEffect(() => {
     if (recovery === 0) return;
     let current = true;
+    const startedAtEdit = editCount.current;
     requestSettings(resp => {
       if (!current || "error" in resp) return;
+      // Edited again while this read was in flight: it returned older state
+      // than what is on screen.
+      if (editCount.current !== startedAtEdit) return;
       const kept = resp.result as SerialSettings;
       setSettings(kept);
       setTerminator(kept.terminator.value);
@@ -218,6 +225,7 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
   }
 
   const change = (key: keyof SerialSettings, value: unknown) => {
+    editCount.current += 1;
     const next = { ...settings, [key]: value };
     send("setSerialSettings", { settings: next }, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
