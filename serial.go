@@ -399,7 +399,7 @@ var defaultSerialSettings = SerialSettings{
 	NetworkMaxClients:  serialnet.DefaultMaxClients,
 }
 
-const serialSettingsPath = "/userdata/serialSettings.json"
+var serialSettingsPath = "/userdata/serialSettings.json"
 
 // Keep each file operation and its port update together across concurrent RPCs.
 var serialSettingsMu sync.Mutex
@@ -444,14 +444,23 @@ type DCMsg struct {
 	Data json.RawMessage `json:"data"`           // string for "serial", object for "system"
 }
 
+// getSerialSettings returns the saved settings. It leaves the UART's line
+// settings alone: a network client's session may have changed them, and
+// reading the settings page must not undo that.
 func getSerialSettings(path string) (SerialSettings, error) {
+	return loadSerialSettings(path, false)
+}
+
+// loadSerialSettings reads the saved settings into the running console, and
+// applies their line settings to the UART when applyLineMode is set.
+func loadSerialSettings(path string, applyLineMode bool) (SerialSettings, error) {
 	serialSettingsMu.Lock()
 	defer serialSettingsMu.Unlock()
 
 	file, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		// The file is absent before the first save and after a factory reset.
-		applyConsoleSettings(defaultSerialSettings, defaultMode)
+		applyConsoleSettings(defaultSerialSettings, defaultMode, !applyLineMode)
 		return defaultSerialSettings, nil
 	}
 	if err != nil {
@@ -496,7 +505,7 @@ func getSerialSettings(path string) (SerialSettings, error) {
 		DataBits: loadedConfig.DataBits,
 		StopBits: stopBits,
 		Parity:   parity,
-	})
+	}, !applyLineMode)
 
 	return loadedConfig, nil
 }
@@ -510,20 +519,8 @@ func setSerialSettings(newSettings SerialSettings) error {
 		return err
 	}
 
-	logger.Trace().Str("path", serialSettingsPath).Msg("Saving config")
-
-	file, err := os.Create(serialSettingsPath)
-	if err != nil {
-		return fmt.Errorf("failed to create SerialSettings file: %w", err)
-	}
-	defer file.Close()
-
-	encoder := json.NewEncoder(file)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(newSettings); err != nil {
-		return fmt.Errorf("failed to encode SerialSettings: %w", err)
-	}
-
+	// Check everything before saving: a rejected update must not leave
+	// part of itself, such as an enabled network mode, in the file.
 	var stopBits serial.StopBits
 	switch newSettings.StopBits {
 	case "1":
@@ -551,21 +548,40 @@ func setSerialSettings(newSettings SerialSettings) error {
 	default:
 		return fmt.Errorf("invalid parity: %s", newSettings.Parity)
 	}
-	applyConsoleSettings(newSettings, &serial.Mode{
+
+	logger.Trace().Str("path", serialSettingsPath).Msg("Saving config")
+
+	file, err := os.Create(serialSettingsPath)
+	if err != nil {
+		return fmt.Errorf("failed to create SerialSettings file: %w", err)
+	}
+	defer file.Close()
+
+	encoder := json.NewEncoder(file)
+	encoder.SetIndent("", "  ")
+	if err := encoder.Encode(newSettings); err != nil {
+		return fmt.Errorf("failed to encode SerialSettings: %w", err)
+	}
+
+	mode := &serial.Mode{
 		BaudRate: newSettings.BaudRate,
 		DataBits: newSettings.DataBits,
 		StopBits: stopBits,
 		Parity:   parity,
-	})
+	}
+	// Only changed line settings go to the UART: saving something else, such
+	// as the echo option, must not undo an RFC 2217 client's session.
+	applyConsoleSettings(newSettings, mode, *mode == extPort.configuredMode())
 
 	return applySerialNetwork(newSettings)
 }
 
-func applyConsoleSettings(settings SerialSettings, mode *serial.Mode) {
+func applyConsoleSettings(settings SerialSettings, mode *serial.Mode, keepLineMode bool) {
 	extPort.setConsoleSettings(consoleSettings{
-		mode: mode,
-		echo: settings.EnableEcho,
-		norm: normalizationOptions(settings),
+		mode:         mode,
+		echo:         settings.EnableEcho,
+		norm:         normalizationOptions(settings),
+		keepLineMode: keepLineMode,
 	})
 }
 
