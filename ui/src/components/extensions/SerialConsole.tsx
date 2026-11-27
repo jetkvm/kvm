@@ -66,6 +66,9 @@ interface SerialNetworkStatus {
 
 const SERIAL_NETWORK_STATUS_POLL_MS = 3000;
 
+// Ports the device already serves on; the device refuses them too.
+const RESERVED_SER2NET_PORTS: Record<number, string> = { 22: "SSH", 80: "HTTP", 443: "HTTPS" };
+
 type View = { name: "main" } | { name: "settings" } | { name: "command"; id?: string };
 
 const terminatorOptions = [
@@ -111,6 +114,7 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
   const [draftTerminator, setDraftTerminator] = useState<Terminator>(lineFeed);
   const [networkStatus, setNetworkStatus] = useState<SerialNetworkStatus | null>(null);
   const [portDraft, setPortDraft] = useState("2217");
+  const [recovery, setRecovery] = useState(0);
 
   // Failsafe notifications can change send while an edit is in flight.
   // Reload only on a new channel or an explicit retry.
@@ -142,6 +146,22 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
       current = false;
     };
   }, [channel, setTerminator, attempt]);
+
+  // After the device refuses a save, show what it kept, not the refused value.
+  useEffect(() => {
+    if (recovery === 0) return;
+    let current = true;
+    requestSettings(resp => {
+      if (!current || "error" in resp) return;
+      const kept = resp.result as SerialSettings;
+      setSettings(kept);
+      setTerminator(kept.terminator.value);
+      setPortDraft(String(kept.ser2netPort));
+    });
+    return () => {
+      current = false;
+    };
+  }, [recovery, setTerminator]);
 
   const requestNetworkStatus = useEffectEvent((receive: (resp: JsonRpcResponse) => void) =>
     send("getSerialNetworkStatus", {}, receive),
@@ -207,6 +227,7 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
             error: resp.error.data || m.unknown_error(),
           }),
         );
+        setRecovery(n => n + 1);
       }
     });
     setSettings(next);
@@ -215,6 +236,12 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
   const commitPort = () => {
     const port = Number(portDraft);
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      setPortDraft(String(settings.ser2netPort));
+      return;
+    }
+    const reservedBy = RESERVED_SER2NET_PORTS[port];
+    if (reservedBy) {
+      notifications.error(m.serial_console_network_port_reserved({ port, service: reservedBy }));
       setPortDraft(String(settings.ser2netPort));
       return;
     }
