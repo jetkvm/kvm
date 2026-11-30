@@ -305,7 +305,7 @@ dev_release: git_check_dev check_r2
 	./scripts/deploy_cloud_app.sh -v $(VERSION_DEV) --skip-confirmation
 	@git tag release/$(VERSION_DEV)
 	@git push origin release/$(VERSION_DEV)
-	gh release create release/$(VERSION_DEV) bin/jetkvm_app bin/jetkvm_app.sha256 --prerelease --generate-notes
+	gh release create release/$(VERSION_DEV) bin/jetkvm_app bin/jetkvm_app.sha256 --title "$(VERSION_DEV)" --prerelease --generate-notes
 	@echo "✓ Released: release/$(VERSION_DEV)"
 
 # NOTE: VERSION is passed explicitly for consistency with build_dev (see comment above).
