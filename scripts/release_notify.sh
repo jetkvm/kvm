@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-baseline=aebfc0321d6166e6e5d46df6ddedbe5dc82e7363
+baseline=9c03c410106cd674f5a2e888b8ba83d9af1d3163
 
 usage="usage: GH_REPO=<owner>/<name> scripts/release_notify.sh [--dry-run] <version>"
 dry_run=false
