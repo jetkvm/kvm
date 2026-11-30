@@ -1,0 +1,50 @@
+name: release-notify
+
+on:
+  push:
+    tags:
+      - "release/*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version with a pushed release/<version> tag, for example 0.5.11-dev202612011200
+        required: true
+        type: string
+      dry_run:
+        description: Print the comments and post none
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: >-
+    release-notify-${{ github.event_name != 'workflow_dispatch' && github.ref_name
+    || startsWith(inputs.version, 'release/') && inputs.version
+    || format('release/{0}', inputs.version) }}
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    name: Notify the issues fixed in ${{ github.event.inputs.version || github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Comment on the fixed issues
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ github.event.inputs.version || github.ref_name }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+        run: |
+          args=()
+          if [[ "$DRY_RUN" == true ]]; then args+=(--dry-run); fi
+          scripts/release_notify.sh "${args[@]}" "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
