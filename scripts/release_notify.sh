@@ -103,7 +103,8 @@ To install it, turn on **Settings > Advanced > Dev Channel Updates** on the JetK
     fi
     body="$text
 $mark"
-    if ! existing=$(gh issue view "$issue" --repo "$repo" --json comments --jq '.comments[].body'); then
+    if ! existing=$(gh api --paginate "repos/$repo/issues/$issue/comments" \
+        --jq '.[] | select(.user.login == "github-actions[bot]") | .body'); then
         echo "could not read the comments of #$issue" >&2
         exit 1
     fi
