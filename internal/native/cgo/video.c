@@ -1292,13 +1292,18 @@ static void video_start_streaming_locked()
     log_info("starting video streaming");
     if (streaming_thread != NULL)
     {
-        bool stopped = get_streaming_stopped();
-        if (stopped == true) {
-            log_error("video streaming already stopped but streaming_thread is not NULL");
-            assert(stopped == true);
+        if (get_streaming_stopped() == false) {
+            log_warn("video streaming already started");
+            return;
         }
-        log_warn("video streaming already started");
-        return;
+        // The thread ended by itself: a capture setup step failed (for
+        // example VIDIOC_STREAMON) and it returned without being stopped. A
+        // select timeout does not end it. Reap it and start a new one:
+        // refusing here left video off until the app restarted.
+        log_warn("video streaming thread had exited on its own; starting it again");
+        pthread_join(*streaming_thread, NULL);
+        free(streaming_thread);
+        streaming_thread = NULL;
     }
 
     pthread_t *new_thread = malloc(sizeof(pthread_t));
