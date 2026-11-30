@@ -65,7 +65,15 @@ export function remoteHostExec(cmd: string, timeoutMs = 15000): string {
 }
 
 export function getRemoteHostTtyACM(): string {
-  return remoteHostExec('sh -lc "ls -1 /dev/ttyACM* 2>/dev/null | head -1 || true"', 5000).trim();
+  const listing = remoteHostExec(
+    `sh -c 'for t in /sys/class/tty/ttyACM*; do [ -e "$t" ] && echo "\${t##*/} $(cat $t/device/../idVendor):$(cat $t/device/../idProduct)"; done 2>/dev/null; true'`,
+    5000,
+  );
+  const jetkvmTty = listing
+    .split("\n")
+    .map(line => line.trim().split(" "))
+    .find(([, id]) => id === ID_DEFAULT)?.[0];
+  return jetkvmTty ? `/dev/${jetkvmTty}` : "";
 }
 
 export async function waitForRemoteHostTtyACM(
