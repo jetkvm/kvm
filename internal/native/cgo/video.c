@@ -534,7 +534,18 @@ void write_buffer_to_file(const uint8_t *buffer, size_t length, const char *file
     fclose(file);
 }
 
+static void *run_video_stream_body(void *arg);
+
+// run_video_stream marks the stream stopped on every exit of its body, the
+// early error returns included, so a later start can reap the thread.
 void *run_video_stream(void *arg)
+{
+    void *result = run_video_stream_body(arg);
+    set_streaming_stopped(true);
+    return result;
+}
+
+static void *run_video_stream_body(void *arg)
 {
     enum v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
 
@@ -861,11 +872,15 @@ static void video_start_streaming_locked()
     }
 
     set_streaming_flag(true);
+    // Running from now on: a start before the thread gets going must not take
+    // it for one that has ended and join it.
+    set_streaming_stopped(false);
     int result = pthread_create(new_thread, NULL, run_video_stream, NULL);
     if (result != 0)
     {
         log_error("Failed to create streaming thread: %s", strerror(result));
         set_streaming_flag(false);
+        set_streaming_stopped(true);
         free(new_thread);
         return;
     }
