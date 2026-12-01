@@ -977,6 +977,21 @@ void write_buffer_to_file(const uint8_t *buffer, size_t length, const char *file
 
 static void *run_video_stream_body(void *arg);
 
+// release_capture_buffers gives back the memory blocks a capture setup took.
+// The pool holds only input_buffer_count blocks, so a setup that fails without
+// it leaves every later start unable to get them.
+static void release_capture_buffers(struct buffer *buffers)
+{
+    for (int i = 0; i < input_buffer_count; i++)
+    {
+        if (buffers[i].mb_blk != NULL)
+        {
+            RK_MPI_MB_ReleaseMB(buffers[i].mb_blk);
+            buffers[i].mb_blk = NULL;
+        }
+    }
+}
+
 // run_video_stream marks the stream stopped on every exit of its body, the
 // early error returns included, so a later start can reap the thread.
 void *run_video_stream(void *arg)
@@ -1080,6 +1095,7 @@ static void *run_video_stream_body(void *arg)
             {
                 log_error("VIDIOC_QUERYBUF failed: %s", strerror(errno));
                 req.count = i;
+                release_capture_buffers(buffers);
                 close(video_dev_fd);
                 return (void *)errno;
             }
@@ -1092,6 +1108,7 @@ static void *run_video_stream_body(void *arg)
             if (blk == NULL)
             {
                 log_error("get mb blk failed!");
+                release_capture_buffers(buffers);
                 close(video_dev_fd);
                 return (void *)errno;
             }
@@ -1103,6 +1120,7 @@ static void *run_video_stream_body(void *arg)
             if (buf_fd < 0)
             {
                 log_error("RK_MPI_MB_Handle2Fd failed!");
+                release_capture_buffers(buffers);
                 close(video_dev_fd);
                 return (void *)errno;
             }
@@ -1122,6 +1140,7 @@ static void *run_video_stream_body(void *arg)
             if (ioctl(video_dev_fd, VIDIOC_QBUF, &buf) < 0)
             {
                 log_error("VIDIOC_QBUF failed: %s", strerror(errno));
+                release_capture_buffers(buffers);
                 close(video_dev_fd);
                 return (void *)errno;
             }
@@ -1131,6 +1150,7 @@ static void *run_video_stream_body(void *arg)
         if (ioctl(video_dev_fd, VIDIOC_STREAMON, &type) < 0)
         {
             log_error("VIDIOC_STREAMON failed: %s", strerror(errno));
+            release_capture_buffers(buffers);
             close(video_dev_fd);
             return (void *)errno;
         }
