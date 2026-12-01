@@ -65,7 +65,15 @@ export function remoteHostExec(cmd: string, timeoutMs = 15000): string {
 }
 
 export function getRemoteHostTtyACM(): string {
-  return remoteHostExec('sh -lc "ls -1 /dev/ttyACM* 2>/dev/null | head -1 || true"', 5000).trim();
+  const listing = remoteHostExec(
+    `sh -c 'for t in /sys/class/tty/ttyACM*; do [ -e "$t" ] && echo "\${t##*/} $(cat $t/device/../idVendor):$(cat $t/device/../idProduct)"; done 2>/dev/null; true'`,
+    5000,
+  );
+  const jetkvmTty = listing
+    .split("\n")
+    .map(line => line.trim().split(" "))
+    .find(([, id]) => id === ID_DEFAULT)?.[0];
+  return jetkvmTty ? `/dev/${jetkvmTty}` : "";
 }
 
 export async function waitForRemoteHostTtyACM(
@@ -265,8 +273,8 @@ export async function recoverRemoteHostAfterUSBWakeTest(
 
 export async function wakeRemoteHostWithWakeButton(page: Page, timeoutMs = 45000): Promise<void> {
   await waitForNoSignalOverlay(page);
-  const wakeButton = page.getByRole("button", { name: /^try to wake$/i }).first();
-  await expect(wakeButton).toBeVisible({ timeout: 10000 });
+  const wakeButton = page.getByRole("button", { name: /^wake$/i }).first();
+  await expect(wakeButton).toBeVisible({ timeout: 20000 });
   await wakeButton.click();
 
   const deadline = Date.now() + timeoutMs;
@@ -277,7 +285,7 @@ export async function wakeRemoteHostWithWakeButton(page: Page, timeoutMs = 45000
     await new Promise(r => setTimeout(r, 1000));
   }
 
-  throw new Error(`Host did not wake within ${timeoutMs}ms after clicking Try to wake`);
+  throw new Error(`Host did not wake within ${timeoutMs}ms after clicking Wake`);
 }
 
 export async function sendBrowserInputThatMustNotWakeHost(page: Page): Promise<void> {

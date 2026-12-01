@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/pprof"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,6 +28,7 @@ import (
 	"github.com/jetkvm/kvm/internal/diagnostics"
 	"github.com/jetkvm/kvm/internal/logging"
 	"github.com/jetkvm/kvm/internal/supervisor"
+	"github.com/jetkvm/kvm/internal/timinglog"
 	"github.com/pion/webrtc/v4"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -202,6 +204,7 @@ func setupRouter() *gin.Engine {
 	protected.Use(protectedMiddleware())
 	{
 		protected.GET(localSignalingPath, handleLocalWebRTCSignal)
+		protected.GET("/webrtc/stats", handleWebRTCStats)
 		protected.POST("/cloud/register", handleCloudRegister)
 		protected.GET("/cloud/state", handleCloudState)
 		protected.GET("/device", handleDevice)
@@ -283,10 +286,40 @@ func handleLocalWebRTCSignal(c *gin.Context) {
 	}
 
 	localAuthToken, _ := c.Cookie("authToken")
-	err = handleWebRTCSignalWsMessages(wsCon, false, source, connectionID, localAuthToken, &scopedLogger)
+	externalIP := externalIPFromHost(c.Request.Host, ownIPAddrs())
+	err = handleWebRTCSignalWsMessages(wsCon, false, source, connectionID, localAuthToken, externalIP, &scopedLogger)
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("websocket session ended with error")
 	}
+}
+
+func ownIPAddrs() []netip.Addr {
+	ifaceAddrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	addrs := make([]netip.Addr, 0, len(ifaceAddrs))
+	for _, ifaceAddr := range ifaceAddrs {
+		ipNet, ok := ifaceAddr.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		if addr, ok := netip.AddrFromSlice(ipNet.IP); ok {
+			addrs = append(addrs, addr.Unmap())
+		}
+	}
+	return addrs
+}
+
+func externalIPFromHost(host string, ownAddrs []netip.Addr) string {
+	if hostOnly, _, err := net.SplitHostPort(host); err == nil {
+		host = hostOnly
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil || !addr.Is4() || len(ownAddrs) == 0 || slices.Contains(ownAddrs, addr) {
+		return ""
+	}
+	return addr.String()
 }
 
 func handleWebRTCSignalWsMessages(
@@ -295,6 +328,7 @@ func handleWebRTCSignalWsMessages(
 	source string,
 	connectionID string,
 	localAuthToken string,
+	localExternalIP string,
 	scopedLogger *zerolog.Logger,
 ) error {
 	runCtx, cancelRun := context.WithCancel(context.Background())
@@ -424,6 +458,9 @@ func handleWebRTCSignalWsMessages(
 			if err != nil {
 				l.Warn().Str("error", err.Error()).Msg("unable to parse session request data")
 				continue
+			}
+			if !isCloudConnection {
+				req.IP = localExternalIP
 			}
 
 			if req.OidcGoogle != "" {
@@ -672,6 +709,18 @@ func RunWebServer() {
 	if err := server.ListenAndServe(); err != nil {
 		panic(err)
 	}
+}
+
+// handleWebRTCStats answers the timing log (internal/timinglog) for
+// timing=<action>: "start" starts an empty log first, "stop" stops the log
+// first, and each other action only reads.
+func handleWebRTCStats(c *gin.Context) {
+	action, ok := c.GetQuery("timing")
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "the timing query is required"})
+		return
+	}
+	c.JSON(http.StatusOK, timinglog.Answer(action))
 }
 
 func handleDevice(c *gin.Context) {
