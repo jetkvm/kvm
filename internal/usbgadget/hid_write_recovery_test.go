@@ -310,8 +310,8 @@ func TestVerifyKeyboardWritable(t *testing.T) {
 }
 
 type stalledHIDHost struct {
-	u                                 *UsbGadget
-	keyboardRead, keyboard, mouseRead *os.File
+	u                                                  *UsbGadget
+	keyboardRead, keyboard, relMouseRead, absMouseRead *os.File
 }
 
 func newStalledHIDHost(t *testing.T, mouseReads, mediumMounted bool) stalledHIDHost {
@@ -320,20 +320,26 @@ func newStalledHIDHost(t *testing.T, mouseReads, mediumMounted bool) stalledHIDH
 	if err != nil {
 		t.Fatal(err)
 	}
-	mr, mw, err := os.Pipe()
+	rr, rw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ar, aw, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		for _, f := range []*os.File{kr, kw, mr, mw} {
+		for _, f := range []*os.File{kr, kw, rr, rw, ar, aw} {
 			f.Close()
 		}
 	})
 
 	u := newTestGadgetWithKeyboard(t, kw)
-	u.relMouseHidFile = mw
+	u.relMouseHidFile = rw
+	u.absMouseHidFile = aw
 	if !mouseReads {
-		fillPipeBuffer(t, mw)
+		fillPipeBuffer(t, rw)
+		fillPipeBuffer(t, aw)
 	}
 	if mediumMounted {
 		lun := filepath.Join(u.kvmGadgetPath, "functions", "mass_storage.usb0", "lun.0")
@@ -344,7 +350,7 @@ func newStalledHIDHost(t *testing.T, mouseReads, mediumMounted bool) stalledHIDH
 			t.Fatal(err)
 		}
 	}
-	h := stalledHIDHost{u: u, keyboardRead: kr, keyboard: kw, mouseRead: mr}
+	h := stalledHIDHost{u: u, keyboardRead: kr, keyboard: kw, relMouseRead: rr, absMouseRead: ar}
 	h.timeOutKeyboard(t)
 	return h
 }
@@ -382,7 +388,7 @@ func TestHidWriteRecoveryKeepsMountedMediumWhenHostReadsNoHID(t *testing.T) {
 		}
 	}
 
-	drainPipe(t, h.mouseRead)
+	drainPipe(t, h.relMouseRead)
 	if err := h.u.TakeHidWriteRecoveryAttempt(); err != nil {
 		t.Fatalf("no recovery after the host started to read mouse reports with the keyboard still stalled: %v", err)
 	}
@@ -393,6 +399,19 @@ func TestHidWriteRecoveryRunsOnceWhenHostReadsNoHIDWithoutMedium(t *testing.T) {
 
 	if err := h.u.TakeHidWriteRecoveryAttempt(); err != nil {
 		t.Fatalf("no recovery although no medium is mounted: %v", err)
+	}
+	h.timeOutKeyboard(t)
+	if err := h.u.TakeHidWriteRecoveryAttempt(); !errors.Is(err, ErrHidWriteRecoveryTried) {
+		t.Fatalf("at t0+31s: got %v, want %v", err, ErrHidWriteRecoveryTried)
+	}
+}
+
+func TestHidWriteRecoveryRunsOnceWhenHostReadsOnlyAbsoluteMouse(t *testing.T) {
+	h := newStalledHIDHost(t, false, true)
+	drainPipe(t, h.absMouseRead)
+
+	if err := h.u.TakeHidWriteRecoveryAttempt(); err != nil {
+		t.Fatalf("no recovery although the host reads absolute mouse reports: %v", err)
 	}
 	h.timeOutKeyboard(t)
 	if err := h.u.TakeHidWriteRecoveryAttempt(); !errors.Is(err, ErrHidWriteRecoveryTried) {
@@ -428,7 +447,7 @@ func TestHidWriteRecoveryRunsOnceWhenMouseEndpointIsBroken(t *testing.T) {
 		{
 			name: "mouse write returns an error",
 			damage: func(h stalledHIDHost) {
-				h.mouseRead.Close()
+				h.relMouseRead.Close()
 			},
 		},
 	}

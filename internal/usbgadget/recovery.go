@@ -107,17 +107,26 @@ func (u *UsbGadget) mouseReportsTimeOut() bool {
 	u.hidLifecycle.RLock()
 	defer u.hidLifecycle.RUnlock()
 
-	switch {
-	case u.enabledDevices.RelativeMouse:
+	probed := false
+	if u.enabledDevices.RelativeMouse {
 		u.relMouseLock.Lock()
-		defer u.relMouseLock.Unlock()
-		return u.twoReportsTimeOut(&u.relMouseHidFile, "relative_mouse", []byte{u.relMouseButtons, 0, 0, 0, 0})
-	case u.enabledDevices.AbsoluteMouse:
-		u.absMouseLock.Lock()
-		defer u.absMouseLock.Unlock()
-		return u.twoReportsTimeOut(&u.absMouseHidFile, "absolute_mouse", []byte{2, 0, 0})
+		timedOut := u.twoReportsTimeOut(&u.relMouseHidFile, "relative_mouse", []byte{u.relMouseButtons, 0, 0, 0, 0})
+		u.relMouseLock.Unlock()
+		if !timedOut {
+			return false
+		}
+		probed = true
 	}
-	return false
+	if u.enabledDevices.AbsoluteMouse {
+		u.absMouseLock.Lock()
+		timedOut := u.twoReportsTimeOut(&u.absMouseHidFile, "absolute_mouse", []byte{2, 0, 0})
+		u.absMouseLock.Unlock()
+		if !timedOut {
+			return false
+		}
+		probed = true
+	}
+	return probed
 }
 
 func (u *UsbGadget) twoReportsTimeOut(file **os.File, itemKey string, report []byte) bool {
