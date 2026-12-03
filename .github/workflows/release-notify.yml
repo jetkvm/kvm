@@ -1,13 +1,12 @@
 name: release-notify
 
 on:
-  push:
-    tags:
-      - "release/*"
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       version:
-        description: Version with a pushed release/<version> tag, for example 0.5.11-dev202612011200
+        description: Version with a published GitHub release, for example 0.5.11-dev202612011200
         required: true
         type: string
       dry_run:
@@ -27,6 +26,7 @@ concurrency:
 jobs:
   notify:
     name: Notify the issues fixed in ${{ github.event.inputs.version || github.ref_name }}
+    if: github.event_name != 'release' || startsWith(github.ref_name, 'release/')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
