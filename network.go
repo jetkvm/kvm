@@ -5,11 +5,9 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/url"
 	"reflect"
 	"time"
 
-	"github.com/guregu/null/v6"
 	"github.com/jetkvm/kvm/internal/confparser"
 	"github.com/jetkvm/kvm/internal/network/types"
 	"github.com/jetkvm/kvm/internal/ota"
@@ -38,22 +36,6 @@ func (s *RpcNetworkSettings) ToNetworkConfig() *types.NetworkConfig {
 type PostRebootAction struct {
 	HealthCheck string `json:"healthCheck"`
 	RedirectTo  string `json:"redirectTo"`
-}
-
-// redactNetworkConfig returns nc for logging or the diagnostics download: a
-// copy with the password in the proxy URL masked when there is one, as in
-// http://user:pass@proxy:3128, and nc itself otherwise.
-func redactNetworkConfig(nc *types.NetworkConfig) *types.NetworkConfig {
-	if nc == nil || nc.HTTPProxy.String == "" {
-		return nc
-	}
-	proxyURL, err := url.Parse(nc.HTTPProxy.String)
-	if err != nil || proxyURL.User == nil {
-		return nc
-	}
-	redacted := *nc
-	redacted.HTTPProxy = null.StringFrom(proxyURL.Redacted())
-	return &redacted
 }
 
 func toRpcNetworkSettings(config *types.NetworkConfig) *RpcNetworkSettings {
@@ -156,7 +138,7 @@ func initNetwork() error {
 	nc := config.NetworkConfig
 
 	nm := nmlite.NewNetworkManager(context.Background(), networkLogger)
-	networkLogger.Info().Interface("networkConfig", redactNetworkConfig(nc)).Str("hostname", nc.Hostname.String).Str("domain", nc.Domain.String).Msg("initializing network manager")
+	networkLogger.Info().Interface("networkConfig", nc.Redacted()).Str("hostname", nc.Hostname.String).Str("domain", nc.Domain.String).Msg("initializing network manager")
 	_ = setHostname(nm, nc.Hostname.String, nc.Domain.String)
 	nm.SetOnInterfaceStateChange(networkStateChanged)
 	if err := nm.AddInterface(NetIfName, nc); err != nil {
@@ -219,8 +201,8 @@ func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (re
 	oldDhcpClient := oldConfig.DHCPClient.String
 
 	l := networkLogger.With().
-		Interface("old", redactNetworkConfig(oldConfig)).
-		Interface("new", redactNetworkConfig(newConfig)).
+		Interface("old", oldConfig.Redacted()).
+		Interface("new", newConfig.Redacted()).
 		Logger()
 
 	// DHCP client change always requires reboot
@@ -295,7 +277,7 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 
 	l := networkLogger.With().
 		Str("interface", NetIfName).
-		Interface("newConfig", redactNetworkConfig(netConfig)).
+		Interface("newConfig", netConfig.Redacted()).
 		Logger()
 
 	l.Debug().Msg("setting new config")

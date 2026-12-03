@@ -3,6 +3,7 @@ package types
 import (
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/guregu/null/v6"
 )
@@ -84,6 +85,24 @@ func (c *NetworkConfig) GetTransportProxyFunc() func(*http.Request) (*url.URL, e
 			return proxyURL, nil
 		}
 	}
+}
+
+// Redacted returns c for logging or the diagnostics download, with the
+// password in the HTTP proxy URL masked, as in http://user:xxxxx@proxy:3128.
+// A proxy that does not parse as a URL with a user but contains an "@", and
+// so may still hold credentials, is replaced as a whole. c is returned as is
+// when there is nothing to mask, and is never changed.
+func (c *NetworkConfig) Redacted() *NetworkConfig {
+	if c == nil || !strings.Contains(c.HTTPProxy.String, "@") {
+		return c
+	}
+	redacted := *c
+	if proxyURL, err := url.Parse(c.HTTPProxy.String); err == nil && proxyURL.User != nil {
+		redacted.HTTPProxy = null.StringFrom(proxyURL.Redacted())
+	} else {
+		redacted.HTTPProxy = null.StringFrom("[redacted]")
+	}
+	return &redacted
 }
 
 // NetworkConfig interface for backward compatibility

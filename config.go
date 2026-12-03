@@ -413,7 +413,7 @@ func redactConfigForDiagnostics(c *Config) Config {
 		redacted.MqttConfig = &mqttConfig
 	}
 
-	redacted.NetworkConfig = redactNetworkConfig(redacted.NetworkConfig)
+	redacted.NetworkConfig = redacted.NetworkConfig.Redacted()
 
 	return redacted
 }
