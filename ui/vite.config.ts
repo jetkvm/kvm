@@ -67,7 +67,6 @@ export default defineConfig(({ mode, command }) => {
     },
     server: {
       host: "0.0.0.0",
-      https: useSSL,
       proxy: JETKVM_PROXY_URL
         ? {
             "/me": JETKVM_PROXY_URL,
