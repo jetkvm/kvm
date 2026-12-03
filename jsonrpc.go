@@ -418,10 +418,11 @@ func rpcSetAudioConfig(params AudioConfig) error {
 	return nil
 }
 
+var devModeFile = "/userdata/jetkvm/devmode.enable"
+
 const (
-	devModeFile = "/userdata/jetkvm/devmode.enable"
-	sshKeyDir   = "/userdata/dropbear/.ssh"
-	sshKeyFile  = "/userdata/dropbear/.ssh/authorized_keys"
+	sshKeyDir  = "/userdata/dropbear/.ssh"
+	sshKeyFile = "/userdata/dropbear/.ssh/authorized_keys"
 )
 
 type DevModeState struct {
@@ -542,10 +543,8 @@ func rpcSetDevModeState(enabled bool) error {
 		}
 	}
 
-	cmd := exec.Command("dropbear.sh")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		logger.Warn().Err(err).Bytes("output", output).Msg("Failed to start/stop SSH")
+	if err := exec.Command("dropbear.sh").Run(); err != nil {
+		logger.Warn().Err(err).Msg("Failed to start/stop SSH")
 		return fmt.Errorf("failed to start/stop SSH, you may need to reboot for changes to take effect")
 	}
 
