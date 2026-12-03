@@ -128,8 +128,10 @@ type UsbGadget struct {
 	logSuppressionCounter map[string]int
 	logSuppressionLock    sync.Mutex
 
-	hidWriteTimeoutStreaks map[string]int
-	hidWriteStreakLock     sync.Mutex
+	hidWriteTimeoutStreaks    map[string]int
+	keyboardReportQueued      bool
+	hidWriteRecoveryAttempted bool
+	hidWriteStreakLock        sync.Mutex
 }
 
 const configFSPath = "/sys/kernel/config"

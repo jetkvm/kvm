@@ -327,6 +327,13 @@ func attemptHidWriteRecovery(state string) string {
 	lastHidWriteRecoveryTry = now
 	usbStateLock.Unlock()
 
+	if err := gadget.TakeHidWriteRecoveryAttempt(); err != nil {
+		usbLogger.Warn().
+			Int("consecutive_timeouts", timeouts).
+			Msg(err.Error())
+		return state
+	}
+
 	usbLogger.Warn().
 		Int("consecutive_timeouts", timeouts).
 		Msg("keyboard HID writes are timing out while USB is configured; reconnecting gadget")

@@ -1,6 +1,10 @@
 package usbgadget
 
-import "time"
+import (
+	"errors"
+	"os"
+	"time"
+)
 
 // USB state strings as reported by the kernel via sysfs.
 const (
@@ -70,4 +74,84 @@ func ShouldEscalateHidWriteRecovery(state string, desired bool, consecutiveTimeo
 	}
 
 	return lastAttempt.IsZero() || now.Sub(lastAttempt) >= HidWriteRecoveryRetryInterval
+}
+
+var (
+	ErrHidWriteRecoveryTried    = errors.New("keyboard reconnect already tried for this stall; keeping USB connected")
+	ErrHostReadsNoHIDWithMedium = errors.New("host reads no HID report and a virtual medium is mounted; keeping USB connected")
+)
+
+func (u *UsbGadget) TakeHidWriteRecoveryAttempt() error {
+	u.hidWriteStreakLock.Lock()
+	attempted := u.hidWriteRecoveryAttempted
+	u.hidWriteStreakLock.Unlock()
+	if attempted {
+		return ErrHidWriteRecoveryTried
+	}
+	if u.virtualMediumMounted() && u.mouseReportsTimeOut() {
+		return ErrHostReadsNoHIDWithMedium
+	}
+
+	u.hidWriteStreakLock.Lock()
+	defer u.hidWriteStreakLock.Unlock()
+	u.hidWriteRecoveryAttempted = true
+	return nil
+}
+
+func (u *UsbGadget) virtualMediumMounted() bool {
+	image, err := u.GetMassStorageImage()
+	return err == nil && image != ""
+}
+
+func (u *UsbGadget) mouseReportsTimeOut() bool {
+	u.hidLifecycle.RLock()
+	defer u.hidLifecycle.RUnlock()
+
+	switch {
+	case u.enabledDevices.RelativeMouse:
+		u.relMouseLock.Lock()
+		defer u.relMouseLock.Unlock()
+		return u.twoReportsTimeOut(&u.relMouseHidFile, "relative_mouse", []byte{u.relMouseButtons, 0, 0, 0, 0})
+	case u.enabledDevices.AbsoluteMouse:
+		u.absMouseLock.Lock()
+		defer u.absMouseLock.Unlock()
+		return u.twoReportsTimeOut(&u.absMouseHidFile, "absolute_mouse", []byte{2, 0, 0})
+	}
+	return false
+}
+
+func (u *UsbGadget) twoReportsTimeOut(file **os.File, itemKey string, report []byte) bool {
+	if *file == nil {
+		path, err := u.hidDevicePath(itemKey)
+		if err != nil {
+			return false
+		}
+		if *file, err = u.openWithTimeout(path, os.O_RDWR, 0666, 3*time.Second); err != nil {
+			*file = nil
+			return false
+		}
+	}
+
+	for range 2 {
+		n, err := u.writeWithTimeout(*file, report)
+		if err != nil {
+			(*file).Close()
+			*file = nil
+			return false
+		}
+		if n != len(report) {
+			return true
+		}
+	}
+	return false
+}
+
+func (u *UsbGadget) keyboardReportWritten() {
+	u.hidWriteStreakLock.Lock()
+	defer u.hidWriteStreakLock.Unlock()
+
+	if u.keyboardReportQueued {
+		u.hidWriteRecoveryAttempted = false
+	}
+	u.keyboardReportQueued = true
 }
