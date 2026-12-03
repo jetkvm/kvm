@@ -98,11 +98,13 @@ func (d *Diagnostics) LogUSBGadget() {
 	d.runShellLog("hidraw devices", "ls -la /dev/hidraw* 2>&1 || echo 'no hidraw devices'")
 
 	// === Mass Storage (if present) ===
-	massStoragePath := filepath.Join(gadgetPath, "functions/mass_storage.usb0/lun.0")
-	if _, err := os.Stat(massStoragePath); err == nil {
-		d.readFileLog("mass_storage file", filepath.Join(massStoragePath, "file"))
-		d.readFileLog("mass_storage ro", filepath.Join(massStoragePath, "ro"))
-		d.readFileLog("mass_storage removable", filepath.Join(massStoragePath, "removable"))
-		d.readFileLog("mass_storage cdrom", filepath.Join(massStoragePath, "cdrom"))
+	for _, lun := range []string{"lun.0", "lun.1"} {
+		lunPath := filepath.Join(gadgetPath, "functions/mass_storage.usb0", lun)
+		if _, err := os.Stat(lunPath); err != nil {
+			continue
+		}
+		for _, attr := range []string{"file", "ro", "removable", "cdrom"} {
+			d.readFileLog("mass_storage "+lun+" "+attr, filepath.Join(lunPath, attr))
+		}
 	}
 }

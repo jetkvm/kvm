@@ -40,51 +40,8 @@ func rebindAndRecoverHID(context string) error {
 	return nil
 }
 
-func setMassStorageMode(cdrom bool) error {
-	osServicesNoteKVMRestart()
-	mode := "0"
-	if cdrom {
-		mode = "1"
-	}
-
-	err, changed := gadget.OverrideGadgetConfig("mass_storage_lun0", "cdrom", mode)
-	if err != nil {
-		return fmt.Errorf("failed to set cdrom mode: %w", err)
-	}
-
-	if !changed {
-		return nil
-	}
-
-	// Suppress the auto-recovery poller BEFORE the rebind so it doesn't see
-	// the transient "not attached" UDC state during the transaction's unbind/bind
-	// and trigger a competing RebindUsb that corrupts HID chardev state.
-	setUSBRecoveryTimer(time.Now())
-
-	if err := gadget.UpdateGadgetConfig(); err != nil {
-		return err
-	}
-
-	// USB gadget was rebound — HID device nodes were recreated.
-	// Reset stale file handles so subsequent HID writes use fresh descriptors.
-	gadget.ResetHIDFiles()
-
-	// Give the kernel time to attach the HID function driver to new device nodes.
-	time.Sleep(1 * time.Second)
-
-	openErr := gadget.OpenKeyboardHidFile()
-	if openErr != nil {
-		usbLogger.Warn().Err(openErr).Msg("HID chardev broken after rebind, attempting corrective rebind")
-		if err := rebindAndRecoverHID("mass-storage-mode-change"); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
 func ejectMassStorageImage() error {
-	err := gadget.SetMassStorageImage("")
+	err := gadget.EjectMassStorageImage()
 	if !errors.Is(err, syscall.EBUSY) {
 		return err
 	}
@@ -105,13 +62,9 @@ func mountImage(imagePath string) error {
 	if err != nil {
 		return fmt.Errorf("remove mass storage image error: %w", err)
 	}
-	err = gadget.SetMassStorageImage(imagePath)
+	err = gadget.SetMassStorageImage(imagePath, true)
 	if err != nil {
 		return fmt.Errorf("set mass storage image error: %w", err)
-	}
-	err = gadget.SetMassStorageImage(imagePath)
-	if err != nil {
-		return fmt.Errorf("set Mass Storage Image Error: %w", err)
 	}
 	return nil
 }
@@ -168,20 +121,6 @@ func rpcMountBuiltInImage(filename string) error {
 
 	// Mount the newly created image
 	return mountImage(imagePath)
-}
-
-func getMassStorageCDROMEnabled() (bool, error) {
-	massStorageFunctionPath, err := gadget.GetPath("mass_storage_lun0")
-	if err != nil {
-		return false, fmt.Errorf("failed to get mass storage path: %w", err)
-	}
-	data, err := os.ReadFile(path.Join(massStorageFunctionPath, "cdrom"))
-	if err != nil {
-		return false, fmt.Errorf("failed to read cdrom mode: %w", err)
-	}
-	// Trim any whitespace characters. It has a newline at the end
-	trimmedData := strings.TrimSpace(string(data))
-	return trimmedData == "1", nil
 }
 
 type VirtualMediaUrlInfo struct {
@@ -347,12 +286,7 @@ func rpcUnmountImage() error {
 var httpRangeReader *httpreadat.RangeReader
 
 func getInitialVirtualMediaState() (*VirtualMediaState, error) {
-	cdromEnabled, err := getMassStorageCDROMEnabled()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get mass storage cdrom enabled: %w", err)
-	}
-
-	diskPath, err := gadget.GetMassStorageImage()
+	diskPath, cdromEnabled, err := gadget.GetMassStorageImage()
 	if err != nil {
 		return nil, fmt.Errorf("failed to get mass storage image: %w", err)
 	}
@@ -429,15 +363,8 @@ func prepareHTTPMount(url string, mode VirtualMediaMode) error {
 	httpRangeReader = httpreadat.New(url)
 	logger.Info().Str("url", url).Int64("size", urlInfo.Size).Msg("using remote url")
 
-	// f_mass_storage refuses cdrom and ro while the LUN holds an open medium,
-	// and a refused write aborts the whole gadget transaction. Eject first; on
-	// an already empty LUN this is a no-op.
 	if err := ejectMassStorageImage(); err != nil {
-		return fmt.Errorf("failed to eject before setting mass storage mode: %w", err)
-	}
-
-	if err := setMassStorageMode(mode == CDROM); err != nil {
-		return fmt.Errorf("failed to set mass storage mode: %w", err)
+		return fmt.Errorf("failed to eject before mounting: %w", err)
 	}
 
 	currentVirtualMediaState = &VirtualMediaState{
@@ -464,7 +391,7 @@ func rpcMountWithHTTP(url string, mode VirtualMediaMode) error {
 	logger.Debug().Msg("nbd device started")
 	//TODO: replace by polling on block device having right size
 	time.Sleep(1 * time.Second)
-	err = gadget.SetMassStorageImage("/dev/nbd0")
+	err = gadget.SetMassStorageImage("/dev/nbd0", mode == CDROM)
 	if err != nil {
 		return err
 	}
@@ -491,17 +418,11 @@ func prepareStorageMount(filename string, mode VirtualMediaMode) error {
 		return fmt.Errorf("failed to get file info: %w", err)
 	}
 
-	// Same as in prepareHTTPMount: the mode cannot be changed against an open
-	// medium, and a refused write aborts the gadget transaction.
 	if err := ejectMassStorageImage(); err != nil {
-		return fmt.Errorf("failed to eject before setting mass storage mode: %w", err)
+		return fmt.Errorf("failed to eject before mounting: %w", err)
 	}
 
-	if err := setMassStorageMode(mode == CDROM); err != nil {
-		return fmt.Errorf("failed to set mass storage mode: %w", err)
-	}
-
-	err = gadget.SetMassStorageImage(fullPath)
+	err = gadget.SetMassStorageImage(fullPath, mode == CDROM)
 	if err != nil {
 		return fmt.Errorf("failed to set mass storage image: %w", err)
 	}

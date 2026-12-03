@@ -184,6 +184,7 @@ export function UsbInfoSetting() {
         <div className="ml-2 space-y-4 border-l border-slate-800/10 pl-4 dark:border-slate-300/20">
           <USBConfigDialog
             loading={loading}
+            deviceId={deviceId}
             onSetUsbConfig={usbConfig => handleUsbConfigChange(usbConfig)}
             onRestoreToDefault={() => handleUsbConfigChange(usbConfigData[usbConfigs[0].value])}
           />
@@ -195,10 +196,12 @@ export function UsbInfoSetting() {
 
 function USBConfigDialog({
   loading,
+  deviceId,
   onSetUsbConfig,
   onRestoreToDefault,
 }: {
   loading: boolean;
+  deviceId: string;
   onSetUsbConfig: (usbConfig: USBConfig) => void;
   onRestoreToDefault: () => void;
 }) {
@@ -274,7 +277,7 @@ function USBConfigDialog({
         <InputFieldWithLabel
           required
           label={m.usb_config_serial_number_label()}
-          placeholder={m.usb_config_serial_number_placeholder()}
+          placeholder={deviceId || m.usb_config_serial_number_placeholder()}
           defaultValue={usbConfigState?.serial_number}
           onChange={e => handleUsbSerialChange(e.target.value)}
         />
