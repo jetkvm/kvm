@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/jetkvm/kvm/internal/native"
+	"github.com/jetkvm/kvm/internal/osservices"
+	"github.com/jetkvm/kvm/internal/osservices/ffs"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
@@ -344,4 +346,36 @@ func TestVideoSessionConnectingWhileLastOneClosesKeepsEncoder(t *testing.T) {
 	}
 	connecting.close(t)
 	waitForSessions(t, 0, 0)
+}
+
+func TestSessionWithoutVideoLeavesOSServicesCodec(t *testing.T) {
+	useSessionTestGlobals(t)
+	service := &osServicesService{start: time.Now(), stateSignal: make(chan struct{}, 1)}
+	service.video.init(service)
+	service.link = ffs.NewLink(osServicesLogger, "")
+	service.session = osservices.New(service, service.config().sessionSettings(osservices.CodecH265))
+	service.link.SetSession(service.session)
+	t.Cleanup(func() {
+		close(service.video.ops)
+		close(service.video.frames)
+	})
+	codec := func() osservices.Codec {
+		var c osservices.Codec
+		service.do(func(session *osservices.Session) { c = session.Settings().Codec })
+		return c
+	}
+
+	service.browserChanged(&Session{})
+	if got := codec(); got != osservices.CodecH265 {
+		t.Errorf("after a session without video, OS Services codec = %s, want H.265 as before", got)
+	}
+
+	track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264}, "video", "kvm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.browserChanged(&Session{codecMimeType: webrtc.MimeTypeH264, VideoTrack: track})
+	if got := codec(); got != osservices.CodecH264 {
+		t.Errorf("after an H.264 session, OS Services codec = %s, want H.264", got)
+	}
 }
