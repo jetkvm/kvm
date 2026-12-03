@@ -197,7 +197,7 @@ export default function PasteModal() {
                         }
                         rows={4}
                         value={textValue}
-                        style={hideText ? { WebkitTextSecurity: "disc" } : undefined}
+                        className={hideText ? "[-webkit-text-security:disc]" : undefined}
                         onKeyUp={e => e.stopPropagation()}
                         maxLength={pasteMaxLength}
                         onKeyDown={e => {

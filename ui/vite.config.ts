@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import tailwindcss from "@tailwindcss/vite";
 import basicSsl from "@vitejs/plugin-basic-ssl";
@@ -17,7 +17,7 @@ export default defineConfig(({ mode, command }) => {
   const { JETKVM_PROXY_URL, USE_SSL } = process.env;
   const useSSL = USE_SSL === "true";
 
-  const plugins = [tailwindcss(), react()];
+  const plugins: PluginOption[] = [tailwindcss(), react()];
 
   if (useSSL) {
     plugins.push(basicSsl());
@@ -38,13 +38,13 @@ export default defineConfig(({ mode, command }) => {
     resolve: {
       tsconfigPaths: true,
     },
-    oxc: {
-      pure: command === "build" ? ["console.debug"] : [],
-    },
     assetsInclude: ["**/*.woff2"],
     build: {
       outDir: isCloud ? "dist" : "../static",
       rolldownOptions: {
+        treeshake: {
+          manualPureFunctions: ["console.debug"],
+        },
         output: {
           manualChunks: id => {
             if (id.includes("node_modules")) {
@@ -67,7 +67,6 @@ export default defineConfig(({ mode, command }) => {
     },
     server: {
       host: "0.0.0.0",
-      https: useSSL,
       proxy: JETKVM_PROXY_URL
         ? {
             "/me": JETKVM_PROXY_URL,
