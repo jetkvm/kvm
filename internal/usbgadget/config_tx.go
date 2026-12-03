@@ -242,16 +242,23 @@ func (tx *UsbGadgetTransaction) writeGadgetItemConfig(item gadgetConfigItem, dep
 	files := make([]string, 0)
 	files = append(files, deps...)
 
-	gadgetItemPath := joinPath(tx.kvmGadgetPath, item.path)
-	if gadgetItemPath != tx.kvmGadgetPath {
-		gadgetItemDir := tx.mkdirAll(component, gadgetItemPath, "create gadget item directory", files)
-		files = append(files, gadgetItemDir)
-	}
-
 	beforeChange := make([]string, 0)
 	disableGadgetItemKey := fmt.Sprintf("disable-%s", item.device)
-	if item.configPath != nil && item.configAttrs == nil {
+	functionChild := len(item.path) > 2 && item.path[0] == "functions"
+	if item.configAttrs == nil && (item.configPath != nil || functionChild) {
 		beforeChange = append(beforeChange, tx.getDisableKeys()...)
+	}
+
+	gadgetItemPath := joinPath(tx.kvmGadgetPath, item.path)
+	if gadgetItemPath != tx.kvmGadgetPath {
+		gadgetItemDir := tx.addFileChange(component, RequestedFileChange{
+			Path:          gadgetItemPath,
+			ExpectedState: FileStateDirectory,
+			Description:   "create gadget item directory",
+			DependsOn:     files,
+			BeforeChange:  beforeChange,
+		})
+		files = append(files, gadgetItemDir)
 	}
 
 	if len(item.attrs) > 0 {

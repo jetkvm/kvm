@@ -125,6 +125,28 @@ func (u *UsbGadget) ForceEjectMassStorageImage() error {
 	return u.forceEjectLocked()
 }
 
+func (u *UsbGadget) lunHasDriveType(drive string) bool {
+	lunPath, err := u.GetPath(drive)
+	if err != nil {
+		return false
+	}
+	for _, attr := range []string{"cdrom", "ro"} {
+		data, err := os.ReadFile(path.Join(lunPath, attr))
+		if err != nil || strings.TrimSpace(string(data)) != u.configMap[drive].attrs[attr] {
+			return false
+		}
+	}
+	return true
+}
+
+func (u *UsbGadget) ejectDriveLocked(drive string) error {
+	err := u.setLunImageLocked(drive, "")
+	if !errors.Is(err, syscall.EBUSY) {
+		return err
+	}
+	return errors.Join(u.UnbindUDC(), u.setLunImageLocked(drive, ""))
+}
+
 func (u *UsbGadget) syncMassStorageImageFromKernel() {
 	for _, drive := range []string{massStorageCDROM, massStorageDisk} {
 		img, err := u.lunImage(drive)
@@ -134,6 +156,14 @@ func (u *UsbGadget) syncMassStorageImageFromKernel() {
 		if strings.HasPrefix(img, "/dev/nbd") {
 			if err := u.forceEjectLocked(); err != nil {
 				u.log.Warn().Err(err).Str("image", img).Msg("failed to eject stale nbd-backed image at init")
+			}
+			continue
+		}
+		if !u.lunHasDriveType(drive) {
+			if err := u.ejectDriveLocked(drive); err != nil {
+				u.log.Warn().Err(err).Str("image", img).Str("drive", drive).Msg("failed to eject image from a drive of the other type")
+			} else {
+				u.log.Info().Str("image", img).Str("drive", drive).Msg("ejected image from a drive of the other type")
 			}
 			continue
 		}

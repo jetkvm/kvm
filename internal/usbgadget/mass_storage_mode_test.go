@@ -3,6 +3,7 @@ package usbgadget
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -87,6 +88,45 @@ func TestMountOfEitherTypeLeavesGadgetUnchanged(t *testing.T) {
 		if other != "" {
 			t.Fatalf("mounted with cdrom=%v, the other drive holds %q", cdrom, other)
 		}
+	}
+}
+
+func TestRestartOnOneDriveLayoutEjectsDiskImage(t *testing.T) {
+	u := newLunTestGadget(t)
+	const image = "/userdata/jetkvm/images/a.img"
+	lun0, err := u.GetPath(massStorageCDROM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lun1, err := u.GetPath(massStorageDisk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(lun1); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{"file": image, "cdrom": "0"} {
+		if err := os.WriteFile(filepath.Join(lun0, name), []byte(value+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	restarted := &UsbGadget{
+		kvmGadgetPath: u.kvmGadgetPath,
+		configMap:     deepCopyConfigMap(defaultGadgetConfig),
+		log:           defaultLogger,
+	}
+	restarted.syncMassStorageImageFromKernel()
+
+	got, err := restarted.lunImage(massStorageCDROM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "" {
+		t.Fatalf("the disk image of the one-drive layout stays open on the CD-ROM drive as %q", got)
+	}
+	if file := restarted.configMap[massStorageCDROM].attrs["file"]; strings.TrimSpace(file) != "" {
+		t.Fatalf("the restart plans to keep %q on the CD-ROM drive", file)
 	}
 }
 
