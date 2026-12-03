@@ -986,7 +986,7 @@ func rpcGetATXState() (ATXState, error) {
 }
 
 func rpcSendCustomCommand(command string) error {
-	logger.Debug().Str("Command", command).Msg("JSONRPC: Sending custom serial command")
+	logger.Debug().Msg("JSONRPC: Sending custom serial command")
 	err := sendCustomCommand(command)
 	if err != nil {
 		return fmt.Errorf("failed to send custom command in jsonrpc: %w", err)
