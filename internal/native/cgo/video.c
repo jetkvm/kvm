@@ -110,7 +110,7 @@ static void detect_sleep_mode()
 
 double calculate_bitrate(float bitrate_factor, int width, int height)
 {
-    const int32_t base_bitrate_high = 4000;
+    const int32_t base_bitrate_high = 6000;
     const int32_t base_bitrate_low = 512;
 
     double pixels = (double)width * height;
