@@ -22,6 +22,7 @@ service NativeService {
   rpc VideoLogStatus(Empty) returns (VideoLogStatusResponse);
   rpc VideoStop(Empty) returns (Empty);
   rpc VideoStart(Empty) returns (Empty);
+  rpc VideoSnapshot(VideoSnapshotRequest) returns (VideoSnapshotResponse);
 
   // UI methods
   rpc GetLVGLVersion(Empty) returns (GetLVGLVersionResponse);
@@ -108,6 +109,24 @@ message VideoGetEDIDResponse {
 
 message VideoLogStatusResponse {
   string status = 1;
+}
+
+message VideoSnapshotRequest {
+  int32 crop_x = 1;
+  int32 crop_y = 2;
+  int32 crop_width = 3;
+  int32 crop_height = 4;
+  int32 timeout_ms = 5;
+  bool fingerprint_only = 6;
+}
+
+message VideoSnapshotResponse {
+  bytes jpeg = 1;
+  int32 source_width = 2;
+  int32 source_height = 3;
+  int32 width = 4;
+  int32 height = 5;
+  uint64 fingerprint = 6;
 }
 
 message GetLVGLVersionResponse {

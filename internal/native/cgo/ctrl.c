@@ -429,6 +429,10 @@ char *jetkvm_video_log_status() {
     return (char *)videoc_log_status();
 }
 
+int jetkvm_video_snapshot(const jetkvm_video_snapshot_request_t *request, jetkvm_video_snapshot_result_t *result) {
+    return video_snapshot(request, result);
+}
+
 int jetkvm_video_init(float factor) {
     return video_init(factor);
 }

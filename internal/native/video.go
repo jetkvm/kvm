@@ -219,6 +219,16 @@ func (n *Native) VideoStop() error {
 	return nil
 }
 
+func (n *Native) VideoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
+	snapshotLock.Lock()
+	defer snapshotLock.Unlock()
+
+	start := time.Now()
+	snapshot, err := videoSnapshot(opts)
+	n.l.Debug().Err(err).Dur("took", time.Since(start)).Bool("fingerprintOnly", opts.FingerprintOnly).Msg("video snapshot")
+	return snapshot, err
+}
+
 // VideoStart starts the video stream.
 func (n *Native) VideoStart() error {
 	n.videoLock.Lock()

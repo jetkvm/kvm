@@ -2,7 +2,9 @@
 
 package native
 
-import "errors"
+import (
+	"errors"
+)
 
 var errNotSupported = errors.New("native: the C bridge is available only on linux/arm")
 
@@ -98,6 +100,10 @@ func videoStop() {}
 
 func videoGetStreamingStatus() VideoStreamingStatus {
 	return VideoStreamingStatusInactive
+}
+
+func videoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
+	return nil, errNotSupported
 }
 
 func videoLogStatus() string {
