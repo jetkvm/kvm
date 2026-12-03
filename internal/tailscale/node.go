@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"sync"
@@ -132,6 +133,20 @@ func (n *Node) Logout() error {
 		return closeErr
 	}
 	return errors.Join(closeErr, os.RemoveAll(n.opts.StateDir))
+}
+
+func LogoutStored(opts NodeOptions) error {
+	if _, err := os.Stat(filepath.Join(opts.StateDir, "tailscaled.state")); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	opts.AuthKey = ""
+	opts.OpenLink = nil
+	opts.OnChange = nil
+	node, err := StartNode(opts)
+	if err != nil {
+		return errors.Join(err, os.RemoveAll(opts.StateDir))
+	}
+	return node.Logout()
 }
 
 func (n *Node) watch(ctx context.Context) {

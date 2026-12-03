@@ -10,15 +10,13 @@ import (
 	"github.com/jetkvm/kvm/internal/tailscale"
 )
 
-const (
-	tailscaleStatePath    = "/userdata/jetkvm/tailscale"
-	tailscaleResetTimeout = 20 * time.Second
-)
+const tailscaleResetTimeout = 20 * time.Second
 
 var (
-	tailscaleMu       sync.Mutex
-	tailscaleNode     *tailscale.Node
-	tailscaleStartErr error
+	tailscaleStatePath = "/userdata/jetkvm/tailscale"
+	tailscaleMu        sync.Mutex
+	tailscaleNode      *tailscale.Node
+	tailscaleStartErr  error
 )
 
 func initTailscale() {
@@ -42,7 +40,7 @@ func logoutTailscale(timeout time.Duration) {
 		defer close(done)
 		tailscaleMu.Lock()
 		defer tailscaleMu.Unlock()
-		logoutTailscaleLocked()
+		logoutTailscaleLocked(config.TailscaleControlURL)
 	}()
 
 	select {
@@ -63,14 +61,9 @@ func startTailscaleLocked(authKey string) error {
 		return errors.New("remove the Tailscale installation in /userdata/tailscale before you enable the built-in client")
 	}
 
-	hostname := config.NetworkConfig.Hostname.String
-	if hostname == "" {
-		hostname = GetDefaultHostname()
-	}
-
 	tailscaleNode, tailscaleStartErr = tailscale.StartNode(tailscale.NodeOptions{
 		StateDir:   tailscaleStatePath,
-		Hostname:   hostname,
+		Hostname:   tailscaleHostname(),
 		ControlURL: config.TailscaleControlURL,
 		AuthKey:    authKey,
 		OpenLink: func() (*tailscale.Link, error) {
@@ -97,14 +90,32 @@ func stopTailscaleLocked() {
 	tailscaleNode = nil
 }
 
-func logoutTailscaleLocked() {
-	if tailscaleNode == nil {
-		return
+func logoutTailscaleLocked(controlURL string) {
+	node := tailscaleNode
+	tailscaleNode = nil
+
+	var err error
+	if node != nil {
+		err = node.Logout()
+	} else {
+		err = tailscale.LogoutStored(tailscale.NodeOptions{
+			StateDir:   tailscaleStatePath,
+			Hostname:   tailscaleHostname(),
+			ControlURL: controlURL,
+			Logf:       tailscaleLogf,
+			Debugf:     tailscaleDebugf,
+		})
 	}
-	if err := tailscaleNode.Logout(); err != nil {
+	if err != nil {
 		tailscaleLogger.Warn().Err(err).Msg("failed to log out of tailscale")
 	}
-	tailscaleNode = nil
+}
+
+func tailscaleHostname() string {
+	if hostname := config.NetworkConfig.Hostname.String; hostname != "" {
+		return hostname
+	}
+	return GetDefaultHostname()
 }
 
 func tailscaleLogf(format string, args ...any) {
@@ -212,7 +223,7 @@ func rpcLogoutTailscale() error {
 		return errors.New("tailscale is not running")
 	}
 
-	logoutTailscaleLocked()
+	logoutTailscaleLocked(config.TailscaleControlURL)
 	err := startTailscaleLocked("")
 	broadcastTailscaleStatus(tailscaleStatusLocked())
 	return err
@@ -241,11 +252,15 @@ func rpcSetTailscaleControlURL(controlURL string) error {
 		return fmt.Errorf("failed to save tailscale control URL: %w", err)
 	}
 
-	if tailscaleNode == nil || normalized == previousURL {
+	if tailscale.EffectiveControlURL(normalized) == tailscale.EffectiveControlURL(previousURL) {
 		return nil
 	}
 
-	logoutTailscaleLocked()
+	wasRunning := tailscaleNode != nil
+	logoutTailscaleLocked(previousURL)
+	if !wasRunning {
+		return nil
+	}
 	err = startTailscaleLocked("")
 	broadcastTailscaleStatus(tailscaleStatusLocked())
 	return err

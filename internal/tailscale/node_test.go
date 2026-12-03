@@ -3,6 +3,7 @@ package tailscale
 import (
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -223,4 +224,40 @@ func TestNodeLogoutForgetsIdentityWhenControlIsUnreachable(t *testing.T) {
 	require.Len(t, replacement.AllNodes(), 1)
 	assert.NotEqual(t, control.AllNodes()[0].Key, replacement.AllNodes()[0].Key,
 		"the node must not reuse the key of the session it logged out of")
+}
+
+func TestLogoutStoredLogsOutStoppedNode(t *testing.T) {
+	control := startTestControl(t)
+	stateDir := t.TempDir()
+
+	first := startTestNode(t, control, stateDir, "", &testLink{})
+	login(t, control, first)
+	require.NoError(t, first.Close())
+
+	require.NoError(t, LogoutStored(NodeOptions{
+		StateDir:   stateDir,
+		Hostname:   "jetkvm-test",
+		ControlURL: control.HTTPTestServer.URL,
+		Logf:       t.Logf,
+		Debugf:     logger.Discard,
+	}))
+
+	second := startTestNode(t, control, stateDir, "", &testLink{})
+	pending := waitForStatus(t, second, "a login URL after logout", needsLogin)
+	assert.False(t, pending.Running)
+}
+
+func TestLogoutStoredWithoutStateStartsNothing(t *testing.T) {
+	stateDir := t.TempDir()
+
+	require.NoError(t, LogoutStored(NodeOptions{
+		StateDir:   stateDir,
+		ControlURL: "http://127.0.0.1:1",
+		Logf:       t.Logf,
+		Debugf:     logger.Discard,
+	}))
+
+	entries, err := os.ReadDir(stateDir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
 }

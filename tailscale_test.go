@@ -2,6 +2,7 @@ package kvm
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -85,4 +86,26 @@ func TestBuiltinTailscaleTurnsOffBesideScriptInstall(t *testing.T) {
 	assert.True(t, status.Builtin)
 	assert.False(t, status.Enabled)
 	assert.Empty(t, status.Error)
+}
+
+func TestControlURLChangeBetweenDefaultFormsKeepsStoredIdentity(t *testing.T) {
+	for _, tc := range []struct{ from, to string }{
+		{"", tailscale.DefaultControlURL},
+		{tailscale.DefaultControlURL, ""},
+	} {
+		t.Run(tc.from+" to "+tc.to, func(t *testing.T) {
+			withScriptInstalledTailscale(t, false, "")
+			previousStatePath := tailscaleStatePath
+			t.Cleanup(func() { tailscaleStatePath = previousStatePath })
+			tailscaleStatePath = t.TempDir()
+			stateFile := filepath.Join(tailscaleStatePath, "tailscaled.state")
+			require.NoError(t, os.WriteFile(stateFile, []byte("{}"), 0o600))
+			config.TailscaleControlURL = tc.from
+
+			require.NoError(t, rpcSetTailscaleControlURL(tc.to))
+
+			assert.FileExists(t, stateFile)
+			assert.Nil(t, tailscaleNode)
+		})
+	}
 }
