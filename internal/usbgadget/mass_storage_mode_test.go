@@ -118,6 +118,35 @@ func TestMountWhileOtherDriveHoldsImageLeavesOneImage(t *testing.T) {
 	}
 }
 
+func TestEjectOnOneDriveLayoutClearsCDROMDrive(t *testing.T) {
+	u := newLunTestGadget(t)
+	lun1, err := u.GetPath(massStorageDisk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(lun1); err != nil {
+		t.Fatal(err)
+	}
+	lun0, err := u.lunFilePath(massStorageCDROM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lun0, []byte("/userdata/jetkvm/images/a.iso\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := u.EjectMassStorageImage(); err != nil {
+		t.Fatalf("an eject on the one-drive layout fails: %v", err)
+	}
+	got, err := u.lunImage(massStorageCDROM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "" {
+		t.Fatalf("after the eject the CD-ROM drive holds %q", got)
+	}
+}
+
 func TestRestartOnOneDriveLayoutEjectsDiskImage(t *testing.T) {
 	u := newLunTestGadget(t)
 	const image = "/userdata/jetkvm/images/a.img"
