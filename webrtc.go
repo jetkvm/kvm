@@ -96,7 +96,6 @@ func (s *Session) writeVideoFrame(source videoClockSource, frame []byte, pts tim
 
 var (
 	actionSessions      int = 0
-	videoSessions       int = 0
 	activeSessionsMutex     = &sync.Mutex{}
 )
 
@@ -121,22 +120,6 @@ func getActiveSessions() int {
 	defer activeSessionsMutex.Unlock()
 
 	return actionSessions
-}
-
-func incrVideoSessions() int {
-	activeSessionsMutex.Lock()
-	defer activeSessionsMutex.Unlock()
-
-	videoSessions++
-	return videoSessions
-}
-
-func decrVideoSessions() int {
-	activeSessionsMutex.Lock()
-	defer activeSessionsMutex.Unlock()
-
-	videoSessions--
-	return videoSessions
 }
 
 // GetDiagnosticsInfo returns WebRTC diagnostic info for the diagnostics package.
@@ -730,8 +713,8 @@ func newSession(config SessionConfig) (*Session, error) {
 				if incrActiveSessions() == 1 {
 					onFirstSessionConnected()
 				}
-				if session.codecMimeType != "" && incrVideoSessions() == 1 {
-					startNativeVideoForSession(session)
+				if session.codecMimeType != "" {
+					videoSessionConnected(session)
 				}
 				onSessionConnected(session)
 				if mqttManager != nil {
@@ -763,9 +746,8 @@ func newSession(config SessionConfig) (*Session, error) {
 			if isConnected {
 				isConnected = false
 				onActiveSessionsChanged()
-				if session.codecMimeType != "" && decrVideoSessions() == 0 {
-					scopedLogger.Info().Msg("last video session disconnected, stopping video stream")
-					stopNativeVideo()
+				if session.codecMimeType != "" {
+					videoSessionClosed(scopedLogger)
 				}
 				if decrActiveSessions() == 0 {
 					scopedLogger.Info().Msg("last session disconnected")
@@ -790,6 +772,28 @@ func sessionVideoCodecType(session *Session) int {
 		return 1
 	}
 	return 0
+}
+
+var videoSessions int
+
+func videoSessionConnected(session *Session) {
+	videoPauseMu.Lock()
+	defer videoPauseMu.Unlock()
+	videoSessions++
+	if videoSessions == 1 {
+		startNativeVideoLocked(session)
+	}
+}
+
+func videoSessionClosed(logger *zerolog.Logger) {
+	videoPauseMu.Lock()
+	defer videoPauseMu.Unlock()
+	videoSessions--
+	if videoSessions > 0 {
+		return
+	}
+	logger.Info().Msg("last video session disconnected, stopping video stream")
+	_ = nativeInstance.VideoStop()
 }
 
 func startNativeVideoForSession(session *Session) {
