@@ -19,6 +19,18 @@ func effectiveUsbDevices() *usbgadget.Devices {
 	return &devices
 }
 
+func effectiveUsbConfig() *usbgadget.Config {
+	if config == nil || config.UsbConfig == nil {
+		return nil
+	}
+
+	usbConfig := *config.UsbConfig
+	if usbConfig.SerialNumber == "" {
+		usbConfig.SerialNumber = GetDeviceID()
+	}
+	return &usbConfig
+}
+
 func serialConsoleEnabled() bool {
 	return config != nil && config.UsbDevices != nil && config.UsbDevices.SerialConsole
 }
@@ -36,7 +48,7 @@ func initUsbGadget() {
 	gadget = usbgadget.NewUsbGadget(
 		"jetkvm",
 		effectiveUsbDevices(),
-		config.UsbConfig,
+		effectiveUsbConfig(),
 		usbLogger,
 	)
 

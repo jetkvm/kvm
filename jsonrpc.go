@@ -823,7 +823,7 @@ func rpcSetUsbConfig(usbConfig usbgadget.Config) error {
 	osServicesNoteKVMRestart()
 	LoadConfig()
 	config.UsbConfig = &usbConfig
-	gadget.SetGadgetConfig(config.UsbConfig)
+	gadget.SetGadgetConfig(effectiveUsbConfig())
 	return updateUsbRelatedConfig()
 }
 
