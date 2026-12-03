@@ -8,16 +8,7 @@ import (
 )
 
 func TestDiskDriveIsCreatedBeforeFunctionIsLinked(t *testing.T) {
-	u := NewUsbGadget("test", &Devices{Keyboard: true, AbsoluteMouse: true, RelativeMouse: true, MassStorage: true}, &Config{}, nil)
-	u.udc = "test.usb"
-	if err := u.newUsbGadgetTransaction(true); err != nil {
-		t.Fatal(err)
-	}
-	tx := u.tx
-	tx.WriteGadgetConfig()
-	if tx.reorderSymlinkChanges != nil {
-		tx.addFileChange("gadget-finalize", *tx.reorderSymlinkChanges)
-	}
+	tx := stageGadgetConfig(t, newTempTreeGadget(t))
 
 	r := ChangeSetResolver{changeset: tx.c, g: &dag.AcyclicGraph{}, l: tx.log}
 	changes, err := r.GetChanges()

@@ -12,11 +12,15 @@ import (
 
 func newTempTreeGadget(t *testing.T) *UsbGadget {
 	t.Helper()
-	u := NewUsbGadget("test", &Devices{Keyboard: true, AbsoluteMouse: true, RelativeMouse: true, MassStorage: true}, &Config{}, nil)
-	u.udc = "test.usb"
-	u.kvmGadgetPath = filepath.Join(t.TempDir(), "jetkvm")
-	u.configC1Path = path.Join(u.kvmGadgetPath, "configs/c.1")
-	return u
+	kvmGadgetPath := filepath.Join(t.TempDir(), "jetkvm")
+	return &UsbGadget{
+		udc:            "test.usb",
+		kvmGadgetPath:  kvmGadgetPath,
+		configC1Path:   path.Join(kvmGadgetPath, "configs/c.1"),
+		configMap:      deepCopyConfigMap(defaultGadgetConfig),
+		enabledDevices: Devices{Keyboard: true, AbsoluteMouse: true, RelativeMouse: true, MassStorage: true},
+		log:            defaultLogger,
+	}
 }
 
 func stageGadgetConfig(t *testing.T, u *UsbGadget) *UsbGadgetTransaction {
