@@ -597,12 +597,9 @@ func metricsAuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		switch checkLocalAuthCookie(c) {
-		case localAuthCookieValid:
+		if checkLocalAuthCookie(c) == localAuthCookieValid {
 			c.Next()
 			return
-		case localAuthCookieExpired:
-			c.SetCookie("authToken", "", -1, "/", "", false, true)
 		}
 
 		// Fall back to basic auth (Prometheus scraper)
