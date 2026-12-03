@@ -377,6 +377,11 @@ export default function SettingsNetworkRoute() {
   const ipv6mode = watch("ipv6_mode");
   const domain = watch("domain");
   const timeSyncMode = watch("time_sync_mode");
+  const ipv6CardHidden =
+    ipv6mode === "disabled" ||
+    (ipv6mode !== "static" &&
+      !networkState.ipv6_link_local &&
+      !networkState.ipv6_addresses?.length);
 
   const onDhcpLeaseRenew = () => {
     send("renewDHCPLease", {}, resp => {
@@ -651,7 +656,7 @@ export default function SettingsNetworkRoute() {
                     />
                   </SettingsItem>
 
-                  <div className="space-y-4">
+                  <div className="space-y-4" hidden={ipv6CardHidden}>
                     <AutoHeight>
                       {!networkState ? (
                         <GridCard>
