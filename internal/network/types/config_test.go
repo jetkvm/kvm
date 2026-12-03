@@ -20,6 +20,12 @@ func TestNetworkConfigRedacted(t *testing.T) {
 		{"http://user:pass@proxy:bad", "[redacted]"},
 		// parses without a user: "user" is taken as the scheme
 		{"user:pass@proxy:3128", "[redacted]"},
+		// an unescaped "/", "?" or "#" in the password ends the host early
+		{"http://user:p@ss/word@proxy:3128", "[redacted]"},
+		{"http://user:p?ss@proxy:3128", "[redacted]"},
+		{"http://user:p#ss@proxy:3128", "[redacted]"},
+		// an "@" in the password is fine: the user info ends at the last one
+		{"http://user:p@ss@proxy:3128", "http://user:xxxxx@proxy:3128"},
 	}
 	for _, tt := range tests {
 		c := &NetworkConfig{HTTPProxy: null.StringFrom(tt.proxy)}
