@@ -310,12 +310,14 @@ func TestVideoSessionConnectingWhileLastOneClosesKeepsEncoder(t *testing.T) {
 
 	reached := make(chan struct{})
 	release := make(chan struct{})
-	var once sync.Once
+	var reachedOnce, releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	defer unblock()
 	logger := zerolog.New(io.Discard).Hook(zerolog.HookFunc(func(_ *zerolog.Event, _ zerolog.Level, msg string) {
 		if msg != "last video session disconnected, stopping video stream" {
 			return
 		}
-		once.Do(func() { close(reached) })
+		reachedOnce.Do(func() { close(reached) })
 		<-release
 	}))
 
@@ -326,7 +328,6 @@ func TestVideoSessionConnectingWhileLastOneClosesKeepsEncoder(t *testing.T) {
 	select {
 	case <-reached:
 	case <-time.After(10 * time.Second):
-		close(release)
 		t.Fatal("the closing session did not reach the encoder stop")
 	}
 
@@ -337,7 +338,7 @@ func TestVideoSessionConnectingWhileLastOneClosesKeepsEncoder(t *testing.T) {
 			return len(slices.DeleteFunc(recorder.get(), func(c string) bool { return c != "start" })) == 2
 		})
 	}
-	close(release)
+	unblock()
 	waitForSessions(t, 1, 1)
 
 	encoderCalls := slices.DeleteFunc(recorder.get(), func(c string) bool { return c != "start" && c != "stop" })
