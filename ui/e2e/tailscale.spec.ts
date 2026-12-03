@@ -17,19 +17,21 @@ const LOGIN_ORIGIN = CONTROL_URL ? new URL(CONTROL_URL).origin : "https://login.
 
 test.describe.configure({ mode: "serial" });
 
-async function openTailscaleCard(page: Page) {
+async function openTailscaleSettings(page: Page) {
   await ensureRpcReady(page, { navigateFirst: true });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("link", { name: "Network", exact: true }).click();
-  const heading = page.getByRole("heading", { name: "Tailscale", exact: true });
-  await expect(heading).toBeVisible({ timeout: 20_000 });
-  await heading.scrollIntoViewIfNeeded();
+  await page.getByRole("link", { name: "Tailscale", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Tailscale", exact: true, level: 2 })).toBeVisible(
+    {
+      timeout: 20_000,
+    },
+  );
 }
 
 function tailscaleBadge(page: Page, text: string) {
   return page
-    .getByRole("heading", { name: "Tailscale", exact: true })
-    .locator("..")
+    .getByRole("heading", { name: "Tailscale", exact: true, level: 2 })
+    .locator("../..")
     .getByText(text, { exact: true });
 }
 
@@ -88,7 +90,7 @@ test("enabling Tailscale brings up the tunnel interface and offers a login link"
   await sshExec("rm -rf /userdata/jetkvm/tailscale");
   await callJsonRpc(page, "setTailscaleControlURL", { controlURL: CONTROL_URL }, 30_000);
 
-  await openTailscaleCard(page);
+  await openTailscaleSettings(page);
   const toggle = page.getByRole("checkbox", { name: "Enable Tailscale" });
   await expect(toggle).not.toBeChecked();
   expect((await sshExec("ip link show tailscale0", true)).trim()).toBe("");
@@ -96,7 +98,9 @@ test("enabling Tailscale brings up the tunnel interface and offers a login link"
   await toggle.click();
   await expect(toggle).toBeChecked({ timeout: 30_000 });
 
-  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({ timeout: 60_000 });
+  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({
+    timeout: 60_000,
+  });
   const loginLink = page.locator(`a[href^="${LOGIN_ORIGIN}/"]`);
   await expect(loginLink).toBeVisible({ timeout: 60_000 });
   expect(await sshExec("ip link show tailscale0")).toContain("tailscale0");
@@ -122,13 +126,17 @@ test("an auth key joins the tailnet, and the UI and WebRTC work over the tailnet
   await skipWithoutDeviceShell();
 
   await callJsonRpc(page, "setTailscaleControlURL", { controlURL: CONTROL_URL }, 30_000);
-  await openTailscaleCard(page);
+  await openTailscaleSettings(page);
   await page.getByRole("checkbox", { name: "Enable Tailscale" }).click();
-  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({ timeout: 60_000 });
+  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({
+    timeout: 60_000,
+  });
 
   await page.getByLabel("Auth Key").fill(AUTH_KEY);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
-  await expect(tailscaleBadge(page, "Connected")).toBeVisible({ timeout: 60_000 });
+  await expect(tailscaleBadge(page, "Connected")).toBeVisible({
+    timeout: 60_000,
+  });
 
   const joined = await tailscaleStatus(page);
   const tailnetIPv4 = joined.self!.tailscaleIPs.find(ip => !ip.includes(":"))!;
@@ -156,9 +164,11 @@ test("an auth key joins the tailnet, and the UI and WebRTC work over the tailnet
   });
 
   await withPage(browser, process.env.JETKVM_URL!, async lanPage => {
-    await openTailscaleCard(lanPage);
+    await openTailscaleSettings(lanPage);
     await lanPage.getByRole("button", { name: "Log out", exact: true }).click();
-    await expect(tailscaleBadge(lanPage, "Needs Login")).toBeVisible({ timeout: 60_000 });
+    await expect(tailscaleBadge(lanPage, "Needs Login")).toBeVisible({
+      timeout: 60_000,
+    });
     expect((await tailscaleStatus(lanPage)).self?.tailscaleIPs ?? []).toEqual([]);
   });
 });

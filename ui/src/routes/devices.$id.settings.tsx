@@ -23,6 +23,7 @@ import { useUiStore, useFailsafeModeStore, useCapability } from "@hooks/stores";
 import Card from "@components/Card";
 import { FailsafeModeBanner } from "@components/FailSafeModeBanner";
 import { LinkButton } from "@components/Button";
+import { JetKVMIcon, TailscaleIcon } from "@components/Icons";
 import { m } from "@localizations/messages.js";
 
 /* TODO: Migrate to using URLs instead of the global state. To simplify the refactoring, we'll keep the global state for now. */
@@ -38,6 +39,7 @@ export default function SettingsRoute() {
   const { isFailsafeMode, reason: failsafeReason } = useFailsafeModeStore();
   const isNativeDisabled = isFailsafeMode && failsafeReason === "native";
   const osServices = useCapability("os_services");
+  const onAccessSubpage = /\/access\/(tailscale|cloud)$/.test(location.pathname);
 
   // Handle scroll position to show/hide gradients
   const handleScroll = () => {
@@ -215,10 +217,35 @@ export default function SettingsRoute() {
                   </NavLink>
                 </div>
                 <div className="shrink-0">
-                  <NavLink to="access" className={({ isActive }) => (isActive ? "active" : "")}>
+                  <NavLink
+                    to="access"
+                    className={({ isActive }) => (isActive && !onAccessSubpage ? "active" : "")}
+                  >
                     <div className="flex items-center gap-x-2 rounded-md px-2.5 py-2.5 text-sm transition-colors hover:bg-slate-100 in-[.active]:bg-blue-50 in-[.active]:text-blue-700! md:in-[.active]:bg-transparent dark:hover:bg-slate-700 dark:in-[.active]:bg-blue-900 dark:in-[.active]:text-blue-200! dark:md:in-[.active]:bg-transparent">
                       <LuShieldCheck className="h-4 w-4 shrink-0" />
                       <h1>{m.settings_access()}</h1>
+                    </div>
+                  </NavLink>
+                </div>
+                <div className="flex shrink-0 gap-x-4 md:ml-[17px] md:flex-col md:border-l-2 md:border-slate-800/10 md:pl-2 dark:md:border-slate-300/20">
+                  <NavLink
+                    to="access/tailscale"
+                    className={({ isActive }) => (isActive ? "active" : "")}
+                  >
+                    <div className="group relative flex items-center gap-x-2 rounded-md px-2.5 py-1.5 text-[13px] transition-colors hover:bg-slate-100 in-[.active]:bg-blue-50 in-[.active]:text-blue-700! md:in-[.active]:bg-transparent dark:hover:bg-slate-700 dark:in-[.active]:bg-blue-900 dark:in-[.active]:text-blue-200! dark:md:in-[.active]:bg-transparent">
+                      <span className="absolute inset-y-1 -left-2.5 hidden w-0.5 rounded-full bg-blue-700 md:in-[.active]:block dark:bg-blue-400" />
+                      <TailscaleIcon className="h-3.5 w-3.5 opacity-50 grayscale transition-[filter,opacity] group-hover:opacity-100 group-hover:grayscale-0 in-[.active]:opacity-100 in-[.active]:grayscale-0" />
+                      <h1>{m.tailscale_title()}</h1>
+                    </div>
+                  </NavLink>
+                  <NavLink
+                    to="access/cloud"
+                    className={({ isActive }) => (isActive ? "active" : "")}
+                  >
+                    <div className="group relative flex items-center gap-x-2 rounded-md px-2.5 py-1.5 text-[13px] transition-colors hover:bg-slate-100 in-[.active]:bg-blue-50 in-[.active]:text-blue-700! md:in-[.active]:bg-transparent dark:hover:bg-slate-700 dark:in-[.active]:bg-blue-900 dark:in-[.active]:text-blue-200! dark:md:in-[.active]:bg-transparent">
+                      <span className="absolute inset-y-1 -left-2.5 hidden w-0.5 rounded-full bg-blue-700 md:in-[.active]:block dark:bg-blue-400" />
+                      <JetKVMIcon className="h-3.5 w-3.5 opacity-50 grayscale transition-[filter,opacity] group-hover:opacity-100 group-hover:grayscale-0 in-[.active]:opacity-100 in-[.active]:grayscale-0" />
+                      <h1>{m.access_provider_jetkvm()}</h1>
                     </div>
                   </NavLink>
                 </div>

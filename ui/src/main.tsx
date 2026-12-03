@@ -58,6 +58,10 @@ const SettingsNetworkRoute = lazy(() => import("@routes/devices.$id.settings.net
 const SecurityAccessLocalAuthRoute = lazy(
   () => import("@routes/devices.$id.settings.access.local-auth"),
 );
+const SettingsAccessTailscaleRoute = lazy(
+  () => import("@routes/devices.$id.settings.access.tailscale"),
+);
+const SettingsAccessCloudRoute = lazy(() => import("@routes/devices.$id.settings.access.cloud"));
 const SettingsMqttRoute = lazy(() => import("@routes/devices.$id.settings.mqtt"));
 const SettingsMacrosRoute = lazy(() => import("@routes/devices.$id.settings.macros"));
 const SettingsMacrosAddRoute = lazy(() => import("@routes/devices.$id.settings.macros.add"));
@@ -196,6 +200,14 @@ const getDeviceRoute = (r: Omit<RouteObject, "children" | "index">): RouteObject
               path: "local-auth",
               element: <SecurityAccessLocalAuthRoute />,
             },
+            {
+              path: "tailscale",
+              element: <SettingsAccessTailscaleRoute />,
+            },
+            {
+              path: "cloud",
+              element: <SettingsAccessCloudRoute />,
+            },
           ],
         },
         {
@@ -240,7 +252,9 @@ const devRoutes: RouteObject[] = import.meta.env.DEV
   ? [
       {
         path: "/playground",
-        lazy: async () => ({ Component: (await import("@routes/playground")).default }),
+        lazy: async () => ({
+          Component: (await import("@routes/playground")).default,
+        }),
       },
     ]
   : [];
@@ -355,7 +369,9 @@ if (isOnDevice) {
     });
   }
 
-  router = createBrowserRouter(routeObjects, { basename: import.meta.env.BASE_URL });
+  router = createBrowserRouter(routeObjects, {
+    basename: import.meta.env.BASE_URL,
+  });
 }
 
 document.addEventListener("DOMContentLoaded", () => {
