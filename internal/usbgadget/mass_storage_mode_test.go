@@ -91,6 +91,33 @@ func TestMountOfEitherTypeLeavesGadgetUnchanged(t *testing.T) {
 	}
 }
 
+func TestMountWhileOtherDriveHoldsImageLeavesOneImage(t *testing.T) {
+	const held, requested = "/userdata/jetkvm/images/held.img", "/userdata/jetkvm/images/requested.img"
+	for _, cdrom := range []bool{false, true} {
+		u := newLunTestGadget(t)
+		if err := u.SetMassStorageImage(held, !cdrom); err != nil {
+			t.Fatal(err)
+		}
+		if err := u.SetMassStorageImage(requested, cdrom); err != nil {
+			t.Fatal(err)
+		}
+		other, err := u.lunImage(massStorageDrive(!cdrom))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if other != "" {
+			t.Fatalf("a mount with cdrom=%v leaves %q on the other drive", cdrom, other)
+		}
+		got, err := u.lunImage(massStorageDrive(cdrom))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != requested {
+			t.Fatalf("a mount with cdrom=%v puts %q on the requested drive", cdrom, got)
+		}
+	}
+}
+
 func TestRestartOnOneDriveLayoutEjectsDiskImage(t *testing.T) {
 	u := newLunTestGadget(t)
 	const image = "/userdata/jetkvm/images/a.img"

@@ -83,6 +83,9 @@ func (u *UsbGadget) SetMassStorageImage(imagePath string, cdrom bool) error {
 	u.configLock.Lock()
 	defer u.configLock.Unlock()
 
+	if err := u.setLunImageLocked(massStorageDrive(!cdrom), ""); err != nil {
+		return err
+	}
 	return u.setLunImageLocked(massStorageDrive(cdrom), imagePath)
 }
 
