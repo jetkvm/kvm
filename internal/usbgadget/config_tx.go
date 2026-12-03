@@ -202,6 +202,9 @@ func (tx *UsbGadgetTransaction) WriteGadgetConfig() {
 		}
 		deps = tx.writeGadgetItemConfig(item, deps)
 	}
+	if tx.reorderSymlinkChanges != nil {
+		tx.reorderSymlinkChanges.DependsOn = append(tx.reorderSymlinkChanges.DependsOn, deps...)
+	}
 
 	tx.WriteUDC()
 }
