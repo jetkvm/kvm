@@ -38,13 +38,13 @@ export default defineConfig(({ mode, command }) => {
     resolve: {
       tsconfigPaths: true,
     },
-    oxc: {
-      pure: command === "build" ? ["console.debug"] : [],
-    },
     assetsInclude: ["**/*.woff2"],
     build: {
       outDir: isCloud ? "dist" : "../static",
       rolldownOptions: {
+        treeshake: {
+          manualPureFunctions: ["console.debug"],
+        },
         output: {
           manualChunks: id => {
             if (id.includes("node_modules")) {
