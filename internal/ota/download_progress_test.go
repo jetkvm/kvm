@@ -55,9 +55,7 @@ func TestDownloadFileReportsProgressOncePerPercent(t *testing.T) {
 			s.componentUpdateStatuses[tt.component] = status
 
 			err := s.downloadFile(context.Background(), filepath.Join(t.TempDir(), "update"), "https://example.invalid/update", tt.component)
-			if err != nil {
-				require.ErrorContains(t, err, "error syncing filesystem")
-			}
+			require.NoError(t, err)
 
 			require.Equal(t, 100, len(progress), "state updates for one download")
 			require.Equal(t, float32(1), progress[len(progress)-1])

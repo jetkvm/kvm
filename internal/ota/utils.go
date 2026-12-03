@@ -118,11 +118,6 @@ func (s *State) downloadFile(ctx context.Context, path string, url string, compo
 	traceLogger().Msg("download finished")
 	file.Close()
 
-	traceLogger().Msg("syncing filesystem")
-	if err := syncFilesystem(); err != nil {
-		return fmt.Errorf("error syncing filesystem: %w", err)
-	}
-
 	return nil
 }
 
