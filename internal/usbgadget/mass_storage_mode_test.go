@@ -3,108 +3,115 @@ package usbgadget
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-
-	"github.com/sourcegraph/tf-dag/dag"
 )
 
-// The mounted mode lives nowhere but the LUN itself, so a restart that adopts
-// the medium has to adopt its mode too. Otherwise the defaults would be
-// rebuilt and a disk-mounted image would come back as a CD-ROM.
-func TestSyncMassStorageAdoptsLiveMode(t *testing.T) {
-	gadgetDir := t.TempDir()
-	lun := filepath.Join(gadgetDir, "functions", "mass_storage.usb0", "lun.0")
-	if err := os.MkdirAll(lun, 0755); err != nil {
-		t.Fatal(err)
-	}
-	live := map[string]string{
-		"file":           "/userdata/jetkvm/images/debian-arm64.iso\n",
-		"cdrom":          "0\n",
-		"ro":             "0\n",
-		"removable":      "1\n",
-		"inquiry_string": "JetKVM  Virtual Media\n",
-	}
-	for name, content := range live {
-		if err := os.WriteFile(filepath.Join(lun, name), []byte(content), 0644); err != nil {
-			t.Fatal(err)
+func lunItemKeys(u *UsbGadget) []string {
+	keys := []string{}
+	for _, item := range u.getOrderedConfigItems() {
+		if len(item.item.path) == 3 && item.item.path[1] == "mass_storage.usb0" {
+			keys = append(keys, item.key)
 		}
 	}
+	return keys
+}
 
+func newLunTestGadget(t *testing.T) *UsbGadget {
+	t.Helper()
 	u := &UsbGadget{
-		kvmGadgetPath: gadgetDir,
+		kvmGadgetPath: t.TempDir(),
 		configMap:     deepCopyConfigMap(defaultGadgetConfig),
 		log:           defaultLogger,
 	}
-	u.syncMassStorageImageFromKernel()
-
-	attrs := u.configMap["mass_storage_lun0"].attrs
-	for _, attr := range []string{"cdrom", "ro"} {
-		if got, want := attrs[attr], strings.TrimSpace(live[attr]); got != want {
-			t.Errorf("%s not adopted: got %q, want %q", attr, got, want)
+	for _, key := range lunItemKeys(u) {
+		lunPath, err := u.GetPath(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(lunPath, 0755); err != nil {
+			t.Fatal(err)
+		}
+		for name, value := range u.configMap[key].attrs {
+			if name == "file" {
+				value = ""
+			}
+			if err := os.WriteFile(filepath.Join(lunPath, name), []byte(value+"\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
+	return u
+}
 
-	// With the mode adopted the transaction has nothing to write, so nothing
-	// can be refused while the medium is open.
+func pendingLunChanges(t *testing.T, u *UsbGadget) bool {
+	t.Helper()
 	tx := &UsbGadgetTransaction{c: &ChangeSet{}, log: defaultLogger}
-	tx.writeGadgetAttrs(lun, attrs, "mass_storage.usb0", nil)
+	for _, key := range lunItemKeys(u) {
+		lunPath, err := u.GetPath(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx.writeGadgetAttrs(lunPath, u.configMap[key].attrs, "mass_storage.usb0", nil)
+	}
 	pending, err := tx.HasPendingChanges()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pending {
-		t.Error("a restart with the medium already mounted still wants to write the LUN attributes")
+	return pending
+}
+
+func TestMountOfEitherTypeLeavesGadgetUnchanged(t *testing.T) {
+	u := newLunTestGadget(t)
+	const image = "/userdata/jetkvm/images/a.img"
+	for _, cdrom := range []bool{false, true, false, true} {
+		if err := u.EjectMassStorageImage(); err != nil {
+			t.Fatal(err)
+		}
+		if err := u.SetMassStorageImage(image, cdrom); err != nil {
+			t.Fatal(err)
+		}
+		if pendingLunChanges(t, u) {
+			t.Fatalf("a mount with cdrom=%v leaves a gadget change that needs a rebind", cdrom)
+		}
+		got, gotCdrom, err := u.GetMassStorageImage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != image || gotCdrom != cdrom {
+			t.Fatalf("mounted with cdrom=%v, the gadget reports %q with cdrom=%v", cdrom, got, gotCdrom)
+		}
+		other, err := u.lunImage(massStorageDrive(!cdrom))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if other != "" {
+			t.Fatalf("mounted with cdrom=%v, the other drive holds %q", cdrom, other)
+		}
 	}
 }
 
-// Adopting the mode is what lets a later mode change write cdrom on its own.
-// Without the adoption ro would differ from the defaults too and the same
-// transaction would write both, one of them needlessly.
-func TestModeChangeAfterAdoptionWritesCdromOnly(t *testing.T) {
-	gadgetDir := t.TempDir()
-	lun := filepath.Join(gadgetDir, "functions", "mass_storage.usb0", "lun.0")
-	if err := os.MkdirAll(lun, 0755); err != nil {
+func TestRestartAdoptsImageOnDiskDrive(t *testing.T) {
+	u := newLunTestGadget(t)
+	const image = "/userdata/jetkvm/images/a.img"
+	if err := u.SetMassStorageImage(image, false); err != nil {
 		t.Fatal(err)
 	}
-	for name, content := range map[string]string{
-		"file":           "/userdata/jetkvm/images/debian-arm64.iso\n",
-		"cdrom":          "0\n",
-		"ro":             "0\n",
-		"removable":      "1\n",
-		"inquiry_string": "JetKVM  Virtual Media\n",
-	} {
-		if err := os.WriteFile(filepath.Join(lun, name), []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
 
-	u := &UsbGadget{
-		kvmGadgetPath: gadgetDir,
+	restarted := &UsbGadget{
+		kvmGadgetPath: u.kvmGadgetPath,
 		configMap:     deepCopyConfigMap(defaultGadgetConfig),
 		log:           defaultLogger,
 	}
-	u.syncMassStorageImageFromKernel()
+	restarted.syncMassStorageImageFromKernel()
 
-	// What setMassStorageMode does when the mount RPC asks for CDROM.
-	attrs := u.configMap["mass_storage_lun0"].attrs
-	attrs["cdrom"] = "1"
-
-	tx := &UsbGadgetTransaction{c: &ChangeSet{}, log: defaultLogger}
-	tx.writeGadgetAttrs(lun, attrs, "mass_storage.usb0", nil)
-
-	r := ChangeSetResolver{changeset: tx.c, g: &dag.AcyclicGraph{}, l: tx.log}
-	changes, err := r.GetChanges()
+	if pendingLunChanges(t, restarted) {
+		t.Fatal("a restart with a disk image mounted wants to change the drives, which needs a rebind")
+	}
+	got, cdrom, err := restarted.GetMassStorageImage()
 	if err != nil {
 		t.Fatal(err)
 	}
-	written := make([]string, 0, 1)
-	for _, c := range changes {
-		if c.Action() != FileChangeResolvedActionDoNothing {
-			written = append(written, filepath.Base(c.Path))
-		}
-	}
-	if len(written) != 1 || written[0] != "cdrom" {
-		t.Errorf("expected cdrom to be the only attribute written, got %v", written)
+	if got != image || cdrom {
+		t.Fatalf("after the restart the gadget reports %q with cdrom=%v", got, cdrom)
 	}
 }

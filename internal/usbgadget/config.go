@@ -65,7 +65,8 @@ var defaultGadgetConfig = map[string]gadgetConfigItem{
 	"audio": audioConfig,
 	// mass storage
 	"mass_storage_base": massStorageBaseConfig,
-	"mass_storage_lun0": massStorageLun0Config,
+	massStorageCDROM:    massStorageCDROMConfig,
+	massStorageDisk:     massStorageDiskConfig,
 	// serial console (CDC-ACM)
 	"serial_console": serialConsoleConfig,
 }
@@ -80,7 +81,7 @@ func (u *UsbGadget) isGadgetConfigItemEnabled(itemKey string) bool {
 		return u.enabledDevices.Keyboard
 	case "mass_storage_base":
 		return u.enabledDevices.MassStorage
-	case "mass_storage_lun0":
+	case massStorageCDROM, massStorageDisk:
 		return u.enabledDevices.MassStorage
 	case "serial_console":
 		return u.enabledDevices.SerialConsole

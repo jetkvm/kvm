@@ -102,23 +102,22 @@ test.describe("Remote Host Agent: virtual media", () => {
     await ensureRpcReady(sharedPage);
   });
 
-  test("virtual-media: mount ISO as Disk mode preserves keyboard (#560)", async () => {
+  test("virtual-media: mount ISO as Disk keeps the USB device and the keyboard (#560)", async () => {
     test.setTimeout(90_000);
 
-    // Ensure clean state
     try {
       await callJsonRpc(sharedPage, "unmountImage");
     } catch {
       /* ok */
     }
 
-    // Verify keyboard works before mount
     const preEvents = await agent!.expectKeyPress(KEY.SPACE, async () => {
       await tapKey(sharedPage, HID_KEY.SPACE);
     });
     expect(preEvents.length, "keyboard should work before disk mount").toBeGreaterThan(0);
+    const deviceBefore = await agent!.expectJetKVMConnected();
+    expect(deviceBefore).toBeDefined();
 
-    // Mount as Disk mode — this triggers USB rebind (unlike CDROM which skips it)
     const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz.iso";
     await callJsonRpc(sharedPage, "mountWithHTTP", { url: NETBOOT_XYZ_URL, mode: "Disk" });
 
@@ -129,23 +128,18 @@ test.describe("Remote Host Agent: virtual media", () => {
     expect(stateAfter).not.toBeNull();
     expect(stateAfter!.mode).toBe("Disk");
 
-    // Wait for HID devices to re-enumerate after USB rebind
-    await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 15000);
-
-    // Verify keyboard works after disk mount (this would fail without the ResetHIDFiles fix)
     const postMountEvents = await waitForKeyboardReady(agent!, sharedPage);
     expect(postMountEvents.length, "keyboard should work after disk mount").toBeGreaterThan(0);
+    expect(
+      await agent!.expectJetKVMConnected(),
+      "the host keeps the KVM's USB device across the disk mount",
+    ).toEqual(deviceBefore);
 
-    // Unmount — Disk-mode unmount can hit the EBUSY rebind path plus NBD
-    // disconnect drain, which routinely runs past the default 10s RPC timeout.
     await callJsonRpc(sharedPage, "unmountImage", {}, 30_000);
     const stateEnd = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as null | object;
     expect(stateEnd).toBeNull();
 
-    // Wait for HID devices after unmount (unmount also triggers rebind back to CDROM default)
     await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 15000);
-
-    // Verify keyboard works after unmount too
     const postUnmountEvents = await waitForKeyboardReady(agent!, sharedPage);
     expect(postUnmountEvents.length, "keyboard should work after unmount").toBeGreaterThan(0);
   });
