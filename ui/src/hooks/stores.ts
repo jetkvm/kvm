@@ -1102,7 +1102,16 @@ export interface NetworkSettings {
 }
 
 export const useNetworkStateStore = create<NetworkState>((set, get) => ({
-  setNetworkState: (state: NetworkState) => set(state),
+  setNetworkState: (state: NetworkState) =>
+    set(
+      ({ setNetworkState, setDhcpLease, setDhcpLeaseExpiry }) => ({
+        ...state,
+        setNetworkState,
+        setDhcpLease,
+        setDhcpLeaseExpiry,
+      }),
+      true,
+    ),
   setDhcpLease: (lease: NetworkState["dhcp_lease"]) => set({ dhcp_lease: lease }),
   setDhcpLeaseExpiry: (expiry: Date) => {
     const lease = get().dhcp_lease;
