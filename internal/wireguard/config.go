@@ -57,7 +57,7 @@ type Peer struct {
 // normalizes keys, addresses and allowed IPs in place.
 func (c *Config) Validate() error {
 	if c.PrivateKey != "" {
-		key, err := wgtypes.ParseKey(c.PrivateKey)
+		key, err := parseNonZeroKey(c.PrivateKey)
 		if err != nil {
 			return errors.New("private key is not a valid WireGuard key")
 		}
@@ -123,14 +123,14 @@ func (p *Peer) validate(enabled bool) error {
 		return fmt.Errorf("name is longer than %d characters", maxPeerNameLen)
 	}
 
-	key, err := wgtypes.ParseKey(strings.TrimSpace(p.PublicKey))
+	key, err := parseNonZeroKey(strings.TrimSpace(p.PublicKey))
 	if err != nil {
 		return errors.New("public key is not a valid WireGuard key")
 	}
 	p.PublicKey = key.String()
 
 	if p.PresharedKey != "" {
-		psk, err := wgtypes.ParseKey(strings.TrimSpace(p.PresharedKey))
+		psk, err := parseNonZeroKey(strings.TrimSpace(p.PresharedKey))
 		if err != nil {
 			return errors.New("preshared key is not a valid WireGuard key")
 		}
@@ -164,6 +164,19 @@ func (p *Peer) validate(enabled bool) error {
 		return fmt.Errorf("keepalive must be between 0 and %d seconds", maxKeepaliveSec)
 	}
 	return nil
+}
+
+// parseNonZeroKey parses a key and rejects the all-zero key, which WireGuard
+// takes as no key: a tunnel with it would silently not work.
+func parseNonZeroKey(s string) (wgtypes.Key, error) {
+	key, err := wgtypes.ParseKey(s)
+	if err != nil {
+		return key, err
+	}
+	if key == (wgtypes.Key{}) {
+		return key, errors.New("the all-zero key is not a valid key")
+	}
+	return key, nil
 }
 
 // parseAddress parses an interface address such as 10.8.0.5/24 or a bare

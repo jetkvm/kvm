@@ -12,7 +12,7 @@ import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
 import { TextAreaWithLabel } from "@components/TextArea";
 import { useCopyToClipboard } from "@components/useCopyToClipBoard";
-import { useCapability } from "@hooks/stores";
+import { useCapability, useRTCStore } from "@hooks/stores";
 import { useJsonRpc } from "@hooks/useJsonRpc";
 import api from "@/api";
 import { isOnDevice } from "@/main";
@@ -193,6 +193,17 @@ export default function SettingsWireguardRoute() {
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+  // The form as it is now, for a save's reply to see edits made meanwhile.
+  const formRef = useRef(form);
+  formRef.current = form;
+  const rpcDataChannel = useRTCStore(state => state.rpcDataChannel);
+
+  // A request that was in flight when the connection dropped gets no reply,
+  // so clear its busy state once the connection is new.
+  useEffect(() => {
+    setSaving(false);
+    setGenerating(false);
+  }, [rpcDataChannel]);
   const [importWarnings, setImportWarnings] = useState<ImportWarning[]>([]);
   const [noPassword, setNoPassword] = useState(false);
   const [loopbackOnly, setLoopbackOnly] = useState(false);
@@ -269,6 +280,7 @@ export default function SettingsWireguardRoute() {
   const save = useCallback(() => {
     if (!form) return;
     const action = saveAction(saved?.enabled ?? false, form.enabled);
+    const submitted = JSON.stringify(form);
     setSaving(true);
     send("setWireguardSettings", { settings: fromForm(form) }, resp => {
       setSaving(false);
@@ -281,7 +293,8 @@ export default function SettingsWireguardRoute() {
       }
       notifications.success(savedMessages[action]());
       setImportWarnings([]);
-      loadSettings();
+      // keep edits made while the save was in flight
+      loadSettings(JSON.stringify(formRef.current) !== submitted);
       refreshStatus();
     });
   }, [form, saved?.enabled, send, loadSettings, refreshStatus]);
