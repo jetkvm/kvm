@@ -201,12 +201,16 @@ export async function rebootDeviceViaSSH(waitForReady = true): Promise<void> {
   }
 }
 
-export async function deployBinaryToDevice(binaryPath: string): Promise<void> {
-  if (!fs.existsSync(binaryPath)) {
-    throw new Error(`Binary not found: ${binaryPath}`);
+export async function copyFileToDevice(localPath: string, remotePath: string): Promise<void> {
+  if (!fs.existsSync(localPath)) {
+    throw new Error(`File not found: ${localPath}`);
   }
 
   const host = getDeviceHost();
-  const sshCmd = `ssh ${SSH_OPTS} root@${host} "cat > /userdata/jetkvm/jetkvm_app.update"`;
-  await execAsync(`${sshCmd} < "${binaryPath}"`);
+  const sshCmd = `ssh ${SSH_OPTS} root@${host} ${shellSingleQuote(`cat > ${shellSingleQuote(remotePath)}`)}`;
+  await execAsync(`${sshCmd} < ${shellSingleQuote(localPath)}`, { timeout: 120_000 });
+}
+
+export async function deployBinaryToDevice(binaryPath: string): Promise<void> {
+  await copyFileToDevice(binaryPath, "/userdata/jetkvm/jetkvm_app.update");
 }
