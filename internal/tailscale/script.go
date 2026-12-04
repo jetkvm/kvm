@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -105,6 +106,10 @@ func (s ScriptInstall) RemoveLeftovers() error {
 }
 
 func (s ScriptInstall) daemonPIDs() []int {
+	paths := []string{s.daemon()}
+	if resolved, err := filepath.EvalSymlinks(s.daemon()); err == nil {
+		paths = append(paths, resolved)
+	}
 	entries, _ := os.ReadDir("/proc")
 	var pids []int
 	for _, entry := range entries {
@@ -113,7 +118,7 @@ func (s ScriptInstall) daemonPIDs() []int {
 			continue
 		}
 		exe, err := os.Readlink(filepath.Join("/proc", entry.Name(), "exe"))
-		if err == nil && strings.TrimSuffix(exe, " (deleted)") == s.daemon() {
+		if err == nil && slices.Contains(paths, strings.TrimSuffix(exe, " (deleted)")) {
 			pids = append(pids, pid)
 		}
 	}

@@ -174,3 +174,30 @@ func TestStopDaemonKillsDaemonThatIgnoresTerm(t *testing.T) {
 
 	assert.Empty(t, s.daemonPIDs())
 }
+
+func TestStopDaemonFindsDaemonInSymlinkedFolder(t *testing.T) {
+	real := newScriptInstall(t)
+	runFakeDaemon(t, real)
+	link := filepath.Join(t.TempDir(), "tailscale")
+	require.NoError(t, os.Symlink(real.Dir, link))
+	s := ScriptInstall{Dir: link}
+
+	require.Len(t, s.daemonPIDs(), 1)
+	require.NoError(t, s.stopDaemon())
+
+	assert.Empty(t, real.daemonPIDs())
+}
+
+func TestStopDaemonFindsDaemonReplacedBySymlink(t *testing.T) {
+	s := newScriptInstall(t)
+	runFakeDaemon(t, s)
+	target := filepath.Join(t.TempDir(), "tailscaled")
+	require.NoError(t, os.WriteFile(target, []byte("new"), 0o755))
+	require.NoError(t, os.Remove(s.daemon()))
+	require.NoError(t, os.Symlink(target, s.daemon()))
+
+	require.Len(t, s.daemonPIDs(), 1)
+	require.NoError(t, s.stopDaemon())
+
+	assert.Empty(t, s.daemonPIDs())
+}
