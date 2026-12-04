@@ -57,6 +57,7 @@ func takeOverCurrentSession(next *Session) {
 	if prev == nil {
 		return
 	}
+	releasePersonControl(prev)
 	writeJSONRPCEvent("otherSessionConnected", nil, prev)
 	prev.retireInput()
 	releaseHeldInput()
@@ -72,6 +73,7 @@ func endSessionInput(s *Session) {
 	defer sessionSwitchMu.Unlock()
 
 	s.retireInput()
+	releasePersonControl(s)
 	if s != currentSession {
 		return
 	}

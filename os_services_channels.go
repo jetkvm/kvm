@@ -46,6 +46,7 @@ type guestTerminal struct {
 	channel *webrtc.DataChannel
 	// Output sent to the browser and not yet credited to the sender.
 	pendingCredit uint32
+	stream        *apiStreamSession
 }
 
 type guestDrop struct {
@@ -123,6 +124,11 @@ func (s *osServicesService) TerminalOutput(id uint32, data []byte) bool {
 	if !ok {
 		return true
 	}
+	if t.stream != nil {
+		_, _ = t.stream.Write(data)
+		t.pendingCredit += uint32(len(data))
+		return true
+	}
 	if t.channel.ReadyState() != webrtc.DataChannelStateOpen {
 		return true
 	}
@@ -143,7 +149,7 @@ func (s *osServicesService) TerminalOutput(id uint32, data []byte) bool {
 // called with the session lock held.
 func (s *osServicesService) flushTerminalCredits() {
 	for id, t := range s.terminals {
-		if t.pendingCredit >= guestTerminalCreditStep && t.channel.BufferedAmount() < guestTerminalBuffered {
+		if t.pendingCredit >= guestTerminalCreditStep && (t.stream != nil || t.channel.BufferedAmount() < guestTerminalBuffered) {
 			s.session.TerminalCredit(id, t.pendingCredit)
 			t.pendingCredit = 0
 		}
@@ -156,6 +162,10 @@ func (s *osServicesService) TerminalClosed(id uint32, reason string, _ bool) {
 		return
 	}
 	delete(s.terminals, id)
+	if t.stream != nil {
+		t.stream.end(reason)
+		return
+	}
 	closeGuestTerminalChannel(t.channel, reason)
 }
 

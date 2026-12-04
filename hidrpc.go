@@ -34,6 +34,7 @@ func handleHidRPCMessage(message hidrpc.Message, session *Session) {
 			logger.Warn().Err(err).Msg("failed to get keyboard macro report")
 			return
 		}
+		recordHumanInput()
 		rpcErr = rpcExecuteKeyboardMacro(session, keyboardMacroReport.Steps)
 	case hidrpc.TypeCancelKeyboardMacroReport:
 		if session.acceptsInput() {
@@ -54,6 +55,7 @@ func handleHidRPCMessage(message hidrpc.Message, session *Session) {
 func handleHidRPCInput(message hidrpc.Message, session *Session) error {
 	switch message.Type() {
 	case hidrpc.TypeKeypressReport, hidrpc.TypeKeyboardReport:
+		recordHumanInput()
 		return handleHidRPCKeyboardInput(message)
 	case hidrpc.TypeKeypressKeepAliveReport:
 		return handleHidRPCKeypressKeepAlive(session)
@@ -62,18 +64,21 @@ func handleHidRPCInput(message hidrpc.Message, session *Session) error {
 		if err != nil {
 			return fmt.Errorf("failed to get pointer report: %w", err)
 		}
+		recordHumanMouseReport(pointerReport.Button)
 		return rpcAbsMouseReport(pointerReport.X, pointerReport.Y, pointerReport.Button)
 	case hidrpc.TypeMouseReport:
 		mouseReport, err := message.MouseReport()
 		if err != nil {
 			return fmt.Errorf("failed to get mouse report: %w", err)
 		}
+		recordHumanMouseReport(mouseReport.Button)
 		return rpcRelMouseReport(mouseReport.DX, mouseReport.DY, mouseReport.Button)
 	case hidrpc.TypeWheelReport:
 		wheelReport, err := message.WheelReport()
 		if err != nil {
 			return fmt.Errorf("failed to get wheel report: %w", err)
 		}
+		recordHumanInput()
 		return hidWheelReport(wheelReport.DeltaY, wheelReport.DeltaX)
 	default:
 		logger.Warn().Uint8("type", uint8(message.Type())).Msg("unknown HID RPC message type")
