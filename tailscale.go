@@ -60,7 +60,7 @@ func startTailscaleLocked(authKey string) error {
 		if err := SaveConfig(); err != nil {
 			tailscaleLogger.Warn().Err(err).Msg("failed to save tailscale state")
 		}
-		return errors.New("remove the Tailscale installation in /userdata/tailscale before you enable the built-in client")
+		return errors.New("switch the Tailscale installation in /userdata/tailscale to the built-in client before you enable it")
 	}
 
 	tailscaleNode, tailscaleStartErr = tailscale.StartNode(tailscale.NodeOptions{
@@ -229,6 +229,54 @@ func rpcLogoutTailscale() error {
 	return err
 }
 
+func rpcSwitchTailscaleToBuiltin() error {
+	ensureConfigLoaded()
+	tailscaleMu.Lock()
+	defer tailscaleMu.Unlock()
+
+	script := tailscale.DefaultScriptInstall
+	if !script.Installed() {
+		return errors.New("no Tailscale installation in /userdata/tailscale")
+	}
+	controlURL, err := script.ControlURL()
+	if err != nil {
+		return fmt.Errorf("failed to read the Tailscale installation: %w", err)
+	}
+
+	previousURL, previousEnabled := config.TailscaleControlURL, config.TailscaleEnabled
+	revertConfig := func() {
+		config.TailscaleControlURL, config.TailscaleEnabled = previousURL, previousEnabled
+		if err := SaveConfig(); err != nil {
+			tailscaleLogger.Warn().Err(err).Msg("failed to save tailscale state")
+		}
+	}
+	config.TailscaleControlURL = controlURL
+	config.TailscaleEnabled = true
+	if err := SaveConfig(); err != nil {
+		config.TailscaleControlURL, config.TailscaleEnabled = previousURL, previousEnabled
+		return fmt.Errorf("failed to save tailscale state: %w", err)
+	}
+
+	stopTailscaleLocked()
+	if err := script.SwitchToBuiltin(tailscaleStatePath); err != nil {
+		revertConfig()
+		return fmt.Errorf("failed to switch to the built-in client: %w", err)
+	}
+
+	if err := startTailscaleLocked(""); err != nil {
+		revertConfig()
+		tailscaleStartErr = nil
+		err = errors.Join(err, script.Restore())
+		broadcastTailscaleStatus(tailscaleStatusLocked())
+		return fmt.Errorf("failed to start the built-in client: %w", err)
+	}
+	if err := script.RemoveLeftovers(); err != nil {
+		tailscaleLogger.Warn().Err(err).Msg("failed to remove the rest of the tailscale script installation")
+	}
+	broadcastTailscaleStatus(tailscaleStatusLocked())
+	return nil
+}
+
 func rpcGetTailscaleControlURL() (string, error) {
 	ensureConfigLoaded()
 	return tailscale.EffectiveControlURL(config.TailscaleControlURL), nil
@@ -246,21 +294,23 @@ func rpcSetTailscaleControlURL(controlURL string) error {
 		return err
 	}
 
-	serverChanged := tailscale.EffectiveControlURL(normalized) != tailscale.EffectiveControlURL(previousURL)
-	wasRunning := tailscaleNode != nil
-	if serverChanged && !wasRunning {
-		if err := logoutTailscaleLocked(previousURL); err != nil {
-			return fmt.Errorf("failed to log out of the previous control server: %w", err)
-		}
-	}
-
 	config.TailscaleControlURL = normalized
 	if err := SaveConfig(); err != nil {
 		config.TailscaleControlURL = previousURL
 		return fmt.Errorf("failed to save tailscale control URL: %w", err)
 	}
 
-	if !serverChanged || !wasRunning {
+	if tailscale.EffectiveControlURL(normalized) == tailscale.EffectiveControlURL(previousURL) {
+		return nil
+	}
+	if tailscaleNode == nil {
+		if err := logoutTailscaleLocked(previousURL); err != nil {
+			config.TailscaleControlURL = previousURL
+			if saveErr := SaveConfig(); saveErr != nil {
+				tailscaleLogger.Warn().Err(saveErr).Msg("failed to save tailscale control URL")
+			}
+			return fmt.Errorf("failed to log out of the previous control server: %w", err)
+		}
 		return nil
 	}
 

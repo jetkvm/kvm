@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@components/Button";
 import { GridCard } from "@components/Card";
 import Checkbox from "@components/Checkbox";
+import { ConfirmDialog } from "@components/ConfirmDialog";
 import { InfoRow } from "@components/InfoRow";
 import { InputFieldWithLabel } from "@components/InputField";
 import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
@@ -33,6 +34,7 @@ export default function SettingsAccessTailscaleRoute() {
   const [isSavingControlURL, setIsSavingControlURL] = useState(false);
   const [authKey, setAuthKey] = useState("");
   const [isBusy, setIsBusy] = useState(false);
+  const [confirmSwitch, setConfirmSwitch] = useState(false);
 
   const statusEvents = useRef(0);
 
@@ -95,6 +97,19 @@ export default function SettingsAccessTailscaleRoute() {
     [refreshStatus, send],
   );
 
+  const switchToBuiltin = useCallback(async () => {
+    setConfirmSwitch(false);
+    setIsBusy(true);
+    const sent = await send("switchTailscaleToBuiltin", {}, resp => {
+      setIsBusy(false);
+      const error = rpcErrorMessage(resp);
+      if (error) notifications.error(m.tailscale_update_failed({ error }));
+      else notifications.success(m.tailscale_switch_builtin_success());
+      refreshStatus();
+    });
+    if (!sent) setIsBusy(false);
+  }, [refreshStatus, send]);
+
   useEffect(() => {
     setIsBusy(false);
     setIsSavingControlURL(false);
@@ -156,9 +171,20 @@ export default function SettingsAccessTailscaleRoute() {
             </SettingsItem>
           ) : (
             status.builtin === false && (
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                {m.tailscale_external_description()}
-              </p>
+              <SettingsItem
+                size="SM"
+                title={m.tailscale_switch_builtin_button()}
+                description={m.tailscale_external_description()}
+              >
+                <Button
+                  size="SM"
+                  theme="light"
+                  type="button"
+                  text={m.tailscale_switch_builtin_confirm()}
+                  disabled={isBusy}
+                  onClick={() => setConfirmSwitch(true)}
+                />
+              </SettingsItem>
             )
           )}
 
@@ -328,6 +354,27 @@ export default function SettingsAccessTailscaleRoute() {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmSwitch}
+        onClose={() => setConfirmSwitch(false)}
+        variant="warning"
+        title={m.tailscale_switch_builtin_title()}
+        description={m.tailscale_switch_builtin_description()}
+        confirmText={m.tailscale_switch_builtin_confirm()}
+        onConfirm={switchToBuiltin}
+      >
+        <div className="text-sm">
+          <p className="font-medium text-slate-950 dark:text-white">
+            {m.tailscale_switch_builtin_not_kept()}
+          </p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-700 dark:text-slate-300">
+            <li>{m.tailscale_switch_builtin_not_kept_ssh()}</li>
+            <li>{m.tailscale_switch_builtin_not_kept_routes()}</li>
+            <li>{m.tailscale_switch_builtin_not_kept_hostname()}</li>
+          </ul>
+        </div>
+      </ConfirmDialog>
     </div>
   );
 }

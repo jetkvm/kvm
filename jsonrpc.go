@@ -1632,6 +1632,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"setTailscaleEnabled":        {Func: rpcSetTailscaleEnabled, Params: []string{"enabled"}},
 	"loginTailscale":             {Func: rpcLoginTailscale, Params: []string{"authKey"}},
 	"logoutTailscale":            {Func: rpcLogoutTailscale},
+	"switchTailscaleToBuiltin":   {Func: rpcSwitchTailscaleToBuiltin},
 	"getTailscaleControlURL":     {Func: rpcGetTailscaleControlURL},
 	"setTailscaleControlURL":     {Func: rpcSetTailscaleControlURL, Params: []string{"controlURL"}},
 	"getMqttSettings":            {Func: rpcGetMqttSettings},

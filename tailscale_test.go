@@ -10,6 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/jetkvm/kvm/internal/tailscale"
+	"tailscale.com/ipn"
+	"tailscale.com/ipn/store"
+	tslogger "tailscale.com/types/logger"
 )
 
 func withScriptInstalledTailscale(t *testing.T, installed bool, statusJSON string) {
@@ -137,4 +140,31 @@ func TestControlURLChangeBesideScriptInstallLeavesBuiltinState(t *testing.T) {
 
 	assert.Equal(t, "http://new.example.com", config.TailscaleControlURL)
 	assert.FileExists(t, stateFile)
+}
+
+func TestSwitchToBuiltinKeepsScriptInstallWhenConfigCannotBeSaved(t *testing.T) {
+	withScriptInstalledTailscale(t, true, `{"BackendState":"Running"}`)
+	previousScript := tailscale.DefaultScriptInstall
+	t.Cleanup(func() { tailscale.DefaultScriptInstall = previousScript })
+
+	root := t.TempDir()
+	tailscale.DefaultScriptInstall = tailscale.ScriptInstall{
+		Dir:        filepath.Join(root, "tailscale"),
+		InitScript: filepath.Join(root, "S22tailscale"),
+		CLILink:    filepath.Join(root, "tailscale-link"),
+	}
+	cli := filepath.Join(root, "tailscale", "tailscale")
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "tailscale", "var"), 0o755))
+	require.NoError(t, os.WriteFile(cli, []byte("cli"), 0o755))
+	st, err := store.New(tslogger.Discard, filepath.Join(root, "tailscale", "var", "tailscaled.state"))
+	require.NoError(t, err)
+	require.NoError(t, st.WriteState(ipn.CurrentProfileStateKey, []byte("profile-1")))
+	require.NoError(t, st.WriteState("profile-1", []byte(`{"ControlURL":"http://headscale.example.com"}`)))
+	configPath = filepath.Join(root, "missing", "kvm_config.json")
+
+	require.Error(t, rpcSwitchTailscaleToBuiltin())
+
+	assert.FileExists(t, cli)
+	assert.False(t, config.TailscaleEnabled)
+	assert.Empty(t, config.TailscaleControlURL)
 }
