@@ -54,12 +54,21 @@ act() {
     "$@"
 }
 
+last_closer() {
+    gh api "repos/$repo/issues/$1/events" --paginate --jq '.[] | select(.event == "closed") | .actor.login' | tail -n 1
+}
+
+list() {
+    gh issue list --repo "$repo" --limit 500 --search "in:title \"$title\"" --json number,title "$@" \
+        | jq -r --arg title "$title" '.[] | select(.title == $title) | .number'
+}
+
 check() {
     local issue=$1 state
     state=$(gh issue view "$issue" --repo "$repo" --json title,state,body,comments,labels | jq -c \
         --arg title "$title" --arg label "$label" --arg pattern "$attachment_pattern" \
         --arg reminder "$reminder_marker" --arg closed "$closed_marker" '
-        def bot: .author.login | startswith("github-actions");
+        def bot: .author.login == "github-actions";
         select(.title == $title) | {
             state,
             attached: ([.body, .comments[].body] | any(test($pattern))),
@@ -78,8 +87,12 @@ check() {
 
     if [[ "$attached" == true ]]; then
         if [[ "$open" == false && "$closed_before" == true ]]; then
-            act "$issue" "reopen, diagnostics attached" gh issue reopen "$issue" --repo "$repo"
-            open=true
+            local closer
+            closer=$(last_closer "$issue")
+            if [[ "$closer" == "github-actions[bot]" ]]; then
+                act "$issue" "reopen, diagnostics attached" gh issue reopen "$issue" --repo "$repo"
+                open=true
+            fi
         fi
         if [[ "$open" == true && "$labeled" == true && -n "$reminded" ]]; then
             act "$issue" "remove label $label" gh issue edit "$issue" --repo "$repo" --remove-label "$label"
@@ -89,8 +102,8 @@ check() {
 
     [[ "$open" == true ]] || return 0
     if [[ -z "$reminded" ]]; then
-        act "$issue" "ask for diagnostics" gh issue comment "$issue" --repo "$repo" --body "$reminder_body"
         act "$issue" "add label $label" gh issue edit "$issue" --repo "$repo" --add-label "$label"
+        act "$issue" "ask for diagnostics" gh issue comment "$issue" --repo "$repo" --body "$reminder_body"
     elif [[ "$closed_before" == false ]] && (($(date +%s) - ${reminded%.*} >= grace_days * 86400)); then
         act "$issue" "close, no diagnostics after $grace_days days" \
             gh issue close "$issue" --repo "$repo" --reason "not planned" --comment "$closed_body"
@@ -99,9 +112,9 @@ check() {
 
 issues=("$@")
 if [[ ${#issues[@]} -eq 0 ]]; then
-    mapfile -t issues < <(gh issue list --repo "$repo" --state open --limit 500 \
-        --search "in:title \"$title\"" --json number,title \
-        | jq -r --arg title "$title" '.[] | select(.title == $title) | .number')
+    found=$(list --state open)
+    found+=$'\n'$(list --state closed --label "$label")
+    mapfile -t issues < <(grep . <<<"$found" || true)
 fi
 for issue in "${issues[@]}"; do
     check "$issue"
