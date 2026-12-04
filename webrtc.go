@@ -571,6 +571,7 @@ func newSession(config SessionConfig) (*Session, error) {
 		return nil, err
 	}
 	interceptorRegistry.Add(playoutdelay.NewFactory())
+	interceptorRegistry.Add(&yieldAfterPacket{})
 	// The tap is the last interceptor: it sees each video packet of the
 	// track one time, and no packet that is sent again.
 	videoTap := &timinglog.VideoTap{}
