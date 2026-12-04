@@ -1420,15 +1420,15 @@ func (r *keyboardMacroRun) execute(session *Session, macro []hidrpc.KeyboardMacr
 		IsPaste: true,
 	}
 
-	if currentSession != nil {
-		currentSession.reportHidRPCKeyboardMacroState(s)
+	if current := activeSession(); current != nil {
+		current.reportHidRPCKeyboardMacroState(s)
 	}
 
 	err := rpcDoExecuteKeyboardMacro(r.ctx, session, macro)
 
 	s.State = false
-	if currentSession != nil {
-		currentSession.reportHidRPCKeyboardMacroState(s)
+	if current := activeSession(); current != nil {
+		current.reportHidRPCKeyboardMacroState(s)
 	}
 
 	return err
