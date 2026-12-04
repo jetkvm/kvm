@@ -16,6 +16,7 @@ import {
   LuNetwork,
   LuRadio,
   LuMonitor,
+  LuBot,
 } from "react-icons/lu";
 
 import { cx } from "@/cva.config";
@@ -39,7 +40,7 @@ export default function SettingsRoute() {
   const { isFailsafeMode, reason: failsafeReason } = useFailsafeModeStore();
   const isNativeDisabled = isFailsafeMode && failsafeReason === "native";
   const osServices = useCapability("os_services");
-  const onAccessSubpage = /\/access\/(tailscale|cloud)$/.test(location.pathname);
+  const onAccessSubpage = /\/access\/(tailscale|cloud|agents)$/.test(location.pathname);
 
   // Handle scroll position to show/hide gradients
   const handleScroll = () => {
@@ -246,6 +247,16 @@ export default function SettingsRoute() {
                       <span className="absolute inset-y-1 -left-2.5 hidden w-0.5 rounded-full bg-blue-700 md:in-[.active]:block dark:bg-blue-400" />
                       <JetKVMIcon className="h-3.5 w-3.5 opacity-50 grayscale transition-[filter,opacity] group-hover:opacity-100 group-hover:grayscale-0 in-[.active]:opacity-100 in-[.active]:grayscale-0" />
                       <h1>{m.access_provider_jetkvm()}</h1>
+                    </div>
+                  </NavLink>
+                  <NavLink
+                    to="access/agents"
+                    className={({ isActive }) => (isActive ? "active" : "")}
+                  >
+                    <div className="group relative flex items-center gap-x-2 rounded-md px-2.5 py-1.5 text-[13px] transition-colors hover:bg-slate-100 in-[.active]:bg-blue-50 in-[.active]:text-blue-700! md:in-[.active]:bg-transparent dark:hover:bg-slate-700 dark:in-[.active]:bg-blue-900 dark:in-[.active]:text-blue-200! dark:md:in-[.active]:bg-transparent">
+                      <span className="absolute inset-y-1 -left-2.5 hidden w-0.5 rounded-full bg-blue-700 md:in-[.active]:block dark:bg-blue-400" />
+                      <LuBot className="h-3.5 w-3.5 opacity-50 transition-opacity group-hover:opacity-100 in-[.active]:opacity-100" />
+                      <h1>Agents and API</h1>
                     </div>
                   </NavLink>
                 </div>

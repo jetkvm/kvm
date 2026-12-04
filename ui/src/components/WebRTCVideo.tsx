@@ -11,6 +11,8 @@ import useMouse from "@hooks/useMouse";
 import { useDevicePixelRatio } from "@hooks/useDevicePixelRatio";
 import {
   RpcVideoState,
+  agentWatching,
+  useAgentStore,
   useCapability,
   useRTCStore,
   useSettingsStore,
@@ -36,6 +38,7 @@ import { useDiagnosisStore } from "@/diagnosis/store";
 import { useEdidSweep } from "@/diagnosis/useEdidSweep";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import OcrOverlay from "@components/OcrOverlay";
+import AgentVideoOverlay from "@components/AgentVideoOverlay";
 import { keys } from "@/keyboardMappings";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
@@ -101,7 +104,9 @@ export default function WebRTCVideo({
 
   // Store hooks
   const settings = useSettingsStore();
-  const { handleKeyPress, resetKeyboardState } = useKeyboard();
+  const { handleKeyPress, resetKeyboardState, releaseHeldKeys } = useKeyboard();
+  const watching = useAgentStore(agentWatching);
+  const dragInProgressRef = useRef(false);
   const {
     getRelMouseMoveHandler,
     getAbsMouseMoveHandler,
@@ -452,6 +457,12 @@ export default function WebRTCVideo({
     (e: KeyboardEvent) => {
       if (isOcrMode) return; // Let OCR overlay handle keys
       retryBlockedAudio();
+      const agent = useAgentStore.getState();
+      if (agentWatching(agent)) {
+        e.preventDefault();
+        if (!e.repeat) agent.noteBlockedInput();
+        return;
+      }
       if (osServices && isClipboardChord(e)) {
         // Ctrl+Shift+V keeps its default action so the browser fires `paste`;
         // Ctrl+Shift+C is handled here. Neither chord reaches the target, and
@@ -546,6 +557,8 @@ export default function WebRTCVideo({
       // The clipboard chords never reached the target on keydown.
       if (osServices && isClipboardChord(e)) return;
       e.preventDefault();
+      const agent = useAgentStore.getState();
+      if (agentWatching(agent)) return;
       const code = getAdjustedKeyCode(e);
       const hidKey = keys[code];
 
@@ -684,6 +697,7 @@ export default function WebRTCVideo({
     (e: ClipboardEvent) => {
       if (isOcrMode || isEditableTarget(e.target)) return;
       e.preventDefault();
+      if (agentWatching(useAgentStore.getState())) return;
       const text = e.clipboardData?.getData("text/plain") ?? "";
       if (!text) {
         notifications.error(m.clipboard_paste_empty());
@@ -708,8 +722,11 @@ export default function WebRTCVideo({
       document.addEventListener("keyup", keyUpHandler, { signal });
       if (osServices) document.addEventListener("paste", pasteHandler, { signal });
 
-      window.addEventListener("blur", resetKeyboardState, { signal });
-      document.addEventListener("visibilitychange", resetKeyboardState, { signal });
+      const resetKeyboard = () => {
+        if (!agentWatching(useAgentStore.getState())) void resetKeyboardState();
+      };
+      window.addEventListener("blur", resetKeyboard, { signal });
+      document.addEventListener("visibilitychange", resetKeyboard, { signal });
 
       return () => {
         abortController.abort();
@@ -759,7 +776,23 @@ export default function WebRTCVideo({
       if (!videoElmRefValue) return;
 
       const isRelativeMouseMode = settings.mouseMode === "relative";
-      const mouseHandler = isRelativeMouseMode ? relMouseMoveHandler : absMouseMoveHandler;
+      const sendMouse = isRelativeMouseMode ? relMouseMoveHandler : absMouseMoveHandler;
+
+      const mouseHandler = (e: MouseEvent) => {
+        const agent = useAgentStore.getState();
+        if (agentWatching(agent) && !dragInProgressRef.current) {
+          if (e.type === "pointerdown") agent.noteBlockedInput();
+          return;
+        }
+        dragInProgressRef.current = e.buttons !== 0;
+        sendMouse(e);
+      };
+
+      const wheelHandler = (e: WheelEvent) => {
+        const agent = useAgentStore.getState();
+        if (agentWatching(agent)) return;
+        mouseWheelHandler(e);
+      };
 
       const abortController = new AbortController();
       const signal = abortController.signal;
@@ -767,7 +800,7 @@ export default function WebRTCVideo({
       videoElmRefValue.addEventListener("mousemove", mouseHandler, { signal });
       videoElmRefValue.addEventListener("pointerdown", mouseHandler, { signal });
       videoElmRefValue.addEventListener("pointerup", mouseHandler, { signal });
-      videoElmRefValue.addEventListener("wheel", mouseWheelHandler, {
+      videoElmRefValue.addEventListener("wheel", wheelHandler, {
         signal,
         passive: true,
       });
@@ -795,6 +828,7 @@ export default function WebRTCVideo({
               if (isOnControl) return;
             }
 
+            if (agentWatching(useAgentStore.getState())) return;
             if (isPointerLockPossible && !isPointerLockActive && !document.pointerLockElement) {
               requestPointerLock();
             }
@@ -803,8 +837,11 @@ export default function WebRTCVideo({
         );
       } else {
         // Reset the mouse position when the window is blurred or the document is hidden
-        window.addEventListener("blur", resetMousePosition, { signal });
-        document.addEventListener("visibilitychange", resetMousePosition, { signal });
+        const resetMouse = () => {
+          if (!agentWatching(useAgentStore.getState())) resetMousePosition();
+        };
+        window.addEventListener("blur", resetMouse, { signal });
+        document.addEventListener("visibilitychange", resetMouse, { signal });
       }
 
       const preventContextMenu = (e: MouseEvent) => e.preventDefault();
@@ -834,6 +871,15 @@ export default function WebRTCVideo({
       resetMousePosition,
       settings.mouseMode,
     ],
+  );
+
+  useEffect(
+    function enterWatchMode() {
+      if (!watching) return;
+      releaseHeldKeys();
+      if (document.pointerLockElement) document.exitPointerLock();
+    },
+    [watching, releaseHeldKeys],
   );
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -989,7 +1035,7 @@ export default function WebRTCVideo({
                         className={cx(
                           "h-full w-full object-contain transition-[opacity,scale] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]",
                           {
-                            "cursor-none": settings.isCursorHidden,
+                            "cursor-none": settings.isCursorHidden && !watching,
                             "pointer-events-none": isOcrMode,
                             "scale-[0.985] opacity-0!":
                               showDiagnosis ||
@@ -1003,6 +1049,7 @@ export default function WebRTCVideo({
                       />
                       {audioEnabled && <audio ref={audioElm} autoPlay playsInline hidden />}
                       <OcrOverlay />
+                      <AgentVideoOverlay />
                       {peerConnection?.connectionState == "connected" && !hasConnectionIssues && (
                         <div
                           style={{ animationDuration: "500ms" }}

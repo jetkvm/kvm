@@ -62,6 +62,7 @@ const SettingsAccessTailscaleRoute = lazy(
   () => import("@routes/devices.$id.settings.access.tailscale"),
 );
 const SettingsAccessCloudRoute = lazy(() => import("@routes/devices.$id.settings.access.cloud"));
+const SettingsAccessAgentsRoute = lazy(() => import("@routes/devices.$id.settings.access.agents"));
 const SettingsMqttRoute = lazy(() => import("@routes/devices.$id.settings.mqtt"));
 const SettingsMacrosRoute = lazy(() => import("@routes/devices.$id.settings.macros"));
 const SettingsMacrosAddRoute = lazy(() => import("@routes/devices.$id.settings.macros.add"));
@@ -205,6 +206,10 @@ const getDeviceRoute = (r: Omit<RouteObject, "children" | "index">): RouteObject
               element: <SettingsAccessTailscaleRoute />,
             },
             {
+              path: "agents",
+              element: <SettingsAccessAgentsRoute />,
+            },
+            {
               path: "cloud",
               element: <SettingsAccessCloudRoute />,
             },
@@ -255,6 +260,10 @@ const devRoutes: RouteObject[] = import.meta.env.DEV
         lazy: async () => ({
           Component: (await import("@routes/playground")).default,
         }),
+      },
+      {
+        path: "/playground/agent",
+        lazy: async () => ({ Component: (await import("@routes/playground.agent")).default }),
       },
     ]
   : [];

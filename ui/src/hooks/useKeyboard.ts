@@ -187,6 +187,10 @@ export default function useKeyboard() {
     }
   }, [rpcHidReady, sendKeyboardEventHidRpc, handleLegacyKeyboardReport, cancelKeepAlive]);
 
+  const releaseHeldKeys = useCallback(() => {
+    if (heldKeysRef.current.size > 0) void resetKeyboardState();
+  }, [resetKeyboardState]);
+
   // IMPORTANT: See the keyPressReportApiAvailable comment above for the reason this exists
   function simulateDeviceSideKeyHandlingForLegacyDevices(
     state: KeysDownState,
@@ -513,6 +517,7 @@ export default function useKeyboard() {
   return {
     handleKeyPress,
     resetKeyboardState,
+    releaseHeldKeys,
     executeMacro,
     cleanup,
     cancelExecuteMacro,

@@ -1291,3 +1291,69 @@ export const useFailsafeModeStore = create<FailsafeModeState>(set => ({
   reason: "",
   setFailsafeMode: (active, reason) => set({ isFailsafeMode: active, reason }),
 }));
+
+export interface AgentActivity {
+  token: string;
+  client: string;
+  action: string;
+  pointer?: { x: number; y: number };
+  click?: boolean;
+  dragFrom?: { x: number; y: number };
+}
+
+export interface AgentState {
+  activity: AgentActivity | null;
+  active: boolean;
+  pointer: {
+    x: number;
+    y: number;
+    clicks: number;
+    dragFrom?: { x: number; y: number };
+  } | null;
+  otherTokens: number;
+  personControl: boolean;
+  nudge: number;
+  applyActivity: (activity: AgentActivity) => void;
+  setPersonControl: (personControl: boolean) => void;
+  noteBlockedInput: () => void;
+}
+
+const agentIdleMs = 60_000;
+const agentLastSeen = new Map<string, number>();
+let agentIdleTimer: ReturnType<typeof setTimeout> | undefined;
+
+export const agentWatching = (state: AgentState) => state.active && !state.personControl;
+
+export const useAgentStore = create<AgentState>((set, get) => ({
+  activity: null,
+  active: false,
+  pointer: null,
+  otherTokens: 0,
+  personControl: false,
+  nudge: 0,
+  applyActivity: activity => {
+    const now = Date.now();
+    agentLastSeen.set(activity.token, now);
+    for (const [token, seen] of agentLastSeen) {
+      if (now - seen > agentIdleMs) agentLastSeen.delete(token);
+    }
+
+    const previous = get().pointer;
+    const pointer = activity.pointer
+      ? {
+          ...activity.pointer,
+          clicks: (previous?.clicks ?? 0) + (activity.click ? 1 : 0),
+          dragFrom: activity.dragFrom,
+        }
+      : previous;
+    set({ activity, active: true, pointer, otherTokens: agentLastSeen.size - 1 });
+
+    clearTimeout(agentIdleTimer);
+    agentIdleTimer = setTimeout(() => {
+      agentLastSeen.clear();
+      set({ active: false, pointer: null, otherTokens: 0 });
+    }, agentIdleMs);
+  },
+  setPersonControl: personControl => set({ personControl }),
+  noteBlockedInput: () => set(state => ({ nudge: state.nudge + 1 })),
+}));
