@@ -41,6 +41,12 @@ var releaseHeldInput = func() {
 	_ = rpcHidReport(gadget.ReleaseMouseButtons)
 }
 
+func activeSession() *Session {
+	sessionSwitchMu.Lock()
+	defer sessionSwitchMu.Unlock()
+	return currentSession
+}
+
 func takeOverCurrentSession(next *Session) {
 	sessionSwitchMu.Lock()
 	defer sessionSwitchMu.Unlock()
