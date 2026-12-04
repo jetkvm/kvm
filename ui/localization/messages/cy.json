@@ -1114,6 +1114,7 @@
     "tailscale_enable_description": "Cysylltu'r ddyfais hon â'ch tailnet gyda'r cleient Tailscale mewnol",
     "tailscale_enable_title": "Galluogi Tailscale",
     "tailscale_external_description": "Wedi'i osod gyda'r sgript gosod. Mae'r cleient mewnol yn diweddaru gyda JetKVM.",
+    "tailscale_external_needs_login": "Nid yw'r gosodiad hwn wedi mewngofnodi. Newidiwch i'r cleient mewnol i fewngofnodi.",
     "tailscale_get_login_link": "Cael dolen mewngofnodi",
     "tailscale_hostname": "Enw Gwesteiwr",
     "tailscale_information": "Gwybodaeth Tailscale",

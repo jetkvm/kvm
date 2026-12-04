@@ -14,6 +14,9 @@ var (
 	tailscaleMu        sync.Mutex
 	tailscaleNode      *tailscale.Node
 	tailscaleStartErr  error
+	tailscaleOpenLink  = func() (*tailscale.Link, error) {
+		return tailscale.OpenTUN(tailscaleDebugf)
+	}
 )
 
 func initTailscale() {
@@ -47,12 +50,10 @@ func startTailscaleLocked(authKey string) error {
 		Hostname:   tailscaleHostname(),
 		ControlURL: config.TailscaleControlURL,
 		AuthKey:    authKey,
-		OpenLink: func() (*tailscale.Link, error) {
-			return tailscale.OpenTUN(tailscaleDebugf)
-		},
-		Logf:     tailscaleLogf,
-		Debugf:   tailscaleDebugf,
-		OnChange: broadcastTailscaleStatus,
+		OpenLink:   tailscaleOpenLink,
+		Logf:       tailscaleLogf,
+		Debugf:     tailscaleDebugf,
+		OnChange:   broadcastTailscaleStatus,
 	})
 	if tailscaleStartErr != nil {
 		tailscaleNode = nil

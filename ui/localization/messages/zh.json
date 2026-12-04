@@ -1127,6 +1127,7 @@
     "tailscale_enable_description": "使用内置 Tailscale 客户端将此设备连接到您的 tailnet",
     "tailscale_enable_title": "启用 Tailscale",
     "tailscale_external_description": "通过安装脚本安装。内置客户端会随 JetKVM 一起更新。",
+    "tailscale_external_needs_login": "此安装尚未登录。请切换到内置客户端以登录。",
     "tailscale_get_login_link": "获取登录链接",
     "tailscale_hostname": "主机名",
     "tailscale_information": "Tailscale 信息",

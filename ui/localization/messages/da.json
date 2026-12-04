@@ -1127,6 +1127,7 @@
     "tailscale_enable_description": "Forbind denne enhed til dit tailnet med den indbyggede Tailscale-klient",
     "tailscale_enable_title": "Aktivér Tailscale",
     "tailscale_external_description": "Installeret med installationsscriptet. Den indbyggede klient opdateres med JetKVM.",
+    "tailscale_external_needs_login": "Denne installation er ikke logget ind. Skift til den indbyggede klient for at logge ind.",
     "tailscale_get_login_link": "Hent loginlink",
     "tailscale_hostname": "Værtsnavn",
     "tailscale_information": "Tailscale-oplysninger",

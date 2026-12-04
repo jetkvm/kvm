@@ -1127,6 +1127,7 @@
     "tailscale_enable_description": "Conectar este dispositivo à sua tailnet com o cliente Tailscale integrado",
     "tailscale_enable_title": "Ativar Tailscale",
     "tailscale_external_description": "Instalado com o script de instalação. O cliente integrado é atualizado com o JetKVM.",
+    "tailscale_external_needs_login": "Esta instalação não tem sessão iniciada. Mude para o cliente integrado para iniciar sessão.",
     "tailscale_get_login_link": "Obter ligação de início de sessão",
     "tailscale_hostname": "Nome do Anfitrião",
     "tailscale_information": "Informações Tailscale",

@@ -1215,6 +1215,7 @@
     "tailscale_enable_description": "Connect this device to your tailnet with the built-in Tailscale client",
     "tailscale_enable_title": "Enable Tailscale",
     "tailscale_external_description": "Installed with the install script. The built-in client updates with JetKVM.",
+    "tailscale_external_needs_login": "This installation is not logged in. Switch to the built-in client to log in.",
     "tailscale_get_login_link": "Get Login Link",
     "tailscale_hostname": "Hostname",
     "tailscale_information": "Tailscale Information",

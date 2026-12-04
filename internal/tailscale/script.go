@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -18,15 +19,15 @@ import (
 )
 
 type ScriptInstall struct {
-	Dir        string
-	InitScript string
-	CLILink    string
+	Dir         string
+	InitScripts []string
+	CLILink     string
 }
 
 var DefaultScriptInstall = ScriptInstall{
-	Dir:        "/userdata/tailscale",
-	InitScript: "/userdata/init.d/S22tailscale",
-	CLILink:    "/bin/tailscale",
+	Dir:         "/userdata/tailscale",
+	InitScripts: []string{"/userdata/init.d/S22tailscale", "/etc/init.d/S22tailscale"},
+	CLILink:     "/bin/tailscale",
 }
 
 var (
@@ -52,6 +53,9 @@ func (s ScriptInstall) ControlURL() (string, error) {
 		return "", err
 	}
 	current, err := st.ReadState(ipn.CurrentProfileStateKey)
+	if errors.Is(err, ipn.ErrStateNotExist) {
+		return "", nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("read current profile: %w", err)
 	}
@@ -95,7 +99,7 @@ func (s ScriptInstall) Restore() error {
 
 func (s ScriptInstall) RemoveLeftovers() error {
 	var errs []error
-	for _, path := range []string{s.InitScript, s.CLILink} {
+	for _, path := range append(slices.Clone(s.InitScripts), s.CLILink) {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
@@ -105,6 +109,10 @@ func (s ScriptInstall) RemoveLeftovers() error {
 }
 
 func (s ScriptInstall) daemonPIDs() []int {
+	paths := []string{s.daemon()}
+	if resolved, err := filepath.EvalSymlinks(s.daemon()); err == nil {
+		paths = append(paths, resolved)
+	}
 	entries, _ := os.ReadDir("/proc")
 	var pids []int
 	for _, entry := range entries {
@@ -113,7 +121,7 @@ func (s ScriptInstall) daemonPIDs() []int {
 			continue
 		}
 		exe, err := os.Readlink(filepath.Join("/proc", entry.Name(), "exe"))
-		if err == nil && strings.TrimSuffix(exe, " (deleted)") == s.daemon() {
+		if err == nil && slices.Contains(paths, strings.TrimSuffix(exe, " (deleted)")) {
 			pids = append(pids, pid)
 		}
 	}
@@ -152,6 +160,9 @@ func (s ScriptInstall) startDaemon() error {
 
 func copyState(src, dst string) error {
 	data, err := os.ReadFile(src)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -159,8 +170,22 @@ func copyState(src, dst string) error {
 		return err
 	}
 	tmp := dst + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, dst)
+	if _, err := f.Write(data); err != nil {
+		return errors.Join(err, f.Close())
+	}
+	if err := errors.Join(f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(dst))
+	if err != nil {
+		return err
+	}
+	return errors.Join(dir.Sync(), dir.Close())
 }

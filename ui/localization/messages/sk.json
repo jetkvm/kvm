@@ -1104,6 +1104,7 @@
     "tailscale_enable_description": "Pripojiť toto zariadenie k vášmu tailnetu pomocou vstavaného klienta Tailscale",
     "tailscale_enable_title": "Povoliť Tailscale",
     "tailscale_external_description": "Nainštalované inštalačným skriptom. Vstavaný klient sa aktualizuje spolu s JetKVM.",
+    "tailscale_external_needs_login": "Táto inštalácia nie je prihlásená. Prepnite na vstavaného klienta a prihláste sa.",
     "tailscale_get_login_link": "Získať prihlasovací odkaz",
     "tailscale_hostname": "Názov hostiteľa",
     "tailscale_information": "Tailscale informácie",
