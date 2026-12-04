@@ -246,7 +246,11 @@ func drainRTCP(sender *webrtc.RTPSender) {
 // resolveCodec picks the video codec based on user preference and browser support.
 // Always validates against the browser's SDP offer to prevent negotiation failure.
 func resolveCodec(offerSDP string) string {
-	browserSupportsH265 := strings.Contains(strings.ToUpper(offerSDP), "H265")
+	upperSDP := strings.ToUpper(offerSDP)
+	browserSupportsH265 := strings.Contains(upperSDP, "H265")
+	if !browserSupportsH265 && !strings.Contains(upperSDP, "H264") {
+		return ""
+	}
 
 	// An OS Services sender that shows video without H.265 decides.
 	if osServicesPrefersH264() {
@@ -284,18 +288,20 @@ func (s *Session) ExchangeOffer(offerStr string) (string, error) {
 	codec := resolveCodec(offer.SDP)
 	s.codecMimeType = codec
 
-	s.VideoTrack, err = webrtc.NewTrackLocalStaticSample(
-		webrtc.RTPCodecCapability{MimeType: codec}, "video", "kvm")
-	if err != nil {
-		return "", err
-	}
+	if codec != "" {
+		s.VideoTrack, err = webrtc.NewTrackLocalStaticSample(
+			webrtc.RTPCodecCapability{MimeType: codec}, "video", "kvm")
+		if err != nil {
+			return "", err
+		}
 
-	rtpSender, err := s.peerConnection.AddTrack(s.VideoTrack)
-	if err != nil {
-		return "", err
-	}
+		rtpSender, err := s.peerConnection.AddTrack(s.VideoTrack)
+		if err != nil {
+			return "", err
+		}
 
-	go drainRTCP(rtpSender)
+		go drainRTCP(rtpSender)
+	}
 
 	if err := s.attachAudioTrack(offer.SDP); err != nil {
 		return "", err
@@ -304,6 +310,18 @@ func (s *Session) ExchangeOffer(offerStr string) (string, error) {
 	// Set the remote SessionDescription
 	if err = s.peerConnection.SetRemoteDescription(offer); err != nil {
 		return "", err
+	}
+
+	if codec == "" {
+		webrtcLogger.Warn().Msg("browser offer has no H.264 or H.265; session has no video")
+		for _, transceiver := range s.peerConnection.GetTransceivers() {
+			if transceiver.Kind() != webrtc.RTPCodecTypeVideo {
+				continue
+			}
+			if err := transceiver.Stop(); err != nil {
+				return "", err
+			}
+		}
 	}
 
 	// Create answer
@@ -693,7 +711,10 @@ func newSession(config SessionConfig) (*Session, error) {
 				isConnected = true
 				onActiveSessionsChanged()
 				if incrActiveSessions() == 1 {
-					onFirstSessionConnected(session)
+					onFirstSessionConnected()
+				}
+				if session.codecMimeType != "" {
+					videoSessionConnected(session)
 				}
 				onSessionConnected(session)
 				if mqttManager != nil {
@@ -725,8 +746,11 @@ func newSession(config SessionConfig) (*Session, error) {
 			if isConnected {
 				isConnected = false
 				onActiveSessionsChanged()
+				if session.codecMimeType != "" {
+					videoSessionClosed(scopedLogger)
+				}
 				if decrActiveSessions() == 0 {
-					scopedLogger.Info().Msg("last session disconnected, stopping video stream")
+					scopedLogger.Info().Msg("last session disconnected")
 					onLastSessionDisconnected()
 				}
 				if mqttManager != nil {
@@ -743,15 +767,33 @@ func onActiveSessionsChanged() {
 	requestDisplayUpdate(false, "active_sessions_changed")
 }
 
-// onFirstSessionConnected runs once on the 0→1 active-session edge. Video
-// capture is a shared pipeline; starting it again on a handoff connect (count
-// 1→2) would issue redundant native start calls and re-run the sleep-mode
-// re-lock wait while video is already streaming.
 func sessionVideoCodecType(session *Session) int {
 	if session.codecMimeType == webrtc.MimeTypeH265 {
 		return 1
 	}
 	return 0
+}
+
+var videoSessions int
+
+func videoSessionConnected(session *Session) {
+	videoPauseMu.Lock()
+	defer videoPauseMu.Unlock()
+	videoSessions++
+	if videoSessions == 1 {
+		startNativeVideoLocked(session)
+	}
+}
+
+func videoSessionClosed(logger *zerolog.Logger) {
+	videoPauseMu.Lock()
+	defer videoPauseMu.Unlock()
+	videoSessions--
+	if videoSessions > 0 {
+		return
+	}
+	logger.Info().Msg("last video session disconnected, stopping video stream")
+	_ = nativeInstance.VideoStop()
 }
 
 func startNativeVideoForSession(session *Session) {
@@ -763,7 +805,7 @@ func startNativeVideoForSession(session *Session) {
 // startNativeVideoLocked starts the pipeline unless a pause is held. The
 // caller holds videoPauseMu.
 func startNativeVideoLocked(session *Session) {
-	if videoPausedBy != nil || osServicesOwnsVideo() {
+	if videoPausedBy != nil || osServicesOwnsVideo() || session.codecMimeType == "" {
 		return
 	}
 	_ = nativeInstance.VideoSetCodecType(sessionVideoCodecType(session))
@@ -792,10 +834,9 @@ func releaseVideoPause(session *Session) {
 	}
 }
 
-func onFirstSessionConnected(session *Session) {
+func onFirstSessionConnected() {
 	stopVideoSleepModeTicker()
 	_ = setHostDisplayAdvertised(true, "first_session_connected", false)
-	startNativeVideoForSession(session)
 }
 
 // onSessionConnected runs per session when ICE reaches Connected. Uses the
@@ -815,7 +856,6 @@ func onLastSessionDisconnected() {
 	_ = rpcKeyboardReport(0, keyboardClearStateKeys)
 	// The closing session already released its own audio capture. A replacement
 	// may have connected since the zero-session decision, so do not stop its audio.
-	stopNativeVideo()
 	_ = applyHostDisplayAdvertisement("last_session_disconnected")
 	startVideoSleepModeTicker()
 }
