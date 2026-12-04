@@ -17,24 +17,28 @@ func defaultWireguardConfig() *wireguard.Config {
 	return &wireguard.Config{Addresses: []string{}, Peers: []wireguard.Peer{}}
 }
 
-// initWireguard brings the tunnel up at boot when it is enabled. A disabled
-// config leaves the interfaces alone, so a tunnel set up by hand over SSH
-// keeps working until WireGuard is turned off in the UI.
+// initWireguard brings the tunnel up at boot when it is enabled. When it is
+// disabled, a tunnel the app left behind, for example after the app was
+// restarted with a config it could not read, is removed; a tunnel set up by
+// hand is left alone (see wireguard.LinkAlias).
 func initWireguard() {
-	cfg := *config.WireguardConfig
-	if !cfg.Enabled {
-		wireguardLogger.Info().Msg("WireGuard is disabled")
-		return
-	}
-	if err := cfg.Validate(); err != nil {
-		wireguardLogger.Error().Err(err).Msg("invalid WireGuard config, not starting the tunnel")
-		wireguardManager.SetError(cfg, err)
-		return
-	}
 	// resolving the endpoints can wait for DNS, so do not hold up the boot
 	go func() {
 		wireguardSettingsLock.Lock()
 		defer wireguardSettingsLock.Unlock()
+
+		// read under the lock, so a save made meanwhile is not overridden
+		cfg := *config.WireguardConfig
+		if !cfg.Enabled {
+			wireguardLogger.Info().Msg("WireGuard is disabled")
+			_ = wireguardManager.Apply(cfg)
+			return
+		}
+		if err := cfg.Validate(); err != nil {
+			wireguardLogger.Error().Err(err).Msg("invalid WireGuard config, not starting the tunnel")
+			wireguardManager.SetError(cfg, err)
+			return
+		}
 		_ = wireguardManager.Apply(cfg)
 	}()
 }
@@ -66,6 +70,12 @@ func rpcSetWireguardSettings(settings wireguard.Config) error {
 	config.WireguardConfig = &settings
 	if err := SaveConfig(); err != nil {
 		config.WireguardConfig = previous
+		// the tunnel was removed above, but the saved settings still say on
+		if !settings.Enabled && previous.Enabled {
+			if restoreErr := wireguardManager.Apply(*previous); restoreErr != nil {
+				return fmt.Errorf("failed to save config: %w; restoring the tunnel also failed: %v", err, restoreErr)
+			}
+		}
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 
