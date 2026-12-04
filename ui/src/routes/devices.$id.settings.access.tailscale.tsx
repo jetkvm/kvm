@@ -1,5 +1,5 @@
 import { LuRefreshCcw } from "react-icons/lu";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@components/Button";
 import { GridCard } from "@components/Card";
@@ -34,14 +34,20 @@ export default function SettingsAccessTailscaleRoute() {
   const [authKey, setAuthKey] = useState("");
   const [isBusy, setIsBusy] = useState(false);
 
+  const statusEvents = useRef(0);
+
   const onStatusEvent = useCallback((payload: JsonRpcRequest) => {
-    if (payload.method === "tailscaleStatus") setStatus(payload.params as TailscaleStatus);
+    if (payload.method !== "tailscaleStatus") return;
+    statusEvents.current++;
+    setStatus(payload.params as TailscaleStatus);
   }, []);
   const { send } = useJsonRpc(onStatusEvent);
 
   const refreshStatus = useCallback(() => {
-    send("getTailscaleStatus", {}, resp => {
-      setStatus("error" in resp ? null : (resp.result as TailscaleStatus));
+    const eventsBefore = statusEvents.current;
+    void send("getTailscaleStatus", {}, resp => {
+      if ("error" in resp || statusEvents.current !== eventsBefore) return;
+      setStatus(resp.result as TailscaleStatus);
     });
   }, [send]);
 
@@ -56,12 +62,12 @@ export default function SettingsAccessTailscaleRoute() {
     }
   }, [activeControlURL]);
 
-  const saveControlURL = useCallback(() => {
+  const saveControlURL = useCallback(async () => {
     setIsSavingControlURL(true);
     const nextControlURL =
       controlServerMode === controlServerModeDefault ? "" : controlURLInput.trim();
 
-    send("setTailscaleControlURL", { controlURL: nextControlURL }, resp => {
+    const sent = await send("setTailscaleControlURL", { controlURL: nextControlURL }, resp => {
       setIsSavingControlURL(false);
       const error = rpcErrorMessage(resp);
       if (error) {
@@ -72,22 +78,26 @@ export default function SettingsAccessTailscaleRoute() {
       notifications.success(m.tailscale_control_server_update_success());
       refreshStatus();
     });
+    if (!sent) setIsSavingControlURL(false);
   }, [controlServerMode, controlURLInput, refreshStatus, send]);
 
   const runAction = useCallback(
-    (method: string, params: object) => {
+    async (method: string, params: object) => {
       setIsBusy(true);
-      send(method, params, resp => {
+      const sent = await send(method, params, resp => {
         setIsBusy(false);
         const error = rpcErrorMessage(resp);
         if (error) notifications.error(m.tailscale_update_failed({ error }));
         refreshStatus();
       });
+      if (!sent) setIsBusy(false);
     },
     [refreshStatus, send],
   );
 
   useEffect(() => {
+    setIsBusy(false);
+    setIsSavingControlURL(false);
     refreshStatus();
   }, [refreshStatus]);
 
