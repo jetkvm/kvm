@@ -40,7 +40,9 @@ func logoutTailscale(timeout time.Duration) {
 		defer close(done)
 		tailscaleMu.Lock()
 		defer tailscaleMu.Unlock()
-		logoutTailscaleLocked(config.TailscaleControlURL)
+		if err := logoutTailscaleLocked(config.TailscaleControlURL); err != nil {
+			tailscaleLogger.Warn().Err(err).Msg("failed to log out of tailscale")
+		}
 	}()
 
 	select {
@@ -90,25 +92,21 @@ func stopTailscaleLocked() {
 	tailscaleNode = nil
 }
 
-func logoutTailscaleLocked(controlURL string) {
-	node := tailscaleNode
-	tailscaleNode = nil
-
-	var err error
-	if node != nil {
-		err = node.Logout()
-	} else {
-		err = tailscale.LogoutStored(tailscale.NodeOptions{
-			StateDir:   tailscaleStatePath,
-			Hostname:   tailscaleHostname(),
-			ControlURL: controlURL,
-			Logf:       tailscaleLogf,
-			Debugf:     tailscaleDebugf,
-		})
+func logoutTailscaleLocked(controlURL string) error {
+	if node := tailscaleNode; node != nil {
+		tailscaleNode = nil
+		return node.Logout()
 	}
-	if err != nil {
-		tailscaleLogger.Warn().Err(err).Msg("failed to log out of tailscale")
+	if tailscale.CheckInstalled() {
+		return nil
 	}
+	return tailscale.LogoutStored(tailscale.NodeOptions{
+		StateDir:   tailscaleStatePath,
+		Hostname:   tailscaleHostname(),
+		ControlURL: controlURL,
+		Logf:       tailscaleLogf,
+		Debugf:     tailscaleDebugf,
+	})
 }
 
 func tailscaleHostname() string {
@@ -223,7 +221,9 @@ func rpcLogoutTailscale() error {
 		return errors.New("tailscale is not running")
 	}
 
-	logoutTailscaleLocked(config.TailscaleControlURL)
+	if err := logoutTailscaleLocked(config.TailscaleControlURL); err != nil {
+		tailscaleLogger.Warn().Err(err).Msg("failed to log out of tailscale")
+	}
 	err := startTailscaleLocked("")
 	broadcastTailscaleStatus(tailscaleStatusLocked())
 	return err
@@ -246,20 +246,26 @@ func rpcSetTailscaleControlURL(controlURL string) error {
 		return err
 	}
 
+	serverChanged := tailscale.EffectiveControlURL(normalized) != tailscale.EffectiveControlURL(previousURL)
+	wasRunning := tailscaleNode != nil
+	if serverChanged && !wasRunning {
+		if err := logoutTailscaleLocked(previousURL); err != nil {
+			return fmt.Errorf("failed to log out of the previous control server: %w", err)
+		}
+	}
+
 	config.TailscaleControlURL = normalized
 	if err := SaveConfig(); err != nil {
 		config.TailscaleControlURL = previousURL
 		return fmt.Errorf("failed to save tailscale control URL: %w", err)
 	}
 
-	if tailscale.EffectiveControlURL(normalized) == tailscale.EffectiveControlURL(previousURL) {
+	if !serverChanged || !wasRunning {
 		return nil
 	}
 
-	wasRunning := tailscaleNode != nil
-	logoutTailscaleLocked(previousURL)
-	if !wasRunning {
-		return nil
+	if err := logoutTailscaleLocked(previousURL); err != nil {
+		tailscaleLogger.Warn().Err(err).Msg("failed to log out of tailscale")
 	}
 	err = startTailscaleLocked("")
 	broadcastTailscaleStatus(tailscaleStatusLocked())

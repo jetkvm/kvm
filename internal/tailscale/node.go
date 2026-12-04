@@ -144,7 +144,7 @@ func LogoutStored(opts NodeOptions) error {
 	opts.OnChange = nil
 	node, err := StartNode(opts)
 	if err != nil {
-		return errors.Join(err, os.RemoveAll(opts.StateDir))
+		return err
 	}
 	return node.Logout()
 }

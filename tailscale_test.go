@@ -21,7 +21,8 @@ func withScriptInstalledTailscale(t *testing.T, installed bool, statusJSON strin
 		tailscale.CheckInstalled, tailscale.ExecCommand = previousCheck, previousExec
 	})
 
-	config = &Config{}
+	defaults := getDefaultConfig()
+	config = &defaults
 	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
 	tailscale.CheckInstalled = func() bool { return installed }
 	tailscale.ExecCommand = func(args ...string) ([]byte, error) {
@@ -88,6 +89,16 @@ func TestBuiltinTailscaleTurnsOffBesideScriptInstall(t *testing.T) {
 	assert.Empty(t, status.Error)
 }
 
+func withUnreadableStoredState(t *testing.T) string {
+	t.Helper()
+	previousStatePath := tailscaleStatePath
+	t.Cleanup(func() { tailscaleStatePath = previousStatePath })
+	tailscaleStatePath = t.TempDir()
+	stateFile := filepath.Join(tailscaleStatePath, "tailscaled.state")
+	require.NoError(t, os.WriteFile(stateFile, []byte("not json"), 0o600))
+	return stateFile
+}
+
 func TestControlURLChangeBetweenDefaultFormsKeepsStoredIdentity(t *testing.T) {
 	for _, tc := range []struct{ from, to string }{
 		{"", tailscale.DefaultControlURL},
@@ -95,17 +106,35 @@ func TestControlURLChangeBetweenDefaultFormsKeepsStoredIdentity(t *testing.T) {
 	} {
 		t.Run(tc.from+" to "+tc.to, func(t *testing.T) {
 			withScriptInstalledTailscale(t, false, "")
-			previousStatePath := tailscaleStatePath
-			t.Cleanup(func() { tailscaleStatePath = previousStatePath })
-			tailscaleStatePath = t.TempDir()
-			stateFile := filepath.Join(tailscaleStatePath, "tailscaled.state")
-			require.NoError(t, os.WriteFile(stateFile, []byte("{}"), 0o600))
+			stateFile := withUnreadableStoredState(t)
 			config.TailscaleControlURL = tc.from
 
 			require.NoError(t, rpcSetTailscaleControlURL(tc.to))
 
 			assert.FileExists(t, stateFile)
-			assert.Nil(t, tailscaleNode)
+			assert.Equal(t, tc.to, config.TailscaleControlURL)
 		})
 	}
+}
+
+func TestStoppedClientKeepsControlURLWhenLogoutFails(t *testing.T) {
+	withScriptInstalledTailscale(t, false, "")
+	stateFile := withUnreadableStoredState(t)
+	config.TailscaleControlURL = "http://old.example.com"
+
+	require.Error(t, rpcSetTailscaleControlURL("http://new.example.com"))
+
+	assert.Equal(t, "http://old.example.com", config.TailscaleControlURL)
+	assert.FileExists(t, stateFile)
+}
+
+func TestControlURLChangeBesideScriptInstallLeavesBuiltinState(t *testing.T) {
+	withScriptInstalledTailscale(t, true, `{"BackendState":"Running"}`)
+	stateFile := withUnreadableStoredState(t)
+	config.TailscaleControlURL = "http://old.example.com"
+
+	require.NoError(t, rpcSetTailscaleControlURL("http://new.example.com"))
+
+	assert.Equal(t, "http://new.example.com", config.TailscaleControlURL)
+	assert.FileExists(t, stateFile)
 }

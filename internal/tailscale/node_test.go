@@ -4,6 +4,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -245,6 +246,23 @@ func TestLogoutStoredLogsOutStoppedNode(t *testing.T) {
 	second := startTestNode(t, control, stateDir, "", &testLink{})
 	pending := waitForStatus(t, second, "a login URL after logout", needsLogin)
 	assert.False(t, pending.Running)
+}
+
+func TestLogoutStoredKeepsStateWhenClientCannotStart(t *testing.T) {
+	stateDir := t.TempDir()
+	stateFile := filepath.Join(stateDir, "tailscaled.state")
+	require.NoError(t, os.WriteFile(stateFile, []byte("not json"), 0o600))
+
+	require.Error(t, LogoutStored(NodeOptions{
+		StateDir:   stateDir,
+		ControlURL: "http://127.0.0.1:1",
+		Logf:       t.Logf,
+		Debugf:     logger.Discard,
+	}))
+
+	content, err := os.ReadFile(stateFile)
+	require.NoError(t, err)
+	assert.Equal(t, "not json", string(content))
 }
 
 func TestLogoutStoredWithoutStateStartsNothing(t *testing.T) {
