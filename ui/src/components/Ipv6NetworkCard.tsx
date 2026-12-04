@@ -78,13 +78,7 @@ export default function Ipv6NetworkCard({
                           </span>
                           &nbsp;
                           <span className="text-sm font-medium">
-                            {addr.valid_lifetime === "" ? (
-                              <span className="text-slate-400 dark:text-slate-600">
-                                {m.not_applicable()}
-                              </span>
-                            ) : (
-                              <LifeTimeLabel lifetime={`${addr.valid_lifetime}`} />
-                            )}
+                            <LifeTimeLabel lifetime={addr.valid_lifetime} />
                           </span>
                         </div>
                       )}
@@ -96,13 +90,7 @@ export default function Ipv6NetworkCard({
                           </span>
                           &nbsp;
                           <span className="text-sm font-medium">
-                            {addr.preferred_lifetime === "" ? (
-                              <span className="text-slate-400 dark:text-slate-600">
-                                {m.not_applicable()}
-                              </span>
-                            ) : (
-                              <LifeTimeLabel lifetime={`${addr.preferred_lifetime}`} />
-                            )}
+                            <LifeTimeLabel lifetime={addr.preferred_lifetime} />
                           </span>
                         </div>
                       )}
