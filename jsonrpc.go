@@ -861,6 +861,7 @@ var factoryResetPaths = []string{
 	imagesFolder,
 	tlsStorePath,
 	sshKeyDir,
+	tailscaleStatePath,
 	serialSettingsPath,
 	SerialCommandHistoryPath,
 	failsafeDefaultLastCrashPath,
@@ -874,6 +875,12 @@ func rpcFactoryReset() error {
 		if err := rpcDeregisterDevice(); err != nil {
 			logger.Warn().Err(err).Msg("failed to deregister device from cloud during factory reset")
 		}
+	}
+
+	tailscaleMu.Lock()
+	defer tailscaleMu.Unlock()
+	if err := logoutTailscaleLocked(config.TailscaleControlURL); err != nil {
+		logger.Warn().Err(err).Msg("failed to log out of tailscale during factory reset")
 	}
 
 	var errs []error
@@ -1626,6 +1633,10 @@ var rpcHandlers = map[string]RPCHandler{
 	"getPublicIPAddresses":       {Func: rpcGetPublicIPAddresses, Params: []string{"refresh"}},
 	"checkPublicIPAddresses":     {Func: rpcCheckPublicIPAddresses},
 	"getTailscaleStatus":         {Func: rpcGetTailscaleStatus},
+	"setTailscaleEnabled":        {Func: rpcSetTailscaleEnabled, Params: []string{"enabled"}},
+	"loginTailscale":             {Func: rpcLoginTailscale, Params: []string{"authKey"}},
+	"logoutTailscale":            {Func: rpcLogoutTailscale},
+	"switchTailscaleToBuiltin":   {Func: rpcSwitchTailscaleToBuiltin},
 	"getTailscaleControlURL":     {Func: rpcGetTailscaleControlURL},
 	"setTailscaleControlURL":     {Func: rpcSetTailscaleControlURL, Params: []string{"controlURL"}},
 	"getMqttSettings":            {Func: rpcGetMqttSettings},

@@ -7,7 +7,6 @@ import validator from "validator";
 
 import WifiNetworksCard from "@components/WifiNetworksCard";
 import PublicIPCard from "@components/PublicIPCard";
-import TailscaleCard from "@components/TailscaleCard";
 import {
   NetworkSettings,
   NetworkState,
@@ -99,7 +98,6 @@ export default function SettingsNetworkRoute() {
   const hasMdns = useCapability("mdns");
   const hasIpv6 = useCapability("ipv6");
   const hasWifi = useCapability("wifi");
-  const hasTailscale = useCapability("tailscale");
   const setNetworkState = useNetworkStateStore(state => state.setNetworkState);
 
   // Some input needs direct state management. Mostly options that open more details
@@ -235,7 +233,9 @@ export default function SettingsNetworkRoute() {
       send("setNetworkSettings", { settings }, async resp => {
         if ("error" in resp) {
           notifications.error(
-            m.network_save_settings_failed({ error: resp.error.message || m.unknown_error() }),
+            m.network_save_settings_failed({
+              error: resp.error.message || m.unknown_error(),
+            }),
           );
         } else {
           // If the settings are saved successfully, fetch the latest network data and reset the form
@@ -382,7 +382,9 @@ export default function SettingsNetworkRoute() {
     send("renewDHCPLease", {}, resp => {
       if ("error" in resp) {
         notifications.error(
-          m.network_dhcp_lease_renew_failed({ error: resp.error.message || m.unknown_error() }),
+          m.network_dhcp_lease_renew_failed({
+            error: resp.error.message || m.unknown_error(),
+          }),
         );
       } else {
         notifications.success(m.network_dhcp_lease_renew_success());
@@ -469,7 +471,11 @@ export default function SettingsNetworkRoute() {
                     {...register("http_proxy", {
                       validate: (value: string | null) => {
                         if (value === "" || value === null) return true;
-                        if (!validator.isURL(value || "", { protocols: ["http", "https"] })) {
+                        if (
+                          !validator.isURL(value || "", {
+                            protocols: ["http", "https"],
+                          })
+                        ) {
                           return m.network_http_proxy_invalid();
                         }
                         return true;
@@ -490,7 +496,10 @@ export default function SettingsNetworkRoute() {
                       <SelectMenuBasic
                         size="SM"
                         options={[
-                          { value: "dhcp", label: m.network_domain_dhcp_provided() },
+                          {
+                            value: "dhcp",
+                            label: m.network_domain_dhcp_provided(),
+                          },
                           { value: "local", label: m.network_domain_local() },
                           { value: "custom", label: m.network_domain_custom() },
                         ]}
@@ -543,9 +552,18 @@ export default function SettingsNetworkRoute() {
                   size="SM"
                   options={[
                     // { value: "auto", label: "Auto" },
-                    { value: "ntp_only", label: m.network_time_sync_ntp_only() },
-                    { value: "ntp_and_http", label: m.network_time_sync_ntp_and_http() },
-                    { value: "http_only", label: m.network_time_sync_http_only() },
+                    {
+                      value: "ntp_only",
+                      label: m.network_time_sync_ntp_only(),
+                    },
+                    {
+                      value: "ntp_and_http",
+                      label: m.network_time_sync_ntp_and_http(),
+                    },
+                    {
+                      value: "http_only",
+                      label: m.network_time_sync_http_only(),
+                    },
                     { value: "custom", label: m.network_time_sync_custom() },
                   ]}
                   {...register("time_sync_mode")}
@@ -565,7 +583,10 @@ export default function SettingsNetworkRoute() {
                   <SelectMenuBasic
                     size="SM"
                     options={[
-                      { value: "jetdhcpc", label: m.network_dhcp_client_jetkvm() },
+                      {
+                        value: "jetdhcpc",
+                        label: m.network_dhcp_client_jetkvm(),
+                      },
                       { value: "udhcpc", label: "udhcpc" }, // do not localize
                     ]}
                     {...register("dhcp_client")}
@@ -588,8 +609,6 @@ export default function SettingsNetworkRoute() {
               </SettingsItem>
 
               {isCloudAdopted && <PublicIPCard />}
-
-              {hasTailscale && <TailscaleCard />}
 
               <div>
                 <AutoHeight>
@@ -640,12 +659,21 @@ export default function SettingsNetworkRoute() {
                     <SelectMenuBasic
                       size="SM"
                       options={[
-                        { value: "disabled", label: m.network_ipv6_mode_disabled() },
+                        {
+                          value: "disabled",
+                          label: m.network_ipv6_mode_disabled(),
+                        },
                         { value: "slaac", label: m.network_ipv6_mode_slaac() },
                         //{ value: "dhcpv6", label: m.network_ipv6_mode_dhcpv6() },
                         //{ value: "slaac_and_dhcpv6", label: m.network_ipv6_mode_slaac_dhcpv6() },
-                        { value: "static", label: m.network_ipv6_mode_static() },
-                        { value: "link_local", label: m.network_ipv6_mode_link_local() },
+                        {
+                          value: "static",
+                          label: m.network_ipv6_mode_static(),
+                        },
+                        {
+                          value: "link_local",
+                          label: m.network_ipv6_mode_link_local(),
+                        },
                       ]}
                       {...register("ipv6_mode")}
                     />
@@ -687,7 +715,10 @@ export default function SettingsNetworkRoute() {
                     <SelectMenuBasic
                       size="SM"
                       options={[
-                        { value: "disabled", label: m.network_ll_dp_disabled() },
+                        {
+                          value: "disabled",
+                          label: m.network_ll_dp_disabled(),
+                        },
                         { value: "basic", label: m.network_ll_dp_basic() },
                         { value: "all", label: m.network_ll_dp_all() },
                       ]}

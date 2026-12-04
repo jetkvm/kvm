@@ -83,8 +83,12 @@ export function useJsonRpc(
   const { isFailsafeMode, reason } = useFailsafeModeStore();
 
   const send = useCallback(
-    async (method: string, params: unknown, callback?: (resp: JsonRpcResponse) => void) => {
-      if (rpcDataChannel?.readyState !== "open") return;
+    async (
+      method: string,
+      params: unknown,
+      callback?: (resp: JsonRpcResponse) => void,
+    ): Promise<boolean> => {
+      if (rpcDataChannel?.readyState !== "open") return false;
 
       // Check if method is blocked in failsafe mode
       if (isFailsafeMode && reason) {
@@ -105,7 +109,7 @@ export function useJsonRpc(
             };
             callback(errorResponse);
           }
-          return;
+          return false;
         }
       }
 
@@ -118,9 +122,11 @@ export function useJsonRpc(
       // Drop the callback so it cannot wait forever for a reply.
       try {
         rpcDataChannel.send(JSON.stringify(payload));
+        return true;
       } catch (error) {
         callbackStore.delete(payload.id);
         console.error(`Failed to send RPC method "${method}"`, error);
+        return false;
       }
     },
     [rpcDataChannel, isFailsafeMode, reason],
