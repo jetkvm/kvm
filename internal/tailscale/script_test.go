@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"tailscale.com/ipn"
+	"tailscale.com/ipn/store"
+	"tailscale.com/types/logger"
 )
 
 func newScriptInstall(t *testing.T) ScriptInstall {
@@ -59,6 +61,22 @@ func runFakeDaemonScript(t *testing.T, s ScriptInstall, script string) {
 		<-exited
 	})
 	require.Eventually(t, func() bool { return len(s.daemonPIDs()) == 1 }, 5*time.Second, 10*time.Millisecond)
+}
+
+func recordDaemonStarts(t *testing.T, s ScriptInstall) string {
+	t.Helper()
+	marker := filepath.Join(t.TempDir(), "started")
+	require.NoError(t, os.Remove(s.daemon()))
+	require.NoError(t, os.WriteFile(s.daemon(), []byte("#!/bin/sh\necho started >> "+marker+"\n"), 0o755))
+	return marker
+}
+
+func assertDaemonRestarted(t *testing.T, marker string) {
+	t.Helper()
+	assert.Eventually(t, func() bool {
+		_, err := os.Stat(marker)
+		return err == nil
+	}, 5*time.Second, 10*time.Millisecond, "the script tailscaled was not started again")
 }
 
 func TestSwitchToBuiltinKeepsTailnetIdentity(t *testing.T) {
@@ -117,12 +135,16 @@ func TestSwitchToBuiltinKeepsScriptInstallWhenStateCannotMove(t *testing.T) {
 	scriptNode := startTestNode(t, control, filepath.Join(s.Dir, "var"), "", &testLink{})
 	login(t, control, scriptNode)
 	require.NoError(t, scriptNode.Close())
+	runFakeDaemon(t, s)
+	marker := recordDaemonStarts(t, s)
 
 	blocker := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
 
 	require.Error(t, s.SwitchToBuiltin(filepath.Join(blocker, "builtin")))
 
+	assert.Empty(t, s.daemonPIDs())
+	assertDaemonRestarted(t, marker)
 	assert.True(t, s.Installed())
 	assert.FileExists(t, s.stateFile())
 	for _, script := range s.InitScripts {
@@ -149,11 +171,14 @@ func TestRestoreAfterSwitchBringsBackScriptInstall(t *testing.T) {
 	login(t, control, scriptNode)
 	require.NoError(t, scriptNode.Close())
 	runFakeDaemon(t, s)
+	marker := recordDaemonStarts(t, s)
 	require.NoError(t, s.SwitchToBuiltin(filepath.Join(t.TempDir(), "builtin")))
 	require.False(t, s.Installed())
+	require.NoFileExists(t, marker)
 
 	require.NoError(t, s.Restore())
 
+	assertDaemonRestarted(t, marker)
 	assert.True(t, s.Installed())
 	assert.FileExists(t, s.stateFile())
 	for _, script := range s.InitScripts {
@@ -200,4 +225,75 @@ func TestStopDaemonFindsDaemonReplacedBySymlink(t *testing.T) {
 	require.NoError(t, s.stopDaemon())
 
 	assert.Empty(t, s.daemonPIDs())
+}
+
+func TestSwitchToBuiltinRestartsDaemonWhenFolderCannotMove(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can rename in a read-only folder")
+	}
+	s := newScriptInstall(t)
+	runFakeDaemon(t, s)
+	marker := recordDaemonStarts(t, s)
+	parent := filepath.Dir(s.Dir)
+	require.NoError(t, os.Chmod(parent, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(parent, 0o755) })
+
+	require.Error(t, s.SwitchToBuiltin(filepath.Join(t.TempDir(), "builtin")))
+
+	assert.Empty(t, s.daemonPIDs())
+	assertDaemonRestarted(t, marker)
+	assert.True(t, s.Installed())
+}
+
+func TestScriptInstallControlURL(t *testing.T) {
+	tests := []struct {
+		name  string
+		prefs string
+	}{
+		{name: "never logged in"},
+		{name: "default control server", prefs: `{"ControlURL":"` + DefaultControlURL + `"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := newScriptInstall(t)
+			if tt.prefs != "" {
+				st, err := store.New(logger.Discard, s.stateFile())
+				require.NoError(t, err)
+				require.NoError(t, st.WriteState(ipn.CurrentProfileStateKey, []byte("profile-1")))
+				require.NoError(t, st.WriteState("profile-1", []byte(tt.prefs)))
+			}
+
+			controlURL, err := s.ControlURL()
+
+			require.NoError(t, err)
+			assert.Empty(t, controlURL)
+		})
+	}
+}
+
+func TestSwitchToBuiltinWithoutLoginNeedsLogin(t *testing.T) {
+	control := startTestControl(t)
+	s := newScriptInstall(t)
+	runFakeDaemon(t, s)
+	require.NoFileExists(t, s.stateFile())
+	builtinDir := filepath.Join(t.TempDir(), "builtin")
+
+	require.NoError(t, s.SwitchToBuiltin(builtinDir))
+
+	builtin := startTestNode(t, control, builtinDir, "", &testLink{})
+	waitForStatus(t, builtin, "a login URL", needsLogin)
+}
+
+func TestRemoveLeftoversRemovesTheRestWhenOneFails(t *testing.T) {
+	s := newScriptInstall(t)
+	require.NoError(t, os.Remove(s.InitScripts[0]))
+	require.NoError(t, os.MkdirAll(filepath.Join(s.InitScripts[0], "busy"), 0o755))
+	require.NoError(t, os.MkdirAll(s.removedDir(), 0o755))
+
+	require.Error(t, s.RemoveLeftovers())
+
+	assert.NoFileExists(t, s.InitScripts[1])
+	_, err := os.Lstat(s.CLILink)
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	assert.NoDirExists(t, s.removedDir())
 }

@@ -53,6 +53,9 @@ func (s ScriptInstall) ControlURL() (string, error) {
 		return "", err
 	}
 	current, err := st.ReadState(ipn.CurrentProfileStateKey)
+	if errors.Is(err, ipn.ErrStateNotExist) {
+		return "", nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("read current profile: %w", err)
 	}
@@ -157,6 +160,9 @@ func (s ScriptInstall) startDaemon() error {
 
 func copyState(src, dst string) error {
 	data, err := os.ReadFile(src)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

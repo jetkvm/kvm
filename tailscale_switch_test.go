@@ -28,6 +28,8 @@ import (
 	"github.com/tailscale/wireguard-go/tun/tuntest"
 
 	"github.com/jetkvm/kvm/internal/tailscale"
+	"tailscale.com/ipn"
+	"tailscale.com/ipn/store"
 	"tailscale.com/net/netns"
 	"tailscale.com/tstest/integration"
 	"tailscale.com/tstest/integration/testcontrol"
@@ -339,4 +341,123 @@ func waitForBuiltinRunning(t *testing.T) *tailscale.Status {
 		return status.Running && status.Self != nil && len(status.Self.TailscaleIPs) > 0
 	}, 30*time.Second, 50*time.Millisecond, "the built-in client to connect without a login")
 	return status
+}
+
+func fakeScriptInstall(t *testing.T, controlURL string) (tailscale.ScriptInstall, string) {
+	t.Helper()
+	root := t.TempDir()
+	script := tailscale.ScriptInstall{
+		Dir: filepath.Join(root, "tailscale"),
+		InitScripts: []string{
+			filepath.Join(root, "userdata", "init.d", "S22tailscale"),
+			filepath.Join(root, "etc", "init.d", "S22tailscale"),
+		},
+		CLILink: filepath.Join(root, "bin", "tailscale"),
+	}
+	marker := filepath.Join(t.TempDir(), "started")
+	require.NoError(t, os.MkdirAll(filepath.Join(script.Dir, "var"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Dir(script.CLILink), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(script.Dir, "tailscale"), []byte("cli"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(script.Dir, "tailscaled"), []byte("#!/bin/sh\necho started >> "+marker+"\n"), 0o755))
+	for _, initScript := range script.InitScripts {
+		require.NoError(t, os.MkdirAll(filepath.Dir(initScript), 0o755))
+		require.NoError(t, os.WriteFile(initScript, []byte("#!/bin/sh\n"), 0o755))
+	}
+	require.NoError(t, os.Symlink(filepath.Join(script.Dir, "tailscale"), script.CLILink))
+	st, err := store.New(tslogger.Discard, filepath.Join(script.Dir, "var", "tailscaled.state"))
+	require.NoError(t, err)
+	require.NoError(t, st.WriteState(ipn.CurrentProfileStateKey, []byte("profile-1")))
+	require.NoError(t, st.WriteState("profile-1", []byte(`{"ControlURL":"`+controlURL+`"}`)))
+
+	previous := tailscale.DefaultScriptInstall
+	tailscale.DefaultScriptInstall = script
+	t.Cleanup(func() { tailscale.DefaultScriptInstall = previous })
+	return script, marker
+}
+
+func TestSwitchToBuiltinRestoresScriptInstallWhenItFails(t *testing.T) {
+	tests := []struct {
+		name        string
+		breakSwitch func(t *testing.T)
+	}{
+		{
+			name: "state cannot be copied",
+			breakSwitch: func(t *testing.T) {
+				blocker := filepath.Join(t.TempDir(), "file")
+				require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+				tailscaleStatePath = filepath.Join(blocker, "tailscale")
+			},
+		},
+		{
+			name: "built-in client cannot start",
+			breakSwitch: func(t *testing.T) {
+				tailscaleOpenLink = func() (*tailscale.Link, error) {
+					return nil, errors.New("no tunnel device")
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useBuiltinTailscaleForTest(t)
+			config.TailscaleControlURL = "http://old.example.com"
+			require.NoError(t, SaveConfig())
+			script, marker := fakeScriptInstall(t, "http://headscale.example.com")
+			tt.breakSwitch(t)
+
+			require.Error(t, rpcSwitchTailscaleToBuiltin())
+
+			saved := loadSavedConfig(t)
+			assert.False(t, saved.TailscaleEnabled)
+			assert.Equal(t, "http://old.example.com", saved.TailscaleControlURL)
+			assert.False(t, config.TailscaleEnabled)
+			assert.Equal(t, "http://old.example.com", config.TailscaleControlURL)
+			assert.Nil(t, tailscaleNode)
+			assert.NoError(t, tailscaleStartErr)
+			assert.True(t, script.Installed())
+			assert.FileExists(t, filepath.Join(script.Dir, "var", "tailscaled.state"))
+			for _, initScript := range script.InitScripts {
+				assert.FileExists(t, initScript)
+			}
+			assert.Eventually(t, func() bool {
+				_, err := os.Stat(marker)
+				return err == nil
+			}, 5*time.Second, 10*time.Millisecond, "the script tailscaled was not started again")
+		})
+	}
+}
+
+func TestSwitchToBuiltinRefusesWithoutUsableInstall(t *testing.T) {
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T)
+	}{
+		{
+			name: "no installation",
+			prepare: func(t *testing.T) {
+				previous := tailscale.DefaultScriptInstall
+				tailscale.DefaultScriptInstall = tailscale.ScriptInstall{Dir: filepath.Join(t.TempDir(), "tailscale")}
+				t.Cleanup(func() { tailscale.DefaultScriptInstall = previous })
+			},
+		},
+		{
+			name: "unreadable state",
+			prepare: func(t *testing.T) {
+				script, _ := fakeScriptInstall(t, "http://headscale.example.com")
+				require.NoError(t, os.WriteFile(filepath.Join(script.Dir, "var", "tailscaled.state"), []byte("not json"), 0o600))
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			useBuiltinTailscaleForTest(t)
+			tt.prepare(t)
+
+			require.Error(t, rpcSwitchTailscaleToBuiltin())
+
+			assert.False(t, config.TailscaleEnabled)
+			assert.NoFileExists(t, configPath)
+			assert.Nil(t, tailscaleNode)
+		})
+	}
 }
