@@ -279,7 +279,9 @@ export default function SettingsAccessTailscaleRoute() {
         {needsLogin && (
           <div className="space-y-2 pt-2">
             <p className="text-sm text-slate-600 dark:text-slate-400">
-              {m.tailscale_auth_description()}
+              {status.builtin || status.authURL
+                ? m.tailscale_auth_description()
+                : m.tailscale_external_needs_login()}
             </p>
             {status.authURL && (
               <a

@@ -1215,6 +1215,7 @@
     "tailscale_enable_description": "Підключити цей пристрій до вашого tailnet за допомогою вбудованого клієнта Tailscale",
     "tailscale_enable_title": "Увімкнути Tailscale",
     "tailscale_external_description": "Встановлено за допомогою скрипта встановлення. Вбудований клієнт оновлюється разом із JetKVM.",
+    "tailscale_external_needs_login": "Ця інсталяція не виконала вхід. Перейдіть на вбудований клієнт, щоб увійти.",
     "tailscale_get_login_link": "Отримати посилання для входу",
     "tailscale_hostname": "Ім'я хоста",
     "tailscale_information": "Інформація Tailscale",

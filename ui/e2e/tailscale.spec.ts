@@ -340,6 +340,48 @@ test("switching a script installation keeps the tailnet address and removes the 
   }
 });
 
+test("a script installation that never logged in switches and the built-in client asks for a login", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await skipWithoutBuiltinTailscale(page);
+  await skipWithoutDeviceShell();
+  const release = SCRIPT_RELEASES[SCRIPT_RELEASES.length - 1];
+
+  await callJsonRpc(page, "setTailscaleEnabled", { enabled: false }, 30_000);
+  await callJsonRpc(page, "setTailscaleControlURL", { controlURL: "" }, 30_000);
+  await sshExec("rm -rf /userdata/jetkvm/tailscale");
+  await installScriptTailscale(release.version, release.sha256);
+  await sshExec(`${release.initScript} start`);
+  await expect
+    .poll(async () => sshExec("tailscale status --json", true), { timeout: 30_000 })
+    .toContain('"BackendState": "NeedsLogin"');
+
+  await openTailscaleSettings(page);
+  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page.getByText("This installation is not logged in. Switch to the built-in client to log in."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Switch" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Switch" }).click();
+
+  await expect(page.getByText("Switched to the built-in Tailscale client")).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect
+    .poll(async () => (await tailscaleStatus(page)).builtin, { timeout: 60_000 })
+    .toBe(true);
+  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByLabel("Auth Key")).toBeVisible();
+  await expect(
+    page
+      .getByRole("button", { name: "Get Login Link" })
+      .or(page.getByRole("link", { name: /^https?:\/\// })),
+  ).toBeVisible();
+  expect(await existingScriptPaths()).toEqual([]);
+  expect(await scriptTailscaledRunning()).toBe(false);
+});
+
 test("a user who installed with the install script switches and still reaches JetKVM over the tailnet", async ({
   page,
   browser,

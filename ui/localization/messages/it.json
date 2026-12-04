@@ -1127,6 +1127,7 @@
     "tailscale_enable_description": "Connetti questo dispositivo alla tua tailnet con il client Tailscale integrato",
     "tailscale_enable_title": "Abilita Tailscale",
     "tailscale_external_description": "Installato con lo script di installazione. Il client integrato si aggiorna con JetKVM.",
+    "tailscale_external_needs_login": "Questa installazione non ha effettuato l'accesso. Passa al client integrato per accedere.",
     "tailscale_get_login_link": "Ottieni link di accesso",
     "tailscale_hostname": "Hostname",
     "tailscale_information": "Informazioni Tailscale",

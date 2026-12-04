@@ -1090,6 +1090,7 @@
     "tailscale_enable_description": "내장 Tailscale 클라이언트로 이 장치를 tailnet에 연결합니다",
     "tailscale_enable_title": "Tailscale 활성화",
     "tailscale_external_description": "설치 스크립트로 설치되었습니다. 내장 클라이언트는 JetKVM과 함께 업데이트됩니다.",
+    "tailscale_external_needs_login": "이 설치는 로그인되어 있지 않습니다. 로그인하려면 내장 클라이언트로 전환하세요.",
     "tailscale_get_login_link": "로그인 링크 받기",
     "tailscale_hostname": "호스트 이름",
     "tailscale_information": "Tailscale 정보",
