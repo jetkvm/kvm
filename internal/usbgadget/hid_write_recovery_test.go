@@ -2,8 +2,10 @@ package usbgadget
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -304,5 +306,188 @@ func TestVerifyKeyboardWritable(t *testing.T) {
 	drainPipe(t, r)
 	if err := u.VerifyKeyboardWritable(); err != nil {
 		t.Fatalf("probe on writable keyboard file: %v", err)
+	}
+}
+
+type stalledHIDHost struct {
+	u                                                  *UsbGadget
+	keyboardRead, keyboard, relMouseRead, absMouseRead *os.File
+}
+
+func newStalledHIDHost(t *testing.T, mouseReads, mediumMounted bool) stalledHIDHost {
+	t.Helper()
+	kr, kw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rr, rw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ar, aw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, f := range []*os.File{kr, kw, rr, rw, ar, aw} {
+			f.Close()
+		}
+	})
+
+	u := newTestGadgetWithKeyboard(t, kw)
+	u.relMouseHidFile = rw
+	u.absMouseHidFile = aw
+	if !mouseReads {
+		fillPipeBuffer(t, rw)
+		fillPipeBuffer(t, aw)
+	}
+	if mediumMounted {
+		lun := filepath.Join(u.kvmGadgetPath, "functions", "mass_storage.usb0", "lun.0")
+		if err := os.MkdirAll(lun, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(lun, "file"), []byte("/userdata/jetkvm/images/boot.iso\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := stalledHIDHost{u: u, keyboardRead: kr, keyboard: kw, relMouseRead: rr, absMouseRead: ar}
+	h.timeOutKeyboard(t)
+	return h
+}
+
+func (h stalledHIDHost) timeOutKeyboard(t *testing.T) {
+	t.Helper()
+	fillPipeBuffer(t, h.keyboard)
+	report := make([]byte, hidKeyBufferSize)
+	for range HidWriteTimeoutEscalationThreshold {
+		if err := h.u.keyboardWriteHidFileLocked(0, report); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := h.u.KeyboardWriteTimeoutStreak(); got < HidWriteTimeoutEscalationThreshold {
+		t.Fatalf("keyboard timeout streak = %d, want at least %d", got, HidWriteTimeoutEscalationThreshold)
+	}
+}
+
+func (h stalledHIDHost) writeKey(t *testing.T) {
+	t.Helper()
+	if err := h.u.keyboardWriteHidFileLocked(0, make([]byte, hidKeyBufferSize)); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.u.KeyboardWriteTimeoutStreak(); got != 0 {
+		t.Fatalf("keyboard write on a drained endpoint left timeout streak %d", got)
+	}
+}
+
+func TestHidWriteRecoveryKeepsMountedMediumWhenHostReadsNoHID(t *testing.T) {
+	h := newStalledHIDHost(t, false, true)
+
+	for _, at := range []string{"t0", "t0+31s", "t0+61s"} {
+		if err := h.u.TakeHidWriteRecoveryAttempt(); !errors.Is(err, ErrHostReadsNoHIDWithMedium) {
+			t.Fatalf("%s: got %v, want %v", at, err, ErrHostReadsNoHIDWithMedium)
+		}
+	}
+
+	drainPipe(t, h.relMouseRead)
+	if err := h.u.TakeHidWriteRecoveryAttempt(); err != nil {
+		t.Fatalf("no recovery after the host started to read mouse reports with the keyboard still stalled: %v", err)
+	}
+}
+
+func TestHidWriteRecoveryRunsOnceWhenHostReadsNoHIDWithoutMedium(t *testing.T) {
+	h := newStalledHIDHost(t, false, false)
+
+	if err := h.u.TakeHidWriteRecoveryAttempt(); err != nil {
+		t.Fatalf("no recovery although no medium is mounted: %v", err)
+	}
+	h.timeOutKeyboard(t)
+	if err := h.u.TakeHidWriteRecoveryAttempt(); !errors.Is(err, ErrHidWriteRecoveryTried) {
+		t.Fatalf("at t0+31s: got %v, want %v", err, ErrHidWriteRecoveryTried)
+	}
+}
+
+func TestHidWriteRecoveryRunsOnceWhenHostReadsOnlyAbsoluteMouse(t *testing.T) {
+	h := newStalledHIDHost(t, false, true)
+	drainPipe(t, h.absMouseRead)
+
+	if err := h.u.TakeHidWriteRecoveryAttempt(); err != nil {
+		t.Fatalf("no recovery although the host reads absolute mouse reports: %v", err)
+	}
+	h.timeOutKeyboard(t)
+	if err := h.u.TakeHidWriteRecoveryAttempt(); !errors.Is(err, ErrHidWriteRecoveryTried) {
+		t.Fatalf("at t0+31s: got %v, want %v", err, ErrHidWriteRecoveryTried)
+	}
+}
+
+func TestHidWriteRecoveryRunsOnceWhenOnlyKeyboardStalls(t *testing.T) {
+	h := newStalledHIDHost(t, true, true)
+
+	if err := h.u.TakeHidWriteRecoveryAttempt(); err != nil {
+		t.Fatalf("no recovery although the host reads mouse reports and the keyboard is stalled: %v", err)
+	}
+	h.timeOutKeyboard(t)
+	if err := h.u.TakeHidWriteRecoveryAttempt(); !errors.Is(err, ErrHidWriteRecoveryTried) {
+		t.Fatalf("at t0+31s without a keyboard report that reached the host: got %v, want %v", err, ErrHidWriteRecoveryTried)
+	}
+}
+
+func TestHidWriteRecoveryRunsOnceWhenMouseEndpointIsBroken(t *testing.T) {
+	tests := []struct {
+		name   string
+		damage func(h stalledHIDHost)
+	}{
+		{
+			name: "mouse file cannot be opened",
+			damage: func(h stalledHIDHost) {
+				h.u.relMouseHidFile.Close()
+				h.u.relMouseHidFile = nil
+				recordHidOpens(h.u)
+			},
+		},
+		{
+			name: "mouse write returns an error",
+			damage: func(h stalledHIDHost) {
+				h.relMouseRead.Close()
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newStalledHIDHost(t, false, true)
+			tt.damage(h)
+
+			if err := h.u.TakeHidWriteRecoveryAttempt(); err != nil {
+				t.Fatalf("no recovery with a broken mouse endpoint and a mounted medium: %v", err)
+			}
+			h.timeOutKeyboard(t)
+			if err := h.u.TakeHidWriteRecoveryAttempt(); !errors.Is(err, ErrHidWriteRecoveryTried) {
+				t.Fatalf("at t0+31s: got %v, want %v", err, ErrHidWriteRecoveryTried)
+			}
+		})
+	}
+}
+
+func TestKeyboardReportThatReachesHostRearmsHidWriteRecovery(t *testing.T) {
+	h := newStalledHIDHost(t, true, true)
+
+	if err := h.u.TakeHidWriteRecoveryAttempt(); err != nil {
+		t.Fatalf("no first recovery: %v", err)
+	}
+
+	h.u.ClearHidWriteTimeoutStreaks()
+	drainPipe(t, h.keyboardRead)
+	h.writeKey(t)
+	h.timeOutKeyboard(t)
+	if err := h.u.TakeHidWriteRecoveryAttempt(); !errors.Is(err, ErrHidWriteRecoveryTried) {
+		t.Fatalf("after the first report since re-enumeration, which the endpoint queues without a host read: got %v, want %v", err, ErrHidWriteRecoveryTried)
+	}
+
+	drainPipe(t, h.keyboardRead)
+	h.writeKey(t)
+	h.writeKey(t)
+	h.timeOutKeyboard(t)
+	if err := h.u.TakeHidWriteRecoveryAttempt(); err != nil {
+		t.Fatalf("not re-armed after the host read a keyboard report: %v", err)
 	}
 }
