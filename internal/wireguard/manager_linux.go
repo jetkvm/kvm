@@ -36,6 +36,10 @@ const (
 	// are ever removed, so routing state that another owner put in the
 	// same table is left alone.
 	RouteProtocol = 245
+	// LinkAlias marks the interface as the manager's (the kernel's interface
+	// alias). Only a marked interface is ever removed, so a WireGuard
+	// interface set up by hand is left alone.
+	LinkAlias = "jetkvm-wireguard"
 
 	moduleName = "wireguard"
 
@@ -283,25 +287,35 @@ func loadModule() error {
 	return nil
 }
 
+// ensureLink returns the WireGuard interface, creating it when it does not
+// exist, and marks it as the manager's. An existing WireGuard interface, such
+// as one set up by hand, is taken over: turning WireGuard on in the UI hands
+// it to the manager.
 func ensureLink() (netlink.Link, error) {
 	link, err := netlink.LinkByName(InterfaceName)
-	if err == nil {
-		if link.Type() != "wireguard" {
-			return nil, fmt.Errorf("interface %s exists and is not a WireGuard interface", InterfaceName)
+	if err != nil {
+		var notFound netlink.LinkNotFoundError
+		if !errors.As(err, &notFound) {
+			return nil, fmt.Errorf("failed to look up %s: %w", InterfaceName, err)
 		}
-		return link, nil
+		attrs := netlink.NewLinkAttrs()
+		attrs.Name = InterfaceName
+		if err := netlink.LinkAdd(&netlink.Wireguard{LinkAttrs: attrs}); err != nil {
+			return nil, fmt.Errorf("failed to create %s: %w", InterfaceName, err)
+		}
+		if link, err = netlink.LinkByName(InterfaceName); err != nil {
+			return nil, fmt.Errorf("failed to look up %s: %w", InterfaceName, err)
+		}
 	}
-	var notFound netlink.LinkNotFoundError
-	if !errors.As(err, &notFound) {
-		return nil, fmt.Errorf("failed to look up %s: %w", InterfaceName, err)
+	if link.Type() != "wireguard" {
+		return nil, fmt.Errorf("interface %s exists and is not a WireGuard interface", InterfaceName)
 	}
-
-	attrs := netlink.NewLinkAttrs()
-	attrs.Name = InterfaceName
-	if err := netlink.LinkAdd(&netlink.Wireguard{LinkAttrs: attrs}); err != nil {
-		return nil, fmt.Errorf("failed to create %s: %w", InterfaceName, err)
+	if link.Attrs().Alias != LinkAlias {
+		if err := netlink.LinkSetAlias(link, LinkAlias); err != nil {
+			return nil, fmt.Errorf("failed to mark %s: %w", InterfaceName, err)
+		}
 	}
-	return netlink.LinkByName(InterfaceName)
+	return link, nil
 }
 
 // reconcileAddresses gives the link exactly the given addresses, each as a
@@ -357,7 +371,15 @@ func reconcileRoutes(link netlink.Link, allowed []netip.Prefix) error {
 		}
 	}
 
+	// Add, not replace: replacing would take over a route for the same prefix
+	// that another owner put in the table. The manager's own routes are gone
+	// by now, so a conflict is reported instead.
+	seen := make(map[netip.Prefix]bool, len(allowed))
 	for _, prefix := range allowed {
+		if seen[prefix] {
+			continue
+		}
+		seen[prefix] = true
 		route := &netlink.Route{
 			LinkIndex: link.Attrs().Index,
 			Dst:       prefixToIPNet(prefix),
@@ -365,7 +387,7 @@ func reconcileRoutes(link netlink.Link, allowed []netip.Prefix) error {
 			Scope:     netlink.SCOPE_LINK,
 			Protocol:  RouteProtocol,
 		}
-		if err := netlink.RouteReplace(route); err != nil {
+		if err := netlink.RouteAdd(route); err != nil {
 			return fmt.Errorf("failed to add route %s to table %d: %w", prefix, RouteTable, err)
 		}
 	}
@@ -416,8 +438,8 @@ func deleteRules() error {
 	return nil
 }
 
-// tearDown removes the rules and the interface; the kernel drops the routes
-// in RouteTable along with the interface.
+// tearDown removes the manager's rules and its interface (see LinkAlias); the
+// kernel drops the routes in RouteTable along with the interface.
 func tearDown() error {
 	if err := deleteRules(); err != nil {
 		return err
@@ -430,7 +452,7 @@ func tearDown() error {
 		}
 		return fmt.Errorf("failed to look up %s: %w", InterfaceName, err)
 	}
-	if link.Type() != "wireguard" {
+	if link.Type() != "wireguard" || link.Attrs().Alias != LinkAlias {
 		return nil
 	}
 	if err := netlink.LinkDel(link); err != nil {

@@ -215,6 +215,9 @@ export default function SettingsWireguardRoute() {
     });
   }, [send]);
 
+  // Whether the form has been filled from the device yet.
+  const formLoaded = useRef(false);
+
   /* keepForm leaves unsaved edits in place and only updates what is saved. */
   const loadSettings = useCallback(
     (keepForm = false) => {
@@ -225,14 +228,19 @@ export default function SettingsWireguardRoute() {
         }
         const next = toForm(resp.result as WireguardSettings);
         setSaved(next);
-        if (!keepForm) setForm(next);
+        if (!keepForm) {
+          setForm(next);
+          formLoaded.current = true;
+        }
       });
     },
     [send],
   );
 
+  // This runs again when the connection is renewed; only the first load
+  // fills the form, so unsaved edits survive a reconnect.
   useEffect(() => {
-    loadSettings();
+    loadSettings(formLoaded.current);
     refreshStatus();
   }, [loadSettings, refreshStatus]);
 
