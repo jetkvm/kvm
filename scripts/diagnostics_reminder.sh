@@ -91,10 +91,9 @@ check() {
             closer=$(last_closer "$issue")
             if [[ "$closer" == "github-actions[bot]" ]]; then
                 act "$issue" "reopen, diagnostics attached" gh issue reopen "$issue" --repo "$repo"
-                open=true
             fi
         fi
-        if [[ "$open" == true && "$labeled" == true && -n "$reminded" ]]; then
+        if [[ "$labeled" == true && -n "$reminded" ]]; then
             act "$issue" "remove label $label" gh issue edit "$issue" --repo "$repo" --remove-label "$label"
         fi
         return 0
