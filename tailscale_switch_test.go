@@ -82,7 +82,9 @@ func TestSwitchToBuiltinTakesOverScriptInstall(t *testing.T) {
 			}
 			assert.NoDirExists(t, script.Dir)
 			assert.NoDirExists(t, script.Dir+".removed")
-			assert.NoFileExists(t, script.InitScript)
+			for _, initScript := range script.InitScripts {
+				assert.NoFileExists(t, initScript)
+			}
 			_, err := os.Lstat(script.CLILink)
 			assert.ErrorIs(t, err, os.ErrNotExist)
 
@@ -143,15 +145,20 @@ func installScriptTailscale(t *testing.T, archive string) tailscale.ScriptInstal
 	t.Helper()
 	root := t.TempDir()
 	script := tailscale.ScriptInstall{
-		Dir:        filepath.Join(root, "tailscale"),
-		InitScript: filepath.Join(root, "init.d", "S22tailscale"),
-		CLILink:    filepath.Join(root, "bin", "tailscale"),
+		Dir: filepath.Join(root, "tailscale"),
+		InitScripts: []string{
+			filepath.Join(root, "userdata", "init.d", "S22tailscale"),
+			filepath.Join(root, "etc", "init.d", "S22tailscale"),
+		},
+		CLILink: filepath.Join(root, "bin", "tailscale"),
 	}
 	require.NoError(t, os.MkdirAll(filepath.Join(script.Dir, "var"), 0o755))
-	require.NoError(t, os.MkdirAll(filepath.Dir(script.InitScript), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Dir(script.CLILink), 0o755))
 	extractTailscaleBinaries(t, archive, script.Dir)
-	require.NoError(t, os.WriteFile(script.InitScript, []byte("#!/bin/sh\n"), 0o755))
+	for _, initScript := range script.InitScripts {
+		require.NoError(t, os.MkdirAll(filepath.Dir(initScript), 0o755))
+		require.NoError(t, os.WriteFile(initScript, []byte("#!/bin/sh\n"), 0o755))
+	}
 	require.NoError(t, os.Symlink(filepath.Join(script.Dir, "tailscale"), script.CLILink))
 
 	previous := tailscale.DefaultScriptInstall

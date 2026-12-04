@@ -19,15 +19,15 @@ import (
 )
 
 type ScriptInstall struct {
-	Dir        string
-	InitScript string
-	CLILink    string
+	Dir         string
+	InitScripts []string
+	CLILink     string
 }
 
 var DefaultScriptInstall = ScriptInstall{
-	Dir:        "/userdata/tailscale",
-	InitScript: "/userdata/init.d/S22tailscale",
-	CLILink:    "/bin/tailscale",
+	Dir:         "/userdata/tailscale",
+	InitScripts: []string{"/userdata/init.d/S22tailscale", "/etc/init.d/S22tailscale"},
+	CLILink:     "/bin/tailscale",
 }
 
 var (
@@ -96,7 +96,7 @@ func (s ScriptInstall) Restore() error {
 
 func (s ScriptInstall) RemoveLeftovers() error {
 	var errs []error
-	for _, path := range []string{s.InitScript, s.CLILink} {
+	for _, path := range append(slices.Clone(s.InitScripts), s.CLILink) {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}

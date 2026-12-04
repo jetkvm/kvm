@@ -18,15 +18,20 @@ func newScriptInstall(t *testing.T) ScriptInstall {
 	t.Helper()
 	root := t.TempDir()
 	s := ScriptInstall{
-		Dir:        filepath.Join(root, "tailscale"),
-		InitScript: filepath.Join(root, "init.d", "S22tailscale"),
-		CLILink:    filepath.Join(root, "bin", "tailscale"),
+		Dir: filepath.Join(root, "tailscale"),
+		InitScripts: []string{
+			filepath.Join(root, "userdata", "init.d", "S22tailscale"),
+			filepath.Join(root, "etc", "init.d", "S22tailscale"),
+		},
+		CLILink: filepath.Join(root, "bin", "tailscale"),
 	}
-	require.NoError(t, os.MkdirAll(filepath.Dir(s.InitScript), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Dir(s.CLILink), 0o755))
 	require.NoError(t, os.MkdirAll(s.Dir, 0o755))
 	require.NoError(t, os.WriteFile(s.binary(), []byte("cli"), 0o755))
-	require.NoError(t, os.WriteFile(s.InitScript, []byte("#!/bin/sh\n"), 0o755))
+	for _, script := range s.InitScripts {
+		require.NoError(t, os.MkdirAll(filepath.Dir(script), 0o755))
+		require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\n"), 0o755))
+	}
 	require.NoError(t, os.Symlink(s.binary(), s.CLILink))
 	return s
 }
@@ -88,7 +93,9 @@ func TestSwitchToBuiltinKeepsTailnetIdentity(t *testing.T) {
 	assert.Empty(t, s.daemonPIDs())
 	assert.NoDirExists(t, s.Dir)
 	assert.NoDirExists(t, s.removedDir())
-	assert.NoFileExists(t, s.InitScript)
+	for _, script := range s.InitScripts {
+		assert.NoFileExists(t, script)
+	}
 	_, err = os.Lstat(s.CLILink)
 	assert.ErrorIs(t, err, os.ErrNotExist)
 
@@ -118,7 +125,9 @@ func TestSwitchToBuiltinKeepsScriptInstallWhenStateCannotMove(t *testing.T) {
 
 	assert.True(t, s.Installed())
 	assert.FileExists(t, s.stateFile())
-	assert.FileExists(t, s.InitScript)
+	for _, script := range s.InitScripts {
+		assert.FileExists(t, script)
+	}
 }
 
 func TestStopDaemonFindsReplacedBinary(t *testing.T) {
@@ -147,7 +156,9 @@ func TestRestoreAfterSwitchBringsBackScriptInstall(t *testing.T) {
 
 	assert.True(t, s.Installed())
 	assert.FileExists(t, s.stateFile())
-	assert.FileExists(t, s.InitScript)
+	for _, script := range s.InitScripts {
+		assert.FileExists(t, script)
+	}
 	assert.NoDirExists(t, s.removedDir())
 }
 

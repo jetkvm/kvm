@@ -149,9 +149,9 @@ func TestSwitchToBuiltinKeepsScriptInstallWhenConfigCannotBeSaved(t *testing.T) 
 
 	root := t.TempDir()
 	tailscale.DefaultScriptInstall = tailscale.ScriptInstall{
-		Dir:        filepath.Join(root, "tailscale"),
-		InitScript: filepath.Join(root, "S22tailscale"),
-		CLILink:    filepath.Join(root, "tailscale-link"),
+		Dir:         filepath.Join(root, "tailscale"),
+		InitScripts: []string{filepath.Join(root, "S22tailscale")},
+		CLILink:     filepath.Join(root, "tailscale-link"),
 	}
 	cli := filepath.Join(root, "tailscale", "tailscale")
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "tailscale", "var"), 0o755))
