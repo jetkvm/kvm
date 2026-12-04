@@ -29,7 +29,10 @@ var DefaultScriptInstall = ScriptInstall{
 	CLILink:    "/bin/tailscale",
 }
 
-var scriptStopTimeout = 10 * time.Second
+var (
+	scriptStopTimeout = 10 * time.Second
+	scriptKillTimeout = 5 * time.Second
+)
 
 func (s ScriptInstall) binary() string     { return filepath.Join(s.Dir, "tailscale") }
 func (s ScriptInstall) daemon() string     { return filepath.Join(s.Dir, "tailscaled") }
@@ -118,17 +121,24 @@ func (s ScriptInstall) daemonPIDs() []int {
 }
 
 func (s ScriptInstall) stopDaemon() error {
-	for _, pid := range s.daemonPIDs() {
-		_ = syscall.Kill(pid, syscall.SIGTERM)
+	if s.signalDaemon(syscall.SIGTERM, scriptStopTimeout) || s.signalDaemon(syscall.SIGKILL, scriptKillTimeout) {
+		return nil
 	}
-	deadline := time.Now().Add(scriptStopTimeout)
+	return errors.New("the tailscaled of the script installation did not stop")
+}
+
+func (s ScriptInstall) signalDaemon(sig syscall.Signal, timeout time.Duration) bool {
+	for _, pid := range s.daemonPIDs() {
+		_ = syscall.Kill(pid, sig)
+	}
+	deadline := time.Now().Add(timeout)
 	for len(s.daemonPIDs()) > 0 {
 		if time.Now().After(deadline) {
-			return errors.New("the tailscaled of the script installation did not stop")
+			return false
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return nil
+	return true
 }
 
 func (s ScriptInstall) startDaemon() error {

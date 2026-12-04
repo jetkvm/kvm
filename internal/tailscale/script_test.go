@@ -147,3 +147,30 @@ func TestRestoreAfterSwitchBringsBackScriptInstall(t *testing.T) {
 	assert.FileExists(t, s.InitScript)
 	assert.NoDirExists(t, s.removedDir())
 }
+
+func TestStopDaemonKillsDaemonThatIgnoresTerm(t *testing.T) {
+	previous := scriptStopTimeout
+	scriptStopTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { scriptStopTimeout = previous })
+
+	s := newScriptInstall(t)
+	data, err := os.ReadFile("/bin/sh")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(s.daemon(), data, 0o755))
+	cmd := exec.Command(s.daemon(), "-c", `trap "" TERM; while :; do sleep 1; done`)
+	require.NoError(t, cmd.Start())
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		<-exited
+	})
+	require.Eventually(t, func() bool { return len(s.daemonPIDs()) == 1 }, 5*time.Second, 10*time.Millisecond)
+
+	require.NoError(t, s.stopDaemon())
+
+	assert.Empty(t, s.daemonPIDs())
+}

@@ -877,7 +877,11 @@ func rpcFactoryReset() error {
 		}
 	}
 
-	logoutTailscale(tailscaleResetTimeout)
+	tailscaleMu.Lock()
+	defer tailscaleMu.Unlock()
+	if err := logoutTailscaleLocked(config.TailscaleControlURL); err != nil {
+		logger.Warn().Err(err).Msg("failed to log out of tailscale during factory reset")
+	}
 
 	var errs []error
 	for _, path := range factoryResetPaths {

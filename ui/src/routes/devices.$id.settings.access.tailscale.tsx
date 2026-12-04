@@ -84,12 +84,13 @@ export default function SettingsAccessTailscaleRoute() {
   }, [controlServerMode, controlURLInput, refreshStatus, send]);
 
   const runAction = useCallback(
-    async (method: string, params: object) => {
+    async (method: string, params: object, onSuccess?: () => void) => {
       setIsBusy(true);
       const sent = await send(method, params, resp => {
         setIsBusy(false);
         const error = rpcErrorMessage(resp);
         if (error) notifications.error(m.tailscale_update_failed({ error }));
+        else onSuccess?.();
         refreshStatus();
       });
       if (!sent) setIsBusy(false);
@@ -231,7 +232,10 @@ export default function SettingsAccessTailscaleRoute() {
                   theme="primary"
                   type="button"
                   text={isSavingControlURL ? m.tailscale_saving() : m.tailscale_save()}
-                  disabled={isSavingControlURL}
+                  disabled={
+                    isSavingControlURL ||
+                    (controlServerMode === controlServerModeCustom && controlURLInput.trim() === "")
+                  }
                   onClick={saveControlURL}
                 />
               </div>
@@ -315,10 +319,9 @@ export default function SettingsAccessTailscaleRoute() {
                   type="button"
                   text={m.tailscale_connect()}
                   disabled={isBusy || authKey.trim() === ""}
-                  onClick={() => {
-                    runAction("loginTailscale", { authKey });
-                    setAuthKey("");
-                  }}
+                  onClick={() =>
+                    runAction("loginTailscale", { authKey: authKey.trim() }, () => setAuthKey(""))
+                  }
                 />
               </div>
             )}

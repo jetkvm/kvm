@@ -5,12 +5,9 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/jetkvm/kvm/internal/tailscale"
 )
-
-const tailscaleResetTimeout = 20 * time.Second
 
 var (
 	tailscaleStatePath = "/userdata/jetkvm/tailscale"
@@ -32,24 +29,6 @@ func initTailscale() {
 		_ = startTailscaleLocked("")
 		broadcastTailscaleStatus(tailscaleStatusLocked())
 	}()
-}
-
-func logoutTailscale(timeout time.Duration) {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		tailscaleMu.Lock()
-		defer tailscaleMu.Unlock()
-		if err := logoutTailscaleLocked(config.TailscaleControlURL); err != nil {
-			tailscaleLogger.Warn().Err(err).Msg("failed to log out of tailscale")
-		}
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(timeout):
-		tailscaleLogger.Warn().Msg("tailscale did not log out in time")
-	}
 }
 
 func startTailscaleLocked(authKey string) error {
