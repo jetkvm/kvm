@@ -3,10 +3,15 @@ package kvm
 import (
 	"fmt"
 
+	"github.com/jetkvm/kvm/internal/sync"
 	"github.com/jetkvm/kvm/internal/wireguard"
 )
 
 var wireguardManager = wireguard.NewManager(wireguardLogger)
+
+// wireguardSettingsLock makes saving the settings and applying them one step,
+// so concurrent requests cannot leave older settings live than the saved ones.
+var wireguardSettingsLock sync.Mutex
 
 func defaultWireguardConfig() *wireguard.Config {
 	return &wireguard.Config{Addresses: []string{}, Peers: []wireguard.Peer{}}
@@ -28,6 +33,8 @@ func initWireguard() {
 	}
 	// resolving the endpoints can wait for DNS, so do not hold up the boot
 	go func() {
+		wireguardSettingsLock.Lock()
+		defer wireguardSettingsLock.Unlock()
 		_ = wireguardManager.Apply(cfg)
 	}()
 }
@@ -37,11 +44,22 @@ func rpcGetWireguardSettings() (wireguard.Config, error) {
 }
 
 func rpcSetWireguardSettings(settings wireguard.Config) error {
+	wireguardSettingsLock.Lock()
+	defer wireguardSettingsLock.Unlock()
+
 	if err := settings.Unmask(*config.WireguardConfig); err != nil {
 		return err
 	}
 	if err := settings.Validate(); err != nil {
 		return err
+	}
+
+	// Turning WireGuard off removes the tunnel before saving, so a failed
+	// removal does not leave the tunnel up while the settings say off.
+	if !settings.Enabled {
+		if err := wireguardManager.Apply(settings); err != nil {
+			return fmt.Errorf("the tunnel could not be removed, so the settings were not saved: %w", err)
+		}
 	}
 
 	previous := config.WireguardConfig
@@ -51,8 +69,10 @@ func rpcSetWireguardSettings(settings wireguard.Config) error {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 
-	if err := wireguardManager.Apply(settings); err != nil {
-		return fmt.Errorf("settings saved, but the tunnel could not be updated: %w", err)
+	if settings.Enabled {
+		if err := wireguardManager.Apply(settings); err != nil {
+			return fmt.Errorf("settings saved, but the tunnel could not be updated: %w", err)
+		}
 	}
 	return nil
 }
@@ -60,6 +80,9 @@ func rpcSetWireguardSettings(settings wireguard.Config) error {
 // rpcGenerateWireguardKey replaces the device's private key and returns the
 // new public key. The private key never leaves the device.
 func rpcGenerateWireguardKey() (string, error) {
+	wireguardSettingsLock.Lock()
+	defer wireguardSettingsLock.Unlock()
+
 	privateKey, err := wireguard.GeneratePrivateKey()
 	if err != nil {
 		return "", fmt.Errorf("failed to generate key: %w", err)
@@ -79,6 +102,11 @@ func rpcGenerateWireguardKey() (string, error) {
 	}
 
 	if updated.Enabled {
+		// the stored settings can be invalid, for example after an update
+		// that validates more strictly
+		if err := updated.Validate(); err != nil {
+			return "", fmt.Errorf("key saved, but the settings are invalid, so the tunnel was not updated: %w", err)
+		}
 		if err := wireguardManager.Apply(updated); err != nil {
 			return "", fmt.Errorf("key saved, but the tunnel could not be updated: %w", err)
 		}

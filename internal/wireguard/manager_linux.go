@@ -26,10 +26,16 @@ const (
 	InterfaceName = "wg0"
 	// RouteTable holds the routes to the peers' allowed IPs. It is only
 	// consulted for traffic sent from the tunnel addresses (see RulePriority).
-	RouteTable = 51820
+	// It is not wg-quick's default table (51820), which a tunnel set up by
+	// hand would use.
+	RouteTable = 19019
 	// RulePriority is the priority of the "from <tunnel address> lookup
 	// RouteTable" rules; it comes before the main table (32766).
 	RulePriority = 31000
+	// RouteProtocol marks the rules and routes the manager adds. Only those
+	// are ever removed, so routing state that another owner put in the
+	// same table is left alone.
+	RouteProtocol = 245
 
 	moduleName = "wireguard"
 
@@ -337,10 +343,11 @@ func reconcileAddresses(link netlink.Link, addrs []netip.Prefix) error {
 	return nil
 }
 
-// reconcileRoutes makes RouteTable route exactly the allowed IPs to the link.
+// reconcileRoutes makes RouteTable route exactly the allowed IPs to the link,
+// replacing the routes the manager added before.
 func reconcileRoutes(link netlink.Link, allowed []netip.Prefix) error {
-	filter := &netlink.Route{Table: RouteTable}
-	current, err := netlink.RouteListFiltered(netlink.FAMILY_ALL, filter, netlink.RT_FILTER_TABLE)
+	filter := &netlink.Route{Table: RouteTable, Protocol: RouteProtocol}
+	current, err := netlink.RouteListFiltered(netlink.FAMILY_ALL, filter, netlink.RT_FILTER_TABLE|netlink.RT_FILTER_PROTOCOL)
 	if err != nil {
 		return fmt.Errorf("failed to list routes in table %d: %w", RouteTable, err)
 	}
@@ -356,6 +363,7 @@ func reconcileRoutes(link netlink.Link, allowed []netip.Prefix) error {
 			Dst:       prefixToIPNet(prefix),
 			Table:     RouteTable,
 			Scope:     netlink.SCOPE_LINK,
+			Protocol:  RouteProtocol,
 		}
 		if err := netlink.RouteReplace(route); err != nil {
 			return fmt.Errorf("failed to add route %s to table %d: %w", prefix, RouteTable, err)
@@ -374,6 +382,7 @@ func reconcileRules(addrs []netip.Prefix) error {
 		rule := netlink.NewRule()
 		rule.Priority = RulePriority
 		rule.Table = RouteTable
+		rule.Protocol = RouteProtocol
 		rule.Src = prefixToIPNet(netip.PrefixFrom(a.Addr(), a.Addr().BitLen()))
 		rule.Family = netlink.FAMILY_V4
 		if a.Addr().Is6() {
@@ -386,6 +395,7 @@ func reconcileRules(addrs []netip.Prefix) error {
 	return nil
 }
 
+// deleteRules removes the rules the manager added.
 func deleteRules() error {
 	for _, family := range []int{netlink.FAMILY_V4, netlink.FAMILY_V6} {
 		filter := netlink.NewRule()
@@ -395,6 +405,9 @@ func deleteRules() error {
 			return fmt.Errorf("failed to list routing rules: %w", err)
 		}
 		for _, r := range rules {
+			if r.Protocol != RouteProtocol {
+				continue
+			}
 			if err := netlink.RuleDel(&r); err != nil {
 				return fmt.Errorf("failed to remove routing rule %s: %w", r, err)
 			}
