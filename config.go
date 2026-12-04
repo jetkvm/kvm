@@ -397,6 +397,27 @@ func saveConfig(path string) error {
 	return nil
 }
 
+// redactConfigForDiagnostics returns a copy of c without its secrets, for the
+// diagnostics download. Everything is read from the copy, and nested settings
+// that hold a secret are copied before it is removed, so c is not changed.
+func redactConfigForDiagnostics(c *Config) Config {
+	redacted := *c
+	redacted.CloudToken = ""
+	redacted.LocalAuthToken = ""
+	redacted.HashedPassword = ""
+	redacted.GoogleIdentity = ""
+
+	if redacted.MqttConfig != nil {
+		mqttConfig := *redacted.MqttConfig
+		mqttConfig.Password = ""
+		redacted.MqttConfig = &mqttConfig
+	}
+
+	redacted.NetworkConfig = redacted.NetworkConfig.Redacted()
+
+	return redacted
+}
+
 func ensureConfigLoaded() {
 	if config == nil {
 		LoadConfig()

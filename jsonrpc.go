@@ -87,8 +87,10 @@ func writeJSONRPCEvent(event string, params any, session *Session) {
 	}
 
 	requestString := string(requestBytes)
+	// Event payloads can hold secrets, such as the guest clipboard, so only
+	// the event name is logged.
 	scopedLogger := jsonRpcLogger.With().
-		Str("data", requestString).
+		Str("event", event).
 		Logger()
 
 	scopedLogger.Trace().Msg("sending JSONRPC event")
@@ -105,7 +107,7 @@ func onRPCMessage(message webrtc.DataChannelMessage, session *Session) {
 	err := json.Unmarshal(message.Data, &request)
 	if err != nil {
 		jsonRpcLogger.Warn().
-			Str("data", string(message.Data)).
+			Int("bytes", len(message.Data)).
 			Err(err).
 			Msg("Error unmarshalling JSONRPC request")
 
@@ -121,9 +123,10 @@ func onRPCMessage(message webrtc.DataChannelMessage, session *Session) {
 		return
 	}
 
+	// Params and results can hold secrets (passwords, private keys, proxy
+	// credentials, clipboard text), so only the method and id are logged.
 	scopedLogger := jsonRpcLogger.With().
 		Str("method", request.Method).
-		Interface("params", request.Params).
 		Interface("id", request.ID).Logger()
 
 	scopedLogger.Trace().Msg("Received RPC request")
@@ -175,7 +178,7 @@ func onRPCMessage(message webrtc.DataChannelMessage, session *Session) {
 		return
 	}
 
-	scopedLogger.Trace().Dur("duration", time.Since(t)).Interface("result", result).Msg("RPC handler returned")
+	scopedLogger.Trace().Dur("duration", time.Since(t)).Msg("RPC handler returned")
 
 	response := JSONRPCResponse{
 		JSONRPC: "2.0",
@@ -983,7 +986,7 @@ func rpcGetATXState() (ATXState, error) {
 }
 
 func rpcSendCustomCommand(command string) error {
-	logger.Debug().Str("Command", command).Msg("JSONRPC: Sending custom serial command")
+	logger.Debug().Msg("JSONRPC: Sending custom serial command")
 	err := sendCustomCommand(command)
 	if err != nil {
 		return fmt.Errorf("failed to send custom command in jsonrpc: %w", err)
