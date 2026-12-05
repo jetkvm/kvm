@@ -112,13 +112,38 @@ assert.equal(
 const hiddenTab = points([
   sample({ at: 0, frames: 0 }),
   sample({ at: 1000, frames: 60 }),
-  sample({ at: 31_000, frames: 1860 }),
-  sample({ at: 32_000, frames: 1920 }),
+  sample({ at: 31_000, frames: 1860, lost: 500 }),
+  sample({ at: 32_000, frames: 1920, lost: 500 }),
 ]);
 assert.deepEqual(
   series(hiddenTab, "fps").map(point => point.value),
-  [60, null, 60, 60],
+  [60, null, 60],
   "a long pause breaks the line",
+);
+assert.equal(
+  hiddenTab.reduce((total, point) => total + point.lost, 0),
+  0,
+  "packets lost during a long pause are not charged to the first second after it",
+);
+
+const withoutTransport = stats({ at: 0, frames: 0 });
+withoutTransport.delete("T");
+withoutTransport.get("pair-selected").selected = true;
+assert.equal(
+  readSample(withoutTransport, 0).relayed,
+  false,
+  "without transport stats, the pair marked selected wins over a later nominated pair",
+);
+
+const stalledDelay = [
+  { at: 1000, playbackDelayMs: 12 },
+  { at: 2000, playbackDelayMs: null },
+  { at: 3000, playbackDelayMs: 14 },
+];
+assert.deepEqual(
+  series(stalledDelay, "playbackDelayMs").map(point => point.value),
+  [12, 14],
+  "a second without a value does not hide the samples next to it",
 );
 
 const steady = overrides => {

@@ -9,6 +9,8 @@ export function useConnectionStats() {
   const peerConnection = useRTCStore(state => state.peerConnection);
   const connected = useRTCStore(state => state.peerConnectionState === "connected");
 
+  useEffect(() => () => useConnectionStatsStore.getState().reset(), []);
+
   useEffect(() => {
     if (!peerConnection || !connected) return;
     const { start, append } = useConnectionStatsStore.getState();

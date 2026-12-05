@@ -68,21 +68,25 @@ const codecNames: Record<string, string> = { "video/h264": "H.264", "video/h265"
 export function readSample(reports: Reports, at: number): RawSample {
   let video: Report | undefined;
   let selectedPairId: string | undefined;
-  let fallbackPair: Report | undefined;
+  let selectedPair: Report | undefined;
+  let nominatedPair: Report | undefined;
   reports.forEach(report => {
     if (report.type === "inbound-rtp" && report.kind === "video") video = report;
     if (report.type === "transport" && typeof report.selectedCandidatePairId === "string") {
       selectedPairId = report.selectedCandidatePairId;
     }
+    if (report.type === "candidate-pair" && report.selected === true) selectedPair = report;
     if (
       report.type === "candidate-pair" &&
-      (report.selected === true || (report.nominated === true && report.state === "succeeded"))
+      report.nominated === true &&
+      report.state === "succeeded"
     ) {
-      fallbackPair = report;
+      nominatedPair = report;
     }
   });
 
-  const pair = (selectedPairId ? reports.get(selectedPairId) : undefined) ?? fallbackPair;
+  const pair =
+    (selectedPairId ? reports.get(selectedPairId) : undefined) ?? selectedPair ?? nominatedPair;
   const local = reports.get(textOr(pair?.localCandidateId, ""));
   const remote = reports.get(textOr(pair?.remoteCandidateId, ""));
   const mimeType = textOr(reports.get(textOr(video?.codecId, ""))?.mimeType, "");
@@ -130,7 +134,15 @@ export function toPoint(previous: RawSample, current: RawSample): Point | null {
   const received = current.packetsReceived - previous.packetsReceived;
   const decoded = current.framesDecoded - previous.framesDecoded;
   const dropped = current.framesDropped - previous.framesDropped;
-  if (seconds <= 0 || bytes < 0 || received < 0 || decoded < 0 || dropped < 0) return null;
+  if (
+    seconds <= 0 ||
+    seconds * 1000 > GAP_MS ||
+    bytes < 0 ||
+    received < 0 ||
+    decoded < 0 ||
+    dropped < 0
+  )
+    return null;
 
   const lost = Math.max(0, current.packetsLost - previous.packetsLost);
   const packets = received + lost;
@@ -164,13 +176,16 @@ export interface ChartPoint {
 
 export function series(points: Point[], metric: Metric): ChartPoint[] {
   const result: ChartPoint[] = [];
-  points.forEach((point, index) => {
-    const previous = points[index - 1];
-    if (previous && point.at - previous.at > GAP_MS) {
-      result.push({ at: (previous.at + point.at) / 2, value: null });
+  let previousAt: number | null = null;
+  for (const point of points) {
+    const value = point[metric];
+    if (value === null) continue;
+    if (previousAt !== null && point.at - previousAt > GAP_MS) {
+      result.push({ at: (previousAt + point.at) / 2, value: null });
     }
-    result.push({ at: point.at, value: point[metric] });
-  });
+    result.push({ at: point.at, value });
+    previousAt = point.at;
+  }
   return result;
 }
 

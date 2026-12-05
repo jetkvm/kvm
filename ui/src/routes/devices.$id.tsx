@@ -320,15 +320,19 @@ export default function KvmIdRoute() {
     setCapabilities,
   ]);
 
+  const relayReportPeer = useRef<RTCPeerConnection | null>(null);
   const lastBytesReceived = useRef<number>(0);
   const lastBytesSent = useRef<number>(0);
 
   useInterval(() => {
-    const { last } = useConnectionStatsStore.getState();
+    const { last, peerConnection: statsPeer } = useConnectionStatsStore.getState();
     if (!last?.relayed) return;
 
-    if (last.pathBytesReceived < lastBytesReceived.current) lastBytesReceived.current = 0;
-    if (last.pathBytesSent < lastBytesSent.current) lastBytesSent.current = 0;
+    if (relayReportPeer.current !== statsPeer) {
+      relayReportPeer.current = statsPeer;
+      lastBytesReceived.current = 0;
+      lastBytesSent.current = 0;
+    }
     const bytesReceived = last.pathBytesReceived - lastBytesReceived.current;
     const bytesSent = last.pathBytesSent - lastBytesSent.current;
     lastBytesReceived.current = last.pathBytesReceived;
