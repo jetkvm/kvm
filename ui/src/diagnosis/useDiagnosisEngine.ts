@@ -10,8 +10,9 @@ import { isLinuxDesktop } from "@/utils";
 import { diagnose, WAIT_LIMIT_MS, type Browser, type Facts } from "./diagnose";
 import { runSelfTest, type SelfTestResult } from "./selfTest";
 import { useDiagnosisStore } from "./store";
+import { useConnectionStatsStore } from "@/connection/store";
+import { POLL_MS } from "@/connection/quality";
 
-const POLL_MS = 1000;
 const SELF_TEST_DELAY_MS = 2000;
 const RATE_WINDOW_MS = 2000;
 const RESUME_GRACE_MS = RATE_WINDOW_MS + POLL_MS;
@@ -43,12 +44,6 @@ const readEnvironment = () => ({
   webrtcSupported: typeof RTCPeerConnection !== "undefined",
   h264Supported: detectH264(),
 });
-
-interface Sample {
-  at: number;
-  bytes: number;
-  frames: number;
-}
 
 interface VideoFacts {
   receivingBytes: boolean;
@@ -222,67 +217,45 @@ function useEdidIsDefault(rpcOpen: boolean) {
 
 function useVideoFacts(peerConnection: RTCPeerConnection | null, connected: boolean) {
   const [video, setVideo] = useState<VideoFacts>(noVideo);
-  const samples = useRef<Sample[]>([]);
+  const statsPeer = useConnectionStatsStore(state => state.peerConnection);
+  const points = useConnectionStatsStore(state => state.points);
+  const probedPlay = useRef(false);
   const setPlayError = useDiagnosisStore(state => state.setPlayError);
 
   useEffect(() => {
-    samples.current = [];
+    probedPlay.current = false;
     setPlayError(null);
-    if (!peerConnection || !connected) {
+  }, [peerConnection, connected, setPlayError]);
+
+  useEffect(() => {
+    const latest = points.at(-1);
+    if (!peerConnection || !connected || statsPeer !== peerConnection || !latest) {
       setVideo(noVideo);
       return;
     }
-    let cancelled = false;
-    let probedPlay = false;
+    const recent = points.filter(point => latest.at - point.at <= RATE_WINDOW_MS);
+    const receivingBytes = recent.some(point => point.bytes > 0);
+    const decodingFrames = recent.some(point => point.decoded > 0);
+    const codec = useConnectionStatsStore.getState().last?.codec ?? null;
 
-    const poll = async () => {
-      if (document.hidden) return;
-      const stats = await peerConnection.getStats().catch(() => null);
-      if (cancelled || !stats) return;
+    const element = useVideoStore.getState().videoElement;
+    const videoPlaying = !!element && !element.paused && element.readyState >= 3;
 
-      let bytes = 0;
-      let frames = 0;
-      let codec: Facts["codec"] = null;
-      stats.forEach(report => {
-        if (report.type !== "inbound-rtp" || report.kind !== "video") return;
-        bytes = report.bytesReceived ?? 0;
-        frames = report.framesDecoded ?? 0;
-        const mimeType = (stats.get(report.codecId)?.mimeType ?? "").toLowerCase();
-        if (mimeType === "video/h264") codec = "H.264";
-        if (mimeType === "video/h265") codec = "H.265";
-      });
+    if (element && element.paused && decodingFrames && !probedPlay.current) {
+      probedPlay.current = true;
+      element.play().then(
+        () => setPlayError(null),
+        (error: unknown) => setPlayError((error as DOMException | undefined)?.name ?? "Error"),
+      );
+    }
 
-      const now = Date.now();
-      samples.current = [
-        ...samples.current.filter(sample => now - sample.at <= RATE_WINDOW_MS),
-        { at: now, bytes, frames },
-      ];
-      if (samples.current.length < 2) return;
-      const oldest = samples.current[0];
-      const receivingBytes = bytes > oldest.bytes;
-      const decodingFrames = frames > oldest.frames;
-
-      const element = useVideoStore.getState().videoElement;
-      const videoPlaying = !!element && !element.paused && element.readyState >= 3;
-
-      if (element && element.paused && decodingFrames && !probedPlay) {
-        probedPlay = true;
-        element.play().then(
-          () => setPlayError(null),
-          (error: unknown) => setPlayError((error as DOMException | undefined)?.name ?? "Error"),
-        );
-      }
-
-      setVideo({ receivingBytes, decodingFrames, codec, videoPlaying });
-    };
-
-    void poll();
-    const interval = setInterval(poll, POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [peerConnection, connected, setPlayError]);
+    setVideo({
+      receivingBytes,
+      decodingFrames,
+      codec: codec === "H.264" || codec === "H.265" ? codec : null,
+      videoPlaying,
+    });
+  }, [peerConnection, connected, statsPeer, points, setPlayError]);
 
   return video;
 }

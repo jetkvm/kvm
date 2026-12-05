@@ -64,6 +64,9 @@ import { FailSafeModeOverlay } from "@components/FailSafeModeOverlay";
 import { RebootingOverlay } from "@components/VideoOverlay";
 import TroubleshootingSidebar from "@components/sidebar/troubleshooting";
 import { useDiagnosisEngine } from "@/diagnosis/useDiagnosisEngine";
+import { useConnectionStats } from "@/connection/useConnectionStats";
+import { useConnectionStatsStore } from "@/connection/store";
+import { pathUsage, type PathBaselines } from "@/connection/quality";
 import { m } from "@localizations/messages.js";
 import notifications from "@/notifications";
 import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
@@ -162,12 +165,9 @@ export default function KvmIdRoute() {
   const {
     peerConnection,
     setPeerConnection,
-    peerConnectionState,
     setMediaStream,
     bumpMediaStreamTrackVersion,
     setRpcDataChannel,
-    isTurnServerInUse,
-    setTurnServerInUse,
     rpcDataChannel,
     setTransceiver,
     setRpcHidChannel,
@@ -289,20 +289,16 @@ export default function KvmIdRoute() {
     onPeerConnection: attachPeerConnection,
   });
 
+  useConnectionStats();
   useDiagnosisEngine({
     deviceId: params.id,
     socketOpen,
     paused: location.pathname.includes("other-session"),
   });
 
-  // Cleanup effect
-  const { clearInboundRtpStats, clearCandidatePairStats } = useRTCStore();
-
   // For some reason, we have to have this unmount separate from the cleanup effect above
   useEffect(() => {
     return () => {
-      clearInboundRtpStats();
-      clearCandidatePairStats();
       setSidebarView(null);
       setPeerConnection(null);
       setRpcDataChannel(null);
@@ -314,8 +310,6 @@ export default function KvmIdRoute() {
       setCapabilities(null);
     };
   }, [
-    clearCandidatePairStats,
-    clearInboundRtpStats,
     setPeerConnection,
     setSidebarView,
     setRpcDataChannel,
@@ -327,57 +321,21 @@ export default function KvmIdRoute() {
     setCapabilities,
   ]);
 
-  // TURN server usage detection
-  useEffect(() => {
-    if (peerConnectionState !== "connected") return;
-    const { localCandidateStats, remoteCandidateStats } = useRTCStore.getState();
-
-    const lastLocalStat = Array.from(localCandidateStats).pop();
-    if (!lastLocalStat?.length) return;
-    const localCandidateIsUsingTurn = lastLocalStat[1].candidateType === "relay"; // [0] is the timestamp, which we don't care about here
-
-    const lastRemoteStat = Array.from(remoteCandidateStats).pop();
-    if (!lastRemoteStat?.length) return;
-    const remoteCandidateIsUsingTurn = lastRemoteStat[1].candidateType === "relay"; // [0] is the timestamp, which we don't care about here
-
-    setTurnServerInUse(localCandidateIsUsingTurn || remoteCandidateIsUsingTurn);
-  }, [peerConnectionState, setTurnServerInUse]);
-
-  // TURN server usage reporting
-  const lastBytesReceived = useRef<number>(0);
-  const lastBytesSent = useRef<number>(0);
+  const relayReportPeer = useRef<RTCPeerConnection | null>(null);
+  const relayBaselines = useRef<PathBaselines>(new Map());
 
   useInterval(() => {
-    // Don't report usage if we're not using the turn server
-    if (!isTurnServerInUse) return;
-    const { candidatePairStats } = useRTCStore.getState();
+    const { last, peerConnection: statsPeer } = useConnectionStatsStore.getState();
+    if (!last?.relayed) return;
 
-    const lastCandidatePair = Array.from(candidatePairStats).pop();
-    const report = lastCandidatePair?.[1];
-    if (!report) return;
-
-    let bytesReceivedDelta = 0;
-    let bytesSentDelta = 0;
-
-    if (report.bytesReceived) {
-      bytesReceivedDelta = report.bytesReceived - lastBytesReceived.current;
-      lastBytesReceived.current = report.bytesReceived;
+    if (relayReportPeer.current !== statsPeer) {
+      relayReportPeer.current = statsPeer;
+      relayBaselines.current = new Map();
     }
 
-    if (report.bytesSent) {
-      bytesSentDelta = report.bytesSent - lastBytesSent.current;
-      lastBytesSent.current = report.bytesSent;
-    }
-
-    // Fire and forget
     api
-      .POST(`${CLOUD_API}/webrtc/turn_activity`, {
-        bytesReceived: bytesReceivedDelta,
-        bytesSent: bytesSentDelta,
-      })
-      .catch(() => {
-        // we don't care about errors here, but we don't want unhandled promise rejections
-      });
+      .POST(`${CLOUD_API}/webrtc/turn_activity`, pathUsage(relayBaselines.current, last))
+      .catch(() => {});
   }, 10000);
 
   const { setNetworkState } = useNetworkStateStore();
