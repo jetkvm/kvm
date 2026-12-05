@@ -20,24 +20,6 @@ export type PostRebootAction = {
   redirectTo: string;
 } | null;
 
-// Utility function to append stats to a Map
-const appendStatToMap = <T extends { timestamp: number }>(
-  stat: T,
-  prevMap: Map<number, T>,
-  maxEntries = 130,
-): Map<number, T> => {
-  if (prevMap.size > maxEntries) {
-    const firstKey = prevMap.keys().next().value;
-    if (firstKey !== undefined) {
-      prevMap.delete(firstKey);
-    }
-  }
-
-  const date = Math.floor(stat.timestamp / 1000);
-  const newStat = { ...prevMap.get(date), ...stat };
-  return new Map(prevMap).set(date, newStat);
-};
-
 // Constants and types
 export type AvailableSidebarViews = "connection-stats" | "troubleshooting";
 export type AvailableTerminalTypes = "kvm" | "serial" | "cdcacm" | "guest" | "none";
@@ -168,32 +150,6 @@ export interface RTCState {
   mediaStreamTrackVersion: number;
   bumpMediaStreamTrackVersion: () => void;
 
-  videoStreamStats: RTCInboundRtpStreamStats | null;
-  appendVideoStreamStats: (stats: RTCInboundRtpStreamStats) => void;
-  videoStreamStatsHistory: Map<number, RTCInboundRtpStreamStats>;
-
-  isTurnServerInUse: boolean;
-  setTurnServerInUse: (inUse: boolean) => void;
-
-  inboundRtpStats: Map<number, RTCInboundRtpStreamStats>;
-  appendInboundRtpStats: (stats: RTCInboundRtpStreamStats) => void;
-  clearInboundRtpStats: () => void;
-
-  candidatePairStats: Map<number, RTCIceCandidatePairStats>;
-  appendCandidatePairStats: (stats: RTCIceCandidatePairStats) => void;
-  clearCandidatePairStats: () => void;
-
-  // Remote ICE candidates stat type doesn't exist as of today
-  localCandidateStats: Map<number, RTCIceCandidateStats>;
-  appendLocalCandidateStats: (stats: RTCIceCandidateStats) => void;
-
-  remoteCandidateStats: Map<number, RTCIceCandidateStats>;
-  appendRemoteCandidateStats: (stats: RTCIceCandidateStats) => void;
-
-  // Disk data channel stats type doesn't exist as of today
-  diskDataChannelStats: Map<number, RTCDataChannelStats>;
-  appendDiskDataChannelStats: (stats: RTCDataChannelStats) => void;
-
   terminalChannel: RTCDataChannel | null;
   setTerminalChannel: (channel: RTCDataChannel | null) => void;
 }
@@ -233,51 +189,6 @@ export const useRTCStore = create<RTCState>(set => ({
   bumpMediaStreamTrackVersion: () =>
     set(s => ({ mediaStreamTrackVersion: s.mediaStreamTrackVersion + 1 })),
 
-  videoStreamStats: null,
-  appendVideoStreamStats: stats => set({ videoStreamStats: stats }),
-  videoStreamStatsHistory: new Map(),
-
-  isTurnServerInUse: false,
-  setTurnServerInUse: inUse => set({ isTurnServerInUse: inUse }),
-
-  inboundRtpStats: new Map(),
-  appendInboundRtpStats: stats => {
-    set(prevState => ({
-      inboundRtpStats: appendStatToMap(stats, prevState.inboundRtpStats),
-    }));
-  },
-  clearInboundRtpStats: () => set({ inboundRtpStats: new Map() }),
-
-  candidatePairStats: new Map(),
-  appendCandidatePairStats: stats => {
-    set(prevState => ({
-      candidatePairStats: appendStatToMap(stats, prevState.candidatePairStats),
-    }));
-  },
-  clearCandidatePairStats: () => set({ candidatePairStats: new Map() }),
-
-  localCandidateStats: new Map(),
-  appendLocalCandidateStats: stats => {
-    set(prevState => ({
-      localCandidateStats: appendStatToMap(stats, prevState.localCandidateStats),
-    }));
-  },
-
-  remoteCandidateStats: new Map(),
-  appendRemoteCandidateStats: stats => {
-    set(prevState => ({
-      remoteCandidateStats: appendStatToMap(stats, prevState.remoteCandidateStats),
-    }));
-  },
-
-  diskDataChannelStats: new Map(),
-  appendDiskDataChannelStats: stats => {
-    set(prevState => ({
-      diskDataChannelStats: appendStatToMap(stats, prevState.diskDataChannelStats),
-    }));
-  },
-
-  // Add these new properties to the store implementation
   terminalChannel: null,
   setTerminalChannel: channel => set({ terminalChannel: channel }),
 }));

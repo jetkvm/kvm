@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import {
   useCapability,
@@ -13,6 +13,7 @@ import { useHidRpc } from "@hooks/useHidRpc";
 import useKeyboard from "@hooks/useKeyboard";
 import { keys, modifiers } from "@/keyboardMappings";
 import { cx } from "@/cva.config";
+import { useConnectionStatsStore } from "@/connection/store";
 import { m } from "@localizations/messages.js";
 
 // One cell of the OS Services state: dim until its state is on.
@@ -46,7 +47,11 @@ export default function InfoBar() {
   const { debugMode, mouseMode, showPressedKeys } = useSettingsStore();
   const { isPasteInProgress } = useHidStore();
   const { keyboardLedState, usbState } = useHidStore();
-  const { isTurnServerInUse, peerConnection, peerConnectionState, rpcDataChannel } = useRTCStore();
+  const { rpcDataChannel } = useRTCStore();
+  const isTurnServerInUse = useConnectionStatsStore(state => state.last?.relayed ?? false);
+  const videoCodec = useConnectionStatsStore(state => state.last?.codec ?? null);
+  const videoKbps = useConnectionStatsStore(state => state.points.at(-1)?.kbps ?? null);
+  const videoBitrate = videoKbps === null ? null : `${Math.round(videoKbps)} kbps`;
   const { hdmiState, osServices } = useVideoStore();
   const hasOsServices = useCapability("os_services");
 
@@ -58,73 +63,6 @@ export default function InfoBar() {
     void handleKeyPress(key, true);
     setTimeout(() => void handleKeyPress(key, false), 100);
   };
-
-  const [videoCodec, setVideoCodec] = useState<string | null>(null);
-  const [videoBitrate, setVideoBitrate] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!debugMode || !peerConnection || peerConnectionState !== "connected") {
-      setVideoCodec(null);
-      setVideoBitrate(null);
-      return;
-    }
-
-    let cancelled = false;
-    let lastBytes = 0;
-    let lastTimestamp = 0;
-
-    async function extractStats() {
-      const stats = await peerConnection!.getStats();
-      let codecId: string | null = null;
-      stats.forEach(report => {
-        if (report.type === "inbound-rtp" && report.kind === "video") {
-          codecId = report.codecId ?? null;
-
-          const bytes = report.bytesReceived as number;
-          const ts = report.timestamp as number;
-          if (lastBytes > 0 && lastTimestamp > 0) {
-            const deltaSec = (ts - lastTimestamp) / 1000;
-            if (deltaSec > 0) {
-              const kbps = ((bytes - lastBytes) * 8) / 1000 / deltaSec;
-              setVideoBitrate(`${Math.round(kbps)} kbps`);
-            }
-          }
-          lastBytes = bytes;
-          lastTimestamp = ts;
-        }
-      });
-      if (cancelled || !codecId) return false;
-      const codecReport = stats.get(codecId);
-      if (codecReport?.mimeType) {
-        const mime = codecReport.mimeType as string;
-        const short = mime.replace("video/", "").replace("H264", "H.264").replace("H265", "H.265");
-        setVideoCodec(short);
-        return true;
-      }
-      return false;
-    }
-
-    // Stats may not be available immediately — retry a few times for codec,
-    // then keep polling for bitrate updates.
-    let codecResolved = false;
-    let attempts = 0;
-    const timer = setInterval(async () => {
-      if (cancelled) {
-        clearInterval(timer);
-        return;
-      }
-      const found = await extractStats();
-      if (found && !codecResolved) codecResolved = true;
-      if (!codecResolved && attempts++ >= 10) {
-        clearInterval(timer);
-      }
-    }, 1000);
-
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [debugMode, peerConnection, peerConnectionState]);
 
   const displayKeys = useMemo(() => {
     if (!showPressedKeys) return "";
