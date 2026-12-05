@@ -46,6 +46,7 @@ import { pt_PT } from "@/keyboardLayouts/pt_PT";
 import { sv_SE } from "@/keyboardLayouts/sv_SE";
 import { sl_SI } from "@/keyboardLayouts/sl_SI";
 import { ru_RU } from "@/keyboardLayouts/ru_RU";
+import { uk_UA } from "@/keyboardLayouts/uk_UA";
 
 export const keyboards: KeyboardLayout[] = [
   cs_CZ,
@@ -69,4 +70,5 @@ export const keyboards: KeyboardLayout[] = [
   sv_SE,
   sl_SI,
   ru_RU,
+  uk_UA,
 ];
