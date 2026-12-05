@@ -40,6 +40,9 @@
   --animate-fadeIn: fadeIn 1s ease-out forwards;
   --animate-slideUpFade: slideUpFade 1s ease-out forwards;
   --animate-spinnerBar: spinnerBar 1.2s linear infinite;
+  --animate-agentClick: agentClick 0.7s ease-out forwards;
+  --animate-agentTrail: agentTrail 2.5s ease-out forwards;
+  --animate-agentFade: agentFade 1.5s ease-out forwards;
 
   --container-8xl: 88rem;
   --container-9xl: 96rem;
@@ -114,6 +117,46 @@
     100% {
       opacity: 1;
       transform: translateY(0);
+    }
+  }
+
+  @keyframes agentClick {
+    0% {
+      opacity: 1;
+      transform: scale(0.2);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes agentTrail {
+    0% {
+      opacity: 1;
+      stroke-dashoffset: 1;
+    }
+    8% {
+      opacity: 1;
+      stroke-dashoffset: 0;
+    }
+    70% {
+      opacity: 1;
+      stroke-dashoffset: 0;
+    }
+    100% {
+      opacity: 0;
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes agentFade {
+    0%,
+    60% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
     }
   }
 

@@ -178,6 +178,10 @@ func setupRouter() *gin.Engine {
 	// open when localAuthMode is noPassword (consistent with other endpoints).
 	r.GET("/metrics", metricsAuthMiddleware(), gin.WrapH(promhttp.Handler()))
 
+	r.POST("/api/rpc", handleAPIRPC)
+	r.GET("/api/screenshot", handleAPIScreenshot)
+	r.POST("/api/mcp", handleAPIMCP)
+
 	// Developer mode protected routes
 	developerModeRouter := r.Group("/developer/")
 	developerModeRouter.Use(basicAuthProtectedMiddleware(true))

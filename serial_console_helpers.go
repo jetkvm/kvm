@@ -726,6 +726,7 @@ func (m *SerialMux) reader() {
 			if n > 0 && m.broker != nil {
 				scopedLogger.Trace().Msg("Sending RX data to console broker")
 				m.broker.Enqueue(consoleEvent{kind: evRX, data: append([]byte(nil), buf[:n]...)})
+				apiSerialStream.output(buf[:n])
 			}
 		}
 	}

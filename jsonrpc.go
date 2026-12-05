@@ -148,11 +148,18 @@ func onRPCMessage(message webrtc.DataChannelMessage, session *Session) {
 
 	var result any
 	call := func() error {
-		result, err = callRPCHandler(scopedLogger, handler, request.Params, session)
+		result, err = callRPCHandler(scopedLogger, handler, request.Params, session, nil)
 		return err
 	}
 	if handler.Input {
-		err = session.input(call)
+		err = session.input(func() error {
+			if rpcIsMouseMove(request.Method, request.Params) {
+				recordHumanMouseMove()
+			} else {
+				recordHumanInput()
+			}
+			return call()
+		})
 	} else {
 		err = call()
 	}
@@ -475,11 +482,12 @@ func reportLocalVersionAndCapabilities(session *Session) {
 // encode video and serve an upload at the same time keeps the pipeline down.
 // Only that session can resume; its disconnect releases the pause.
 var (
-	videoPauseMu  sync.Mutex
-	videoPausedBy *Session
+	videoPauseMu           sync.Mutex
+	videoPausedBy          *Session
+	videoPauseForHiddenTab bool
 )
 
-func rpcSetVideoStreamPaused(session *Session, paused bool) error {
+func rpcSetVideoStreamPaused(session *Session, paused bool, hiddenTab bool) error {
 	videoPauseMu.Lock()
 	defer videoPauseMu.Unlock()
 	if session == nil || session.isClosed() {
@@ -487,6 +495,7 @@ func rpcSetVideoStreamPaused(session *Session, paused bool) error {
 	}
 	if paused {
 		videoPausedBy = session
+		videoPauseForHiddenTab = hiddenTab
 		return nativeInstance.VideoStop()
 	}
 	if videoPausedBy != nil && videoPausedBy != session {
@@ -611,10 +620,11 @@ type RPCHandler struct {
 	Params         []string
 	OptionalParams []string
 	Input          bool
+	Role           APIRole
 }
 
 // call the handler but recover from a panic to ensure our RPC thread doesn't collapse on malformed calls
-func callRPCHandler(logger zerolog.Logger, handler RPCHandler, params map[string]any, session *Session) (result any, err error) {
+func callRPCHandler(logger zerolog.Logger, handler RPCHandler, params map[string]any, session *Session, token *APIToken) (result any, err error) {
 	// Use defer to recover from a panic
 	defer func() {
 		if r := recover(); r != nil {
@@ -628,11 +638,11 @@ func callRPCHandler(logger zerolog.Logger, handler RPCHandler, params map[string
 	}()
 
 	// Call the handler
-	result, err = riskyCallRPCHandler(logger, handler, params, session)
+	result, err = riskyCallRPCHandler(logger, handler, params, session, token)
 	return result, err // do not combine these two lines into one, as it breaks the above defer function's setting of err
 }
 
-func riskyCallRPCHandler(logger zerolog.Logger, handler RPCHandler, params map[string]any, session *Session) (any, error) {
+func riskyCallRPCHandler(logger zerolog.Logger, handler RPCHandler, params map[string]any, session *Session, token *APIToken) (any, error) {
 	handlerValue := reflect.ValueOf(handler.Func)
 	handlerType := handlerValue.Type()
 
@@ -643,12 +653,15 @@ func riskyCallRPCHandler(logger zerolog.Logger, handler RPCHandler, params map[s
 	numParams := handlerType.NumIn()
 	allParamNames := append(handler.Params, handler.OptionalParams...) //nolint:gocritic
 
-	// A handler whose first parameter is *Session receives the calling session
-	// ahead of its named parameters.
-	offset := 0
-	if numParams > 0 && handlerType.In(0) == reflect.TypeOf((*Session)(nil)) {
-		offset = 1
+	// A handler whose first parameters are *Session and *APIToken receives the
+	// calling session and the calling token ahead of its named parameters.
+	var callers []reflect.Value
+	for _, caller := range []reflect.Value{reflect.ValueOf(session), reflect.ValueOf(token)} {
+		if len(callers) < numParams && handlerType.In(len(callers)) == caller.Type() {
+			callers = append(callers, caller)
+		}
 	}
+	offset := len(callers)
 
 	if len(allParamNames)+offset != numParams {
 		err := fmt.Errorf("mismatch between handler parameters (%d) and defined parameter names (%d)", numParams-offset, len(allParamNames))
@@ -662,9 +675,7 @@ func riskyCallRPCHandler(logger zerolog.Logger, handler RPCHandler, params map[s
 	}
 
 	args := make([]reflect.Value, numParams)
-	if offset == 1 {
-		args[0] = reflect.ValueOf(session)
-	}
+	copy(args, callers)
 
 	for i := offset; i < numParams; i++ {
 		paramType := handlerType.In(i)
@@ -1348,8 +1359,9 @@ func rpcEmitTestLog(level string) error {
 }
 
 type keyboardMacroRun struct {
-	ctx    context.Context
-	cancel context.CancelFunc
+	ctx     context.Context
+	cancel  context.CancelFunc
+	allowed func() error
 }
 
 var (
@@ -1424,7 +1436,7 @@ func (r *keyboardMacroRun) execute(session *Session, macro []hidrpc.KeyboardMacr
 		current.reportHidRPCKeyboardMacroState(s)
 	}
 
-	err := rpcDoExecuteKeyboardMacro(r.ctx, session, macro)
+	err := rpcDoExecuteKeyboardMacro(r.ctx, session, macro, r.allowed)
 
 	s.State = false
 	if current := activeSession(); current != nil {
@@ -1443,7 +1455,7 @@ func rpcExecuteKeyboardMacro(session *Session, macro []hidrpc.KeyboardMacroStep)
 
 // rpcRunKeyboardMacro runs a stored macro by ID or case-insensitive name, the
 // way the MQTT command does, and returns when it has finished.
-func rpcRunKeyboardMacro(session *Session, macro string) error {
+func rpcRunKeyboardMacro(session *Session, token *APIToken, macro string) error {
 	stored, ok := findKeyboardMacro(strings.TrimSpace(macro))
 	if !ok {
 		return fmt.Errorf("unknown keyboard macro: %s", macro)
@@ -1452,6 +1464,14 @@ func rpcRunKeyboardMacro(session *Session, macro string) error {
 	if err != nil {
 		return err
 	}
+	if token != nil {
+		if apiErr := apiInputError(token); apiErr != nil {
+			return apiErr
+		}
+		reportAPIActivity(token, "Ran a keyboard macro", nil, false)
+		return executeTokenKeyboardMacro(token, steps)
+	}
+	recordHumanInput()
 	return rpcExecuteKeyboardMacro(session, steps)
 }
 
@@ -1465,10 +1485,18 @@ func isClearKeyStep(step hidrpc.KeyboardMacroStep) bool {
 	return step.Modifier == 0 && bytes.Equal(step.Keys, keyboardClearStateKeys)
 }
 
-func rpcDoExecuteKeyboardMacro(ctx context.Context, session *Session, macro []hidrpc.KeyboardMacroStep) error {
+func rpcDoExecuteKeyboardMacro(ctx context.Context, session *Session, macro []hidrpc.KeyboardMacroStep, allowed func() error) error {
 	logger.Debug().Interface("macro", macro).Msg("Executing keyboard macro")
 
 	for i, step := range macro {
+		if allowed != nil {
+			if err := allowed(); err != nil {
+				if i > 0 {
+					_ = session.input(func() error { return rpcKeyboardReport(0, keyboardClearStateKeys) })
+				}
+				return err
+			}
+		}
 		delay := time.Duration(step.Delay) * time.Millisecond
 
 		err := session.input(func() error {
@@ -1509,42 +1537,43 @@ func rpcDoExecuteKeyboardMacro(ctx context.Context, session *Session, macro []hi
 }
 
 var rpcHandlers = map[string]RPCHandler{
-	"ping":                       {Func: rpcPing},
+	"ping":                       {Func: rpcPing, Role: APIRoleView},
 	"reboot":                     {Func: rpcReboot, Params: []string{"force"}},
-	"getDeviceID":                {Func: rpcGetDeviceID},
-	"getDeviceCapabilities":      {Func: rpcGetDeviceCapabilities},
+	"getDeviceID":                {Func: rpcGetDeviceID, Role: APIRoleView},
+	"getDeviceCapabilities":      {Func: rpcGetDeviceCapabilities, Role: APIRoleView},
 	"deregisterDevice":           {Func: rpcDeregisterDevice},
 	"getCloudState":              {Func: rpcGetCloudState},
 	"getNetworkState":            {Func: rpcGetNetworkState},
 	"getNetworkSettings":         {Func: rpcGetNetworkSettings},
 	"setNetworkSettings":         {Func: rpcSetNetworkSettings, Params: []string{"settings"}},
 	"renewDHCPLease":             {Func: rpcRenewDHCPLease},
-	"getKeyboardLedState":        {Func: rpcGetKeyboardLedState},
-	"getKeyDownState":            {Func: rpcGetKeysDownState},
-	"keyboardReport":             {Func: rpcKeyboardReport, Params: []string{"modifier", "keys"}, Input: true},
-	"keypressReport":             {Func: rpcKeypressReport, Params: []string{"key", "press"}, Input: true},
-	"absMouseReport":             {Func: rpcAbsMouseReport, Params: []string{"x", "y", "buttons"}, Input: true},
-	"relMouseReport":             {Func: rpcRelMouseReport, Params: []string{"dx", "dy", "buttons"}, Input: true},
-	"wakeHost":                   {Func: rpcWakeHost},
-	"getVideoState":              {Func: rpcGetVideoState},
+	"getKeyboardLedState":        {Func: rpcGetKeyboardLedState, Role: APIRoleView},
+	"getKeyDownState":            {Func: rpcGetKeysDownState, Role: APIRoleView},
+	"keyboardReport":             {Func: rpcKeyboardReport, Params: []string{"modifier", "keys"}, Input: true, Role: APIRoleControl},
+	"keypressReport":             {Func: rpcKeypressReport, Params: []string{"key", "press"}, Input: true, Role: APIRoleControl},
+	"absMouseReport":             {Func: rpcAbsMouseReport, Params: []string{"x", "y", "buttons"}, Input: true, Role: APIRoleControl},
+	"relMouseReport":             {Func: rpcRelMouseReport, Params: []string{"dx", "dy", "buttons"}, Input: true, Role: APIRoleControl},
+	"wheelReport":                {Func: rpcWheelReport, Params: []string{"wheelY", "wheelX"}, Input: true, Role: APIRoleControl},
+	"wakeHost":                   {Func: rpcWakeHost, Role: APIRoleControl},
+	"getVideoState":              {Func: rpcGetVideoState, Role: APIRoleView},
 	"getOsServicesSettings":      {Func: rpcGetOsServicesSettings},
 	"setOsServicesSettings":      {Func: rpcSetOsServicesSettings, Params: []string{"settings"}},
-	"guestClipboardGet":          {Func: rpcGuestClipboardGet},
-	"guestClipboardSet":          {Func: rpcGuestClipboardSet, Params: []string{"text"}},
+	"guestClipboardGet":          {Func: rpcGuestClipboardGet, Role: APIRoleControl},
+	"guestClipboardSet":          {Func: rpcGuestClipboardSet, Params: []string{"text"}, Role: APIRoleControl},
 	"guestFileDrop":              {Func: rpcGuestFileDrop, Params: []string{"drop"}},
 	"guestUpdateStart":           {Func: rpcGuestUpdateStart},
-	"mountBuiltinInstaller":      {Func: rpcMountBuiltinInstaller},
-	"getUSBState":                {Func: rpcGetUSBState},
-	"unmountImage":               {Func: rpcUnmountImage},
-	"rpcMountBuiltInImage":       {Func: rpcMountBuiltInImage, Params: []string{"filename"}},
-	"setJigglerState":            {Func: rpcSetJigglerState, Params: []string{"enabled"}},
-	"getJigglerState":            {Func: rpcGetJigglerState},
+	"mountBuiltinInstaller":      {Func: rpcMountBuiltinInstaller, Role: APIRoleControl},
+	"getUSBState":                {Func: rpcGetUSBState, Role: APIRoleView},
+	"unmountImage":               {Func: rpcUnmountImage, Role: APIRoleControl},
+	"rpcMountBuiltInImage":       {Func: rpcMountBuiltInImage, Params: []string{"filename"}, Role: APIRoleControl},
+	"setJigglerState":            {Func: rpcSetJigglerState, Params: []string{"enabled"}, Role: APIRoleControl},
+	"getJigglerState":            {Func: rpcGetJigglerState, Role: APIRoleView},
 	"getLocalAuthSessionTimeout": {Func: rpcGetLocalAuthSessionTimeout},
 	"setLocalAuthSessionTimeout": {Func: rpcSetLocalAuthSessionTimeout, Params: []string{"timeoutMinutes"}},
 	"setJigglerConfig":           {Func: rpcSetJigglerConfig, Params: []string{"jigglerConfig"}},
 	"getJigglerConfig":           {Func: rpcGetJigglerConfig},
 	"getTimezones":               {Func: rpcGetTimezones},
-	"sendWOLMagicPacket":         {Func: rpcSendWOLMagicPacket, Params: []string{"macAddress"}, OptionalParams: []string{"broadcastIP"}},
+	"sendWOLMagicPacket":         {Func: rpcSendWOLMagicPacket, Params: []string{"macAddress"}, OptionalParams: []string{"broadcastIP"}, Role: APIRoleControl},
 	"getStreamQualityFactor":     {Func: rpcGetStreamQualityFactor},
 	"setStreamQualityFactor":     {Func: rpcSetStreamQualityFactor, Params: []string{"factor"}},
 	"getSupportedVideoCodecs":    {Func: rpcGetSupportedVideoCodecs},
@@ -1560,40 +1589,40 @@ var rpcHandlers = map[string]RPCHandler{
 	"getVideoLogStatus":          {Func: rpcGetVideoLogStatus},
 	"getVideoSleepMode":          {Func: rpcGetVideoSleepMode},
 	"setVideoSleepMode":          {Func: rpcSetVideoSleepMode, Params: []string{"duration"}},
-	"setVideoStreamPaused":       {Func: rpcSetVideoStreamPaused, Params: []string{"paused"}},
+	"setVideoStreamPaused":       {Func: rpcSetVideoStreamPaused, Params: []string{"paused", "hiddenTab"}, Role: APIRoleWebUI},
 	"getDevChannelState":         {Func: rpcGetDevChannelState},
 	"setDevChannelState":         {Func: rpcSetDevChannelState, Params: []string{"enabled"}},
-	"getLocalVersion":            {Func: rpcGetLocalVersion},
+	"getLocalVersion":            {Func: rpcGetLocalVersion, Role: APIRoleView},
 	"getUpdateStatus":            {Func: rpcGetUpdateStatus},
 	"checkUpdateComponents":      {Func: rpcCheckUpdateComponents, Params: []string{"params", "includePreRelease"}},
 	"getUpdateStatusChannel":     {Func: rpcGetUpdateStatusChannel},
 	"tryUpdate":                  {Func: rpcTryUpdate},
 	"tryUpdateComponents":        {Func: rpcTryUpdateComponents, Params: []string{"params", "includePreRelease", "resetConfig"}},
 	"getDevModeState":            {Func: rpcGetDevModeState},
-	"setDevModeState":            {Func: rpcSetDevModeState, Params: []string{"enabled"}},
+	"setDevModeState":            {Func: rpcSetDevModeState, Params: []string{"enabled"}, Role: APIRoleWebUI},
 	"getSSHKeyState":             {Func: rpcGetSSHKeyState},
-	"setSSHKeyState":             {Func: rpcSetSSHKeyState, Params: []string{"sshKey"}},
+	"setSSHKeyState":             {Func: rpcSetSSHKeyState, Params: []string{"sshKey"}, Role: APIRoleWebUI},
 	"getTLSState":                {Func: rpcGetTLSState},
 	"setTLSState":                {Func: rpcSetTLSState, Params: []string{"state"}},
 	"setMassStorageMode":         {Func: rpcSetMassStorageMode, Params: []string{"mode"}},
 	"getMassStorageMode":         {Func: rpcGetMassStorageMode},
 	"isUpdatePending":            {Func: rpcIsUpdatePending},
-	"getUsbEmulationState":       {Func: rpcGetUsbEmulationState},
+	"getUsbEmulationState":       {Func: rpcGetUsbEmulationState, Role: APIRoleView},
 	"setUsbEmulationState":       {Func: rpcSetUsbEmulationState, Params: []string{"enabled"}},
 	"getUsbConfig":               {Func: rpcGetUsbConfig},
 	"setUsbConfig":               {Func: rpcSetUsbConfig, Params: []string{"usbConfig"}},
-	"checkMountUrl":              {Func: rpcCheckMountUrl, Params: []string{"url"}},
-	"getVirtualMediaState":       {Func: rpcGetVirtualMediaState},
-	"getStorageSpace":            {Func: rpcGetStorageSpace},
-	"mountWithHTTP":              {Func: rpcMountWithHTTP, Params: []string{"url", "mode"}},
-	"mountWithStorage":           {Func: rpcMountWithStorage, Params: []string{"filename", "mode"}},
-	"listStorageFiles":           {Func: rpcListStorageFiles},
+	"checkMountUrl":              {Func: rpcCheckMountUrl, Params: []string{"url"}, Role: APIRoleControl},
+	"getVirtualMediaState":       {Func: rpcGetVirtualMediaState, Role: APIRoleView},
+	"getStorageSpace":            {Func: rpcGetStorageSpace, Role: APIRoleView},
+	"mountWithHTTP":              {Func: rpcMountWithHTTP, Params: []string{"url", "mode"}, Role: APIRoleControl},
+	"mountWithStorage":           {Func: rpcMountWithStorage, Params: []string{"filename", "mode"}, Role: APIRoleControl},
+	"listStorageFiles":           {Func: rpcListStorageFiles, Role: APIRoleView},
 	"deleteStorageFile":          {Func: rpcDeleteStorageFile, Params: []string{"filename"}},
 	"startStorageFileUpload":     {Func: rpcStartStorageFileUpload, Params: []string{"filename", "size"}},
-	"startStorageDownload":       {Func: rpcStartStorageDownload, Params: []string{"url", "filename"}},
-	"getStorageDownloadState":    {Func: rpcGetStorageDownloadState},
-	"cancelStorageDownload":      {Func: rpcCancelStorageDownload},
-	"getWakeOnLanDevices":        {Func: rpcGetWakeOnLanDevices},
+	"startStorageDownload":       {Func: rpcStartStorageDownload, Params: []string{"url", "filename"}, Role: APIRoleControl},
+	"getStorageDownloadState":    {Func: rpcGetStorageDownloadState, Role: APIRoleView},
+	"cancelStorageDownload":      {Func: rpcCancelStorageDownload, Role: APIRoleControl},
+	"getWakeOnLanDevices":        {Func: rpcGetWakeOnLanDevices, Role: APIRoleControl},
 	"setWakeOnLanDevices":        {Func: rpcSetWakeOnLanDevices, Params: []string{"params"}},
 	"factoryReset":               {Func: rpcFactoryReset},
 	"setDisplayRotation":         {Func: rpcSetDisplayRotation, Params: []string{"params"}},
@@ -1602,13 +1631,13 @@ var rpcHandlers = map[string]RPCHandler{
 	"getBacklightSettings":       {Func: rpcGetBacklightSettings},
 	"setAudioConfig":             {Func: rpcSetAudioConfig, Params: []string{"params"}},
 	"getAudioConfig":             {Func: rpcGetAudioConfig},
-	"getDCPowerState":            {Func: rpcGetDCPowerState},
-	"setDCPowerState":            {Func: rpcSetDCPowerState, Params: []string{"enabled"}},
+	"getDCPowerState":            {Func: rpcGetDCPowerState, Role: APIRoleView},
+	"setDCPowerState":            {Func: rpcSetDCPowerState, Params: []string{"enabled"}, Role: APIRoleControl},
 	"setDCRestoreState":          {Func: rpcSetDCRestoreState, Params: []string{"state"}},
-	"getActiveExtension":         {Func: rpcGetActiveExtension},
+	"getActiveExtension":         {Func: rpcGetActiveExtension, Role: APIRoleView},
 	"setActiveExtension":         {Func: rpcSetActiveExtension, Params: []string{"extensionId"}},
-	"getATXState":                {Func: rpcGetATXState},
-	"setATXPowerAction":          {Func: rpcSetATXPowerAction, Params: []string{"action"}},
+	"getATXState":                {Func: rpcGetATXState, Role: APIRoleView},
+	"setATXPowerAction":          {Func: rpcSetATXPowerAction, Params: []string{"action"}, Role: APIRoleControl},
 	"getSerialSettings":          {Func: rpcGetSerialSettings},
 	"setSerialSettings":          {Func: rpcSetSerialSettings, Params: []string{"settings"}},
 	"sendCustomCommand":          {Func: rpcSendCustomCommand, Params: []string{"command"}},
@@ -1620,11 +1649,11 @@ var rpcHandlers = map[string]RPCHandler{
 	"setUsbDevices":              {Func: rpcSetUsbDevices, Params: []string{"devices"}},
 	"setUsbDeviceState":          {Func: rpcSetUsbDeviceState, Params: []string{"device", "enabled"}},
 	"setCloudUrl":                {Func: rpcSetCloudUrl, Params: []string{"apiUrl", "appUrl"}},
-	"getKeyboardLayout":          {Func: rpcGetKeyboardLayout},
+	"getKeyboardLayout":          {Func: rpcGetKeyboardLayout, Role: APIRoleView},
 	"setKeyboardLayout":          {Func: rpcSetKeyboardLayout, Params: []string{"layout"}},
-	"getKeyboardMacros":          {Func: getKeyboardMacros},
+	"getKeyboardMacros":          {Func: getKeyboardMacros, Role: APIRoleControl},
 	"setKeyboardMacros":          {Func: setKeyboardMacros, Params: []string{"params"}},
-	"runKeyboardMacro":           {Func: rpcRunKeyboardMacro, Params: []string{"macro"}},
+	"runKeyboardMacro":           {Func: rpcRunKeyboardMacro, Params: []string{"macro"}, Role: APIRoleControl},
 	"getLocalLoopbackOnly":       {Func: rpcGetLocalLoopbackOnly},
 	"setLocalLoopbackOnly":       {Func: rpcSetLocalLoopbackOnly, Params: []string{"enabled"}},
 	"getDefaultLogLevel":         {Func: rpcGetDefaultLogLevel},
@@ -1643,4 +1672,9 @@ var rpcHandlers = map[string]RPCHandler{
 	"setMqttSettings":            {Func: rpcSetMqttSettings, Params: []string{"settings"}},
 	"getMqttStatus":              {Func: rpcGetMqttStatus},
 	"testMqttConnection":         {Func: rpcTestMqttConnection, Params: []string{"settings"}},
+	"getApiAccess":               {Func: rpcGetAPIAccess, Role: APIRoleWebUI},
+	"setApiAccessEnabled":        {Func: rpcSetAPIAccessEnabled, Params: []string{"enabled"}, Role: APIRoleWebUI},
+	"setPersonControl":           {Func: rpcSetPersonControl, Params: []string{"held"}, Role: APIRoleWebUI},
+	"createApiToken":             {Func: rpcCreateAPIToken, Params: []string{"name", "role", "client"}, OptionalParams: []string{"expiresInDays"}, Role: APIRoleWebUI},
+	"revokeApiToken":             {Func: rpcRevokeAPIToken, Params: []string{"id"}, Role: APIRoleWebUI},
 }

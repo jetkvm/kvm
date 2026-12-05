@@ -2,6 +2,8 @@ package native
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -89,6 +91,31 @@ func (s *grpcServer) VideoStop(ctx context.Context, req *pb.Empty) (*pb.Empty, e
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	return &pb.Empty{}, nil
+}
+
+func (s *grpcServer) VideoSnapshot(ctx context.Context, req *pb.VideoSnapshotRequest) (*pb.VideoSnapshotResponse, error) {
+	snapshot, err := s.native.VideoSnapshot(SnapshotOptions{
+		CropX:           int(req.CropX),
+		CropY:           int(req.CropY),
+		CropWidth:       int(req.CropWidth),
+		CropHeight:      int(req.CropHeight),
+		Timeout:         time.Duration(req.TimeoutMs) * time.Millisecond,
+		FingerprintOnly: req.FingerprintOnly,
+	})
+	switch {
+	case errors.Is(err, ErrSnapshotNoFrame):
+		return nil, status.Error(codes.Unavailable, err.Error())
+	case err != nil:
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &pb.VideoSnapshotResponse{
+		Jpeg:         snapshot.JPEG,
+		SourceWidth:  int32(snapshot.SourceWidth),
+		SourceHeight: int32(snapshot.SourceHeight),
+		Width:        int32(snapshot.Width),
+		Height:       int32(snapshot.Height),
+		Fingerprint:  snapshot.Fingerprint,
+	}, nil
 }
 
 func (s *grpcServer) VideoStart(ctx context.Context, req *pb.Empty) (*pb.Empty, error) {

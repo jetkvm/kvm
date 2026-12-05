@@ -1,5 +1,7 @@
 package native
 
+import "errors"
+
 type EmptyNativeInterface struct {
 }
 
@@ -47,6 +49,10 @@ func (e *EmptyNativeInterface) VideoStop() error {
 
 func (e *EmptyNativeInterface) VideoStart() error {
 	return nil
+}
+
+func (e *EmptyNativeInterface) VideoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
+	return nil, errors.New("video is not available")
 }
 
 func (e *EmptyNativeInterface) GetLVGLVersion() (string, error) {

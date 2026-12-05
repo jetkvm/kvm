@@ -11,6 +11,7 @@ import (
 
 var (
 	lastVideoState       native.VideoState
+	videoSleepModeLock   sync.Mutex
 	videoSleepModeCtx    context.Context
 	videoSleepModeCancel context.CancelFunc
 )
@@ -174,6 +175,12 @@ func rpcSetVideoSleepMode(duration int) error {
 }
 
 func stopVideoSleepModeTicker() {
+	videoSleepModeLock.Lock()
+	defer videoSleepModeLock.Unlock()
+	stopVideoSleepModeTickerLocked()
+}
+
+func stopVideoSleepModeTickerLocked() {
 	nativeLogger.Trace().Msg("stopping HDMI sleep mode ticker")
 
 	if videoSleepModeCancel != nil {
@@ -189,6 +196,9 @@ func startVideoSleepModeTicker() {
 		return
 	}
 
+	videoSleepModeLock.Lock()
+	defer videoSleepModeLock.Unlock()
+
 	var duration time.Duration
 
 	if config.VideoSleepAfterSec == 0 {
@@ -196,12 +206,12 @@ func startVideoSleepModeTicker() {
 	} else if config.VideoSleepAfterSec > 0 {
 		duration = time.Duration(config.VideoSleepAfterSec) * time.Second
 	} else {
-		stopVideoSleepModeTicker()
+		stopVideoSleepModeTickerLocked()
 		return
 	}
 
 	// Stop any existing timer and goroutine
-	stopVideoSleepModeTicker()
+	stopVideoSleepModeTickerLocked()
 
 	// Create new context for this ticker
 	videoSleepModeCtx, videoSleepModeCancel = context.WithCancel(context.Background())

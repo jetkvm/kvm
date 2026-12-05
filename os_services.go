@@ -554,11 +554,20 @@ func (s *osServicesService) noteSender(version string) {
 	s.announceSettings(current)
 }
 
-const (
-	clipboardUnavailable = "no OS Services clipboard is connected"
-	clipboardDisabled    = "clipboard sharing is turned off in the OS Services settings"
-	clipboardNoAnswer    = "the target computer's clipboard did not answer in time"
+var (
+	errClipboardUnavailable = errors.New("no OS Services clipboard is connected")
+	errClipboardDisabled    = errors.New("clipboard sharing is turned off in the OS Services settings")
+	errClipboardNoAnswer    = errors.New("the target computer's clipboard did not answer in time")
 )
+
+func osServicesClipboardOS() osservices.TargetOS {
+	if osServices == nil {
+		return osservices.OSUnknown
+	}
+	target := osservices.OSUnknown
+	osServices.do(func(session *osservices.Session) { target = session.State().ClipboardOS })
+	return target
+}
 
 func (s *osServicesService) clipboardCall(text []byte, set bool) (clipboardResult, error) {
 	wait := make(chan clipboardResult, 1)
@@ -569,9 +578,9 @@ func (s *osServicesService) clipboardCall(text []byte, set bool) (clipboardResul
 		case id != 0:
 			s.clipboardWaits[id] = wait
 		case !session.Settings().ClipboardEnabled:
-			startErr = errors.New(clipboardDisabled)
+			startErr = errClipboardDisabled
 		case status == osservices.ClipboardUnsupported:
-			startErr = errors.New(clipboardUnavailable)
+			startErr = errClipboardUnavailable
 		default:
 			startErr = errors.New("the clipboard request could not be sent")
 		}
@@ -585,13 +594,13 @@ func (s *osServicesService) clipboardCall(text []byte, set bool) (clipboardResul
 			open := false
 			s.do(func(session *osservices.Session) { open = session.Open() })
 			if open {
-				return result, errors.New(clipboardNoAnswer)
+				return result, errClipboardNoAnswer
 			}
-			return result, errors.New(clipboardUnavailable)
+			return result, errClipboardUnavailable
 		}
 		return result, nil
 	case <-time.After(osServicesClipboardWait):
-		return clipboardResult{}, errors.New(clipboardNoAnswer)
+		return clipboardResult{}, errClipboardNoAnswer
 	}
 }
 
@@ -604,7 +613,7 @@ type guestClipboardGetResult struct {
 func rpcGuestClipboardGet() (guestClipboardGetResult, error) {
 	s, err := requireOSServices()
 	if err != nil {
-		return guestClipboardGetResult{}, errors.New(clipboardUnavailable)
+		return guestClipboardGetResult{}, errClipboardUnavailable
 	}
 	result, err := s.clipboardCall(nil, false)
 	if err != nil {
@@ -624,7 +633,7 @@ type guestClipboardSetResult struct {
 func rpcGuestClipboardSet(text string) (guestClipboardSetResult, error) {
 	s, err := requireOSServices()
 	if err != nil {
-		return guestClipboardSetResult{}, errors.New(clipboardUnavailable)
+		return guestClipboardSetResult{}, errClipboardUnavailable
 	}
 	if len(text) > osservices.ClipboardMaxText {
 		return guestClipboardSetResult{}, fmt.Errorf("clipboard text exceeds %d bytes", osservices.ClipboardMaxText)

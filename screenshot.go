@@ -1,0 +1,189 @@
+package kvm
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/jetkvm/kvm/internal/native"
+)
+
+const (
+	screenshotFrameTimeout = 500 * time.Millisecond
+	screenshotStartTimeout = 8 * time.Second
+	screenshotVideoHold    = 30 * time.Second
+	screenshotRegionMin    = 32
+)
+
+var (
+	screenshotMu    sync.Mutex
+	screenshotUntil time.Time
+)
+
+func startScreenshotVideo() bool {
+	screenshotMu.Lock()
+	defer screenshotMu.Unlock()
+	videoPauseMu.Lock()
+	defer videoPauseMu.Unlock()
+	if videoPausedBy != nil && !videoPauseForHiddenTab {
+		return false
+	}
+
+	stopVideoSleepModeTicker()
+	_ = setHostDisplayAdvertised(true, "screenshot", false)
+	_ = nativeInstance.VideoStart()
+	if screenshotUntil.IsZero() {
+		time.AfterFunc(screenshotVideoHold, releaseScreenshotVideo)
+	}
+	screenshotUntil = time.Now().Add(screenshotVideoHold)
+	return true
+}
+
+func extendScreenshotVideo() {
+	screenshotMu.Lock()
+	defer screenshotMu.Unlock()
+	if !screenshotUntil.IsZero() {
+		screenshotUntil = time.Now().Add(screenshotVideoHold)
+	}
+}
+
+func releaseScreenshotVideo() {
+	screenshotMu.Lock()
+	defer screenshotMu.Unlock()
+
+	if rest := time.Until(screenshotUntil); rest > 0 {
+		time.AfterFunc(rest, releaseScreenshotVideo)
+		return
+	}
+	screenshotUntil = time.Time{}
+	if !stopVideoUnlessBrowserWatches() {
+		return
+	}
+	if getActiveSessions() == 0 {
+		_ = applyHostDisplayAdvertisement("screenshot_done")
+		startVideoSleepModeTicker()
+	}
+}
+
+func stopVideoUnlessBrowserWatches() bool {
+	videoPauseMu.Lock()
+	defer videoPauseMu.Unlock()
+	if getActiveSessions() > 0 && videoPausedBy == nil {
+		return false
+	}
+	_ = nativeInstance.VideoStop()
+	return true
+}
+
+func captureScreenshot(opts native.SnapshotOptions) (*native.Snapshot, error) {
+	if osServicesOwnsVideo() {
+		return nil, errors.New("a screenshot is not available while OS Services sends the video. A person can turn off Video in the OS Services settings of the web UI. An Admin token can call setOsServicesSettings with settings {\"video_enabled\": false}")
+	}
+
+	extendScreenshotVideo()
+	opts.Timeout = screenshotFrameTimeout
+	snapshot, err := nativeInstance.VideoSnapshot(opts)
+	if !errors.Is(err, native.ErrSnapshotNoFrame) {
+		return snapshot, err
+	}
+
+	if !startScreenshotVideo() {
+		return nil, errors.New("a screenshot is not available while a person uploads a file or has the virtual media dialog open in the web UI. Try again when that is done")
+	}
+	opts.Timeout = screenshotStartTimeout
+	snapshot, err = nativeInstance.VideoSnapshot(opts)
+	if errors.Is(err, native.ErrSnapshotNoFrame) {
+		if state := lastVideoState; state.Error != "" {
+			return nil, fmt.Errorf("the connected computer sends no picture: %s", state.Error)
+		}
+		return nil, errors.New("the connected computer sends no picture")
+	}
+	return snapshot, err
+}
+
+type screenView struct {
+	sourceW, sourceH int
+	viewW, viewH     int
+}
+
+func currentScreenView() (*screenView, error) {
+	snapshot, err := captureScreenshot(native.SnapshotOptions{FingerprintOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	return &screenView{sourceW: snapshot.SourceWidth, sourceH: snapshot.SourceHeight, viewW: snapshot.Width, viewH: snapshot.Height}, nil
+}
+
+func (v *screenView) region(x, y, width, height int) (native.SnapshotOptions, error) {
+	if width < 1 || height < 1 || x < 0 || y < 0 || x > v.viewW-width || y > v.viewH-height {
+		return native.SnapshotOptions{}, fmt.Errorf("the region must be inside the %dx%d screenshot", v.viewW, v.viewH)
+	}
+	cropW := min(v.sourceW, max(screenshotRegionMin, width*v.sourceW/v.viewW))
+	cropH := min(v.sourceH, max(screenshotRegionMin, height*v.sourceH/v.viewH))
+	return native.SnapshotOptions{
+		CropX:      min(x*v.sourceW/v.viewW, v.sourceW-cropW),
+		CropY:      min(y*v.sourceH/v.viewH, v.sourceH-cropH),
+		CropWidth:  cropW,
+		CropHeight: cropH,
+	}, nil
+}
+
+func parseScreenshotRegion(raw string) (region [4]int, err error) {
+	parts := strings.Split(raw, ",")
+	if len(parts) != len(region) {
+		return region, errors.New("region must be x,y,width,height in pixels of the screenshot")
+	}
+	for i, part := range parts {
+		if region[i], err = strconv.Atoi(strings.TrimSpace(part)); err != nil {
+			return region, errors.New("region must be x,y,width,height in pixels of the screenshot")
+		}
+	}
+	return region, nil
+}
+
+func handleAPIScreenshot(c *gin.Context) {
+	token, apiErr := authenticateAPIToken(c.GetHeader("Authorization"))
+	if apiErr != nil {
+		writeAPIError(c, nil, apiErr)
+		return
+	}
+	badRequest := func(err error) {
+		writeAPIError(c, nil, &apiError{Status: http.StatusBadRequest, Code: -32602, Message: err.Error()})
+	}
+	unavailable := func(err error) {
+		apiLogger.Warn().Err(err).Str("token", token.Name).Msg("screenshot failed")
+		writeAPIError(c, nil, &apiError{Status: http.StatusServiceUnavailable, Code: -32603, Message: err.Error()})
+	}
+
+	var opts native.SnapshotOptions
+	if raw := c.Query("region"); raw != "" {
+		region, err := parseScreenshotRegion(raw)
+		if err != nil {
+			badRequest(err)
+			return
+		}
+		view, err := currentScreenView()
+		if err != nil {
+			unavailable(err)
+			return
+		}
+		if opts, err = view.region(region[0], region[1], region[2], region[3]); err != nil {
+			badRequest(err)
+			return
+		}
+	}
+	snapshot, err := captureScreenshot(opts)
+	if err != nil {
+		unavailable(err)
+		return
+	}
+	reportAPIActivity(token, "Took a screenshot", nil, false)
+	c.Header("Cache-Control", "no-store")
+	c.Data(http.StatusOK, "image/jpeg", snapshot.JPEG)
+}
