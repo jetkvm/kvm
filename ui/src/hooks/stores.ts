@@ -447,9 +447,6 @@ export interface SettingsState {
   backlightSettings: BacklightSettings;
   setBacklightSettings: (settings: BacklightSettings) => void;
 
-  keyboardLayout: string;
-  setKeyboardLayout: (layout: string) => void;
-
   scrollThrottling: number;
   setScrollThrottling: (value: number) => void;
 
@@ -501,9 +498,6 @@ export const useSettingsStore = create(
         off_after: 50000,
       },
       setBacklightSettings: (settings: BacklightSettings) => set({ backlightSettings: settings }),
-
-      keyboardLayout: "en-US",
-      setKeyboardLayout: (layout: string) => set({ keyboardLayout: layout }),
 
       scrollThrottling: 0,
       setScrollThrottling: (value: number) => set({ scrollThrottling: value }),

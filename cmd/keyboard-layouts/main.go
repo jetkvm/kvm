@@ -1,0 +1,333 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"github.com/jetkvm/kvm/internal/keyboard"
+)
+
+type source struct {
+	id       string
+	kbd      string
+	template string
+	name     string
+	prefer   map[string]string
+}
+
+var sources = []source{
+	{"cs-CZ", "kbdcz", "iso", "Čeština", nil},
+	{"da-DK", "kbdda", "iso", "Dansk", nil},
+	{"de-CH", "kbdsg", "iso", "Schwiizerdütsch", nil},
+	{"de-DE", "kbdgr", "iso", "Deutsch", nil},
+	{"en-CA", "kbdcan", "iso", "Canadian Multilingual Standard", nil},
+	{"en-UK", "kbduk", "iso", "English (UK)", nil},
+	{"en-US", "kbdus", "ansi", "English (US)", nil},
+	{"es-ES", "kbdsp", "iso", "Español", nil},
+	{"fr-CA", "kbdca", "iso", "Français (Canada)", nil},
+	{"fr-CH", "kbdsf", "iso", "Français de Suisse", nil},
+	{"fr-FR", "kbdfr", "iso", "Français", nil},
+	{"hu-HU", "kbdhu", "iso", "Magyar", nil},
+	{"it-IT", "kbdit", "iso", "Italiano", nil},
+	{"ja-JP", "kbd106", "jis", "Japanese", nil},
+	{"nb-NO", "kbdno", "iso", "Norsk bokmål", nil},
+	{"nl-BE", "kbdbe", "iso", "Belgisch Nederlands", map[string]string{"{": "Digit9", "[": "BracketLeft"}},
+	{"pl-PL", "kbdpl1", "iso", "Polski", nil},
+	{"pt-PT", "kbdpo", "iso", "Português", nil},
+	{"ru-RU", "kbdru", "iso", "Русская", nil},
+	{"sl-SI", "kbdcr", "iso", "Slovenian", nil},
+	{"sv-SE", "kbdsw", "iso", "Svenska", nil},
+}
+
+var scancodeKeys = map[uint64]string{
+	0x29: "Backquote", 0x02: "Digit1", 0x03: "Digit2", 0x04: "Digit3", 0x05: "Digit4", 0x06: "Digit5",
+	0x07: "Digit6", 0x08: "Digit7", 0x09: "Digit8", 0x0a: "Digit9", 0x0b: "Digit0", 0x0c: "Minus",
+	0x0d: "Equal", 0x7d: "Yen",
+	0x10: "KeyQ", 0x11: "KeyW", 0x12: "KeyE", 0x13: "KeyR", 0x14: "KeyT", 0x15: "KeyY", 0x16: "KeyU",
+	0x17: "KeyI", 0x18: "KeyO", 0x19: "KeyP", 0x1a: "BracketLeft", 0x1b: "BracketRight", 0x2b: "Backslash",
+	0x1e: "KeyA", 0x1f: "KeyS", 0x20: "KeyD", 0x21: "KeyF", 0x22: "KeyG", 0x23: "KeyH", 0x24: "KeyJ",
+	0x25: "KeyK", 0x26: "KeyL", 0x27: "Semicolon", 0x28: "Quote",
+	0x56: "IntlBackslash", 0x2c: "KeyZ", 0x2d: "KeyX", 0x2e: "KeyC", 0x2f: "KeyV", 0x30: "KeyB",
+	0x31: "KeyN", 0x32: "KeyM", 0x33: "Comma", 0x34: "Period", 0x35: "Slash", 0x73: "KeyRO",
+	0x39: "Space",
+}
+
+var shiftStateLayers = map[int]int{
+	0: keyboard.LayerNormal,
+	1: keyboard.LayerShift,
+	6: keyboard.LayerAltGr,
+	7: keyboard.LayerShiftAltGr,
+}
+
+var sections = []string{
+	"KBD", "COPYRIGHT", "COMPANY", "LOCALENAME", "LOCALEID", "VERSION", "ATTRIBUTES", "SHIFTSTATE",
+	"LAYOUT", "DEADKEY", "LIGATURE", "KEYNAME", "KEYNAME_EXT", "KEYNAME_DEAD", "DESCRIPTIONS",
+	"LANGUAGENAMES", "ENDKBD",
+}
+
+func main() {
+	klcDir := flag.String("klc", "", "read <kbd>.klc files from this directory instead of kbdlayout.info")
+	outDir := flag.String("out", "internal/keyboard/layouts", "directory for the layout files")
+	only := flag.String("only", "", "generate only this layout id")
+	flag.Parse()
+
+	for _, src := range sources {
+		if *only != "" && src.id != *only {
+			continue
+		}
+		raw, err := readKLC(*klcDir, src.kbd)
+		if err != nil {
+			log.Fatalf("%s: %v", src.id, err)
+		}
+		file, err := convert(src, raw)
+		if err != nil {
+			log.Fatalf("%s: %v", src.id, err)
+		}
+		data := format(file)
+		if _, err := keyboard.ParseLayout(src.id, data); err != nil {
+			log.Fatalf("%s: %v", src.id, err)
+		}
+		if err := os.WriteFile(filepath.Join(*outDir, src.id+".json"), data, 0o644); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("%s: %d keys, %d dead keys from %s\n", src.id, len(file.Keys), len(file.Compose), src.kbd)
+	}
+}
+
+func readKLC(dir, kbd string) ([]byte, error) {
+	if dir != "" {
+		return os.ReadFile(filepath.Join(dir, kbd+".klc"))
+	}
+	resp, err := http.Get("https://kbdlayout.info/" + kbd + "/download/klc")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("download %s: %s", kbd, resp.Status)
+	}
+	return io.ReadAll(resp.Body)
+}
+
+func decodeUTF16(raw []byte) (string, error) {
+	if len(raw) < 2 || raw[0] != 0xff || raw[1] != 0xfe || len(raw)%2 != 0 {
+		return "", errors.New("not a UTF-16LE file")
+	}
+	units := make([]uint16, 0, len(raw)/2-1)
+	for i := 2; i < len(raw); i += 2 {
+		units = append(units, uint16(raw[i])|uint16(raw[i+1])<<8)
+	}
+	return string(utf16.Decode(units)), nil
+}
+
+type cell struct {
+	char string
+	dead bool
+}
+
+func parseCell(s string) (cell, bool) {
+	if s == "-1" || s == "%%" {
+		return cell{}, false
+	}
+	dead := strings.HasSuffix(s, "@")
+	s = strings.TrimSuffix(s, "@")
+	var r rune
+	if utf8.RuneCountInString(s) == 1 {
+		r, _ = utf8.DecodeRuneInString(s)
+	} else {
+		n, err := strconv.ParseUint(s, 16, 32)
+		if err != nil {
+			return cell{}, false
+		}
+		r = rune(n)
+	}
+	if r < 0x20 || r == 0x7f {
+		return cell{}, false
+	}
+	return cell{string(r), dead}, true
+}
+
+func convert(src source, raw []byte) (*keyboard.LayoutFile, error) {
+	text, err := decodeUTF16(raw)
+	if err != nil {
+		return nil, err
+	}
+	excluded := keyboard.TemplateExcludedKeys[src.template]
+	file := &keyboard.LayoutFile{
+		Name:     src.name,
+		Source:   "https://kbdlayout.info/" + src.kbd,
+		Template: src.template,
+		Keys:     map[string][]string{},
+		Dead:     map[string][]string{},
+		Compose:  map[string]map[string]string{},
+		Prefer:   src.prefer,
+	}
+	compose := map[string]map[string]string{}
+
+	var section string
+	var columns []int
+	var deadChar string
+	scanner := bufio.NewScanner(strings.NewReader(text))
+	for scanner.Scan() {
+		line, _, _ := strings.Cut(scanner.Text(), "//")
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if slices.Contains(sections, fields[0]) {
+			section = fields[0]
+			if section == "DEADKEY" && len(fields) > 1 {
+				c, ok := parseCell(fields[1])
+				if !ok {
+					return nil, fmt.Errorf("bad dead key %q", fields[1])
+				}
+				deadChar = c.char
+				compose[deadChar] = map[string]string{}
+			}
+			continue
+		}
+		switch section {
+		case "SHIFTSTATE":
+			state, err := strconv.Atoi(fields[0])
+			if err != nil {
+				return nil, fmt.Errorf("bad shift state %q", fields[0])
+			}
+			columns = append(columns, state)
+		case "LAYOUT":
+			sc, err := strconv.ParseUint(fields[0], 16, 8)
+			if err != nil || len(fields) < 3 {
+				continue
+			}
+			key, ok := scancodeKeys[sc]
+			if !ok || slices.Contains(excluded, key) {
+				continue
+			}
+			legends := make([]string, 4)
+			for i, value := range fields[3:] {
+				if i >= len(columns) {
+					break
+				}
+				layer, ok := shiftStateLayers[columns[i]]
+				if !ok {
+					continue
+				}
+				c, ok := parseCell(value)
+				if !ok {
+					continue
+				}
+				legends[layer] = c.char
+				if c.dead {
+					file.Dead[key] = append(file.Dead[key], c.char)
+				}
+			}
+			for len(legends) > 0 && legends[len(legends)-1] == "" {
+				legends = legends[:len(legends)-1]
+			}
+			if len(legends) > 0 {
+				file.Keys[key] = legends
+			}
+		case "DEADKEY":
+			if len(fields) < 2 {
+				continue
+			}
+			base, ok1 := parseCell(fields[0])
+			result, ok2 := parseCell(fields[1])
+			if ok1 && ok2 && !result.dead {
+				compose[deadChar][base.char] = result.char
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	for _, dead := range file.Dead {
+		for _, legend := range dead {
+			table, ok := compose[legend]
+			if !ok {
+				return nil, fmt.Errorf("dead key %q has no DEADKEY table", legend)
+			}
+			file.Compose[legend] = table
+		}
+	}
+	return file, nil
+}
+
+func jsonString(v any) string {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		panic(err)
+	}
+	return strings.TrimSuffix(buf.String(), "\n")
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+func writeObject(b *strings.Builder, name string, keys []string, value func(string) string, last bool) {
+	fmt.Fprintf(b, "  %s: {\n", jsonString(name))
+	for i, key := range keys {
+		sep := ","
+		if i == len(keys)-1 {
+			sep = ""
+		}
+		fmt.Fprintf(b, "    %s: %s%s\n", jsonString(key), value(key), sep)
+	}
+	if last {
+		b.WriteString("  }\n")
+	} else {
+		b.WriteString("  },\n")
+	}
+}
+
+func format(file *keyboard.LayoutFile) []byte {
+	var b strings.Builder
+	b.WriteString("{\n")
+	fmt.Fprintf(&b, "  \"name\": %s,\n", jsonString(file.Name))
+	fmt.Fprintf(&b, "  \"source\": %s,\n", jsonString(file.Source))
+	fmt.Fprintf(&b, "  \"template\": %s,\n", jsonString(file.Template))
+
+	var keys []string
+	for _, key := range keyboard.LayoutKeys {
+		if _, ok := file.Keys[key]; ok {
+			keys = append(keys, key)
+		}
+	}
+	writeObject(&b, "keys", keys, func(k string) string { return jsonString(file.Keys[k]) }, len(file.Dead) == 0 && len(file.Prefer) == 0)
+	if len(file.Dead) > 0 {
+		var deadKeys []string
+		for _, key := range keyboard.LayoutKeys {
+			if _, ok := file.Dead[key]; ok {
+				deadKeys = append(deadKeys, key)
+			}
+		}
+		writeObject(&b, "dead", deadKeys, func(k string) string { return jsonString(file.Dead[k]) }, false)
+		writeObject(&b, "compose", sortedKeys(file.Compose), func(k string) string { return jsonString(file.Compose[k]) }, len(file.Prefer) == 0)
+	}
+	if len(file.Prefer) > 0 {
+		writeObject(&b, "prefer", sortedKeys(file.Prefer), func(k string) string { return jsonString(file.Prefer[k]) }, true)
+	}
+	b.WriteString("}\n")
+	return []byte(b.String())
+}

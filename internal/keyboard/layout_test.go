@@ -1,130 +1,147 @@
 package keyboard
 
 import (
-	"errors"
-	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
-const exportedLayouts = `{"de-DE":{
-	"e":{"key":"KeyE"},
-	"E":{"key":"KeyE","shift":true},
-	"é":{"key":"KeyE","accentKey":{"key":"Equal"}},
-	"È":{"key":"KeyE","shift":true,"accentKey":{"key":"Equal","shift":true}},
-	"€":{"key":"KeyE","altRight":true},
-	"^":{"key":"Backquote","deadKey":true},
-	"\n":{"key":"Enter"}
-}}`
+func strokes(spec string) []Stroke {
+	var out []Stroke
+	for _, part := range strings.Fields(spec) {
+		key, mods, _ := strings.Cut(part, "+")
+		stroke := Stroke{Key: key}
+		for _, mod := range strings.Split(mods, "+") {
+			switch mod {
+			case "S":
+				stroke.Modifiers = append(stroke.Modifiers, "ShiftLeft")
+			case "AG":
+				stroke.Modifiers = append(stroke.Modifiers, "AltRight")
+			}
+		}
+		out = append(out, stroke)
+	}
+	return out
+}
 
-func testLayout(t *testing.T) Layout {
+func assertChars(t *testing.T, layout *Layout, want map[string]string) {
 	t.Helper()
-	layouts, err := ParseLayouts([]byte(exportedLayouts))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return layouts["de-DE"]
-}
-
-func TestTextSteps(t *testing.T) {
-	tests := []struct {
-		name string
-		text string
-		want []MacroStep
-	}{
-		{
-			name: "modifiers",
-			text: "E€",
-			want: []MacroStep{
-				{Keys: []string{"KeyE"}, Modifiers: []string{"ShiftLeft"}, Delay: 20},
-				{Keys: []string{"KeyE"}, Modifiers: []string{"AltRight"}, Delay: 20},
-			},
-		},
-		{
-			name: "accent key is pressed before the letter",
-			text: "È",
-			want: []MacroStep{
-				{Keys: []string{"Equal"}, Modifiers: []string{"ShiftLeft"}, Delay: 20},
-				{Keys: []string{"KeyE"}, Modifiers: []string{"ShiftLeft"}, Delay: 20},
-			},
-		},
-		{
-			name: "dead key is followed by a space",
-			text: "^",
-			want: []MacroStep{
-				{Keys: []string{"Backquote"}, Delay: 20},
-				{Keys: []string{"Space"}, Delay: 20},
-			},
-		},
-		{
-			name: "decomposed input finds the composed character",
-			text: "é",
-			want: []MacroStep{
-				{Keys: []string{"Equal"}, Delay: 20},
-				{Keys: []string{"KeyE"}, Delay: 20},
-			},
-		},
-		{
-			name: "windows line ending is one enter",
-			text: "e\r\ne",
-			want: []MacroStep{
-				{Keys: []string{"KeyE"}, Delay: 20},
-				{Keys: []string{"Enter"}, Delay: 20},
-				{Keys: []string{"KeyE"}, Delay: 20},
-			},
-		},
-	}
-
-	layout := testLayout(t)
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := layout.TextSteps(tt.text, 20)
-			if err != nil {
-				t.Fatal(err)
+	for char, spec := range want {
+		got, ok := layout.Chars[char]
+		if spec == "" {
+			if ok {
+				t.Errorf("%s: %q types %v, want not typeable", layout.ID, char, got)
 			}
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("got %+v, want %+v", got, tt.want)
-			}
-		})
+			continue
+		}
+		if !reflect.DeepEqual(got, strokes(spec)) {
+			t.Errorf("%s: %q types %v, want %v", layout.ID, char, got, strokes(spec))
+		}
 	}
 }
 
-func TestTextStepsRefusesTextItCannotType(t *testing.T) {
-	steps, err := testLayout(t).TextSteps("eßeß漢", 20)
-
-	if want := `the keyboard layout cannot type "ß", "漢"`; err == nil || err.Error() != want {
-		t.Errorf("got error %v, want %s", err, want)
+func TestEmbeddedLayoutsLoad(t *testing.T) {
+	infos, err := Layouts()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if steps != nil {
-		t.Errorf("got %d steps for text that cannot be typed in full", len(steps))
+	if len(infos) != 21 {
+		t.Errorf("got %d layouts, want 21", len(infos))
+	}
+	for _, info := range infos {
+		layout, err := GetLayout(info.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for char, seq := range layout.Chars {
+			for _, stroke := range seq {
+				if _, ok := keyCodes[stroke.Key]; !ok {
+					t.Errorf("%s: %q uses key %q without a HID code", info.ID, char, stroke.Key)
+				}
+			}
+		}
 	}
 }
 
-func TestEveryExportedCharHasHIDCodes(t *testing.T) {
-	data, err := os.ReadFile("../../static/keyboard-layouts.json")
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("static/keyboard-layouts.json is not built")
+func TestGetLayoutUnknown(t *testing.T) {
+	if _, err := GetLayout("xx-XX"); err == nil {
+		t.Error("GetLayout(xx-XX) returned no error")
 	}
+}
+
+func TestLayoutsTypeLikeTheirHosts(t *testing.T) {
+	tests := map[string]map[string]string{
+		"en-US": {"a": "KeyA", "A": "KeyA+S", "/": "Slash", "\\": "Backslash", "\n": "Enter", "\t": "Tab", " ": "Space"},
+		"en-UK": {"\\": "IntlBackslash", "|": "IntlBackslash+S", "#": "Backslash", "@": "Quote+S", "\"": "Digit2+S", "é": "KeyE+AG"},
+		"de-DE": {
+			"z": "KeyY", "y": "KeyZ", "/": "Digit7+S", "-": "Slash", "*": "BracketRight+S", "@": "KeyQ+AG",
+			"<": "IntlBackslash", "|": "IntlBackslash+AG", "^": "Backquote Space", "â": "Backquote KeyA",
+			"`": "Equal+S Space", "è": "Equal+S KeyE", "ß": "Minus",
+		},
+		"fr-FR": {"a": "KeyQ", "q": "KeyA", "1": "Digit1+S", "&": "Digit1", "ô": "BracketLeft KeyO", "~": "Digit2+AG Space"},
+		"ja-JP": {"@": "BracketLeft", "\"": "Digit2+S", "&": "Digit6+S", "'": "Digit7+S", "(": "Digit8+S", "_": "KeyRO+S", ":": "Quote", "\\": "Yen"},
+		"da-DK": {"€": "KeyE+AG", "\\": "IntlBackslash+AG"},
+		"nl-BE": {"{": "Digit9+AG", "[": "BracketLeft+AG", "a": "KeyQ"},
+		"pt-PT": {"]": "Digit9+AG"},
+		"ru-RU": {"ф": "KeyA", "Ф": "KeyA+S", "ё": "Backquote", "a": ""},
+		"pl-PL": {"ą": "KeyA+AG", "ń": "KeyN+AG", "~": "Backquote+S Space", "`": "Backquote"},
+	}
+	for id, want := range tests {
+		layout, err := GetLayout(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertChars(t, layout, want)
+	}
+}
+
+func TestCharsPreferFewestModifiers(t *testing.T) {
+	layout, err := ParseLayout("test", []byte(`{
+		"name": "Test", "template": "ansi",
+		"keys": {"KeyA": ["a", "x"], "KeyB": ["b", "B", "a"], "KeyC": ["c", "C", "", "y"], "KeyD": ["d", "D", "y"], "Digit1": ["1", "!", "€"], "KeyE": ["e", "E", "€"], "Space": [" "]}
+	}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	layouts, err := ParseLayouts(data)
+	assertChars(t, layout, map[string]string{"a": "KeyA", "x": "KeyA+S", "y": "KeyD+AG", "B": "KeyB+S", "€": "KeyE+AG"})
+}
+
+func TestCharsComposeDeadKeys(t *testing.T) {
+	layout, err := ParseLayout("test", []byte(`{
+		"name": "Test", "template": "iso",
+		"keys": {"Backquote": ["^", "°"], "KeyA": ["a", "A"], "KeyE": ["e", "E", "ê"], "Equal": ["´"], "Space": [" "]},
+		"dead": {"Backquote": ["^"], "Equal": ["´"]},
+		"compose": {"^": {" ": "^", "a": "â", "e": "ê", "x": "x̂"}, "´": {"a": "á"}}
+	}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(layouts) == 0 {
-		t.Fatal("the export has no layouts")
+	assertChars(t, layout, map[string]string{
+		"^":  "Backquote Space",
+		"â":  "Backquote KeyA",
+		"ê":  "KeyE+AG",
+		"á":  "Equal KeyA",
+		"´":  "",
+		"x̂": "",
+		"°":  "Backquote+S",
+	})
+}
+
+func TestParseLayoutRejectsBadFiles(t *testing.T) {
+	tests := map[string]string{
+		"unknown template":         `{"name": "T", "template": "dvorak", "keys": {}}`,
+		"missing name":             `{"template": "ansi", "keys": {}}`,
+		"unknown key":              `{"name": "T", "template": "ansi", "keys": {"Numpad1": ["1"]}}`,
+		"key not on template":      `{"name": "T", "template": "ansi", "keys": {"IntlBackslash": ["<"]}}`,
+		"too many layers":          `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a", "A", "b", "B", "c"]}}`,
+		"legend of two chars":      `{"name": "T", "template": "ansi", "keys": {"KeyA": ["ab"]}}`,
+		"dead legend not on key":   `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a"]}, "dead": {"KeyA": ["^"]}}`,
+		"preferred key lacks char": `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a"]}, "prefer": {"b": "KeyA"}}`,
+		"compose without dead":     `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a"]}, "compose": {"^": {"a": "â"}}}`,
 	}
-	for name, layout := range layouts {
-		for char := range layout {
-			steps, err := layout.TextSteps(char, 20)
-			if err != nil {
-				t.Errorf("%s %q: %v", name, char, err)
-				continue
-			}
-			if _, err := HIDSteps(steps); err != nil {
-				t.Errorf("%s %q: %v", name, char, err)
-			}
+	for name, data := range tests {
+		if _, err := ParseLayout("test", []byte(data)); err == nil {
+			t.Errorf("%s: ParseLayout returned no error", name)
 		}
 	}
 }

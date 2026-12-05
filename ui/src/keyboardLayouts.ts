@@ -1,72 +1,119 @@
+export type KeyboardTemplate = "ansi" | "iso" | "jis";
+
 export interface KeyStroke {
-  modifier: number;
-  keys: number[];
+  key: string;
+  modifiers?: string[];
 }
-export interface KeyInfo {
-  key: string | number;
-  shift?: boolean;
-  altRight?: boolean;
-}
-export interface KeyCombo extends KeyInfo {
-  deadKey?: boolean;
-  accentKey?: KeyInfo;
-}
-export interface KeyboardLayout {
-  isoCode: string;
+
+export interface KeyboardLayoutInfo {
+  id: string;
   name: string;
-  chars: Record<string, KeyCombo>;
-  modifierDisplayMap: Record<string, string>;
-  keyDisplayMap: Record<string, string>;
-  virtualKeyboard: {
-    main: { default: string[]; shift: string[] };
-    control?: { default: string[]; shift?: string[] };
-    arrows?: { default: string[] };
-  };
 }
 
-// To add a new layout, create a file like the above and add it to the list
-import { cs_CZ } from "@/keyboardLayouts/cs_CZ";
-import { da_DK } from "@/keyboardLayouts/da_DK";
-import { de_CH } from "@/keyboardLayouts/de_CH";
-import { de_DE } from "@/keyboardLayouts/de_DE";
-import { en_CA } from "@/keyboardLayouts/en_CA";
-import { en_US } from "@/keyboardLayouts/en_US";
-import { en_UK } from "@/keyboardLayouts/en_UK";
-import { es_ES } from "@/keyboardLayouts/es_ES";
-import { fr_BE } from "@/keyboardLayouts/fr_BE";
-import { fr_CA } from "@/keyboardLayouts/fr_CA";
-import { fr_CH } from "@/keyboardLayouts/fr_CH";
-import { fr_FR } from "@/keyboardLayouts/fr_FR";
-import { hu_HU } from "@/keyboardLayouts/hu_HU";
-import { it_IT } from "@/keyboardLayouts/it_IT";
-import { ja_JP } from "@/keyboardLayouts/ja_JP";
-import { nb_NO } from "@/keyboardLayouts/nb_NO";
-import { pl_PL } from "@/keyboardLayouts/pl_PL";
-import { pt_PT } from "@/keyboardLayouts/pt_PT";
-import { sv_SE } from "@/keyboardLayouts/sv_SE";
-import { sl_SI } from "@/keyboardLayouts/sl_SI";
-import { ru_RU } from "@/keyboardLayouts/ru_RU";
+export interface KeyboardLayout extends KeyboardLayoutInfo {
+  template: KeyboardTemplate;
+  keys: Record<string, string[]>;
+  dead?: Record<string, string[]>;
+  chars: Record<string, KeyStroke[]>;
+}
 
-export const keyboards: KeyboardLayout[] = [
-  cs_CZ,
-  da_DK,
-  de_CH,
-  de_DE,
-  en_CA,
-  en_UK,
-  en_US,
-  es_ES,
-  fr_BE,
-  fr_CA,
-  fr_CH,
-  fr_FR,
-  hu_HU,
-  it_IT,
-  ja_JP,
-  nb_NO,
-  pl_PL,
-  pt_PT,
-  sv_SE,
-  sl_SI,
-  ru_RU,
-];
+export const modifierLabels: Record<string, string> = {
+  ControlLeft: "Left Ctrl",
+  ControlRight: "Right Ctrl",
+  ShiftLeft: "Left Shift",
+  ShiftRight: "Right Shift",
+  AltLeft: "Left Alt",
+  AltRight: "Right Alt",
+  MetaLeft: "Left Meta",
+  MetaRight: "Right Meta",
+  AltGr: "AltGr",
+};
+
+export const keyLabels: Record<string, string> = {
+  AltGr: "AltGr",
+  AltLeft: "Alt ⌥",
+  AltRight: "⌥ Alt",
+  ArrowDown: "↓",
+  ArrowLeft: "←",
+  ArrowRight: "→",
+  ArrowUp: "↑",
+  Backquote: "半/全",
+  Backspace: "Backspace",
+  CapsLock: "Caps Lock ⇪",
+  Clear: "Clear",
+  ControlLeft: "Ctrl ⌃",
+  ControlRight: "⌃ Ctrl",
+  Delete: "Delete ⌦",
+  End: "End",
+  Enter: "Enter",
+  Escape: "Esc",
+  Home: "Home",
+  Insert: "Insert",
+  Menu: "Menu",
+  ContextMenu: "Menu",
+  MetaLeft: "Meta ⌘",
+  MetaRight: "⌘ Meta",
+  PageDown: "PgDn",
+  PageUp: "PgUp",
+  ShiftLeft: "Shift ⇧",
+  ShiftRight: "⇧ Shift",
+  Space: "Space",
+  Tab: "Tab ⇥",
+  F1: "F1",
+  F2: "F2",
+  F3: "F3",
+  F4: "F4",
+  F5: "F5",
+  F6: "F6",
+  F7: "F7",
+  F8: "F8",
+  F9: "F9",
+  F10: "F10",
+  F11: "F11",
+  F12: "F12",
+  Numpad0: "Num 0",
+  Numpad1: "Num 1",
+  Numpad2: "Num 2",
+  Numpad3: "Num 3",
+  Numpad4: "Num 4",
+  Numpad5: "Num 5",
+  Numpad6: "Num 6",
+  Numpad7: "Num 7",
+  Numpad8: "Num 8",
+  Numpad9: "Num 9",
+  NumpadAdd: "Num +",
+  NumpadSubtract: "Num -",
+  NumpadMultiply: "Num *",
+  NumpadDivide: "Num /",
+  NumpadDecimal: "Num .",
+  NumpadEqual: "Num =",
+  NumpadEnter: "Num Enter",
+  NumpadInsert: "Ins",
+  NumpadDelete: "Del",
+  NumLock: "Num Lock",
+  PrintScreen: "Prt Sc",
+  ScrollLock: "Scr Lk",
+  Pause: "Pause",
+  SystemRequest: "Sys Rq",
+  Break: "Break",
+  Henkan: "変換",
+  Muhenkan: "無変換",
+  KatakanaHiragana: "ひらがな",
+};
+
+export function keyLabel(layout: KeyboardLayout | null, key: string): string {
+  const legend = layout?.keys[key]?.[0];
+  if (legend && legend.trim()) return legend;
+  return keyLabels[key] ?? key;
+}
+
+export function textToStrokes(layout: KeyboardLayout, text: string) {
+  const strokes: KeyStroke[] = [];
+  const missing = new Set<string>();
+  for (const char of text.replace(/\r\n?/g, "\n").normalize("NFC")) {
+    const seq = layout.chars[char];
+    if (seq) strokes.push(...seq);
+    else missing.add(char);
+  }
+  return { strokes, missing: [...missing] };
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/jetkvm/kvm/internal/hidrpc"
+	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/logging"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/jetkvm/kvm/internal/utils"
@@ -1199,6 +1200,9 @@ func rpcGetKeyboardLayout() (string, error) {
 }
 
 func rpcSetKeyboardLayout(layout string) error {
+	if _, err := keyboard.GetLayout(layout); err != nil {
+		return err
+	}
 	config.KeyboardLayout = layout
 	if err := SaveConfig(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
@@ -1688,6 +1692,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"setCloudUrl":                {Func: rpcSetCloudUrl, Params: []string{"apiUrl", "appUrl"}},
 	"getKeyboardLayout":          {Func: rpcGetKeyboardLayout, Role: APIRoleView},
 	"setKeyboardLayout":          {Func: rpcSetKeyboardLayout, Params: []string{"layout"}},
+	"getKeyboardLayouts":         {Func: keyboard.Layouts, Role: APIRoleView},
+	"getKeyboardLayoutData":      {Func: keyboard.GetLayout, Params: []string{"id"}, Role: APIRoleView},
 	"getKeyboardMacros":          {Func: getKeyboardMacros, Role: APIRoleControl},
 	"setKeyboardMacros":          {Func: setKeyboardMacros, Params: []string{"params"}},
 	"runKeyboardMacro":           {Func: rpcRunKeyboardMacro, Params: []string{"macro"}, Role: APIRoleControl},

@@ -40,7 +40,7 @@ export function MacroForm({
   const [keyQueries, setKeyQueries] = useState<Record<number, string>>({});
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const { selectedKeyboard } = useKeyboardLayout();
+  const selectedKeyboard = useKeyboardLayout();
 
   const showTemporaryError = (message: string) => {
     setErrorMessage(message);

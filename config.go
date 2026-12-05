@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jetkvm/kvm/internal/confparser"
+	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/logging"
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/network/types"
@@ -316,8 +317,7 @@ func LoadConfig() {
 		loadedConfig.MqttConfig = getDefaultConfig().MqttConfig
 	}
 
-	// fixup old keyboard layout value
-	if loadedConfig.KeyboardLayout == "en_US" {
+	if _, err := keyboard.GetLayout(loadedConfig.KeyboardLayout); err != nil {
 		loadedConfig.KeyboardLayout = "en-US"
 	}
 
@@ -376,11 +376,6 @@ func saveConfig(path string) error {
 	defer configLock.Unlock()
 
 	logger.Trace().Str("path", path).Msg("Saving config")
-
-	// fixup old keyboard layout value
-	if config.KeyboardLayout == "en_US" {
-		config.KeyboardLayout = "en-US"
-	}
 
 	file, err := os.Create(path)
 	if err != nil {

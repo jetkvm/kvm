@@ -14,6 +14,7 @@ import {
   agentWatching,
   useAgentStore,
   useCapability,
+  useHidStore,
   useMouseStore,
   useRTCStore,
   useSettingsStore,
@@ -93,6 +94,7 @@ export default function WebRTCVideo({
   const fullscreenContainerRef = useRef<HTMLDivElement>(null);
   const overlaysRef = useRef<HTMLDivElement>(null);
   const { mediaStream, mediaStreamTrackVersion, peerConnectionState } = useRTCStore();
+  const isVirtualKeyboardEnabled = useHidStore(state => state.isVirtualKeyboardEnabled);
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioAutoplayBlocked, setAudioAutoplayBlocked] = useState(false);
   const audioEnabled = useHostMediaStore(s => s.speakerSound === true);
@@ -1002,7 +1004,11 @@ export default function WebRTCVideo({
 
   return (
     <div className="grid h-full w-full grid-rows-(--grid-layout)">
-      <div className="flex min-h-[39.5px] flex-col">
+      <div
+        className={cx("flex min-h-[39.5px] min-w-0 flex-col", {
+          "[@media(max-height:500px)_and_(pointer:coarse)]:hidden": isVirtualKeyboardEnabled,
+        })}
+      >
         <div className="flex flex-col">
           <fieldset disabled={peerConnection?.connectionState !== "connected"} className="contents">
             <Actionbar requestFullscreen={requestFullscreen} />
@@ -1011,7 +1017,7 @@ export default function WebRTCVideo({
         </div>
       </div>
 
-      <div ref={containerRef} className="h-full overflow-hidden">
+      <div ref={containerRef} className="row-start-2 h-full overflow-hidden">
         <div className="relative h-full">
           <div
             className={cx(
@@ -1024,7 +1030,7 @@ export default function WebRTCVideo({
           <div className="flex h-full flex-col">
             <div className="relative grow overflow-hidden">
               <div className="flex h-full flex-col">
-                <div className="grid grow grid-rows-(--grid-bodyFooter) overflow-hidden">
+                <div className="grid grow grid-cols-[minmax(0,1fr)] grid-rows-(--grid-bodyFooter) overflow-hidden">
                   {/* In relative mouse mode and under https, we enable the pointer lock, and to do so we need a bar to show the user to click on the video to enable mouse control */}
                   <PointerLockBar show={showPointerLockBar} />
                   <div className="relative mx-4 my-2 flex items-center justify-center overflow-hidden">
@@ -1121,7 +1127,7 @@ export default function WebRTCVideo({
         </div>
       </div>
       {!hideStatusBar && (
-        <div>
+        <div className="row-start-3">
           <InfoBar />
         </div>
       )}

@@ -50,6 +50,7 @@ import {
   useJsonRpc,
 } from "@hooks/useJsonRpc";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 import type { VersionInfo as LocalVersion } from "@hooks/useVersion";
 import { useHiddenVideoStreamPause } from "@hooks/useHiddenVideoStreamPause";
 import WebRTCVideo from "@components/WebRTCVideo";
@@ -162,6 +163,9 @@ export default function KvmIdRoute() {
   const settingsHideHeaderBar = useSettingsStore(state => state.hideHeaderBar);
   const settingsHideStatusBar = useSettingsStore(state => state.hideStatusBar);
   const hideHeaderBar = isEmbedMode || settingsHideHeaderBar;
+  const isPhone = usePhoneLayout();
+  const isVirtualKeyboardEnabled = useHidStore(state => state.isVirtualKeyboardEnabled);
+  const hideNavbar = hideHeaderBar || (isPhone && isVirtualKeyboardEnabled);
   const hideStatusBar = isEmbedMode || settingsHideStatusBar;
 
   const {
@@ -817,7 +821,7 @@ export default function KvmIdRoute() {
       <div className="relative h-full">
         {!hideHeaderBar && (
           <FocusTrap
-            paused={disableVideoFocusTrap}
+            paused={disableVideoFocusTrap || isPhone}
             focusTrapOptions={{
               allowOutsideClick: true,
               escapeDeactivates: false,
@@ -832,10 +836,10 @@ export default function KvmIdRoute() {
 
         <div
           className={cx("grid h-full select-none", {
-            "grid-rows-(--grid-headerBody)": !hideHeaderBar,
+            "grid-rows-(--grid-headerBody)": !hideNavbar,
           })}
         >
-          {!hideHeaderBar && (
+          {!hideNavbar && (
             <DashboardNavbar
               primaryLinks={isOnDevice ? [] : [{ title: "Cloud Devices", to: "/devices" }]}
               showConnectionStatus={true}
