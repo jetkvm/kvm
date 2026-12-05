@@ -14,7 +14,7 @@ const source = readFileSync(
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
 });
-const { readSample, toPoint, appendPoint, series, assess } = await import(
+const { readSample, toPoint, appendPoint, series, assess, pathUsage } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`
 );
 
@@ -177,6 +177,15 @@ assert.equal(
   assess(steady({ rtt: 0.2 }), true).summary,
   "connection_quality_slow_relayed_summary",
   "a slow relayed path names the relay",
+);
+
+const baselines = new Map();
+const usage = (pathId, pathBytesReceived) =>
+  pathUsage(baselines, { pathId, pathBytesReceived, pathBytesSent: 0 }).bytesReceived;
+assert.deepEqual(
+  [usage("A", 1000), usage("A", 1500), usage("B", 200), usage("A", 1700), usage("B", 150)],
+  [1000, 500, 200, 200, 0],
+  "relay usage counts each path from its own baseline and is never negative",
 );
 
 console.log("connection-quality: ok");

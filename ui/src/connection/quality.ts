@@ -17,6 +17,7 @@ export interface RawSample {
   rtt: number | null;
   relayed: boolean;
   remoteAddress: string | null;
+  pathId: string | null;
   pathBytesReceived: number;
   pathBytesSent: number;
   hasVideo: boolean;
@@ -97,6 +98,7 @@ export function readSample(reports: Reports, at: number): RawSample {
     rtt: numberOr(pair?.currentRoundTripTime, null),
     relayed: local?.candidateType === "relay" || remote?.candidateType === "relay",
     remoteAddress: textOr(remote?.address, "") || null,
+    pathId: textOr(pair?.id, "") || null,
     pathBytesReceived: numberOr(pair?.bytesReceived, 0),
     pathBytesSent: numberOr(pair?.bytesSent, 0),
     hasVideo: video !== undefined,
@@ -160,6 +162,21 @@ export function toPoint(previous: RawSample, current: RawSample): Point | null {
     lost,
     decoded,
     dropped,
+  };
+}
+
+export type PathBaselines = Map<string, { received: number; sent: number }>;
+
+export function pathUsage(baselines: PathBaselines, sample: RawSample) {
+  if (sample.pathId === null) return { bytesReceived: 0, bytesSent: 0 };
+  const baseline = baselines.get(sample.pathId) ?? { received: 0, sent: 0 };
+  baselines.set(sample.pathId, {
+    received: sample.pathBytesReceived,
+    sent: sample.pathBytesSent,
+  });
+  return {
+    bytesReceived: Math.max(0, sample.pathBytesReceived - baseline.received),
+    bytesSent: Math.max(0, sample.pathBytesSent - baseline.sent),
   };
 }
 

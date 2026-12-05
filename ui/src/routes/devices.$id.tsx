@@ -66,6 +66,7 @@ import TroubleshootingSidebar from "@components/sidebar/troubleshooting";
 import { useDiagnosisEngine } from "@/diagnosis/useDiagnosisEngine";
 import { useConnectionStats } from "@/connection/useConnectionStats";
 import { useConnectionStatsStore } from "@/connection/store";
+import { pathUsage, type PathBaselines } from "@/connection/quality";
 import { m } from "@localizations/messages.js";
 import notifications from "@/notifications";
 import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
@@ -321,8 +322,7 @@ export default function KvmIdRoute() {
   ]);
 
   const relayReportPeer = useRef<RTCPeerConnection | null>(null);
-  const lastBytesReceived = useRef<number>(0);
-  const lastBytesSent = useRef<number>(0);
+  const relayBaselines = useRef<PathBaselines>(new Map());
 
   useInterval(() => {
     const { last, peerConnection: statsPeer } = useConnectionStatsStore.getState();
@@ -330,15 +330,12 @@ export default function KvmIdRoute() {
 
     if (relayReportPeer.current !== statsPeer) {
       relayReportPeer.current = statsPeer;
-      lastBytesReceived.current = 0;
-      lastBytesSent.current = 0;
+      relayBaselines.current = new Map();
     }
-    const bytesReceived = last.pathBytesReceived - lastBytesReceived.current;
-    const bytesSent = last.pathBytesSent - lastBytesSent.current;
-    lastBytesReceived.current = last.pathBytesReceived;
-    lastBytesSent.current = last.pathBytesSent;
 
-    api.POST(`${CLOUD_API}/webrtc/turn_activity`, { bytesReceived, bytesSent }).catch(() => {});
+    api
+      .POST(`${CLOUD_API}/webrtc/turn_activity`, pathUsage(relayBaselines.current, last))
+      .catch(() => {});
   }, 10000);
 
   const { setNetworkState } = useNetworkStateStore();
