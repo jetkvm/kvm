@@ -20,8 +20,7 @@ export async function leaveForDeviceVersion(
   }
 
   const version = selectCloudUiVersion(deviceVersion, CLOUD_BACKWARDS_COMPATIBLE_VERSION);
-  const path = versionedCloudPath(window.location.pathname, version);
-  if (!path) return false;
+  if (!versionedCloudPath(window.location.pathname, version)) return false;
 
   const bundle = await fetch(`/v/${version}/`, {
     method: "HEAD",
@@ -30,6 +29,8 @@ export async function leaveForDeviceVersion(
   }).catch(() => null);
   if (!bundle?.ok || !isCurrent()) return false;
 
+  const path = versionedCloudPath(window.location.pathname, version);
+  if (!path) return false;
   window.location.replace(path + window.location.search + window.location.hash);
   return true;
 }

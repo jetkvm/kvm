@@ -66,7 +66,7 @@ async function cloudTab(
   pathname,
   deviceVersion,
   publishedVersions,
-  { closedMeanwhile = false } = {},
+  { closedMeanwhile = false, pageMeanwhile } = {},
 ) {
   const asked = [];
   const replaced = [];
@@ -84,6 +84,7 @@ async function cloudTab(
     asked.push(url);
     if (publishedVersions === "unreachable") throw new Error("offline test network error");
     current = !closedMeanwhile;
+    if (pageMeanwhile) globalThis.window.location.pathname = pageMeanwhile;
     return { ok: publishedVersions.some(version => url === `/v/${version}/`) };
   };
   const leaving = await leaveForDeviceVersion(deviceVersion, () => current);
@@ -114,6 +115,17 @@ assert.deepEqual(
   await cloudTab("/v/0.5.10/devices/abc", "0.5.11", ["0.5.11"], { closedMeanwhile: true }),
   { leaving: false, asked: ["/v/0.5.11/"], replaced: [] },
   "an answer for a connection that has closed does not move the tab",
+);
+assert.deepEqual(
+  await cloudTab("/v/0.5.10/devices/abc/settings", "0.5.11", ["0.5.11"], {
+    pageMeanwhile: "/v/0.5.10/devices/abc/settings/mouse",
+  }),
+  {
+    leaving: true,
+    asked: ["/v/0.5.11/"],
+    replaced: ["/v/0.5.11/devices/abc/settings/mouse?tab=1#top"],
+  },
+  "the tab moves to the page that is open when the answer arrives",
 );
 assert.deepEqual(
   await cloudTab("/v/0.5.10/devices/abc", "0.5.11", "unreachable"),
