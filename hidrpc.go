@@ -36,6 +36,13 @@ func handleHidRPCMessage(message hidrpc.Message, session *Session) {
 		}
 		recordHumanInput()
 		rpcErr = rpcExecuteKeyboardMacro(session, keyboardMacroReport.Steps)
+	case hidrpc.TypeTypeText:
+		typeText, err := message.TypeText()
+		if err != nil {
+			logger.Warn().Err(err).Msg("failed to get type text message")
+			return
+		}
+		rpcErr = rpcTypeText(session, typeText)
 	case hidrpc.TypeCancelKeyboardMacroReport:
 		if session.acceptsInput() {
 			rpcCancelKeyboardMacro()

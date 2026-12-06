@@ -344,14 +344,8 @@ func mcpTypeText(token *APIToken, args mcpArgs) (*mcpResult, error) {
 		}
 		return nil, fmt.Errorf("the keyboard layout cannot type %s (JetKVM keyboard layout: %s)", strings.Join(quoted, ", "), name)
 	}
-	var steps []keyboard.MacroStep
-	for _, char := range keyboard.NormalizeText(text) {
-		for _, stroke := range layout.Chars[string(char)] {
-			steps = append(steps, keyboard.MacroStep{Keys: []string{stroke.Key}, Modifiers: stroke.Modifiers, Delay: mcpTypeDelayMs})
-		}
-	}
 	reportAPIActivity(token, fmt.Sprintf("Typed \u201c%s\u201d", mcpActionText(text)), nil, false)
-	if err := mcpRunKeys(token, steps); err != nil {
+	if err := executeTokenKeyboardMacro(token, layout.TextSteps(text, 0, mcpTypeDelayMs)); err != nil {
 		return nil, err
 	}
 	return mcpAfterAction(fmt.Sprintf("Typed %d character(s) with the %s layout.", len([]rune(text)), name))

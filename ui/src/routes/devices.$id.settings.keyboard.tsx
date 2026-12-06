@@ -36,7 +36,7 @@ export default function SettingsKeyboardRoute() {
           return;
         }
         notifications.success(m.keyboard_layout_success({ layout: id }));
-        loadKeyboardLayout(id).catch(error =>
+        loadKeyboardLayout().catch(error =>
           notifications.error(m.keyboard_layout_error({ error: String(error) })),
         );
       });

@@ -7,8 +7,12 @@ import {
 import { test, expect, type Page } from "@playwright/test";
 import {
   callJsonRpc,
+  closePasteModal,
   ensureNoPasswordViaAPI,
   ensureRpcReady,
+  openPasteModal,
+  pasteField,
+  startPaste,
   waitForWebRTCReady,
 } from "../helpers";
 import { KEY, createRemoteAgent, skipWithoutRemoteHost } from "./remote-agent";
@@ -21,9 +25,7 @@ let page: Page;
 let originalHardware: HardwareState | undefined;
 let originalLayout = "en-US";
 
-const GRAVE = 41;
-const KEY_102ND = 86;
-const { LEFT_SHIFT: SHIFT, RIGHT_ALT: ALTGR } = KEY;
+const { LEFT_SHIFT: SHIFT, RIGHT_ALT: ALTGR, GRAVE, KEY_102ND } = KEY;
 
 async function pressedCodes(): Promise<number[]> {
   const events = await agent!.getKeyboardEvents();
@@ -40,19 +42,12 @@ async function selectLayout(id: string): Promise<void> {
 
 async function paste(text: string, expectedPresses: number): Promise<number[]> {
   await agent!.clearKeyboardEvents();
-  await page.getByRole("button", { name: "Paste text" }).click();
-  const textarea = page.locator('textarea[rows="4"]');
-  await expect(textarea).toBeVisible();
-  await textarea.fill(text);
-  const confirm = page.getByRole("button", { name: "Confirm Paste" });
-  await expect(confirm).toBeEnabled();
-  await confirm.click();
+  await startPaste(page, text);
   await expect
     .poll(async () => (await pressedCodes()).length, { timeout: 30_000, intervals: [300] })
     .toBeGreaterThanOrEqual(expectedPresses);
   await page.waitForTimeout(500);
-  await page.getByRole("button", { name: "Paste text" }).click();
-  await expect(textarea).toHaveCount(0);
+  await closePasteModal(page);
   return pressedCodes();
 }
 
@@ -118,7 +113,7 @@ test("German paste sends the German key for each character", async () => {
 test("UK paste types backslash on the key next to left Shift", async () => {
   test.setTimeout(60_000);
   await selectLayout("en-UK");
-  expect(await paste("\\|#", 4)).toEqual([KEY_102ND, SHIFT, KEY_102ND, 43]);
+  expect(await paste("\\|#", 4)).toEqual([KEY_102ND, SHIFT, KEY_102ND, KEY.BACKSLASH]);
 });
 
 test("Japanese paste uses the JIS symbol positions", async () => {
@@ -129,10 +124,10 @@ test("Japanese paste uses the JIS symbol positions", async () => {
 
 test("paste marks characters the layout cannot type", async () => {
   await selectLayout("ru-RU");
-  await page.getByRole("button", { name: "Paste text" }).click();
-  await page.locator('textarea[rows="4"]').fill("фыa");
+  await openPasteModal(page);
+  await pasteField(page).fill("фыa");
   await expect(page.getByText("The following characters won't be pasted: a")).toBeVisible();
-  await page.getByRole("button", { name: "Paste text" }).click();
+  await closePasteModal(page);
 });
 
 test("the virtual keyboard shows the layout and types its keys", async () => {
@@ -186,9 +181,14 @@ async function compose(steps: string[]) {
   }, steps);
 }
 
-test("text from the phone keyboard reaches the host through the layout", async () => {
-  test.setTimeout(60_000);
-  try {
+test.describe("phone keyboard", () => {
+  test.describe.configure({ timeout: 60_000 });
+
+  test.afterEach(async () => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
+  test("text from the phone keyboard reaches the host through the layout", async () => {
     await openPhoneKeyboard("de-DE");
     await agent!.clearKeyboardEvents();
     await page.keyboard.insertText("zy@");
@@ -197,14 +197,9 @@ test("text from the phone keyboard reaches the host through the layout", async (
     await expect
       .poll(pressedCodes, { timeout: 5_000 })
       .toEqual([KEY.Y, KEY.Z, ALTGR, KEY.Q, KEY.BACKSPACE, KEY.ENTER]);
-  } finally {
-    await page.setViewportSize({ width: 1280, height: 720 });
-  }
-});
+  });
 
-test("a tapped Ctrl applies to the next typed character only", async () => {
-  test.setTimeout(60_000);
-  try {
+  test("a tapped Ctrl applies to the next typed character only", async () => {
     const { key } = await openPhoneKeyboard("en-US");
     await agent!.clearKeyboardEvents();
     await key("ControlLeft").dispatchEvent("pointerdown");
@@ -221,14 +216,9 @@ test("a tapped Ctrl applies to the next typed character only", async () => {
         ["key_press", KEY.V],
         ["key_release", KEY.V],
       ]);
-  } finally {
-    await page.setViewportSize({ width: 1280, height: 720 });
-  }
-});
+  });
 
-test("composed text is typed as it changes and never deletes text it did not type", async () => {
-  test.setTimeout(60_000);
-  try {
+  test("composed text is typed as it changes and never deletes text it did not type", async () => {
     const { phone } = await openPhoneKeyboard("en-US");
     await agent!.clearKeyboardEvents();
     await compose(["l", "ls"]);
@@ -237,20 +227,34 @@ test("composed text is typed as it changes and never deletes text it did not typ
     await page.waitForTimeout(500);
     expect(await pressedCodes()).toEqual([KEY.L, KEY.S]);
     await expect(phone.getByTestId("virtual-keyboard-phone-skipped")).toContainText("漢字");
-  } finally {
-    await page.setViewportSize({ width: 1280, height: 720 });
-  }
-});
+  });
 
-test("the phone Fn page sends function keys", async () => {
-  test.setTimeout(60_000);
-  try {
+  test("dragging the phone d-pad repeats the arrow until the finger lifts", async () => {
+    const { phone } = await openPhoneKeyboard("en-US");
+    const box = (await phone.getByTestId("virtual-keyboard-phone-dpad").boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await agent!.clearKeyboardEvents();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 30, { steps: 4 });
+    await page.mouse.move(x + 40, y, { steps: 4 });
+    await page.waitForTimeout(800);
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const pressed = await pressedCodes();
+    expect(pressed[0]).toBe(KEY.UP);
+    expect(pressed.slice(1).length).toBeGreaterThanOrEqual(3);
+    expect(new Set(pressed.slice(1))).toEqual(new Set([KEY.RIGHT]));
+    await page.waitForTimeout(500);
+    expect(await pressedCodes()).toEqual(pressed);
+  });
+
+  test("the phone Fn page sends function keys", async () => {
     const { key } = await openPhoneKeyboard("en-US");
     await key("Fn").dispatchEvent("pointerdown");
     await agent!.clearKeyboardEvents();
     await key("F5").dispatchEvent("pointerdown");
     await expect.poll(pressedCodes, { timeout: 5_000 }).toEqual([KEY.F5]);
-  } finally {
-    await page.setViewportSize({ width: 1280, height: 720 });
-  }
+  });
 });

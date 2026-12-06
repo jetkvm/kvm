@@ -30,7 +30,6 @@ export const modifierLabels: Record<string, string> = {
 };
 
 export const keyLabels: Record<string, string> = {
-  AltGr: "AltGr",
   AltLeft: "Alt ⌥",
   AltRight: "⌥ Alt",
   ArrowDown: "↓",
@@ -38,18 +37,11 @@ export const keyLabels: Record<string, string> = {
   ArrowRight: "→",
   ArrowUp: "↑",
   Backquote: "半/全",
-  Backspace: "Backspace",
   CapsLock: "Caps Lock ⇪",
-  Clear: "Clear",
   ControlLeft: "Ctrl ⌃",
   ControlRight: "⌃ Ctrl",
   Delete: "Delete ⌦",
-  End: "End",
-  Enter: "Enter",
   Escape: "Esc",
-  Home: "Home",
-  Insert: "Insert",
-  Menu: "Menu",
   ContextMenu: "Menu",
   MetaLeft: "Meta ⌘",
   MetaRight: "⌘ Meta",
@@ -57,20 +49,7 @@ export const keyLabels: Record<string, string> = {
   PageUp: "PgUp",
   ShiftLeft: "Shift ⇧",
   ShiftRight: "⇧ Shift",
-  Space: "Space",
   Tab: "Tab ⇥",
-  F1: "F1",
-  F2: "F2",
-  F3: "F3",
-  F4: "F4",
-  F5: "F5",
-  F6: "F6",
-  F7: "F7",
-  F8: "F8",
-  F9: "F9",
-  F10: "F10",
-  F11: "F11",
-  F12: "F12",
   Numpad0: "Num 0",
   Numpad1: "Num 1",
   Numpad2: "Num 2",
@@ -93,9 +72,7 @@ export const keyLabels: Record<string, string> = {
   NumLock: "Num Lock",
   PrintScreen: "Prt Sc",
   ScrollLock: "Scr Lk",
-  Pause: "Pause",
   SystemRequest: "Sys Rq",
-  Break: "Break",
   Henkan: "変換",
   Muhenkan: "無変換",
   KatakanaHiragana: "ひらがな",
@@ -107,13 +84,7 @@ export function keyLabel(layout: KeyboardLayout | null, key: string): string {
   return keyLabels[key] ?? key;
 }
 
-export function textToStrokes(layout: KeyboardLayout, text: string) {
-  const strokes: KeyStroke[] = [];
-  const missing = new Set<string>();
-  for (const char of text.replace(/\r\n?/g, "\n").normalize("NFC")) {
-    const seq = layout.chars[char];
-    if (seq) strokes.push(...seq);
-    else missing.add(char);
-  }
-  return { strokes, missing: [...missing] };
+export function missingChars(layout: KeyboardLayout, text: string) {
+  const normalized = text.replace(/\r\n?/g, "\n").normalize("NFC");
+  return [...new Set(Array.from(normalized).filter(char => !layout.chars[char]))];
 }

@@ -4,6 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -215,6 +216,7 @@ func (f *LayoutFile) chars() map[string][]Stroke {
 	chars := map[string][]Stroke{
 		"\n": {{Key: "Enter"}},
 		"\t": {{Key: "Tab"}},
+		"\b": {{Key: "Backspace"}},
 	}
 	type deadStroke struct {
 		legend string
@@ -244,12 +246,7 @@ func (f *LayoutFile) chars() map[string][]Stroke {
 
 	for _, dead := range deadStrokes {
 		table := f.Compose[dead.legend]
-		bases := make([]string, 0, len(table))
-		for base := range table {
-			bases = append(bases, base)
-		}
-		slices.Sort(bases)
-		for _, base := range bases {
+		for _, base := range slices.Sorted(maps.Keys(table)) {
 			result := table[base]
 			baseStrokes, ok := chars[base]
 			if !ok || len(baseStrokes) != 1 {
@@ -266,13 +263,13 @@ func (f *LayoutFile) chars() map[string][]Stroke {
 
 var lineBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
-func NormalizeText(text string) string {
+func normalizeText(text string) string {
 	return norm.NFC.String(lineBreaks.Replace(text))
 }
 
 func (l *Layout) Missing(text string) []string {
 	var missing []string
-	for _, char := range NormalizeText(text) {
+	for _, char := range normalizeText(text) {
 		if _, ok := l.Chars[string(char)]; !ok && !slices.Contains(missing, string(char)) {
 			missing = append(missing, string(char))
 		}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -276,58 +277,39 @@ func jsonString(v any) string {
 	return strings.TrimSuffix(buf.String(), "\n")
 }
 
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
-}
-
-func writeObject(b *strings.Builder, name string, keys []string, value func(string) string, last bool) {
-	fmt.Fprintf(b, "  %s: {\n", jsonString(name))
+func object(name string, keys []string, value func(string) string) string {
+	entries := make([]string, len(keys))
 	for i, key := range keys {
-		sep := ","
-		if i == len(keys)-1 {
-			sep = ""
-		}
-		fmt.Fprintf(b, "    %s: %s%s\n", jsonString(key), value(key), sep)
+		entries[i] = fmt.Sprintf("    %s: %s", jsonString(key), value(key))
 	}
-	if last {
-		b.WriteString("  }\n")
-	} else {
-		b.WriteString("  },\n")
-	}
+	return fmt.Sprintf("  %s: {\n%s\n  }", jsonString(name), strings.Join(entries, ",\n"))
 }
 
-func format(file *keyboard.LayoutFile) []byte {
-	var b strings.Builder
-	b.WriteString("{\n")
-	fmt.Fprintf(&b, "  \"name\": %s,\n", jsonString(file.Name))
-	fmt.Fprintf(&b, "  \"source\": %s,\n", jsonString(file.Source))
-	fmt.Fprintf(&b, "  \"template\": %s,\n", jsonString(file.Template))
-
+func presentKeys[V any](m map[string]V) []string {
 	var keys []string
 	for _, key := range keyboard.LayoutKeys {
-		if _, ok := file.Keys[key]; ok {
+		if _, ok := m[key]; ok {
 			keys = append(keys, key)
 		}
 	}
-	writeObject(&b, "keys", keys, func(k string) string { return jsonString(file.Keys[k]) }, len(file.Dead) == 0 && len(file.Prefer) == 0)
+	return keys
+}
+
+func format(file *keyboard.LayoutFile) []byte {
+	sections := []string{
+		fmt.Sprintf("  \"name\": %s", jsonString(file.Name)),
+		fmt.Sprintf("  \"source\": %s", jsonString(file.Source)),
+		fmt.Sprintf("  \"template\": %s", jsonString(file.Template)),
+		object("keys", presentKeys(file.Keys), func(k string) string { return jsonString(file.Keys[k]) }),
+	}
 	if len(file.Dead) > 0 {
-		var deadKeys []string
-		for _, key := range keyboard.LayoutKeys {
-			if _, ok := file.Dead[key]; ok {
-				deadKeys = append(deadKeys, key)
-			}
-		}
-		writeObject(&b, "dead", deadKeys, func(k string) string { return jsonString(file.Dead[k]) }, false)
-		writeObject(&b, "compose", sortedKeys(file.Compose), func(k string) string { return jsonString(file.Compose[k]) }, len(file.Prefer) == 0)
+		sections = append(sections,
+			object("dead", presentKeys(file.Dead), func(k string) string { return jsonString(file.Dead[k]) }),
+			object("compose", slices.Sorted(maps.Keys(file.Compose)), func(k string) string { return jsonString(file.Compose[k]) }),
+		)
 	}
 	if len(file.Prefer) > 0 {
-		writeObject(&b, "prefer", sortedKeys(file.Prefer), func(k string) string { return jsonString(file.Prefer[k]) }, true)
+		sections = append(sections, object("prefer", slices.Sorted(maps.Keys(file.Prefer)), func(k string) string { return jsonString(file.Prefer[k]) }))
 	}
-	b.WriteString("}\n")
-	return []byte(b.String())
+	return []byte("{\n" + strings.Join(sections, ",\n") + "\n}\n")
 }

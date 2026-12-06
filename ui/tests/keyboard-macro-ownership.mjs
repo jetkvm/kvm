@@ -23,8 +23,10 @@ const bundle = await rolldown({
       load(id) {
         if (id === "\0stores")
           return `
-        export const useRTCStore = () => window.store;
-        export const useHidStore = () => ({ setPasteModeEnabled() {} });
+        const pick = (state, selector) => (selector ? selector(state) : state);
+        const hid = { setPasteModeEnabled() {}, setKeysDownState() {}, setKeyboardLedState() {} };
+        export const useRTCStore = selector => pick(window.store, selector);
+        export const useHidStore = selector => pick(hid, selector);
         export const hidKeyBufferSize = 6;
         export const hidErrorRollOver = 1;
       `;
@@ -39,7 +41,8 @@ const bundle = await rolldown({
         export function useHidRpc(listener) {
           useEffect(() => { window.listeners.add(listener); return () => window.listeners.delete(listener); }, [listener]);
           return { rpcHidReady: true,
-            reportKeyboardMacroEvent: steps => window.sent.push(steps),
+            reportKeyboardMacroEvent: steps => window.sent.push(["macro", steps.length]),
+            reportTypeText: text => window.sent.push(["text", text.length]),
             cancelOngoingKeyboardMacro: () => window.cancels++,
           };
         }
@@ -92,7 +95,7 @@ try {
     const steps = (key, count) =>
       Array.from({ length: count }, () => ({ keys: [key], modifiers: [], delay: 1 }));
     const tick = () => new Promise(r => setTimeout(r, 0));
-    const first = window.apis[0].executeMacro(steps("KeyA", 130));
+    const first = window.apis[0].pasteText("a".repeat(520), 1);
     await tick();
     window.renderHooks(1);
     await window.apis[0].cancelExecuteMacro();
@@ -103,7 +106,7 @@ try {
     await first;
     const afterRemount = window.sent.length;
 
-    const old = window.apis[0].executeMacro(steps("KeyA", 130));
+    const old = window.apis[0].pasteText("a".repeat(520), 1);
     await tick();
     await window.emitState(true);
     const replacement = window.apis[1].executeMacro(steps("KeyB", 2));
@@ -121,8 +124,7 @@ try {
       afterRemount,
       beforeStop,
       afterStop,
-      chunks: window.sent.map(chunk => chunk.length),
-      keys: window.sent.map(chunk => chunk[0].keys[0]),
+      sent: window.sent,
       cancels: window.cancels,
     };
   });
@@ -132,8 +134,11 @@ try {
     afterRemount: 1,
     beforeStop: 2,
     afterStop: 3,
-    chunks: [128, 128, 4],
-    keys: [4, 4, 5],
+    sent: [
+      ["text", 512],
+      ["text", 512],
+      ["macro", 4],
+    ],
     cancels: 2,
   });
   await page.clock.install();

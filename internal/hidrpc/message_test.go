@@ -89,3 +89,24 @@ func TestWheelReport(t *testing.T) {
 		})
 	}
 }
+
+func TestTypeText(t *testing.T) {
+	message := Message{t: TypeTypeText, d: append([]byte{0x01, 0x00, 0x14}, "é\n"...)}
+	got, err := message.TypeText()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (TypeText{IsPaste: true, Delay: 20, Text: "é\n"}); got != want {
+		t.Errorf("TypeText() = %+v, want %+v", got, want)
+	}
+
+	for name, message := range map[string]Message{
+		"wrong message type": {t: TypeKeyboardMacroReport, d: []byte{0x00, 0x00, 0x14, 'a'}},
+		"payload too short":  {t: TypeTypeText, d: []byte{0x00, 0x00}},
+		"invalid UTF-8":      {t: TypeTypeText, d: []byte{0x00, 0x00, 0x14, 0xff}},
+	} {
+		if _, err := message.TypeText(); err == nil {
+			t.Errorf("%s: TypeText() expected error, got nil", name)
+		}
+	}
+}

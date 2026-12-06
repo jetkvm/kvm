@@ -1,4 +1,3 @@
-import type { MacroStep } from "@hooks/useKeyboard";
 import { keyLabels, type KeyboardLayout, type KeyboardTemplate } from "@/keyboardLayouts";
 
 export interface KeySlot {
@@ -121,21 +120,6 @@ export const navigationBoard: Board = {
     ...row(rowY(4), ["ArrowLeft", "ArrowDown", "ArrowRight"]),
   ],
 };
-
-export const combinations: { label: string; steps: MacroStep[] }[] = [
-  {
-    label: "Ctrl + Alt + Delete",
-    steps: [{ keys: ["Delete"], modifiers: ["ControlLeft", "AltLeft"], delay: 100 }],
-  },
-  {
-    label: "Alt + Meta + Escape",
-    steps: [{ keys: ["Escape"], modifiers: ["AltLeft", "MetaLeft"], delay: 100 }],
-  },
-  {
-    label: "Ctrl + Alt + Backspace",
-    steps: [{ keys: ["Backspace"], modifiers: ["ControlLeft", "AltLeft"], delay: 100 }],
-  },
-];
 
 export const shortLabels: Record<string, string> = {
   Backspace: "⌫",

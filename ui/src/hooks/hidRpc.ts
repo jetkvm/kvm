@@ -10,6 +10,7 @@ export const HID_RPC_MESSAGE_TYPES = {
   MouseReport: 0x06,
   KeyboardMacroReport: 0x07,
   CancelKeyboardMacroReport: 0x08,
+  TypeText: 0x0a,
   KeyboardLedState: 0x32,
   KeysDownState: 0x33,
   KeyboardMacroState: 0x34,
@@ -261,6 +262,27 @@ export class KeyboardMacroReportMessage extends RpcMessage {
       offset += 9;
     }
 
+    return data;
+  }
+}
+
+export class TypeTextMessage extends RpcMessage {
+  isPaste: boolean;
+  delay: number;
+  text: string;
+
+  constructor(isPaste: boolean, delay: number, text: string) {
+    super(HID_RPC_MESSAGE_TYPES.TypeText);
+    this.isPaste = isPaste;
+    this.delay = delay;
+    this.text = text;
+  }
+
+  marshal(): Uint8Array {
+    const text = new TextEncoder().encode(this.text);
+    const data = new Uint8Array(4 + text.length);
+    data.set([this.messageType, this.isPaste ? 1 : 0, ...fromUint16toUint8(this.delay)]);
+    data.set(text, 4);
     return data;
   }
 }

@@ -267,6 +267,19 @@ export const modifiers = {
 
 export const latchingKeys = ["CapsLock", "ScrollLock", "NumLock", "Meta", "Compose", "Kana"];
 
+export function downKeyNames(state: { modifier: number; keys: number[] }): string[] {
+  const mask = state.modifier || 0;
+  const codes = state.keys || [];
+  return [
+    ...Object.entries(modifiers)
+      .filter(([, bit]) => (mask & bit) !== 0)
+      .map(([name]) => name),
+    ...Object.entries(keys)
+      .filter(([, code]) => codes.includes(code))
+      .map(([name]) => name),
+  ];
+}
+
 export function decodeModifiers(modifier: number) {
   return {
     isShiftActive: (modifier & (modifiers.ShiftLeft | modifiers.ShiftRight)) !== 0,

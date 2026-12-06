@@ -1199,6 +1199,10 @@ func rpcGetKeyboardLayout() (string, error) {
 	return config.KeyboardLayout, nil
 }
 
+func rpcGetKeyboardLayoutData() (*keyboard.Layout, error) {
+	return keyboard.GetLayout(config.KeyboardLayout)
+}
+
 func rpcSetKeyboardLayout(layout string) error {
 	if _, err := keyboard.GetLayout(layout); err != nil {
 		return err
@@ -1491,6 +1495,23 @@ func rpcExecuteKeyboardMacro(session *Session, macro []hidrpc.KeyboardMacroStep)
 	return registerKeyboardMacro().execute(session, macro)
 }
 
+func rpcTypeText(session *Session, request hidrpc.TypeText) error {
+	if session != nil && !session.acceptsInput() {
+		return errSessionInputRetired
+	}
+	layout, err := keyboard.GetLayout(config.KeyboardLayout)
+	if err != nil {
+		return err
+	}
+	steps := layout.TextSteps(request.Text, gadget.GetKeysDownState().Modifier, int(request.Delay))
+	if request.IsPaste {
+		return registerKeyboardMacro().execute(session, steps)
+	}
+	keyboardMacroExec.Lock()
+	defer keyboardMacroExec.Unlock()
+	return rpcDoExecuteKeyboardMacro(context.Background(), session, steps, nil)
+}
+
 // rpcRunKeyboardMacro runs a stored macro by ID or case-insensitive name, the
 // way the MQTT command does, and returns when it has finished.
 func rpcRunKeyboardMacro(session *Session, token *APIToken, macro string) error {
@@ -1693,7 +1714,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"getKeyboardLayout":          {Func: rpcGetKeyboardLayout, Role: APIRoleView},
 	"setKeyboardLayout":          {Func: rpcSetKeyboardLayout, Params: []string{"layout"}},
 	"getKeyboardLayouts":         {Func: keyboard.Layouts, Role: APIRoleView},
-	"getKeyboardLayoutData":      {Func: keyboard.GetLayout, Params: []string{"id"}, Role: APIRoleView},
+	"getKeyboardLayoutData":      {Func: rpcGetKeyboardLayoutData, Role: APIRoleView},
 	"getKeyboardMacros":          {Func: getKeyboardMacros, Role: APIRoleControl},
 	"setKeyboardMacros":          {Func: setKeyboardMacros, Params: []string{"params"}},
 	"runKeyboardMacro":           {Func: rpcRunKeyboardMacro, Params: []string{"macro"}, Role: APIRoleControl},

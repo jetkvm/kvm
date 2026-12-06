@@ -3,6 +3,7 @@ package hidrpc
 import (
 	"encoding/binary"
 	"fmt"
+	"unicode/utf8"
 )
 
 // Message ..
@@ -56,6 +57,11 @@ func (m *Message) String() string {
 			return fmt.Sprintf("KeyboardMacroReport{Malformed: %v}", m.d)
 		}
 		return fmt.Sprintf("KeyboardMacroReport{IsPaste: %v, Length: %d}", m.d[0] == uint8(1), binary.BigEndian.Uint32(m.d[1:5]))
+	case TypeTypeText:
+		if len(m.d) < 3 {
+			return fmt.Sprintf("TypeText{Malformed: %v}", m.d)
+		}
+		return fmt.Sprintf("TypeText{IsPaste: %v, Delay: %d, Bytes: %d}", m.d[0] == uint8(1), binary.BigEndian.Uint16(m.d[1:3]), len(m.d)-3)
 	default:
 		return fmt.Sprintf("Unknown{Type: %d, Data: %v}", m.t, m.d)
 	}
@@ -143,6 +149,30 @@ func (m *Message) KeyboardMacroReport() (KeyboardMacroReport, error) {
 		IsPaste:   isPaste,
 		Steps:     steps,
 		StepCount: stepCount,
+	}, nil
+}
+
+type TypeText struct {
+	IsPaste bool
+	Delay   uint16
+	Text    string
+}
+
+func (m *Message) TypeText() (TypeText, error) {
+	if m.t != TypeTypeText {
+		return TypeText{}, fmt.Errorf("invalid message type: %d", m.t)
+	}
+	if len(m.d) < 3 {
+		return TypeText{}, fmt.Errorf("invalid length: %d", len(m.d))
+	}
+	text := string(m.d[3:])
+	if !utf8.ValidString(text) {
+		return TypeText{}, fmt.Errorf("text is not valid UTF-8")
+	}
+	return TypeText{
+		IsPaste: m.d[0] == uint8(1),
+		Delay:   binary.BigEndian.Uint16(m.d[1:3]),
+		Text:    text,
 	}, nil
 }
 

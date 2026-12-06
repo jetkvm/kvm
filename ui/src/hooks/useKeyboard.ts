@@ -16,16 +16,18 @@ const MACRO_RESET_KEYBOARD_STATE = {
   delay: 0,
 };
 
-// A keyboard macro is sent to the device in chunks of this many wire steps.
-// One report per paste would grow past the data channel's message size limit
-// (64 KiB, about 3600 characters at 9 bytes per step and two steps per
-// character), and a cancel could only take effect once the whole macro had
-// been queued. Even, so a chunk never splits a press from its release.
-const MACRO_CHUNK_STEPS = 128;
-
 // Extra time a chunk may take beyond the sum of its step delays before the
 // operation is stopped. A missing acknowledgement must not truncate a chunk.
 const MACRO_CHUNK_GRACE_MS = 2000;
+
+const TEXT_CHUNK_CHARS = 512;
+const KEY_PRESS_MS = 20;
+const TYPE_DELAY_MS = 20;
+
+interface DeviceChunk {
+  ms: number;
+  send: () => void;
+}
 
 // All hook instances share the device's single macro runner, including after
 // a paste popover unmounts. Replacements wait for the previous chunk to stop.
@@ -41,8 +43,10 @@ export interface MacroStep {
 export type MacroSteps = MacroStep[];
 
 export default function useKeyboard() {
-  const { rpcHidChannel } = useRTCStore();
-  const { setKeysDownState, setKeyboardLedState, setPasteModeEnabled } = useHidStore();
+  const rpcHidChannel = useRTCStore(state => state.rpcHidChannel);
+  const setKeysDownState = useHidStore(state => state.setKeysDownState);
+  const setKeyboardLedState = useHidStore(state => state.setKeyboardLedState);
+  const setPasteModeEnabled = useHidStore(state => state.setPasteModeEnabled);
 
   // Keepalive timer management
   const keepAliveTimerRef = useRef<number | null>(null);
@@ -53,6 +57,7 @@ export default function useKeyboard() {
     reportKeyboardEvent: sendKeyboardEventHidRpc,
     reportKeypressEvent: sendKeypressEventHidRpc,
     reportKeyboardMacroEvent: sendKeyboardMacroEventHidRpc,
+    reportTypeText: sendTypeTextHidRpc,
     cancelOngoingKeyboardMacro: cancelOngoingKeyboardMacroHidRpc,
     reportKeypressKeepAlive: sendKeypressKeepAliveHidRpc,
     rpcHidReady,
@@ -65,9 +70,8 @@ export default function useKeyboard() {
         setKeyboardLedState((message as KeyboardLedStateMessage).keyboardLedState);
         break;
       case KeyboardMacroStateMessage: {
-        const { state, isPaste } = message as KeyboardMacroStateMessage;
+        const { state } = message as KeyboardMacroStateMessage;
         if (macroChunk?.channel === rpcHidChannel) macroChunk.onState(state);
-        if (!isPaste) break;
         if (!state && remoteMacro) break;
         setPasteModeEnabled(state);
         break;
@@ -165,32 +169,9 @@ export default function useKeyboard() {
     cancelKeepAlive();
   }, [cancelKeepAlive]);
 
-  // executeMacro is used to execute a macro consisting of multiple steps.
-  // Each step can have multiple keys, multiple modifiers and a delay.
-  // The keys and modifiers are pressed together and held for the delay duration.
-  // After the delay, the keys and modifiers are released and the next step is executed.
-  // If a step has no keys or modifiers, it is treated as a delay-only step.
-  // A small pause is added between steps to ensure that the device can process the events.
-  const executeMacro = useCallback(
-    async (steps: MacroSteps) => {
-      const macro: KeyboardMacroStep[] = [];
-
-      for (const [_, step] of steps.entries()) {
-        const keyValues = (step.keys || []).map(key => keys[key]).filter(Boolean);
-        const modifierMask: number = (step.modifiers || [])
-
-          .map(mod => modifiers[mod])
-
-          .reduce((acc, val) => acc + val, 0);
-
-        // If the step has keys and/or modifiers, press them and hold for the delay
-        if (keyValues.length > 0 || modifierMask > 0) {
-          macro.push({ keys: keyValues, modifier: modifierMask, delay: 20 });
-          macro.push({ ...MACRO_RESET_KEYBOARD_STATE, delay: step.delay || 100 });
-        }
-      }
-
-      if (!rpcHidChannel || rpcHidChannel.readyState !== "open" || !macro.length) return;
+  const runOnDevice = useCallback(
+    async (chunks: DeviceChunk[]) => {
+      if (!rpcHidChannel || rpcHidChannel.readyState !== "open" || !chunks.length) return;
       const channel = rpcHidChannel;
       const previous = remoteMacro;
       const ac = new AbortController();
@@ -208,11 +189,9 @@ export default function useKeyboard() {
       channel.addEventListener("close", onClose);
       try {
         await previous?.done;
-        for (let i = 0; i < macro.length; i += MACRO_CHUNK_STEPS) {
+        for (const chunk of chunks) {
           if (ac.signal.aborted || channel.readyState !== "open") return;
 
-          const chunk = macro.slice(i, i + MACRO_CHUNK_STEPS);
-          const chunkMs = chunk.reduce((sum, step) => sum + step.delay, 0);
           await new Promise<void>((resolve, reject) => {
             let started = false;
             const waiter = {
@@ -246,12 +225,12 @@ export default function useKeyboard() {
               // macro on this channel. Reconnection provides a fresh one.
               finish(new Error("Timed out waiting for keyboard macro completion"));
               channel.close();
-            }, chunkMs + MACRO_CHUNK_GRACE_MS);
+            }, chunk.ms + MACRO_CHUNK_GRACE_MS);
             ac.signal.addEventListener("abort", onAbort);
             channel.addEventListener("close", onChannelClose);
             macroChunk = waiter;
             try {
-              sendKeyboardMacroEventHidRpc(chunk);
+              chunk.send();
             } catch (error) {
               finish(error instanceof Error ? error : new Error(String(error)));
             }
@@ -266,12 +245,54 @@ export default function useKeyboard() {
         }
       }
     },
-    [
-      rpcHidChannel,
-      sendKeyboardMacroEventHidRpc,
-      cancelOngoingKeyboardMacroHidRpc,
-      setPasteModeEnabled,
-    ],
+    [rpcHidChannel, cancelOngoingKeyboardMacroHidRpc, setPasteModeEnabled],
+  );
+
+  const executeMacro = useCallback(
+    async (steps: MacroSteps) => {
+      const macro: KeyboardMacroStep[] = [];
+      for (const step of steps) {
+        const keyValues = (step.keys || []).map(key => keys[key]).filter(Boolean);
+        const modifierMask = (step.modifiers || [])
+          .map(mod => modifiers[mod])
+          .reduce((acc, val) => acc + val, 0);
+        if (keyValues.length > 0 || modifierMask > 0) {
+          macro.push({ keys: keyValues, modifier: modifierMask, delay: KEY_PRESS_MS });
+          macro.push({ ...MACRO_RESET_KEYBOARD_STATE, delay: step.delay || 100 });
+        }
+      }
+      return runOnDevice([
+        {
+          ms: macro.reduce((sum, step) => sum + step.delay, 0),
+          send: () => sendKeyboardMacroEventHidRpc(macro),
+        },
+      ]);
+    },
+    [runOnDevice, sendKeyboardMacroEventHidRpc],
+  );
+
+  const pasteText = useCallback(
+    async (text: string, delay: number) => {
+      const chars = Array.from(text);
+      const chunks: DeviceChunk[] = [];
+      for (let i = 0; i < chars.length; i += TEXT_CHUNK_CHARS) {
+        const piece = chars.slice(i, i + TEXT_CHUNK_CHARS);
+        const text = piece.join("");
+        chunks.push({
+          ms: piece.length * 2 * (KEY_PRESS_MS + (delay || 100)),
+          send: () => sendTypeTextHidRpc(text, delay, true),
+        });
+      }
+      return runOnDevice(chunks);
+    },
+    [runOnDevice, sendTypeTextHidRpc],
+  );
+
+  const typeText = useCallback(
+    (text: string) => {
+      if (rpcHidReady) sendTypeTextHidRpc(text, TYPE_DELAY_MS, false);
+    },
+    [rpcHidReady, sendTypeTextHidRpc],
   );
 
   const cancelExecuteMacro = useCallback(async () => {
@@ -284,6 +305,8 @@ export default function useKeyboard() {
     resetKeyboardState,
     releaseHeldKeys,
     executeMacro,
+    pasteText,
+    typeText,
     cleanup,
     cancelExecuteMacro,
     pauseKeepAlive,

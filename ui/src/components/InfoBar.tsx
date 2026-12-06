@@ -10,7 +10,7 @@ import {
 } from "@hooks/stores";
 import { useHidRpc } from "@hooks/useHidRpc";
 import useKeyboard from "@hooks/useKeyboard";
-import { keys, modifiers } from "@/keyboardMappings";
+import { downKeyNames, keys } from "@/keyboardMappings";
 import { cx } from "@/cva.config";
 import { useConnectionStatsStore } from "@/connection/store";
 import { m } from "@localizations/messages.js";
@@ -61,20 +61,10 @@ export default function InfoBar() {
     setTimeout(() => void handleKeyPress(key, false), 100);
   };
 
-  const displayKeys = useMemo(() => {
-    if (!showPressedKeys) return "";
-
-    const activeModifierMask = keysDownState.modifier || 0;
-    const keysDown = keysDownState.keys || [];
-    const modifierNames = Object.entries(modifiers)
-      .filter(([_, mask]) => (activeModifierMask & mask) !== 0)
-      .map(([name]) => name);
-    const keyNames = Object.entries(keys)
-      .filter(([_, value]) => keysDown.includes(value))
-      .map(([name]) => name);
-
-    return [...modifierNames, ...keyNames].join(", ");
-  }, [keysDownState, showPressedKeys]);
+  const displayKeys = useMemo(
+    () => (showPressedKeys ? downKeyNames(keysDownState).join(", ") : ""),
+    [keysDownState, showPressedKeys],
+  );
 
   return (
     <div className="border-t border-t-slate-800/30 bg-white text-slate-800 dark:border-t-slate-300/20 dark:bg-slate-900 dark:text-slate-300">

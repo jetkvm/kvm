@@ -158,8 +158,6 @@ export default function KvmIdRoute() {
   const settingsHideStatusBar = useSettingsStore(state => state.hideStatusBar);
   const hideHeaderBar = isEmbedMode || settingsHideHeaderBar;
   const isPhone = usePhoneLayout();
-  const isVirtualKeyboardEnabled = useHidStore(state => state.isVirtualKeyboardEnabled);
-  const hideNavbar = hideHeaderBar || (isPhone && isVirtualKeyboardEnabled);
   const hideStatusBar = isEmbedMode || settingsHideStatusBar;
 
   const {
@@ -517,14 +515,6 @@ export default function KvmIdRoute() {
     if (rpcDataChannel?.readyState !== "open") setCapabilities(null);
   }, [rpcDataChannel?.readyState, setCapabilities]);
 
-  // Mouse movement handler for E2E tests
-  const handleAbsMouseMove = useCallback(
-    (x: number, y: number, buttons: number) => {
-      reportAbsMouseEvent(x, y, buttons);
-    },
-    [reportAbsMouseEvent],
-  );
-
   useEffect(() => {
     if (rpcDataChannel?.readyState !== "open") return;
     // A new connection may be a restarted device whose OS Services settings
@@ -716,7 +706,7 @@ export default function KvmIdRoute() {
     registerTestHandlers({
       handleKeyPress,
       pauseKeepAlive,
-      handleAbsMouseMove,
+      handleAbsMouseMove: reportAbsMouseEvent,
       handleWheel: reportWheelEvent,
       getKeyboardLedState: () => useHidStore.getState().keyboardLedState,
       getKeysDownState: () => useHidStore.getState().keysDownState,
@@ -730,7 +720,7 @@ export default function KvmIdRoute() {
       getPeerConnection: () => useRTCStore.getState().peerConnection,
     });
     return cleanupTestHooks;
-  }, [handleKeyPress, pauseKeepAlive, handleAbsMouseMove, reportWheelEvent]);
+  }, [handleKeyPress, pauseKeepAlive, reportAbsMouseEvent, reportWheelEvent]);
 
   const outlet = useOutlet();
   const onModalClose = useCallback(() => {
@@ -811,10 +801,10 @@ export default function KvmIdRoute() {
 
         <div
           className={cx("grid h-full select-none", {
-            "grid-rows-(--grid-headerBody)": !hideNavbar,
+            "grid-rows-(--grid-headerBody)": !hideHeaderBar,
           })}
         >
-          {!hideNavbar && (
+          {!hideHeaderBar && (
             <DashboardNavbar
               primaryLinks={isOnDevice ? [] : [{ title: "Cloud Devices", to: "/devices" }]}
               showConnectionStatus={true}

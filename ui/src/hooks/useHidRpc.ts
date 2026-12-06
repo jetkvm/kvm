@@ -5,6 +5,7 @@ import { useRTCStore } from "@hooks/stores";
 
 import {
   CancelKeyboardMacroReportMessage,
+  TypeTextMessage,
   HID_RPC_VERSION,
   HandshakeMessage,
   KeyboardMacroStep,
@@ -288,6 +289,13 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
     [sendMessage],
   );
 
+  const reportTypeText = useCallback(
+    (text: string, delay: number, isPaste: boolean) => {
+      sendMessage(new TypeTextMessage(isPaste, delay, text));
+    },
+    [sendMessage],
+  );
+
   const cancelOngoingKeyboardMacro = useCallback(() => {
     sendMessage(new CancelKeyboardMacroReportMessage());
   }, [sendMessage]);
@@ -340,6 +348,7 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
     reportRelMouseEvent,
     reportWheelEvent,
     reportKeyboardMacroEvent,
+    reportTypeText,
     cancelOngoingKeyboardMacro,
     reportKeypressKeepAlive,
     rpcHidProtocolVersion,

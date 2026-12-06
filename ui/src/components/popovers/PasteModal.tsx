@@ -9,7 +9,7 @@ import { useHidStore, useSettingsStore, useUiStore } from "@hooks/stores";
 import useGuestClipboard, { clipboardShortcut } from "@hooks/useGuestClipboard";
 import useKeyboard from "@hooks/useKeyboard";
 import useKeyboardLayout from "@hooks/useKeyboardLayout";
-import { textToStrokes } from "@/keyboardLayouts";
+import { missingChars } from "@/keyboardLayouts";
 import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import { GridCard } from "@components/Card";
@@ -17,8 +17,6 @@ import { InputFieldWithLabel } from "@components/InputField";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { TextAreaWithLabel } from "@components/TextArea";
 
-// uint32 max value / 4
-const pasteMaxLength = 1073741824;
 const defaultDelay = 20;
 
 export default function PasteModal() {
@@ -28,7 +26,7 @@ export default function PasteModal() {
   const [hideText, setHideText] = useState(false);
   const { setDisableVideoFocusTrap, pendingPasteText, setPendingPasteText } = useUiStore();
 
-  const { executeMacro, cancelExecuteMacro } = useKeyboard();
+  const { pasteText, cancelExecuteMacro } = useKeyboard();
   const { osServices, guestClipboard, pasteViaGuest } = useGuestClipboard();
 
   const [delayValue, setDelayValue] = useState(defaultDelay);
@@ -45,7 +43,7 @@ export default function PasteModal() {
 
   const selectedKeyboard = useKeyboardLayout();
   const invalidChars = useMemo(
-    () => (selectedKeyboard ? textToStrokes(selectedKeyboard, textValue).missing : []),
+    () => (selectedKeyboard ? missingChars(selectedKeyboard, textValue) : []),
     [selectedKeyboard, textValue],
   );
 
@@ -68,22 +66,12 @@ export default function PasteModal() {
     try {
       // An OS Services clipboard pastes the text whole; without one it is typed.
       if ((await pasteViaGuest(text)) !== "unavailable") return;
-      if (!selectedKeyboard) return;
-
-      const macroSteps = textToStrokes(selectedKeyboard, text).strokes.map(stroke => ({
-        keys: [stroke.key],
-        modifiers: stroke.modifiers ?? null,
-        delay,
-      }));
-
-      if (macroSteps.length > 0) {
-        await executeMacro(macroSteps);
-      }
+      await pasteText(text, delay);
     } catch (error) {
       console.error("Failed to paste text:", error);
       notifications.error(m.paste_modal_failed_paste({ error: String(error) }));
     }
-  }, [selectedKeyboard, executeMacro, delay, textValue, pasteViaGuest]);
+  }, [pasteText, delay, textValue, pasteViaGuest]);
 
   useEffect(() => {
     TextAreaRef.current?.focus();
@@ -143,7 +131,6 @@ export default function PasteModal() {
                         value={textValue}
                         style={hideText ? { WebkitTextSecurity: "disc" } : undefined}
                         onKeyUp={e => e.stopPropagation()}
-                        maxLength={pasteMaxLength}
                         onKeyDown={e => {
                           e.stopPropagation();
                           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
