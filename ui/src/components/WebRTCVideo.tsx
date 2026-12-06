@@ -95,7 +95,7 @@ export default function WebRTCVideo({
   const { mediaStream, mediaStreamTrackVersion, peerConnectionState } = useRTCStore();
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioAutoplayBlocked, setAudioAutoplayBlocked] = useState(false);
-  const [audioEnabled, setAudioEnabled] = useState(false);
+  const audioEnabled = useHostMediaStore(s => s.speakerSound === true);
   const [isPointerLockActive, setIsPointerLockActive] = useState(false);
   const [isKeyboardLockActive, setIsKeyboardLockActive] = useState(false);
 
@@ -660,7 +660,6 @@ export default function WebRTCVideo({
       sendRpc("getAudioConfig", {}, (resp: JsonRpcResponse) => {
         if ("error" in resp) return;
         const { enabled } = resp.result as { enabled: boolean };
-        setAudioEnabled(enabled);
         useHostMediaStore.getState().setSpeakerSound(enabled);
       });
     },

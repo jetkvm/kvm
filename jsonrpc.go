@@ -416,9 +416,7 @@ func rpcSetAudioConfig(params AudioConfig) error {
 		return nil
 	}
 	config.AudioEnabled = enabled
-	if !effectiveAudioEnabled() {
-		stopAudio()
-	}
+	syncAudioCapture()
 	if err := SaveConfig(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}

@@ -152,11 +152,9 @@ test("the speaker popover turns USB audio on", async ({ page }) => {
     await open(page, "/");
     await page.getByTestId("action-bar-host-media").click();
     await page.getByTestId("host-media-speaker-turn-on").click();
-    await expect(page.getByTestId("host-media-popover")).toHaveCount(0, { timeout: 30_000 });
-    await page.waitForLoadState("networkidle");
-    await waitForWebRTCReady(page);
-    await page.getByTestId("action-bar-host-media").click();
-    await expect(page.getByTestId("host-media-speaker-status")).toHaveText("On");
+    await expect(page.getByTestId("host-media-speaker-status")).toHaveText("On", {
+      timeout: 30_000,
+    });
     expect(await devices(page)).toEqual({ ...set, audio: true });
   });
 });

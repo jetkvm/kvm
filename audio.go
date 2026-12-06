@@ -42,6 +42,16 @@ func stopAudio() {
 	stopAudioLocked()
 }
 
+func syncAudioCapture() {
+	if !effectiveAudioEnabled() {
+		stopAudio()
+		return
+	}
+	if session := activeSession(); session != nil && session.AudioTrack != nil {
+		startAudio(session.AudioTrack)
+	}
+}
+
 // stopAudioIfOwner stops the audio capture only if it is currently bound to
 // track. Used on session teardown so capture doesn't keep writing samples to
 // a track whose peer connection has closed.
