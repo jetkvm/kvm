@@ -219,6 +219,11 @@ func (n *Native) VideoStop() error {
 	return nil
 }
 
+func (n *Native) VideoRequestKeyframe() error {
+	videoRequestKeyframe()
+	return nil
+}
+
 func (n *Native) VideoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
 	snapshotLock.Lock()
 	defer snapshotLock.Unlock()

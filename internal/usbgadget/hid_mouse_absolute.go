@@ -18,8 +18,8 @@ var absoluteMouseConfig = gadgetConfigItem{
 		"no_out_endpoint": "1",
 		"wakeup_on_write": "0",
 	},
-	reportDesc:  absoluteMouseCombinedReportDesc,
-	inEndpoints: 1,
+	reportDesc: absoluteMouseCombinedReportDesc,
+	in:         []endpointUse{endpointData},
 }
 
 var absoluteMouseCombinedReportDesc = []byte{

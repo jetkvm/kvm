@@ -44,7 +44,6 @@ const SettingsKeyboardRoute = lazy(() => import("@routes/devices.$id.settings.ke
 const SettingsAdvancedRoute = lazy(() => import("@routes/devices.$id.settings.advanced"));
 const SettingsHardwareRoute = lazy(() => import("@routes/devices.$id.settings.hardware"));
 const SettingsVideoRoute = lazy(() => import("@routes/devices.$id.settings.video"));
-const SettingsAudioRoute = lazy(() => import("@routes/devices.$id.settings.audio"));
 const SettingsOsServicesRoute = lazy(() => import("@routes/devices.$id.settings.os-services"));
 const SettingsAppearanceRoute = lazy(() => import("@routes/devices.$id.settings.appearance"));
 const SettingsGeneralIndexRoute = lazy(() => import("@routes/devices.$id.settings.general._index"));
@@ -220,10 +219,6 @@ const getDeviceRoute = (r: Omit<RouteObject, "children" | "index">): RouteObject
           element: <SettingsVideoRoute />,
         },
         {
-          path: "audio",
-          element: <SettingsAudioRoute />,
-        },
-        {
           path: "os-services",
           element: <SettingsOsServicesRoute />,
         },
@@ -264,6 +259,10 @@ const devRoutes: RouteObject[] = import.meta.env.DEV
       {
         path: "/playground/agent",
         lazy: async () => ({ Component: (await import("@routes/playground.agent")).default }),
+      },
+      {
+        path: "/playground/media",
+        lazy: async () => ({ Component: (await import("@routes/playground.media")).default }),
       },
     ]
   : [];

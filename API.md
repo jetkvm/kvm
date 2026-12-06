@@ -297,6 +297,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 |---|---|---|
 | `checkPublicIPAddresses` |  |  |
 | `checkUpdateComponents` | `params`: object, `includePreRelease`: boolean | object |
+| `checkUsbDevices` | `devices`: object, `keep?`: string[] | object |
 | `deleteSerialCommandHistory` |  |  |
 | `deleteStorageFile` | `filename`: string |  |
 | `deregisterDevice` |  |  |
@@ -305,6 +306,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getAudioConfig` |  | object |
 | `getAutoUpdateState` |  | boolean |
 | `getBacklightSettings` |  | object |
+| `getCameraState` |  | object |
 | `getCloudState` |  | object |
 | `getDefaultLogLevel` |  | string |
 | `getDevChannelState` |  | boolean |
@@ -317,6 +319,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getLocalAuthSessionTimeout` |  | number |
 | `getLocalLoopbackOnly` |  | boolean |
 | `getMassStorageMode` |  | string |
+| `getMicrophoneState` |  | object |
 | `getMqttSettings` |  | object |
 | `getMqttStatus` |  | object |
 | `getNetworkSettings` |  | object |

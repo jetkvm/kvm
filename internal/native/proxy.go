@@ -597,6 +597,12 @@ func (p *NativeProxy) VideoStop() error {
 	})
 }
 
+func (p *NativeProxy) VideoRequestKeyframe() error {
+	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
+		return client.VideoRequestKeyframe()
+	})
+}
+
 func (p *NativeProxy) VideoStart() error {
 	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
 		return client.VideoStart()

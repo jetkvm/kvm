@@ -63,6 +63,8 @@ int codec_type = 0;
 
 static void *venc_read_stream(void *arg);
 
+#define KEYFRAME_INTERVAL_SECONDS 10
+
 RK_U64 get_us()
 {
     struct timespec time = {0, 0};
@@ -188,10 +190,7 @@ static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 m
     RK_U32 min_bitrate = bitrate / 2;
     if (min_bitrate < 2) min_bitrate = 2;
 
-    // GOP scales with framerate so IDR cadence stays ~0.5s regardless of source
-    // refresh — keeps WebRTC recovery latency bounded at 60 Hz and 120 Hz alike.
-    RK_U32 gop = fps > 0 ? fps / 2 : 30;
-    if (gop < 1) gop = 1;
+    RK_U32 gop = (fps > 0 ? fps : 60) * KEYFRAME_INTERVAL_SECONDS;
 
     if (codec_type == 1) {
         // H.265 (HEVC)
@@ -313,6 +312,19 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
     }
 
     return RK_SUCCESS;
+}
+
+void video_request_keyframe()
+{
+    if (!venc_running)
+    {
+        return;
+    }
+    int32_t ret = RK_MPI_VENC_RequestIDR(VENC_CHANNEL, RK_FALSE);
+    if (ret != RK_SUCCESS)
+    {
+        log_warn("RK_MPI_VENC_RequestIDR failed: %#x", ret);
+    }
 }
 
 static int32_t venc_stop()

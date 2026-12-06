@@ -70,6 +70,7 @@ import { pathUsage, type PathBaselines } from "@/connection/quality";
 import { m } from "@localizations/messages.js";
 import notifications from "@/notifications";
 import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
+import { useHostMediaStore } from "@hooks/useHostMedia";
 import useKeyboard from "@hooks/useKeyboard";
 import { registerTestHandlers, cleanupTestHooks } from "@/test/testHooks";
 import { useSignaling } from "@/webrtc/signaling";
@@ -209,7 +210,9 @@ export default function KvmIdRoute() {
       setTransceiver(pc.addTransceiver("video", { direction: "recvonly" }));
       // Always offer audio; the backend gates it on device config and leaves
       // the m-line inactive when disabled.
-      pc.addTransceiver("audio", { direction: "recvonly" });
+      const hostMedia = useHostMediaStore.getState();
+      hostMedia.stopAll();
+      hostMedia.setAudioSender(pc.addTransceiver("audio", { direction: "sendrecv" }).sender);
 
       const rpcDataChannel = pc.createDataChannel("rpc");
       holdRpcEvents(rpcDataChannel);
@@ -276,6 +279,17 @@ export default function KvmIdRoute() {
       setTransceiver,
     ],
   );
+
+  useEffect(() => {
+    if (!peerConnection) return;
+    const { audioSender } = useHostMediaStore.getState();
+    return () => {
+      const current = useHostMediaStore.getState();
+      if (current.audioSender !== audioSender) return;
+      current.setAudioSender(null);
+      current.stopAll();
+    };
+  }, [peerConnection]);
 
   // We only use STUN or TURN servers if we're in the cloud
   const iceServers = useMemo(

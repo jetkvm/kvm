@@ -175,6 +175,13 @@ func videoStop() {
 	C.jetkvm_video_stop()
 }
 
+func videoRequestKeyframe() {
+	cgoLock.Lock()
+	defer cgoLock.Unlock()
+
+	C.jetkvm_video_request_keyframe()
+}
+
 func videoGetStreamingStatus() VideoStreamingStatus {
 	cgoLock.Lock()
 	defer cgoLock.Unlock()

@@ -469,16 +469,11 @@ func rpcSetOsServicesSettings(settings map[string]any) (OSServicesConfig, error)
 	if merged == current {
 		return current, nil
 	}
-	store := func(settings OSServicesConfig) {
-		configLock.Lock()
-		config.OSServices = &settings
-		configLock.Unlock()
-	}
 	// While the gadget changes, the config holds the new switch, and a save
 	// from another call can write it. So a change that is taken back is
 	// saved too.
 	takeBack := func() {
-		store(current)
+		storeOSServicesConfig(current)
 		if err := SaveConfig(); err != nil {
 			osServicesLogger.Warn().Err(err).Msg("cannot save the OS Services settings that were taken back")
 		}
@@ -488,12 +483,14 @@ func rpcSetOsServicesSettings(settings map[string]any) (OSServicesConfig, error)
 	// gadget that refuses the change leaves the settings as they were.
 	updateGadget := func() error {
 		osServicesNoteKVMRestart()
-		setUSBRecoveryTimer(time.Now())
-		err := gadget.UpdateGadgetConfig()
-		setUSBRecoveryTimer(time.Now())
-		return err
+		return updateUsbGadgetOnly()
 	}
-	store(merged)
+	if merged.Enabled != current.Enabled {
+		if err := gadget.CheckExternalFunction(merged.Enabled); err != nil {
+			return current, err
+		}
+	}
+	storeOSServicesConfig(merged)
 	if merged.Enabled != current.Enabled {
 		if err := updateGadget(); err != nil {
 			takeBack()
@@ -515,6 +512,39 @@ func rpcSetOsServicesSettings(settings map[string]any) (OSServicesConfig, error)
 	s.applySettings()
 	s.announceSettings(merged)
 	return merged, nil
+}
+
+func storeOSServicesConfig(settings OSServicesConfig) {
+	configLock.Lock()
+	config.OSServices = &settings
+	configLock.Unlock()
+}
+
+func osServicesEnabled() bool {
+	return osServices != nil && osServices.config().Enabled
+}
+
+func (s *osServicesService) switchWithUsbDevices(enabled bool, devices usbgadget.Devices) error {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	if err := gadget.CheckDeviceSet(devices, enabled); err != nil {
+		return err
+	}
+	current := s.config()
+	previousDevices := *config.UsbDevices
+	merged := current
+	merged.Enabled = enabled
+	storeOSServicesConfig(merged)
+	if err := applyUsbDevices(devices); err != nil {
+		storeOSServicesConfig(current)
+		if again := applyUsbDevices(previousDevices); again != nil {
+			osServicesLogger.Warn().Err(again).Msg("cannot put the gadget back after a refused change of the USB devices and OS Services")
+		}
+		return err
+	}
+	s.applySettings()
+	s.announceSettings(merged)
+	return nil
 }
 
 // announceSettings tells the browser the settings; the caller holds
@@ -684,13 +714,12 @@ func osServicesPrefersH264() bool {
 }
 
 // osServicesBrowserChanged: a browser session connected; it needs the codec
-// it negotiated and a keyframe. currentSession may not point at it yet.
+// it negotiated. currentSession may not point at it yet.
 func osServicesBrowserChanged(session *Session) {
 	if osServices == nil {
 		return
 	}
 	osServices.applySettingsFor(session)
-	osServices.video.wantKeyframe()
 }
 
 // osServicesKeyframeRequest: the browser lost video (PLI or FIR).

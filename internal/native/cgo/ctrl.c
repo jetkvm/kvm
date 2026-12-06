@@ -375,6 +375,10 @@ void jetkvm_video_stop() {
     video_stop_streaming();
 }
 
+void jetkvm_video_request_keyframe() {
+    video_request_keyframe();
+}
+
 uint8_t jetkvm_video_get_streaming_status() {
     return video_get_streaming_status();
 }

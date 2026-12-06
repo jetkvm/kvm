@@ -34,6 +34,8 @@ import PasteModal from "@components/popovers/PasteModal";
 import WakeOnLanModal from "@components/popovers/WakeOnLan/Index";
 import MountPopopover from "@components/popovers/MountPopover";
 import ExtensionPopover from "@components/popovers/ExtensionPopover";
+import HostMediaPopover, { HostMediaIcon } from "@components/popovers/HostMediaPopover";
+import { useHostMediaStore } from "@hooks/useHostMedia";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
@@ -77,6 +79,8 @@ export default function Actionbar({
   const osServices = useCapability("os_services");
   const guestTerminal = useVideoStore(state => state.guestTerminal) && osServices;
   const { send } = useJsonRpc();
+  const hostMediaSharing = useHostMediaStore(s => !!s.camera || !!s.microphone);
+  const speakerSound = useHostMediaStore(s => s.speakerSound);
 
   useEffect(() => {
     send("getUsbDevices", {}, (resp: JsonRpcResponse) => {
@@ -291,6 +295,37 @@ export default function Actionbar({
               </PopoverPanel>
             </Popover>
           </div>
+          <Popover>
+            <PopoverButton as={Fragment}>
+              <Button
+                size="XS"
+                theme="light"
+                text={m.action_bar_host_media()}
+                data-testid="action-bar-host-media"
+                LeadingIcon={({ className }) => (
+                  <HostMediaIcon
+                    className={className}
+                    sound={speakerSound}
+                    sharing={hostMediaSharing}
+                  />
+                )}
+                onClick={() => setDisableVideoFocusTrap(true)}
+              />
+            </PopoverButton>
+            <PopoverPanel
+              anchor="bottom start"
+              transition
+              className={cx(
+                "z-10 flex w-[420px] origin-top flex-col overflow-visible!",
+                "flex origin-top flex-col transition duration-300 ease-out data-closed:translate-y-8 data-closed:opacity-0",
+              )}
+            >
+              {({ open }) => {
+                checkIfStateChanged(open);
+                return <HostMediaPopover />;
+              }}
+            </PopoverPanel>
+          </Popover>
           <div className="hidden lg:block">
             <Button
               size="XS"

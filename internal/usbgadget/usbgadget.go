@@ -23,6 +23,8 @@ type Devices struct {
 	MassStorage   bool `json:"mass_storage"`
 	SerialConsole bool `json:"serial_console"`
 	Audio         bool `json:"audio"`
+	Camera        bool `json:"camera"`
+	Microphone    bool `json:"microphone"`
 }
 
 // Config is a struct that represents the customizations for a USB gadget.
@@ -97,7 +99,9 @@ type UsbGadget struct {
 	keyboardStateCtx    context.Context
 	keyboardStateCancel context.CancelFunc
 
-	enabledDevices Devices
+	enabledDevices   Devices
+	effectiveDevices Devices
+	layout           endpointLayout
 
 	strictMode bool // only intended for testing for now
 

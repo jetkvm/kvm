@@ -93,6 +93,13 @@ func (s *grpcServer) VideoStop(ctx context.Context, req *pb.Empty) (*pb.Empty, e
 	return &pb.Empty{}, nil
 }
 
+func (s *grpcServer) VideoRequestKeyframe(ctx context.Context, req *pb.Empty) (*pb.Empty, error) {
+	if err := s.native.VideoRequestKeyframe(); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &pb.Empty{}, nil
+}
+
 func (s *grpcServer) VideoSnapshot(ctx context.Context, req *pb.VideoSnapshotRequest) (*pb.VideoSnapshotResponse, error) {
 	snapshot, err := s.native.VideoSnapshot(SnapshotOptions{
 		CropX:           int(req.CropX),

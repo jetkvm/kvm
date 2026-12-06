@@ -85,6 +85,11 @@ func (c *GRPCClient) VideoStop() error {
 	return err
 }
 
+func (c *GRPCClient) VideoRequestKeyframe() error {
+	_, err := c.client.VideoRequestKeyframe(context.Background(), &pb.Empty{})
+	return err
+}
+
 func (c *GRPCClient) VideoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
 	resp, err := c.client.VideoSnapshot(context.Background(), &pb.VideoSnapshotRequest{
 		CropX:           int32(opts.CropX),

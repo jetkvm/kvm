@@ -88,7 +88,7 @@ func runAudioCapture(ctx context.Context, track *webrtc.TrackLocalStaticSample, 
 	audioLogger.Info().Str("codec", codec.String()).Msg("audio capture started")
 	defer audioLogger.Info().Msg("audio capture stopped")
 
-	sample := media.Sample{Duration: 20 * time.Millisecond}
+	sample := media.Sample{Duration: audio.FrameDuration}
 	lastPacket := time.Now()
 	consecutiveErrors := 0
 
@@ -102,13 +102,6 @@ func runAudioCapture(ctx context.Context, track *webrtc.TrackLocalStaticSample, 
 		payload, err := capture.ReadEncoded(codec)
 		if err != nil {
 			if errors.Is(err, audio.ErrNoAudioData) {
-				// Partial period or idle ALSA — back off ~half a frame so we
-				// don't spin while the buffer fills.
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(10 * time.Millisecond):
-				}
 				continue
 			}
 			consecutiveErrors++
@@ -175,10 +168,14 @@ func openCaptureWithBackoff(ctx context.Context) (*audio.ALSACapture, error) {
 
 // alsaCaptureDevice returns the ALSA device for the UAC1 gadget card.
 func alsaCaptureDevice() string {
+	return "hw:" + alsaGadgetCard() + ",0"
+}
+
+func alsaGadgetCard() string {
 	if card, ok := findALSACard("UAC1Gadget"); ok {
-		return "hw:" + strconv.Itoa(card) + ",0"
+		return strconv.Itoa(card)
 	}
-	return "hw:1,0"
+	return "1"
 }
 
 func findALSACard(cardID string) (int, bool) {
