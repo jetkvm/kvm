@@ -35,7 +35,7 @@ test.beforeAll(async ({ browser }) => {
   page = await browser.newPage();
   await page.goto("/", { waitUntil: "networkidle" });
   await ensureRpcReady(page);
-  await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 30_000);
+  await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 30_000);
 });
 
 test.afterAll(async () => {
@@ -76,7 +76,7 @@ test("USB recovery succeeds and keyboard survives with virtual media mounted (#1
     await sshExec(`echo ${UDC_NAME} > ${DWC3_PATH}/unbind 2>/dev/null`, true);
 
     await waitForUdcState("configured", 45_000);
-    await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 15_000);
+    await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 15_000);
     await waitForWebRTCReady(page, 15_000);
 
     expect(

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jetkvm/kvm/internal/keyboard"
+	"github.com/jetkvm/kvm/internal/usbgadget"
 )
 
 type mcpTestResponse struct {
@@ -171,6 +172,22 @@ func TestMCPInputToolReleasesWhatAPersonHoldsOnlyWhenItRuns(t *testing.T) {
 	at.mcpTool(control, "press_key", `{"keys":"no-such-key"}`)
 	if releases != 1 {
 		t.Errorf("an input tool released the input of the person %d time(s), want 1", releases)
+	}
+}
+
+func TestMCPPointerNeedsTheAbsoluteMouse(t *testing.T) {
+	at := setupAPIAccessTest(t)
+	at.token("control", 0)
+	token := &config.APIAccess.Tokens[0]
+
+	config.UsbDevices = &usbgadget.Devices{RelativeMouse: true, Keyboard: true}
+	if err := mcpPointer(token, 100, 100, 0); err == nil || !strings.Contains(err.Error(), "absolute mouse") {
+		t.Fatalf("pointer with the relative mouse: %v", err)
+	}
+
+	config.UsbDevices = &usbgadget.Devices{AbsoluteMouse: true, Keyboard: true}
+	if err := mcpPointer(token, 100, 100, 0); err != nil {
+		t.Fatalf("pointer with the absolute mouse: %v", err)
 	}
 }
 

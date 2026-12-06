@@ -90,7 +90,10 @@ func TestHidReportFailsWithoutItsFunction(t *testing.T) {
 		"keyboard":       func(u *UsbGadget) error { return u.KeyboardReport(1, []byte{4, 0, 0, 0, 0, 0}) },
 		"wake":           func(u *UsbGadget) error { return u.WakeReport(true) },
 		"absolute mouse": func(u *UsbGadget) error { return u.AbsMouseReport(1, 1, 0) },
-		"relative mouse": func(u *UsbGadget) error { return u.RelMouseReport(1, 1, 0) },
+		"relative mouse": func(u *UsbGadget) error {
+			u.enabledDevices = withRelativeMouse(u.enabledDevices)
+			return u.RelMouseReport(1, 1, 0)
+		},
 	}
 	for name, report := range reports {
 		t.Run(name, func(t *testing.T) {

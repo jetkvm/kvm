@@ -31,9 +31,9 @@ func TestExternalFunctionINEndpoint(t *testing.T) {
 		want    []int
 		spare   bool
 	}{
-		{"default devices", defaultUsbGadgetDevices, []int{7}, true},
-		{"with the serial console", withDevices(func(d *Devices) { d.SerialConsole = true }), []int{9}, true},
-		{"without mass storage", withDevices(func(d *Devices) { d.MassStorage = false }), []int{5}, false},
+		{"default devices", defaultUsbGadgetDevices, []int{5}, false},
+		{"with the microphone", withDevices(func(d *Devices) { d.Microphone = true }), []int{7}, true},
+		{"with the serial console and the microphone", withDevices(func(d *Devices) { d.SerialConsole, d.Microphone = true, true }), []int{9}, true},
 	}
 	for _, c := range cases {
 		u, f := externalTestGadget(c.devices)

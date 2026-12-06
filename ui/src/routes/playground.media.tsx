@@ -54,7 +54,7 @@ interface Case {
 const factoryUsb: UsbDeviceConfig = {
   keyboard: true,
   absolute_mouse: true,
-  relative_mouse: true,
+  relative_mouse: false,
   mass_storage: true,
   serial_console: false,
   audio: true,
@@ -215,6 +215,7 @@ function usedEndpoints(
 
 function planEndpoints(gadget: Gadget) {
   const { usb } = gadget;
+  if (usb.absolute_mouse && usb.relative_mouse) return null;
   for (const status of usb.audio || usb.microphone ? [false, true] : [false]) {
     const movable = (["camera", "audio", "serial_console"] as const).filter(
       key => movableEndpoints(key, usb, status).length > 0,
@@ -233,8 +234,8 @@ function planEndpoints(gadget: Gadget) {
 const deviceSwitches: { device: keyof UsbDeviceConfig; mayTurnOn: boolean }[] = [
   { device: "mass_storage", mayTurnOn: true },
   { device: "serial_console", mayTurnOn: false },
-  { device: "relative_mouse", mayTurnOn: true },
-  { device: "absolute_mouse", mayTurnOn: true },
+  { device: "relative_mouse", mayTurnOn: false },
+  { device: "absolute_mouse", mayTurnOn: false },
   { device: "audio", mayTurnOn: true },
   { device: "microphone", mayTurnOn: false },
   { device: "camera", mayTurnOn: false },
@@ -598,6 +599,8 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
+const mice = { absolute_mouse: false, relative_mouse: false };
+
 const usbNames: [keyof UsbDeviceConfig, string][] = [
   ["keyboard", "Keyboard"],
   ["absolute_mouse", "Absolute mouse"],
@@ -639,7 +642,7 @@ function Controls() {
             key={key}
             label={label}
             checked={device.usb[key]}
-            onChange={on => setUsb({ [key]: on })}
+            onChange={on => setUsb(on && key in mice ? { ...mice, [key]: true } : { [key]: on })}
           />
         ))}
         <Check

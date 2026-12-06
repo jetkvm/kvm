@@ -13,10 +13,10 @@ export interface AbsMouseMoveHandlerProps {
 
 export default function useMouse() {
   // states
-  const { setMousePosition, setMouseMove } = useMouseStore();
+  const { setMousePosition, setMouseMove, mouseMode } = useMouseStore();
   const [blockWheelEvent, setBlockWheelEvent] = useState(false);
 
-  const { mouseMode, scrollThrottling, invertScroll } = useSettingsStore();
+  const { scrollThrottling, invertScroll } = useSettingsStore();
 
   // Track last absolute mouse position for resetMousePosition
   const lastAbsPos = useRef({ x: 0, y: 0 });

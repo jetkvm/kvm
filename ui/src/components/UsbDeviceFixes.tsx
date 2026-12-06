@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { LuTriangleAlert } from "react-icons/lu";
 
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { useMouseStore } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
 import Card from "@components/Card";
 import { Button } from "@components/Button";
@@ -28,8 +29,8 @@ interface UsbDeviceChoice {
 }
 
 const deviceNames: Partial<Record<keyof UsbDeviceSet, () => string>> = {
-  absolute_mouse: m.usb_fix_device_absolute_mouse,
-  relative_mouse: m.usb_fix_device_relative_mouse,
+  absolute_mouse: m.mouse_title,
+  relative_mouse: m.mouse_title,
   mass_storage: m.usb_fix_device_mass_storage,
   serial_console: m.usb_fix_device_serial_console,
   audio: m.usb_fix_device_audio,
@@ -39,6 +40,11 @@ const deviceNames: Partial<Record<keyof UsbDeviceSet, () => string>> = {
 };
 
 const deviceName = (change: UsbDeviceChange) => deviceNames[change.device]?.() ?? change.device;
+
+export function syncMouseMode(devices: Pick<UsbDeviceConfig, "absolute_mouse" | "relative_mouse">) {
+  if (!devices.absolute_mouse && !devices.relative_mouse) return;
+  useMouseStore.getState().setMouseMode(devices.relative_mouse ? "relative" : "absolute");
+}
 
 export function useUsbDeviceSwitch(onApplied?: (set: UsbDeviceSet) => void) {
   const { send } = useJsonRpc();
@@ -59,18 +65,26 @@ export function useUsbDeviceSwitch(onApplied?: (set: UsbDeviceSet) => void) {
     if (!sent) setBusy(false);
   }, []);
 
+  const applied = useCallback(
+    (set: UsbDeviceSet) => {
+      setBusy(false);
+      setChoice(null);
+      syncMouseMode(set);
+      onApplied?.(set);
+    },
+    [onApplied],
+  );
+
   const apply = useCallback(
     (set: UsbDeviceSet) => {
       latestCheck.current++;
       setBusy(true);
       void send("setUsbDevices", { devices: set }, (resp: JsonRpcResponse) => {
         if ("error" in resp) return fail(resp);
-        setBusy(false);
-        setChoice(null);
-        onApplied?.(set);
+        applied(set);
       }).then(unsent);
     },
-    [send, fail, unsent, onApplied],
+    [send, fail, unsent, applied],
   );
 
   const check = useCallback(
@@ -90,14 +104,17 @@ export function useUsbDeviceSwitch(onApplied?: (set: UsbDeviceSet) => void) {
   );
 
   const request = useCallback(
-    (change: Partial<UsbDeviceSet>, whenFits: (set: UsbDeviceSet) => void = apply) => {
+    (change: Partial<UsbDeviceSet>, whenFits?: (set: UsbDeviceSet) => void) => {
       setBusy(true);
       void send("getUsbDevices", {}, (resp: JsonRpcResponse) => {
         if ("error" in resp) return fail(resp);
-        check({ ...(resp.result as UsbDeviceConfig), ...change }, Object.keys(change), whenFits);
+        const current: UsbDeviceSet = resp.result as UsbDeviceConfig;
+        const keys = Object.keys(change) as (keyof UsbDeviceSet)[];
+        if (!whenFits && keys.every(key => current[key] === change[key])) return applied(current);
+        check({ ...current, ...change }, keys, whenFits ?? apply);
       }).then(unsent);
     },
-    [send, fail, unsent, check, apply],
+    [send, fail, unsent, check, apply, applied],
   );
 
   const choose = useCallback(
