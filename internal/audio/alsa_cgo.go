@@ -8,6 +8,7 @@ package audio
 #include <dlfcn.h>
 #include <errno.h>
 #include <poll.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -83,13 +84,14 @@ typedef struct {
 
 static jk_alsa_api jk_alsa;
 static int jk_alsa_loaded = 0;
+static pthread_mutex_t jk_alsa_load_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static int jk_load_sym(void **target, const char *name) {
 	*target = dlsym(jk_alsa.lib, name);
 	return *target == NULL ? -1 : 0;
 }
 
-static int jk_alsa_load(char *errbuf, int errbuf_len) {
+static int jk_alsa_load_locked(char *errbuf, int errbuf_len) {
 	if (jk_alsa_loaded) {
 		return 0;
 	}
@@ -148,6 +150,13 @@ static int jk_alsa_load(char *errbuf, int errbuf_len) {
 
 	jk_alsa_loaded = 1;
 	return 0;
+}
+
+static int jk_alsa_load(char *errbuf, int errbuf_len) {
+	pthread_mutex_lock(&jk_alsa_load_lock);
+	int rc = jk_alsa_load_locked(errbuf, errbuf_len);
+	pthread_mutex_unlock(&jk_alsa_load_lock);
+	return rc;
 }
 
 static void jk_set_error(char *errbuf, int errbuf_len, const char *op, int err) {

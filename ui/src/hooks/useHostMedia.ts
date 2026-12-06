@@ -545,6 +545,9 @@ export function shareError(err: unknown): ShareError {
   return (err instanceof Error && shareErrors[err.name]) || "failed";
 }
 
+let cameraRequest = 0;
+let microphoneRequest = 0;
+
 export const useHostMediaStore = create<HostMediaState>((set, get) => ({
   audioSender: null,
   setAudioSender: sender => set({ audioSender: sender }),
@@ -557,8 +560,10 @@ export const useHostMediaStore = create<HostMediaState>((set, get) => ({
   cameraError: null,
   startCamera: async (pc, deviceId) => {
     get().stopCamera();
+    const request = cameraRequest;
+    let media: MediaStream | undefined;
     try {
-      const media = await navigator.mediaDevices.getUserMedia({
+      media = await navigator.mediaDevices.getUserMedia({
         video: {
           deviceId: deviceId ? { exact: deviceId } : undefined,
           width: { ideal: 1280 },
@@ -566,6 +571,10 @@ export const useHostMediaStore = create<HostMediaState>((set, get) => ({
           frameRate: { ideal: 30 },
         },
       });
+      if (request !== cameraRequest) {
+        media.getTracks().forEach(t => t.stop());
+        return;
+      }
       const channel = pc.createDataChannel(CAMERA_CHANNEL_LABEL, {
         ordered: true,
       });
@@ -582,10 +591,12 @@ export const useHostMediaStore = create<HostMediaState>((set, get) => ({
         cameraError: null,
       });
     } catch (err) {
+      media?.getTracks().forEach(t => t.stop());
       set({ cameraError: shareError(err) });
     }
   },
   stopCamera: () => {
+    cameraRequest++;
     get().camera?.stop();
     set({ camera: null, cameraStream: idleStream });
   },
@@ -599,8 +610,10 @@ export const useHostMediaStore = create<HostMediaState>((set, get) => ({
       set({ microphoneError: "failed" });
       return;
     }
+    const request = ++microphoneRequest;
+    let media: MediaStream | undefined;
     try {
-      const media = await navigator.mediaDevices.getUserMedia({
+      media = await navigator.mediaDevices.getUserMedia({
         audio: {
           deviceId: deviceId ? { exact: deviceId } : undefined,
           channelCount: 1,
@@ -610,7 +623,11 @@ export const useHostMediaStore = create<HostMediaState>((set, get) => ({
         },
       });
       const track = media.getAudioTracks()[0];
-      await sender.replaceTrack(track);
+      if (request === microphoneRequest) await sender.replaceTrack(track);
+      if (request !== microphoneRequest) {
+        media.getTracks().forEach(t => t.stop());
+        return;
+      }
       get()
         .microphone?.getTracks()
         .forEach(t => t.stop());
@@ -623,10 +640,12 @@ export const useHostMediaStore = create<HostMediaState>((set, get) => ({
         microphoneError: null,
       });
     } catch (err) {
+      media?.getTracks().forEach(t => t.stop());
       set({ microphoneError: shareError(err) });
     }
   },
   stopMicrophone: () => {
+    microphoneRequest++;
     void get().audioSender?.replaceTrack(null);
     get()
       .microphone?.getTracks()

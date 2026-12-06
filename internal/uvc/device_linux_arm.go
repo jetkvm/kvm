@@ -185,9 +185,10 @@ func (d *Device) Run(ctx context.Context) error {
 
 	events := make([]unix.EpollEvent, 2)
 	for ctx.Err() == nil {
-		deadline := time.Now().Add(keepAliveInterval)
-		if d.isStreaming() {
-			deadline = d.lastQueued.Add(keepAliveInterval)
+		now := time.Now()
+		deadline := now.Add(keepAliveInterval)
+		if keepAlive := d.lastQueued.Add(keepAliveInterval); d.isStreaming() && keepAlive.After(now) {
+			deadline = keepAlive
 		}
 		if err := ready.SetReadDeadline(deadline); err != nil {
 			return fmt.Errorf("uvc: epoll deadline: %w", err)

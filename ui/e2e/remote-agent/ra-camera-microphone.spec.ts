@@ -11,6 +11,7 @@ import {
 import {
   callJsonRpc,
   ensureNoPasswordViaAPI,
+  skipWithoutDeviceShell,
   sshExec,
   skipWithoutRpc,
   waitForWebRTCReady,
@@ -86,6 +87,7 @@ test.use({
 test.describe.configure({ mode: "serial" });
 
 let originalHardware: HardwareState | undefined;
+let originalOsServices = false;
 
 async function enableHostMedia(page: Page, devices: Record<string, boolean>) {
   const current = (await callJsonRpc(page, "getUsbDevices")) as Record<string, boolean>;
@@ -268,8 +270,16 @@ test.beforeAll(async ({ browser }) => {
     await page.goto("/");
     await waitForWebRTCReady(page);
     originalHardware = await captureHardwareState(page);
+    originalOsServices = (
+      (await callJsonRpc(page, "getOsServicesSettings")) as { enabled: boolean }
+    ).enabled;
     await configureTestUSB(page, originalHardware);
-    await enableHostMedia(page, { camera: true, microphone: true });
+    await enableHostMedia(page, {
+      camera: true,
+      microphone: true,
+      serial_console: false,
+      os_services: false,
+    });
   } finally {
     await page.close();
   }
@@ -282,6 +292,11 @@ test.afterAll(async ({ browser }) => {
   try {
     await agent?.setMicrophoneMixer(false, 0).catch(() => undefined);
     await restoreHardwareState(page, originalHardware);
+    if (originalOsServices) {
+      await callJsonRpc(page, "setUsbDevices", {
+        devices: { ...originalHardware.devices, os_services: true },
+      });
+    }
   } finally {
     await page.close();
   }
@@ -507,8 +522,9 @@ test("the host microphone volume and mute control the level @microphone", async 
   }
 });
 
-test("the camera comes back after other USB devices change @camera", async ({ page }) => {
+test("the camera comes back after other USB devices change @camera @ssh", async ({ page }) => {
   test.setTimeout(120_000);
+  await skipWithoutDeviceShell();
   await openSession(page);
   const faultsBefore = await kernelFaults();
 

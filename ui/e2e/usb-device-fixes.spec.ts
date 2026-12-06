@@ -46,7 +46,8 @@ async function osServices(page: Page) {
 }
 
 async function withDevices(page: Page, set: Devices, run: () => Promise<void>) {
-  await open(page, "/");
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
   await ensureLocalAuthMode(page, { mode: "noPassword" });
   await waitForWebRTCReady(page);
   await skipWithoutRpc(page, "checkUsbDevices", "USB device check");

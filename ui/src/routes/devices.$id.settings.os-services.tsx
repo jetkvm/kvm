@@ -396,7 +396,7 @@ function OsServicesSettingsPage() {
                     >
                       <Checkbox
                         checked={settings.video_enabled}
-                        disabled={loading}
+                        disabled={loading || switching}
                         onChange={event =>
                           update({ ...settings, video_enabled: event.target.checked })
                         }
@@ -413,7 +413,7 @@ function OsServicesSettingsPage() {
                         fullWidth
                         className="min-w-52"
                         value={settings.capture_display}
-                        disabled={loading}
+                        disabled={loading || switching}
                         options={[
                           { value: "", label: m.os_services_capture_auto() },
                           ...Array.from(
@@ -443,7 +443,7 @@ function OsServicesSettingsPage() {
                           currentResolution === null ? settings.resolution : currentResolutionValue
                         }
                         options={resolutionOptionsWith(currentResolution)}
-                        disabled={loading}
+                        disabled={loading || switching}
                         onChange={event => {
                           if (event.target.value === currentResolutionValue) return;
                           setResolutionRequests(count => count + 1);
@@ -463,7 +463,7 @@ function OsServicesSettingsPage() {
                         className="min-w-52"
                         value={settings.display_mode}
                         options={displayModeOptions}
-                        disabled={loading}
+                        disabled={loading || switching}
                         onChange={event =>
                           update({
                             ...settings,
@@ -507,7 +507,7 @@ function OsServicesSettingsPage() {
                       >
                         <Checkbox
                           checked={settings[field]}
-                          disabled={loading}
+                          disabled={loading || switching}
                           onChange={event => update({ ...settings, [field]: event.target.checked })}
                         />
                       </SettingsItem>
