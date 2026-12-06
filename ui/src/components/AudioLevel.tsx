@@ -36,6 +36,7 @@ export function AudioLevel({
     const samples = new Float32Array(SAMPLES);
     let level = FLOOR_DB;
     let shown = NaN;
+    let shownDb = "";
     let last = performance.now();
     let frame = requestAnimationFrame(function draw(now) {
       analyser.getFloatTimeDomainData(samples);
@@ -44,7 +45,11 @@ export function AudioLevel({
       if (level !== shown) {
         shown = level;
         bar.current!.style.transform = `scaleX(${1 - level / FLOOR_DB})`;
-        meter.current!.setAttribute("aria-valuenow", level.toFixed(0));
+        const db = level.toFixed(0);
+        if (db !== shownDb) {
+          shownDb = db;
+          meter.current!.setAttribute("aria-valuenow", db);
+        }
       }
       frame = requestAnimationFrame(draw);
     });
