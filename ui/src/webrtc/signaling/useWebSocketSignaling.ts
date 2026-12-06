@@ -326,11 +326,14 @@ export const useWebSocketSignaling: SignalingHook = ({
             return;
           }
           const metadata = ++deviceMetadataRef.current;
+          const peerBefore = activePeerRef.current;
           const isCurrent = () =>
             deviceMetadataRef.current === metadata && !sessionSupersededRef.current;
           void leaveForDeviceVersion(deviceVersion, () => isCurrent() && !isRebooting()).then(
             leaving => {
-              if (!leaving && isCurrent()) setupPeerConnectionRef.current?.();
+              if (!leaving && isCurrent() && activePeerRef.current === peerBefore) {
+                setupPeerConnectionRef.current?.();
+              }
             },
           );
           return;
