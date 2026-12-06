@@ -548,13 +548,14 @@ function useDevicePoll() {
 function useSpeaker() {
   const { send } = useJsonRpc();
   const [usb, setUsb] = useState<boolean | null>(null);
-  const [sound, setSound] = useState<boolean | null>(null);
+  const sound = useHostMediaStore(s => s.speakerSound);
   const load = useCallback(() => {
     send("getUsbDevices", {}, (resp: JsonRpcResponse) => {
       if ("result" in resp) setUsb((resp.result as UsbDeviceConfig).audio !== false);
     });
     send("getAudioConfig", {}, (resp: JsonRpcResponse) => {
-      if ("result" in resp) setSound((resp.result as { enabled: boolean }).enabled);
+      if ("error" in resp) return;
+      useHostMediaStore.getState().setSpeakerSound((resp.result as { enabled: boolean }).enabled);
     });
   }, [send]);
   useEffect(load, [load]);
@@ -633,18 +634,17 @@ export default function HostMediaPopover() {
     (enabled: boolean) => {
       setSoundBusy(true);
       void send("setAudioConfig", { params: { enabled } }, (resp: JsonRpcResponse) => {
+        setSoundBusy(false);
         if ("error" in resp) {
-          setSoundBusy(false);
           notifications.error(resp.error.data || m.unknown_error());
           return;
         }
-        useRTCStore.getState().peerConnection?.close();
-        window.location.reload();
+        reload();
       }).then(sent => {
         if (!sent) setSoundBusy(false);
       });
     },
-    [send],
+    [send, reload],
   );
 
   const onUsbApplied = useCallback(() => {

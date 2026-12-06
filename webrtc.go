@@ -197,14 +197,10 @@ func negotiateAudioCodec(offerSDP string) string {
 	return ""
 }
 
-// attachAudioTrack adds an outgoing audio track when audio is enabled, the USB
-// gadget allows audio, and the browser advertised a codec we support. No-op
-// otherwise; the SDP answer just leaves the audio m-line inactive.
+// attachAudioTrack adds an outgoing audio track when the browser advertised a
+// codec we support. No-op otherwise; the SDP answer just leaves the audio
+// m-line inactive. The track carries samples only while audio is enabled.
 func (s *Session) attachAudioTrack(offerSDP string) error {
-	if !effectiveAudioEnabled() {
-		webrtcLogger.Debug().Msg("audio disabled by device config")
-		return nil
-	}
 	audioMime := negotiateAudioCodec(offerSDP)
 	if audioMime == "" {
 		webrtcLogger.Warn().Msg("browser offer has no supported audio codec; audio disabled")
@@ -220,7 +216,7 @@ func (s *Session) attachAudioTrack(offerSDP string) error {
 		return err
 	}
 	s.AudioTrack = track
-	webrtcLogger.Info().Str("codec", audioMime).Msg("audio track enabled")
+	webrtcLogger.Info().Str("codec", audioMime).Msg("audio track added")
 	go drainRTCP(sender)
 	return nil
 }
@@ -850,7 +846,7 @@ func onFirstSessionConnected(session *Session) {
 func onSessionConnected(session *Session) {
 	notifyFailsafeMode(session)
 	go osServicesBrowserChanged(session)
-	if session.AudioTrack != nil {
+	if session.AudioTrack != nil && effectiveAudioEnabled() {
 		startAudio(session.AudioTrack)
 	}
 }
