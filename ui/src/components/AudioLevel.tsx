@@ -29,11 +29,13 @@ export function AudioLevel({
     const analyser = context.createAnalyser();
     analyser.fftSize = SAMPLES;
     source.connect(analyser);
-    void context.resume();
+    const resume = () => void context.resume();
+    resume();
+    document.addEventListener("click", resume, true);
 
     const samples = new Float32Array(SAMPLES);
     let level = FLOOR_DB;
-    let shown = FLOOR_DB;
+    let shown = NaN;
     let last = performance.now();
     let frame = requestAnimationFrame(function draw(now) {
       analyser.getFloatTimeDomainData(samples);
@@ -49,6 +51,7 @@ export function AudioLevel({
 
     return () => {
       cancelAnimationFrame(frame);
+      document.removeEventListener("click", resume, true);
       source.disconnect();
       void context.close();
     };
