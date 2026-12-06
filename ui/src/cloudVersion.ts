@@ -18,3 +18,9 @@ export function selectCloudUiVersion(
     ? appVersion
     : backwardsCompatibleVersion;
 }
+
+export function versionedCloudPath(pathname: string, version: string): string | null {
+  const versioned = /^\/v\/([^/]+)(\/.*)?$/.exec(pathname);
+  if (versioned?.[1] === version) return null;
+  return `/v/${version}${versioned ? (versioned[2] ?? "/") : pathname}`;
+}

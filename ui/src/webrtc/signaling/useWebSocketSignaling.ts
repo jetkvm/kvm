@@ -10,6 +10,7 @@ import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { isLinuxDesktop } from "@/utils";
 import { useDiagnosisStore } from "@/diagnosis/store";
 
+import { leaveForDeviceVersion } from "./deviceVersion";
 import type { SignalingHook } from "./types";
 
 // React Router matches the route with a trailing slash and in any case.
@@ -80,6 +81,7 @@ export const useWebSocketSignaling: SignalingHook = ({
   // connection poll) must not reach the signaling socket or the store, which
   // now belong to its replacement.
   const activePeerRef = useRef<RTCPeerConnection | null>(null);
+  const deviceMetadataRef = useRef(0);
   const connectionPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const isCurrentPeer = useCallback(
     (pc: RTCPeerConnection) =>
@@ -93,6 +95,7 @@ export const useWebSocketSignaling: SignalingHook = ({
   const retirePeer = useCallback(
     (state: RTCPeerConnectionState = "closed") => {
       const pc = activePeerRef.current;
+      deviceMetadataRef.current++;
       // Invalidate ownership before close or any pending asynchronous callback.
       activePeerRef.current = null;
       if (connectionPollRef.current !== null) {
@@ -313,7 +316,20 @@ export const useWebSocketSignaling: SignalingHook = ({
           console.debug("[Websocket] Received device-metadata message");
           console.debug("[Websocket] Device version", deviceVersion);
 
-          setupPeerConnection();
+          const isRebooting = () => !!useUiStore.getState().rebootState?.isRebooting;
+          if (isRebooting()) {
+            setupPeerConnection();
+            return;
+          }
+          const metadata = ++deviceMetadataRef.current;
+          const isCurrent = () =>
+            deviceMetadataRef.current === metadata && !sessionSupersededRef.current;
+          void leaveForDeviceVersion(deviceVersion, () => isCurrent() && !isRebooting()).then(
+            leaving => {
+              if (!leaving && isCurrent()) setupPeerConnection();
+            },
+          );
+          return;
         }
 
         const peerConnection = activePeerRef.current;
