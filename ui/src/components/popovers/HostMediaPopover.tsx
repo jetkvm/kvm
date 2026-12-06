@@ -666,6 +666,8 @@ export default function HostMediaPopover() {
     [speaker, setSound, usb],
   );
 
+  const busy = usb.busy || soundBusy;
+
   return (
     <HostMediaView
       secure={mediaDevicesAvailable()}
@@ -687,8 +689,8 @@ export default function HostMediaPopover() {
       microphoneDeviceId={media.microphoneDeviceId}
       microphoneError={media.microphoneError}
       microphoneStarting={media.microphoneStarting}
-      switching={usb.busy || soundBusy ? switched : null}
-      usb={usb}
+      switching={busy ? switched : null}
+      usb={{ ...usb, busy }}
       onSecure={onSecure}
       onSpeaker={onSpeaker}
       onTurnOn={device => {
