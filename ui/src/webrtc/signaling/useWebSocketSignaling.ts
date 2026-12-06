@@ -81,6 +81,7 @@ export const useWebSocketSignaling: SignalingHook = ({
   // connection poll) must not reach the signaling socket or the store, which
   // now belong to its replacement.
   const activePeerRef = useRef<RTCPeerConnection | null>(null);
+  const deviceMetadataRef = useRef(0);
   const connectionPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const isCurrentPeer = useCallback(
     (pc: RTCPeerConnection) =>
@@ -94,6 +95,7 @@ export const useWebSocketSignaling: SignalingHook = ({
   const retirePeer = useCallback(
     (state: RTCPeerConnectionState = "closed") => {
       const pc = activePeerRef.current;
+      deviceMetadataRef.current++;
       // Invalidate ownership before close or any pending asynchronous callback.
       activePeerRef.current = null;
       if (connectionPollRef.current !== null) {
@@ -207,7 +209,6 @@ export const useWebSocketSignaling: SignalingHook = ({
     [cleanupAndStopReconnecting, isCurrentPeer],
   );
 
-  const deviceMetadataRef = useRef(0);
   const ignoreOffer = useRef(false);
   const isSettingRemoteAnswerPending = useRef(false);
   const makingOffer = useRef(false);
@@ -268,7 +269,6 @@ export const useWebSocketSignaling: SignalingHook = ({
 
       onClose(event: WebSocketEventMap["close"]) {
         console.debug("[Websocket] onClose", event);
-        deviceMetadataRef.current++;
         retirePeer(willReconnect(event) ? "connecting" : "closed");
         if (event.code === 4003) {
           window.location.assign(sessionExpiredLoginPath);
@@ -316,16 +316,19 @@ export const useWebSocketSignaling: SignalingHook = ({
           console.debug("[Websocket] Received device-metadata message");
           console.debug("[Websocket] Device version", deviceVersion);
 
-          if (useUiStore.getState().rebootState?.isRebooting) {
+          const isRebooting = () => !!useUiStore.getState().rebootState?.isRebooting;
+          if (isRebooting()) {
             setupPeerConnection();
             return;
           }
           const metadata = ++deviceMetadataRef.current;
           const isCurrent = () =>
             deviceMetadataRef.current === metadata && !sessionSupersededRef.current;
-          void leaveForDeviceVersion(deviceVersion, isCurrent).then(leaving => {
-            if (!leaving && isCurrent()) setupPeerConnection();
-          });
+          void leaveForDeviceVersion(deviceVersion, () => isCurrent() && !isRebooting()).then(
+            leaving => {
+              if (!leaving && isCurrent()) setupPeerConnection();
+            },
+          );
           return;
         }
 
