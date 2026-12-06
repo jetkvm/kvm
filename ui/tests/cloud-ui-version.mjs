@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+const packageJson = new URL("../package.json", import.meta.url);
+const require = createRequire(packageJson);
+const ts = require("typescript");
+
+const source = readFileSync(new URL("../src/cloudVersion.ts", import.meta.url), "utf8").replace(
+  'import semver from "semver";',
+  `import { createRequire } from "node:module";\nconst semver = createRequire(${JSON.stringify(packageJson.href)})("semver");`,
+);
+const { outputText } = ts.transpileModule(source, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
+});
+const cloudVersionModule = `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`;
+const { selectCloudUiVersion, versionedCloudPath } = await import(cloudVersionModule);
+
+const floor = "0.5.0";
+const pathFor = (pathname, deviceVersion) =>
+  versionedCloudPath(pathname, selectCloudUiVersion(deviceVersion, floor));
+
+assert.equal(
+  pathFor("/v/0.5.10/devices/abc/settings/mouse", "0.5.11"),
+  "/v/0.5.11/devices/abc/settings/mouse",
+  "a bookmark of the old version goes to the device's version and keeps the page",
+);
+assert.equal(pathFor("/v/0.5.11/devices/abc", "0.5.10"), "/v/0.5.10/devices/abc", "rollback");
+assert.equal(pathFor("/devices/abc", "0.5.11"), "/v/0.5.11/devices/abc", "unversioned address");
+assert.equal(pathFor("/v/0.5.10", "0.5.11"), "/v/0.5.11/", "version without a page");
+assert.equal(pathFor("/v/0.5.11/devices/abc", "0.5.11"), null, "matching version stays");
+assert.equal(
+  pathFor("/v/0.5.11-dev202612032331/devices/abc", "0.5.11"),
+  "/v/0.5.11/devices/abc",
+  "a prerelease address is a different version",
+);
+assert.equal(
+  pathFor("/v/0.5.11/devices/abc", "0.5.11-mini"),
+  "/v/0.5.11-mini/devices/abc",
+  "a Mini gets its own bundle",
+);
+
+for (const deviceVersion of ["0.5.11", "0.4.8", "not-a-version", "0.5.11-mini"]) {
+  const moved = pathFor("/v/0.5.10/devices/abc", deviceVersion);
+  assert.equal(pathFor(moved, deviceVersion), null, `${deviceVersion}: the new address stays`);
+}
+
+const signalingSource = readFileSync(
+  new URL("../src/webrtc/signaling/deviceVersion.ts", import.meta.url),
+  "utf8",
+)
+  .replace(
+    '"@/ui.config"',
+    `"data:text/javascript,export const CLOUD_BACKWARDS_COMPATIBLE_VERSION='${floor}';export const CLOUD_ENABLE_VERSIONED_UI=true;"`,
+  )
+  .replace('"@/cloudVersion"', JSON.stringify(cloudVersionModule))
+  .replace('"@/main"', '"data:text/javascript,export const isOnDevice=false;"');
+const { leaveForDeviceVersion } = await import(
+  `data:text/javascript;base64,${Buffer.from(
+    ts.transpileModule(signalingSource, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
+    }).outputText,
+  ).toString("base64")}`
+);
+
+async function cloudTab(pathname, deviceVersion, publishedVersions) {
+  const asked = [];
+  const replaced = [];
+  globalThis.window = {
+    location: {
+      pathname,
+      search: "?tab=1",
+      hash: "#top",
+      replace: url => replaced.push(url),
+      reload: () => replaced.push("reload"),
+    },
+  };
+  globalThis.fetch = async url => {
+    asked.push(url);
+    return { ok: publishedVersions.some(version => url === `/v/${version}/`) };
+  };
+  const leaving = await leaveForDeviceVersion(deviceVersion);
+  return { leaving, asked, replaced };
+}
+
+assert.deepEqual(
+  await cloudTab("/v/0.5.10/devices/abc/settings", "0.5.11", ["0.5.10", "0.5.11"]),
+  { leaving: true, asked: ["/v/0.5.11/"], replaced: ["/v/0.5.11/devices/abc/settings?tab=1#top"] },
+  "a tab on the old version moves to the device's version",
+);
+assert.deepEqual(
+  await cloudTab("/devices/abc", "0.5.12-dev209901010000", ["0.5.11"]),
+  { leaving: false, asked: ["/v/0.5.12-dev209901010000/"], replaced: [] },
+  "a device whose version has no published UI keeps the UI that is open",
+);
+assert.deepEqual(
+  await cloudTab("/v/0.5.11/devices/abc", "0.5.11", ["0.5.11"]),
+  { leaving: false, asked: [], replaced: [] },
+  "a tab on the device's version stays",
+);
+assert.deepEqual(
+  await cloudTab("/v/0.5.10/devices/abc", null, ["0.5.10"]),
+  { leaving: false, asked: [], replaced: [] },
+  "a device that reports no version keeps the UI that is open",
+);
+
+console.log("PASS cloud UI version");

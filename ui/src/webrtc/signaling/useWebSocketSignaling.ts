@@ -10,6 +10,7 @@ import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { isLinuxDesktop } from "@/utils";
 import { useDiagnosisStore } from "@/diagnosis/store";
 
+import { leaveForDeviceVersion } from "./deviceVersion";
 import type { SignalingHook } from "./types";
 
 // React Router matches the route with a trailing slash and in any case.
@@ -206,6 +207,7 @@ export const useWebSocketSignaling: SignalingHook = ({
     [cleanupAndStopReconnecting, isCurrentPeer],
   );
 
+  const deviceMetadataRef = useRef(0);
   const ignoreOffer = useRef(false);
   const isSettingRemoteAnswerPending = useRef(false);
   const makingOffer = useRef(false);
@@ -266,6 +268,7 @@ export const useWebSocketSignaling: SignalingHook = ({
 
       onClose(event: WebSocketEventMap["close"]) {
         console.debug("[Websocket] onClose", event);
+        deviceMetadataRef.current++;
         retirePeer(willReconnect(event) ? "connecting" : "closed");
         if (event.code === 4003) {
           window.location.assign(sessionExpiredLoginPath);
@@ -313,7 +316,15 @@ export const useWebSocketSignaling: SignalingHook = ({
           console.debug("[Websocket] Received device-metadata message");
           console.debug("[Websocket] Device version", deviceVersion);
 
-          setupPeerConnection();
+          if (useUiStore.getState().rebootState?.isRebooting) {
+            setupPeerConnection();
+            return;
+          }
+          const metadata = ++deviceMetadataRef.current;
+          void leaveForDeviceVersion(deviceVersion).then(leaving => {
+            if (!leaving && deviceMetadataRef.current === metadata) setupPeerConnection();
+          });
+          return;
         }
 
         const peerConnection = activePeerRef.current;
