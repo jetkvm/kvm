@@ -17,11 +17,11 @@ import {
 } from "../helpers";
 import { KEY, createRemoteAgent, skipWithoutRemoteHost } from "./remote-agent";
 
-// A paste is sent to the device as text of at most 512 characters per message,
-// and the next piece only goes out once the device reports the previous one
-// finished. These tests pin what that buys: every character lands on the host
-// in order across piece boundaries, no single data channel message grows with
-// the text, and a cancel stops the paste.
+// A paste is sent to the device at once as text pieces of at most 512
+// characters, and the device buffers them. These tests pin what that buys:
+// every character lands on the host in order across piece boundaries, no
+// single data channel message grows with the text, and a cancel empties the
+// device's buffer.
 
 const agent = createRemoteAgent();
 
@@ -30,8 +30,8 @@ test.describe.configure({ mode: "serial" });
 let page: Page;
 let originalHardware: HardwareState | undefined;
 
-// 512 ASCII characters plus the 4 byte header.
-const MAX_TEXT_MESSAGE_BYTES = 512 + 4;
+// 512 ASCII characters plus the 5 byte header.
+const MAX_TEXT_MESSAGE_BYTES = 512 + 5;
 
 const LETTERS = "abcdefghij";
 const LETTER_CODES: Record<string, number> = {

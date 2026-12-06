@@ -283,16 +283,14 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
   );
 
   const reportKeyboardMacroEvent = useCallback(
-    (steps: KeyboardMacroStep[]) => {
-      sendMessage(new KeyboardMacroReportMessage(false, steps.length, steps));
-    },
+    (run: number, steps: KeyboardMacroStep[]) =>
+      sendMessage(new KeyboardMacroReportMessage(run, steps.length, steps)),
     [sendMessage],
   );
 
   const reportTypeText = useCallback(
-    (text: string, delay: number, isPaste: boolean) => {
-      sendMessage(new TypeTextMessage(isPaste, delay, text));
-    },
+    (text: string, delay: number, flags = 0, run = 0) =>
+      sendMessage(new TypeTextMessage(flags, run, delay, text)),
     [sendMessage],
   );
 

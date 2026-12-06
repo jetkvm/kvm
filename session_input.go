@@ -53,13 +53,15 @@ func takeOverCurrentSession(next *Session) {
 
 	prev := currentSession
 	currentSession = next
+	if prev != nil {
+		prev.retireInput()
+	}
 	cancelKeyboardMacro()
 	if prev == nil {
 		return
 	}
 	releasePersonControl(prev)
 	writeJSONRPCEvent("otherSessionConnected", nil, prev)
-	prev.retireInput()
 	releaseHeldInput()
 	peerConn := prev.peerConnection
 	go func() {

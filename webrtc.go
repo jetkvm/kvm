@@ -55,6 +55,8 @@ type Session struct {
 	inputMu      sync.RWMutex
 	inputRetired bool
 
+	paste *pasteRun
+
 	codecMimeType string
 
 	local     bool
@@ -172,7 +174,9 @@ func (s *Session) resetKeepAliveTime() {
 
 type hidQueueMessage struct {
 	webrtc.DataChannelMessage
-	channel string
+	channel   string
+	admission uint64
+	paste     *pasteRun
 }
 
 type SessionConfig struct {
@@ -505,6 +509,11 @@ func getOnHidMessageHandler(session *Session, scopedLogger *zerolog.Logger, chan
 			return
 		}
 
+		if hidrpc.MessageType(msg.Data[0]) == hidrpc.TypeTypeText && len(msg.Data) > 1 && msg.Data[1]&hidrpc.TypeTextPaste != 0 {
+			receivePastePiece(session, msg.Data)
+			return
+		}
+
 		// Enqueue to ensure ordered processing
 		queueIndex := hidrpc.GetQueueIndex(hidrpc.MessageType(msg.Data[0]))
 		if queueIndex >= len(session.hidQueue) || queueIndex < 0 {
@@ -515,6 +524,7 @@ func getOnHidMessageHandler(session *Session, scopedLogger *zerolog.Logger, chan
 		if ok := session.enqueueHidMessage(queueIndex, hidQueueMessage{
 			DataChannelMessage: msg,
 			channel:            channel,
+			admission:          keyboardAdmission.Load(),
 		}); !ok {
 			l.Warn().Int("queueIndex", queueIndex).Msg("received data in HID RPC message handler, but queue is nil")
 			return

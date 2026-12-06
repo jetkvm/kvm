@@ -108,13 +108,10 @@ func NewKeydownStateMessage(state usbgadget.KeysDownState) *Message {
 }
 
 // NewKeyboardMacroStateMessage creates a new keyboard macro state message.
-func NewKeyboardMacroStateMessage(state bool, isPaste bool) *Message {
-	data := make([]byte, 2)
+func NewKeyboardMacroStateMessage(state bool, run byte) *Message {
+	data := []byte{0, run}
 	if state {
 		data[0] = 1
-	}
-	if isPaste {
-		data[1] = 1
 	}
 
 	return &Message{

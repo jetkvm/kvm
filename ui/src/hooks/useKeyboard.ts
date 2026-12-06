@@ -5,6 +5,9 @@ import {
   KeyboardMacroStateMessage,
   KeyboardMacroStep,
   KeysDownStateMessage,
+  TYPE_TEXT_FIRST,
+  TYPE_TEXT_LAST,
+  TYPE_TEXT_PASTE,
 } from "@/hooks/hidRpc";
 import { hidKeyBufferSize, useHidStore, useRTCStore } from "@/hooks/stores";
 import { useHidRpc } from "@/hooks/useHidRpc";
@@ -16,23 +19,16 @@ const MACRO_RESET_KEYBOARD_STATE = {
   delay: 0,
 };
 
-// Extra time a chunk may take beyond the sum of its step delays before the
-// operation is stopped. A missing acknowledgement must not truncate a chunk.
-const MACRO_CHUNK_GRACE_MS = 2000;
-
 const TEXT_CHUNK_CHARS = 512;
+const MAX_PASTE_BYTES = 1 << 20;
 const KEY_PRESS_MS = 20;
 const TYPE_DELAY_MS = 20;
 
-interface DeviceChunk {
-  ms: number;
-  send: () => void;
-}
-
-// All hook instances share the device's single macro runner, including after
-// a paste popover unmounts. Replacements wait for the previous chunk to stop.
-let remoteMacro: { controller: AbortController; done: Promise<void> } | null = null;
-let macroChunk: { channel: RTCDataChannel; onState: (running: boolean) => void } | null = null;
+let lastRun = 0;
+let activeRun = 0;
+const runs = new Map<number, (ran: boolean) => void>();
+const startedRuns = new Set<number>();
+const pasteRuns = new Set<number>();
 
 export interface MacroStep {
   keys: string[] | null;
@@ -70,10 +66,15 @@ export default function useKeyboard() {
         setKeyboardLedState((message as KeyboardLedStateMessage).keyboardLedState);
         break;
       case KeyboardMacroStateMessage: {
-        const { state } = message as KeyboardMacroStateMessage;
-        if (macroChunk?.channel === rpcHidChannel) macroChunk.onState(state);
-        if (!state && remoteMacro) break;
-        setPasteModeEnabled(state);
+        const { state, run } = message as KeyboardMacroStateMessage;
+        if (state) {
+          activeRun = run;
+          startedRuns.add(run);
+          setPasteModeEnabled(pasteRuns.has(run));
+        } else {
+          if (run === activeRun) setPasteModeEnabled(false);
+          runs.get(run)?.(startedRuns.delete(run));
+        }
         break;
       }
       default:
@@ -170,82 +171,30 @@ export default function useKeyboard() {
   }, [cancelKeepAlive]);
 
   const runOnDevice = useCallback(
-    async (chunks: DeviceChunk[]) => {
-      if (!rpcHidChannel || rpcHidChannel.readyState !== "open" || !chunks.length) return;
+    (send: (run: number) => boolean) => {
       const channel = rpcHidChannel;
-      const previous = remoteMacro;
-      const ac = new AbortController();
-      let release!: () => void;
-      const run = {
-        controller: ac,
-        done: new Promise<void>(resolve => {
-          release = resolve;
-        }),
-      };
-      remoteMacro = run;
-      previous?.controller.abort();
-
-      const onClose = () => ac.abort();
-      channel.addEventListener("close", onClose);
-      try {
-        await previous?.done;
-        for (const chunk of chunks) {
-          if (ac.signal.aborted || channel.readyState !== "open") return;
-
-          await new Promise<void>((resolve, reject) => {
-            let started = false;
-            const waiter = {
-              channel,
-              onState: (running: boolean) => {
-                if (running && !started) {
-                  started = true;
-                  if (ac.signal.aborted) cancelOngoingKeyboardMacroHidRpc();
-                } else if (!running && started) {
-                  finish();
-                }
-              },
-            };
-            const finish = (error?: Error) => {
-              clearTimeout(timer);
-              ac.signal.removeEventListener("abort", onAbort);
-              channel.removeEventListener("close", onChannelClose);
-              if (macroChunk === waiter) macroChunk = null;
-              if (error) reject(error);
-              else resolve();
-            };
-            const onChannelClose = () => finish();
-            // Wait for the finish acknowledgement even after cancellation,
-            // so it cannot acknowledge a replacement's first chunk.
-            const onAbort = () => {
-              if (channel.readyState !== "open") finish();
-              else if (started) cancelOngoingKeyboardMacroHidRpc();
-            };
-            const timer = setTimeout(() => {
-              // A missing finish cannot safely hand ownership to another
-              // macro on this channel. Reconnection provides a fresh one.
-              finish(new Error("Timed out waiting for keyboard macro completion"));
-              channel.close();
-            }, chunk.ms + MACRO_CHUNK_GRACE_MS);
-            ac.signal.addEventListener("abort", onAbort);
-            channel.addEventListener("close", onChannelClose);
-            macroChunk = waiter;
-            try {
-              chunk.send();
-            } catch (error) {
-              finish(error instanceof Error ? error : new Error(String(error)));
-            }
-          });
-        }
-      } finally {
-        channel.removeEventListener("close", onClose);
-        release();
-        if (remoteMacro === run) {
-          remoteMacro = null;
-          setPasteModeEnabled(false);
-        }
-      }
+      if (!channel || channel.readyState !== "open") return Promise.resolve(false);
+      lastRun = (lastRun % 255) + 1;
+      const run = lastRun;
+      return new Promise<boolean>(resolve => {
+        const finish = (finished: boolean) => {
+          channel.removeEventListener("close", closed);
+          runs.delete(run);
+          pasteRuns.delete(run);
+          resolve(finished);
+        };
+        const closed = () => {
+          if (run === activeRun) setPasteModeEnabled(false);
+          finish(false);
+        };
+        startedRuns.delete(run);
+        pasteRuns.delete(run);
+        runs.set(run, finish);
+        channel.addEventListener("close", closed);
+        if (!send(run)) finish(false);
+      });
     },
-    [rpcHidChannel, cancelOngoingKeyboardMacroHidRpc, setPasteModeEnabled],
+    [rpcHidChannel, setPasteModeEnabled],
   );
 
   const executeMacro = useCallback(
@@ -261,42 +210,53 @@ export default function useKeyboard() {
           macro.push({ ...MACRO_RESET_KEYBOARD_STATE, delay: step.delay || 100 });
         }
       }
-      return runOnDevice([
-        {
-          ms: macro.reduce((sum, step) => sum + step.delay, 0),
-          send: () => sendKeyboardMacroEventHidRpc(macro),
-        },
-      ]);
+      return runOnDevice(run => sendKeyboardMacroEventHidRpc(run, macro));
     },
     [runOnDevice, sendKeyboardMacroEventHidRpc],
   );
 
   const pasteText = useCallback(
     async (text: string, delay: number) => {
-      const chars = Array.from(text);
-      const chunks: DeviceChunk[] = [];
-      for (let i = 0; i < chars.length; i += TEXT_CHUNK_CHARS) {
-        const piece = chars.slice(i, i + TEXT_CHUNK_CHARS);
-        const text = piece.join("");
-        chunks.push({
-          ms: piece.length * 2 * (KEY_PRESS_MS + (delay || 100)),
-          send: () => sendTypeTextHidRpc(text, delay, true),
-        });
+      const pieces: string[] = [];
+      let piece = "";
+      const normalized = text.replace(/\r\n?/g, "\n").normalize("NFC");
+      if (new TextEncoder().encode(normalized).length > MAX_PASTE_BYTES) {
+        throw new Error("The text is larger than the 1 MiB paste limit");
       }
-      return runOnDevice(chunks);
+      for (const { segment } of new Intl.Segmenter().segment(normalized)) {
+        if (piece && Array.from(piece).length + Array.from(segment).length > TEXT_CHUNK_CHARS) {
+          pieces.push(piece);
+          piece = "";
+        }
+        piece += segment;
+      }
+      if (piece) pieces.push(piece);
+      if (!pieces.length) return;
+      const sent = await runOnDevice(run => {
+        pasteRuns.add(run);
+        return pieces.every((piece, i) => {
+          let flags = TYPE_TEXT_PASTE;
+          if (i === 0) flags |= TYPE_TEXT_FIRST;
+          if (i === pieces.length - 1) flags |= TYPE_TEXT_LAST;
+          return sendTypeTextHidRpc(piece, delay, flags, run);
+        });
+      });
+      if (!sent) throw new Error("The paste did not finish on the device");
     },
     [runOnDevice, sendTypeTextHidRpc],
   );
 
   const typeText = useCallback(
-    (text: string) => {
-      if (rpcHidReady) sendTypeTextHidRpc(text, TYPE_DELAY_MS, false);
+    async (text: string) => {
+      if (Array.from(text).length > TEXT_CHUNK_CHARS) return pasteText(text, TYPE_DELAY_MS);
+      if (!rpcHidReady || !sendTypeTextHidRpc(text, TYPE_DELAY_MS)) {
+        throw new Error("The text did not reach the device");
+      }
     },
-    [rpcHidReady, sendTypeTextHidRpc],
+    [pasteText, rpcHidReady, sendTypeTextHidRpc],
   );
 
   const cancelExecuteMacro = useCallback(async () => {
-    if (remoteMacro) return remoteMacro.controller.abort();
     cancelOngoingKeyboardMacroHidRpc();
   }, [cancelOngoingKeyboardMacroHidRpc]);
 

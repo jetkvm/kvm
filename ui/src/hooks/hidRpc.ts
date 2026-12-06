@@ -199,15 +199,15 @@ export interface KeyboardMacroStep extends KeysDownState {
 }
 
 export class KeyboardMacroReportMessage extends RpcMessage {
-  isPaste: boolean;
+  run: number;
   stepCount: number;
   steps: KeyboardMacroStep[];
 
   KEYS_LENGTH = hidKeyBufferSize;
 
-  constructor(isPaste: boolean, stepCount: number, steps: KeyboardMacroStep[]) {
+  constructor(run: number, stepCount: number, steps: KeyboardMacroStep[]) {
     super(HID_RPC_MESSAGE_TYPES.KeyboardMacroReport);
-    this.isPaste = isPaste;
+    this.run = run;
     this.stepCount = stepCount;
     this.steps = steps;
   }
@@ -221,14 +221,7 @@ export class KeyboardMacroReportMessage extends RpcMessage {
     }
 
     const data = new Uint8Array(this.stepCount * 9 + 6);
-    data.set(
-      new Uint8Array([
-        this.messageType,
-        this.isPaste ? 1 : 0,
-        ...fromUint32toUint8(this.stepCount),
-      ]),
-      0,
-    );
+    data.set(new Uint8Array([this.messageType, this.run, ...fromUint32toUint8(this.stepCount)]), 0);
 
     let offset = 6;
 
@@ -266,39 +259,45 @@ export class KeyboardMacroReportMessage extends RpcMessage {
   }
 }
 
+export const TYPE_TEXT_PASTE = 1;
+export const TYPE_TEXT_FIRST = 2;
+export const TYPE_TEXT_LAST = 4;
+
 export class TypeTextMessage extends RpcMessage {
-  isPaste: boolean;
+  flags: number;
+  run: number;
   delay: number;
   text: string;
 
-  constructor(isPaste: boolean, delay: number, text: string) {
+  constructor(flags: number, run: number, delay: number, text: string) {
     super(HID_RPC_MESSAGE_TYPES.TypeText);
-    this.isPaste = isPaste;
+    this.flags = flags;
+    this.run = run;
     this.delay = delay;
     this.text = text;
   }
 
   marshal(): Uint8Array {
     const text = new TextEncoder().encode(this.text);
-    const data = new Uint8Array(4 + text.length);
-    data.set([this.messageType, this.isPaste ? 1 : 0, ...fromUint16toUint8(this.delay)]);
-    data.set(text, 4);
+    const data = new Uint8Array(5 + text.length);
+    data.set([this.messageType, this.flags, this.run, ...fromUint16toUint8(this.delay)]);
+    data.set(text, 5);
     return data;
   }
 }
 
 export class KeyboardMacroStateMessage extends RpcMessage {
   state: boolean;
-  isPaste: boolean;
+  run: number;
 
-  constructor(state: boolean, isPaste: boolean) {
+  constructor(state: boolean, run: number) {
     super(HID_RPC_MESSAGE_TYPES.KeyboardMacroState);
     this.state = state;
-    this.isPaste = isPaste;
+    this.run = run;
   }
 
   marshal(): Uint8Array {
-    return new Uint8Array([this.messageType, this.state ? 1 : 0, this.isPaste ? 1 : 0]);
+    return new Uint8Array([this.messageType, this.state ? 1 : 0, this.run]);
   }
 
   public static unmarshal(data: Uint8Array): KeyboardMacroStateMessage | undefined {
@@ -306,7 +305,7 @@ export class KeyboardMacroStateMessage extends RpcMessage {
       throw new Error(`Invalid keyboard macro state report message length: ${data.length}`);
     }
 
-    return new KeyboardMacroStateMessage(data[0] === 1, data[1] === 1);
+    return new KeyboardMacroStateMessage(data[0] === 1, data[1] ?? 0);
   }
 }
 

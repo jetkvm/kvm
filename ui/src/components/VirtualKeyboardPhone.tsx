@@ -319,6 +319,18 @@ export default function PhoneKeyboard({
     skippedTimer.current = setTimeout(() => setSkipped(null), 2500);
   }, []);
 
+  const sendText = useCallback(
+    (text: string) =>
+      enqueue(() =>
+        typeText(text).catch(() => {
+          mirror.current = sentinelMirror();
+          if (input.current) input.current.value = sentinel;
+          showSkipped(text.replaceAll("\b", ""));
+        }),
+      ),
+    [enqueue, showSkipped, typeText],
+  );
+
   const syncInput = useCallback(() => {
     const field = input.current;
     if (!field) return;
@@ -347,9 +359,9 @@ export default function PhoneKeyboard({
     if (text) {
       const first = oneShotRef.current.size > 0 ? Array.from(text)[0] : text;
       const rest = text.slice(first.length);
-      enqueue(() => typeText(first));
+      sendText(first);
       releaseOneShot();
-      if (rest) enqueue(() => typeText(rest));
+      if (rest) sendText(rest);
     }
 
     mirror.current = [...previous.slice(0, common), ...added];
@@ -357,7 +369,7 @@ export default function PhoneKeyboard({
       field.value = sentinel;
       mirror.current = sentinelMirror();
     }
-  }, [enqueue, layout, releaseOneShot, showSkipped, typeText]);
+  }, [layout, releaseOneShot, sendText, showSkipped]);
 
   const openKeyboard = useCallback(() => {
     setPanel("none");
