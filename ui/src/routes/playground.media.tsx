@@ -350,6 +350,29 @@ function picture() {
   return testPicture;
 }
 
+let testSound: MediaStream | null = null;
+function sound() {
+  if (testSound) return testSound;
+  const context = new AudioContext();
+  const tone = context.createOscillator();
+  const swell = context.createOscillator();
+  const depth = context.createGain();
+  const volume = context.createGain();
+  const output = context.createMediaStreamDestination();
+  tone.frequency.value = 440;
+  swell.frequency.value = 0.4;
+  depth.gain.value = 0.2;
+  volume.gain.value = 0.2;
+  swell.connect(depth).connect(volume.gain);
+  tone.connect(volume).connect(output);
+  tone.start();
+  swell.start();
+  document.addEventListener("pointerdown", () => void context.resume(), { once: true });
+  testSound = output.stream;
+  return testSound;
+}
+const soundTrack = () => sound().getAudioTracks()[0];
+
 type Camera = ReturnType<typeof useHostMediaStore.getState>["camera"];
 const fakeCamera = () => ({ media: picture(), stats: cameraStats }) as unknown as Camera;
 
@@ -365,6 +388,7 @@ function staticProps({ device, browser, shared, turnOn }: Case): HostMediaViewPr
     securing: false,
     session: browser.session,
     speaker: { usb: device.usb.audio, sound: soundOn(device) },
+    speakerTrack: soundTrack(),
     cameraState: cameraState(device),
     cameraStream: idleStream,
     camera: shared.camera ? { media: picture(), stats: cameraStats } : null,
@@ -374,6 +398,7 @@ function staticProps({ device, browser, shared, turnOn }: Case): HostMediaViewPr
     microphoneState: microphoneState(device),
     microphoneReady: browser.session,
     microphone: shared.microphone,
+    microphoneTrack: shared.microphone ? soundTrack() : null,
     microphoneDevices: microphones,
     microphoneDeviceId: microphones[0].deviceId,
     microphoneError: shared.microphoneError,
@@ -418,7 +443,7 @@ const useLab = create<Lab>()(
         useHostMediaStore.setState({
           camera: c.shared.camera ? fakeCamera() : null,
           cameraError: c.shared.cameraError,
-          microphone: c.shared.microphone ? new MediaStream() : null,
+          microphone: c.shared.microphone ? sound() : null,
           microphoneError: c.shared.microphoneError,
         });
       },
@@ -529,7 +554,7 @@ function mockBrowser(secure: boolean, session: boolean) {
         browser().blockMicrophone
           ? { microphone: null, microphoneError: refused() }
           : {
-              microphone: new MediaStream(),
+              microphone: sound(),
               microphoneDeviceId: deviceId ?? microphones[0].deviceId,
               microphoneError: null,
             },
@@ -538,6 +563,7 @@ function mockBrowser(secure: boolean, session: boolean) {
   });
   useRTCStore.setState({
     rpcDataChannel: useRTCStore.getState().rpcDataChannel ?? mockDevice(),
+    mediaStream: sound(),
     peerConnection: session ? ({} as RTCPeerConnection) : null,
   });
 }
