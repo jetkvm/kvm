@@ -567,6 +567,7 @@
     "host_media_status_off": "I ffwrdd",
     "host_media_status_on": "Ymlaen",
     "host_media_status_requested": "Mae'r cyfrifiadur targed yn gofyn amdano",
+    "host_media_status_starting": "Yn cychwyn",
     "host_media_stop": "Stopio",
     "host_media_title": "Sain a chamera",
     "info_bitrate": "Bitrate:",

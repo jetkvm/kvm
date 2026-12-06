@@ -569,6 +569,7 @@
     "host_media_status_off": "끔",
     "host_media_status_on": "켬",
     "host_media_status_requested": "대상 컴퓨터가 요청함",
+    "host_media_status_starting": "시작 중",
     "host_media_stop": "중지",
     "host_media_title": "오디오 및 카메라",
     "info_bitrate": "비트레이트:",

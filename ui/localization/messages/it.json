@@ -572,6 +572,7 @@
     "host_media_status_off": "Disattivato",
     "host_media_status_on": "Attivato",
     "host_media_status_requested": "Richiesto dal computer di destinazione",
+    "host_media_status_starting": "Avvio",
     "host_media_stop": "Interrompi",
     "host_media_title": "Audio e fotocamera",
     "info_bitrate": "Bitrate:",

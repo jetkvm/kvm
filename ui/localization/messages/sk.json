@@ -569,6 +569,7 @@
     "host_media_status_off": "Vypnuté",
     "host_media_status_on": "Zapnuté",
     "host_media_status_requested": "Vyžiadané cieľovým počítačom",
+    "host_media_status_starting": "Spúšťa sa",
     "host_media_stop": "Zastaviť",
     "host_media_title": "Audio a kamera",
     "info_bitrate": "Bitrate:",

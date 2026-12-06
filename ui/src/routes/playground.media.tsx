@@ -6,6 +6,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { Button } from "@components/Button";
 import HostMediaPopover, {
   HostMediaIcon,
+  type HostMediaRow,
   HostMediaView,
   type HostMediaViewProps,
 } from "@components/popovers/HostMediaPopover";
@@ -39,6 +40,8 @@ interface Shared {
   microphone: boolean;
   cameraError: ShareError | null;
   microphoneError: ShareError | null;
+  cameraStarting: boolean;
+  microphoneStarting: boolean;
 }
 
 interface Case {
@@ -48,6 +51,7 @@ interface Case {
   browser: Browser;
   shared: Shared;
   turnOn?: "camera" | "microphone";
+  switching?: HostMediaRow;
 }
 
 const factoryUsb: UsbDeviceConfig = {
@@ -72,12 +76,14 @@ function define(
     browser?: Partial<Browser>;
     shared?: Partial<Shared>;
     turnOn?: Case["turnOn"];
+    switching?: HostMediaRow;
   } = {},
 ): Case {
   return {
     id,
     name,
     turnOn: change.turnOn,
+    switching: change.switching,
     device: {
       usb: { ...baseUsb, ...change.usb },
       osServices: false,
@@ -101,6 +107,8 @@ function define(
       microphone: false,
       cameraError: null,
       microphoneError: null,
+      cameraStarting: false,
+      microphoneStarting: false,
       ...change.shared,
     },
   };
@@ -112,6 +120,10 @@ const sharesBoth = { camera: true, microphone: true };
 const cases: Case[] = [
   define("factory", "Factory settings", { usb: devicesOff, device: { sound: false } }),
   define("devices-off", "Microphone and camera off", { usb: devicesOff }),
+  define("turning-on", "After Turn on: the camera starts", {
+    usb: devicesOff,
+    switching: "camera",
+  }),
   define("no-room", "After Turn on: camera, microphone and OS Services do not fit", {
     usb: { camera: false },
     device: { osServices: true },
@@ -124,6 +136,9 @@ const cases: Case[] = [
   }),
   define("camera-failed", "USB camera did not start", { device: { cameraFault: true } }),
   define("ready", "Not shared"),
+  define("starting", "After Share: the browser opens the microphone and camera", {
+    shared: { cameraStarting: true, microphoneStarting: true },
+  }),
   define("target-waits", "Not shared, target apps have both open", { device: targetUsesBoth }),
   define("shared-idle", "Shared, no target app uses them", { shared: sharesBoth }),
   define("live", "Shared, target apps use both", { device: targetUsesBoth, shared: sharesBoth }),
@@ -376,7 +391,7 @@ const soundTrack = () => sound().getAudioTracks()[0];
 type Camera = ReturnType<typeof useHostMediaStore.getState>["camera"];
 const fakeCamera = () => ({ media: picture(), stats: cameraStats }) as unknown as Camera;
 
-function staticProps({ device, browser, shared, turnOn }: Case): HostMediaViewProps {
+function staticProps({ device, browser, shared, turnOn, switching }: Case): HostMediaViewProps {
   const wanted = turnOn ? { ...device.usb, [turnOn]: true } : device.usb;
   const check = checkUsbDevices(
     { usb: wanted, osServices: device.osServices },
@@ -395,14 +410,17 @@ function staticProps({ device, browser, shared, turnOn }: Case): HostMediaViewPr
     cameraDevices: cameras,
     cameraDeviceId: cameras[0].deviceId,
     cameraError: shared.cameraError,
+    cameraStarting: shared.cameraStarting,
     microphoneState: microphoneState(device),
     microphoneReady: browser.session,
     microphone: shared.microphone ? soundTrack() : null,
     microphoneDevices: microphones,
     microphoneDeviceId: microphones[0].deviceId,
     microphoneError: shared.microphoneError,
+    microphoneStarting: shared.microphoneStarting,
+    switching: switching ?? null,
     usb: {
-      busy: false,
+      busy: !!switching,
       choice: check.fits ? null : { set: wanted, fixes: check.fixes },
       choose: nothing,
       dismiss: nothing,
@@ -444,6 +462,8 @@ const useLab = create<Lab>()(
           cameraError: c.shared.cameraError,
           microphone: c.shared.microphone ? sound() : null,
           microphoneError: c.shared.microphoneError,
+          cameraStarting: c.shared.cameraStarting,
+          microphoneStarting: c.shared.microphoneStarting,
         });
       },
       setDevice: change => set(s => ({ device: { ...s.device, ...change } })),
