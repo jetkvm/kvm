@@ -662,9 +662,15 @@ export default function WebRTCVideo({
         const { enabled } = resp.result as { enabled: boolean };
         useHostMediaStore.getState().setSpeakerSound(enabled);
       });
-      return () => useHostMediaStore.getState().setSpeakerSound(null);
     },
     [peerConnection?.connectionState, sendRpc],
+  );
+
+  useEffect(
+    function forgetSpeakerSoundWithSession() {
+      return () => useHostMediaStore.getState().setSpeakerSound(null);
+    },
+    [peerConnection],
   );
 
   // Audio plays through a separate <audio> element because the <video> is
