@@ -238,10 +238,7 @@ export function UsbDeviceSetting() {
         <div className="ml-2 border-l border-slate-800/10 pl-4 dark:border-slate-300/20">
           <div className="space-y-4">
             <div className="space-y-4">
-              <SettingsItem
-                title={m.usb_device_enable_keyboard_title()}
-                description={m.usb_device_enable_keyboard_description()}
-              >
+              <SettingsItem title={m.usb_device_enable_keyboard_title()}>
                 <Checkbox
                   checked={usbDeviceConfig.keyboard}
                   onChange={onUsbConfigItemChange("keyboard")}
