@@ -155,7 +155,6 @@ export default function SettingsAccessTailscaleRoute() {
         <div className="space-y-4">
           {status.builtin ? (
             <SettingsItem
-              size="SM"
               title={m.tailscale_enable_title()}
               description={m.tailscale_enable_description()}
             >
@@ -173,7 +172,6 @@ export default function SettingsAccessTailscaleRoute() {
           ) : (
             status.builtin === false && (
               <SettingsItem
-                size="SM"
                 title={m.tailscale_switch_builtin_button()}
                 description={m.tailscale_external_description()}
               >
@@ -190,12 +188,11 @@ export default function SettingsAccessTailscaleRoute() {
           )}
 
           <SettingsItem
-            size="SM"
             title={m.tailscale_control_server_title()}
             description={m.tailscale_control_server_description()}
           >
             <SelectMenuBasic
-              size="XS"
+              size="SM"
               label=""
               value={controlServerMode}
               onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
