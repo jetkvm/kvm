@@ -517,12 +517,14 @@ interface HostMediaState {
   cameraDeviceId: string | null;
   cameraStream: HostCameraStream;
   cameraError: ShareError | null;
+  cameraStarting: boolean;
   startCamera: (pc: RTCPeerConnection, deviceId?: string) => Promise<void>;
   stopCamera: () => void;
 
   microphone: MediaStream | null;
   microphoneDeviceId: string | null;
   microphoneError: ShareError | null;
+  microphoneStarting: boolean;
   startMicrophone: (deviceId?: string) => Promise<void>;
   stopMicrophone: () => void;
 
@@ -558,9 +560,11 @@ export const useHostMediaStore = create<HostMediaState>((set, get) => ({
   cameraDeviceId: null,
   cameraStream: idleStream,
   cameraError: null,
+  cameraStarting: false,
   startCamera: async (pc, deviceId) => {
     get().stopCamera();
     const request = cameraRequest;
+    set({ cameraStarting: true });
     let media: MediaStream | undefined;
     try {
       media = await navigator.mediaDevices.getUserMedia({
@@ -589,21 +593,24 @@ export const useHostMediaStore = create<HostMediaState>((set, get) => ({
         camera,
         cameraDeviceId: track.getSettings().deviceId ?? deviceId ?? null,
         cameraError: null,
+        cameraStarting: false,
       });
     } catch (err) {
       media?.getTracks().forEach(t => t.stop());
-      set({ cameraError: shareError(err) });
+      const error = shareError(err);
+      if (request === cameraRequest) set({ cameraError: error, cameraStarting: false });
     }
   },
   stopCamera: () => {
     cameraRequest++;
     get().camera?.stop();
-    set({ camera: null, cameraStream: idleStream });
+    set({ camera: null, cameraStream: idleStream, cameraStarting: false });
   },
 
   microphone: null,
   microphoneDeviceId: null,
   microphoneError: null,
+  microphoneStarting: false,
   startMicrophone: async deviceId => {
     const sender = get().audioSender;
     if (!sender) {
@@ -611,6 +618,7 @@ export const useHostMediaStore = create<HostMediaState>((set, get) => ({
       return;
     }
     const request = ++microphoneRequest;
+    set({ microphoneStarting: true });
     let media: MediaStream | undefined;
     try {
       media = await navigator.mediaDevices.getUserMedia({
@@ -638,10 +646,14 @@ export const useHostMediaStore = create<HostMediaState>((set, get) => ({
         microphone: media,
         microphoneDeviceId: track.getSettings().deviceId ?? deviceId ?? null,
         microphoneError: null,
+        microphoneStarting: false,
       });
     } catch (err) {
       media?.getTracks().forEach(t => t.stop());
-      set({ microphoneError: shareError(err) });
+      const error = shareError(err);
+      if (request === microphoneRequest) {
+        set({ microphoneError: error, microphoneStarting: false });
+      }
     }
   },
   stopMicrophone: () => {
@@ -650,7 +662,7 @@ export const useHostMediaStore = create<HostMediaState>((set, get) => ({
     get()
       .microphone?.getTracks()
       .forEach(t => t.stop());
-    set({ microphone: null });
+    set({ microphone: null, microphoneStarting: false });
   },
 
   stopAll: () => {

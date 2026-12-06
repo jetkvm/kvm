@@ -572,6 +572,7 @@
     "host_media_status_off": "关闭",
     "host_media_status_on": "开启",
     "host_media_status_requested": "目标计算机请求使用",
+    "host_media_status_starting": "正在启动",
     "host_media_stop": "停止",
     "host_media_title": "音频和摄像头",
     "info_bitrate": "比特率:",

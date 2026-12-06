@@ -572,6 +572,7 @@
     "host_media_status_off": "Av",
     "host_media_status_on": "På",
     "host_media_status_requested": "Begärd av måldatorn",
+    "host_media_status_starting": "Startar",
     "host_media_stop": "Stoppa",
     "host_media_title": "Ljud och kamera",
     "info_bitrate": "Bitrate:",

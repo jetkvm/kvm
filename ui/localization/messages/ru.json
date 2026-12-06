@@ -572,6 +572,7 @@
     "host_media_status_off": "Выкл.",
     "host_media_status_on": "Вкл.",
     "host_media_status_requested": "Запрошено целевым компьютером",
+    "host_media_status_starting": "Запуск",
     "host_media_stop": "Остановить",
     "host_media_title": "Аудио и камера",
     "info_bitrate": "Битрейт:",

@@ -614,6 +614,7 @@
     "host_media_status_off": "Вимкнено",
     "host_media_status_on": "Увімкнено",
     "host_media_status_requested": "Запитано цільовим комп'ютером",
+    "host_media_status_starting": "Запуск",
     "host_media_stop": "Зупинити",
     "host_media_title": "Аудіо й камера",
     "info_bitrate": "Бітрейт:",

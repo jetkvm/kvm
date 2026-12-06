@@ -572,6 +572,7 @@
     "host_media_status_off": "Desligado",
     "host_media_status_on": "Ligado",
     "host_media_status_requested": "Pedido pelo computador de destino",
+    "host_media_status_starting": "A iniciar",
     "host_media_stop": "Parar",
     "host_media_title": "Áudio e câmara",
     "info_bitrate": "Bitrate:",

@@ -572,6 +572,7 @@
     "host_media_status_off": "オフ",
     "host_media_status_on": "オン",
     "host_media_status_requested": "ターゲットコンピュータが要求中",
+    "host_media_status_starting": "開始中",
     "host_media_stop": "停止",
     "host_media_title": "オーディオとカメラ",
     "info_bitrate": "ビットレート:",

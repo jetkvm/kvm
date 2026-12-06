@@ -572,6 +572,7 @@
     "host_media_status_off": "Désactivé",
     "host_media_status_on": "Activé",
     "host_media_status_requested": "Demandé par l'ordinateur cible",
+    "host_media_status_starting": "Démarrage",
     "host_media_stop": "Arrêter",
     "host_media_title": "Audio et caméra",
     "info_bitrate": "Débit :",

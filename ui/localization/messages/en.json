@@ -614,6 +614,7 @@
     "host_media_status_off": "Off",
     "host_media_status_on": "On",
     "host_media_status_requested": "Requested by the target computer",
+    "host_media_status_starting": "Starting",
     "host_media_stop": "Stop",
     "host_media_title": "Audio & Camera",
     "info_bitrate": "Bitrate:",

@@ -572,6 +572,7 @@
     "host_media_status_off": "Aus",
     "host_media_status_on": "Ein",
     "host_media_status_requested": "Vom Zielcomputer angefordert",
+    "host_media_status_starting": "Startet",
     "host_media_stop": "Beenden",
     "host_media_title": "Audio & Kamera",
     "info_bitrate": "Bitrate:",

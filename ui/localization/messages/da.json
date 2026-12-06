@@ -572,6 +572,7 @@
     "host_media_status_off": "Fra",
     "host_media_status_on": "Til",
     "host_media_status_requested": "Anmodet af målcomputeren",
+    "host_media_status_starting": "Starter",
     "host_media_stop": "Stop",
     "host_media_title": "Lyd og kamera",
     "info_bitrate": "Bitrate:",

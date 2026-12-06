@@ -572,6 +572,7 @@
     "host_media_status_off": "關閉",
     "host_media_status_on": "開啟",
     "host_media_status_requested": "目標電腦要求使用",
+    "host_media_status_starting": "正在啟動",
     "host_media_stop": "停止",
     "host_media_title": "音訊和攝影機",
     "info_bitrate": "位元率:",

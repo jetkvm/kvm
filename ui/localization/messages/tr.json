@@ -572,6 +572,7 @@
     "host_media_status_off": "Kapalı",
     "host_media_status_on": "Açık",
     "host_media_status_requested": "Hedef bilgisayar istiyor",
+    "host_media_status_starting": "Başlatılıyor",
     "host_media_stop": "Durdur",
     "host_media_title": "Ses ve kamera",
     "info_bitrate": "Bit Hızı:",

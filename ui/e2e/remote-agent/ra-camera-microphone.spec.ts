@@ -450,6 +450,27 @@ test("the mouse stays quick with speaker, microphone and camera together @camera
   }
 });
 
+test("the camera row shows the start until the browser opens the camera @camera", async ({
+  page,
+}) => {
+  await openSession(page);
+  await page.evaluate(() => {
+    const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async constraints => {
+      await new Promise<void>(open => window.addEventListener("open-camera", () => open()));
+      return original(constraints);
+    };
+  });
+
+  await page.getByTestId("host-media-camera-share").click();
+  await expect(page.getByTestId("host-media-camera-status")).toHaveText("Starting");
+  await expect(page.getByTestId("host-media-camera-share")).toBeDisabled();
+
+  await page.evaluate(() => window.dispatchEvent(new Event("open-camera")));
+  await expect(page.getByTestId("host-media-camera-stop")).toBeVisible();
+  await expect(page.getByTestId("host-media-camera-status")).not.toHaveText("Starting");
+});
+
 test("the host camera shows black when the browser does not share @camera", async ({ page }) => {
   test.setTimeout(60_000);
   await openSession(page);
