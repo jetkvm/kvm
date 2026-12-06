@@ -122,9 +122,6 @@ export interface RTCState {
   setRpcDataChannel: (channel: RTCDataChannel | null) => void;
   rpcDataChannel: RTCDataChannel | null;
 
-  hidRpcDisabled: boolean;
-  setHidRpcDisabled: (disabled: boolean) => void;
-
   rpcHidProtocolVersion: number | null;
   setRpcHidProtocolVersion: (version: number | null) => void;
 
@@ -160,9 +157,6 @@ export const useRTCStore = create<RTCState>(set => ({
 
   rpcDataChannel: null,
   setRpcDataChannel: channel => set({ rpcDataChannel: channel }),
-
-  hidRpcDisabled: false,
-  setHidRpcDisabled: disabled => set({ hidRpcDisabled: disabled }),
 
   rpcHidProtocolVersion: null,
   setRpcHidProtocolVersion: version => set({ rpcHidProtocolVersion: version }),
@@ -613,7 +607,6 @@ export interface KeyboardLedState {
 }
 
 export const hidKeyBufferSize = 6;
-export const hidErrorRollOver = 0x01;
 
 export interface KeysDownState {
   modifier: number;

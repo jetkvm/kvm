@@ -42,13 +42,7 @@ import {
   useCapability,
   useDeviceStore,
 } from "@hooks/stores";
-import {
-  holdRpcEvents,
-  JsonRpcRequest,
-  JsonRpcResponse,
-  RpcMethodNotFound,
-  useJsonRpc,
-} from "@hooks/useJsonRpc";
+import { holdRpcEvents, JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import type { VersionInfo as LocalVersion } from "@hooks/useVersion";
@@ -387,7 +381,6 @@ export default function KvmIdRoute() {
   }, [browserCodecNotOffered]);
   const { keyboardLedState, setKeyboardLedState, keysDownState, setKeysDownState, setUsbState } =
     useHidStore();
-  const setHidRpcDisabled = useRTCStore(state => state.setHidRpcDisabled);
   const { setFailsafeMode } = useFailsafeModeStore();
   const applyAgentActivity = useAgentStore(state => state.applyActivity);
   const setPersonControl = useAgentStore(state => state.setPersonControl);
@@ -396,7 +389,7 @@ export default function KvmIdRoute() {
   const { handleKeyPress, pauseKeepAlive } = useKeyboard();
 
   // Mouse handler for E2E tests
-  const { reportAbsMouseEvent, reportWheelEvent, rpcHidReady } = useHidRpc();
+  const { reportAbsMouseEvent, reportWheelEvent } = useHidRpc();
 
   const [hasUpdated, setHasUpdated] = useState(false);
   const { navigateTo } = useDeviceUiNavigation();
@@ -524,16 +517,12 @@ export default function KvmIdRoute() {
     if (rpcDataChannel?.readyState !== "open") setCapabilities(null);
   }, [rpcDataChannel?.readyState, setCapabilities]);
 
-  // Mouse movement handler for E2E tests (needs send from useJsonRpc)
+  // Mouse movement handler for E2E tests
   const handleAbsMouseMove = useCallback(
     (x: number, y: number, buttons: number) => {
-      if (rpcHidReady) {
-        reportAbsMouseEvent(x, y, buttons);
-      } else {
-        send("absMouseReport", { x, y, buttons });
-      }
+      reportAbsMouseEvent(x, y, buttons);
     },
-    [reportAbsMouseEvent, rpcHidReady, send],
+    [reportAbsMouseEvent],
   );
 
   useEffect(() => {
@@ -619,14 +608,7 @@ export default function KvmIdRoute() {
 
     send("getKeyDownState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
-        // -32601 means the method is not supported
-        if (resp.error.code === RpcMethodNotFound) {
-          // if we don't support key down state, we know key press is also not available
-          console.warn("Failed to get key down state, switching to old-school", resp.error);
-          setHidRpcDisabled(true);
-        } else {
-          console.error("Failed to get key down state", resp.error);
-        }
+        console.error("Failed to get key down state", resp.error);
       } else {
         const downState = resp.result as KeysDownState;
         console.debug("Keyboard key down state", downState);
@@ -634,14 +616,7 @@ export default function KvmIdRoute() {
       }
       setNeedKeyDownState(false);
     });
-  }, [
-    keysDownState,
-    needKeyDownState,
-    rpcDataChannel?.readyState,
-    send,
-    setKeysDownState,
-    setHidRpcDisabled,
-  ]);
+  }, [keysDownState, needKeyDownState, rpcDataChannel?.readyState, send, setKeysDownState]);
 
   // When the update is successful, we need to refresh the client javascript and show a success modal
   useEffect(() => {

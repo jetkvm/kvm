@@ -4,7 +4,6 @@ import {
   useCapability,
   useHidStore,
   useMouseStore,
-  useRTCStore,
   useSettingsStore,
   useVideoStore,
   VideoState,
@@ -47,7 +46,6 @@ export default function InfoBar() {
   const { debugMode, showPressedKeys } = useSettingsStore();
   const { isPasteInProgress } = useHidStore();
   const { keyboardLedState, usbState } = useHidStore();
-  const { rpcDataChannel } = useRTCStore();
   const isTurnServerInUse = useConnectionStatsStore(state => state.last?.relayed ?? false);
   const videoCodec = useConnectionStatsStore(state => state.last?.codec ?? null);
   const videoKbps = useConnectionStatsStore(state => state.points.at(-1)?.kbps ?? null);
@@ -55,8 +53,7 @@ export default function InfoBar() {
   const { hdmiState, osServices } = useVideoStore();
   const hasOsServices = useCapability("os_services");
 
-  const keyboardAvailable =
-    usbState === "configured" && (rpcHidReady || rpcDataChannel?.readyState === "open");
+  const keyboardAvailable = usbState === "configured" && rpcHidReady;
 
   const toggleLock = (key: number) => {
     if (!keyboardAvailable) return;

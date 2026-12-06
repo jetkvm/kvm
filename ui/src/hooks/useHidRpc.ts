@@ -167,13 +167,11 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
     rpcHidUnreliableNonOrderedChannel,
     setRpcHidProtocolVersion,
     rpcHidProtocolVersion,
-    hidRpcDisabled,
   } = useRTCStore();
 
   const rpcHidReady = useMemo(() => {
-    if (hidRpcDisabled) return false;
     return rpcHidChannel?.readyState === "open" && rpcHidProtocolVersion !== null;
-  }, [rpcHidChannel, rpcHidProtocolVersion, hidRpcDisabled]);
+  }, [rpcHidChannel, rpcHidProtocolVersion]);
 
   const rpcHidUnreliableReady = useMemo(() => {
     return rpcHidUnreliableChannel?.readyState === "open" && rpcHidProtocolVersion !== null;
@@ -186,20 +184,17 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
   }, [rpcHidProtocolVersion, rpcHidUnreliableNonOrderedChannel?.readyState]);
 
   const rpcHidStatus = useMemo(() => {
-    if (hidRpcDisabled) return "disabled";
-
     if (!rpcHidChannel) return "N/A";
     if (rpcHidChannel.readyState !== "open") return rpcHidChannel.readyState;
     if (!rpcHidProtocolVersion) return "handshaking";
     return `ready (v${rpcHidProtocolVersion}${rpcHidUnreliableReady ? "+u" : ""})`;
-  }, [rpcHidChannel, rpcHidProtocolVersion, rpcHidUnreliableReady, hidRpcDisabled]);
+  }, [rpcHidChannel, rpcHidProtocolVersion, rpcHidUnreliableReady]);
 
   const sendMessage = useCallback(
     (
       message: RpcMessage,
       { ignoreHandshakeState, useUnreliableChannel, requireOrdered = true }: sendMessageParams = {},
     ): boolean => {
-      if (hidRpcDisabled) return false;
       if (rpcHidChannel?.readyState !== "open") return false;
       if (!rpcHidReady && !ignoreHandshakeState) return false;
 
@@ -227,7 +222,6 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
     [
       rpcHidChannel,
       rpcHidUnreliableChannel,
-      hidRpcDisabled,
       rpcHidUnreliableNonOrderedChannel,
       rpcHidReady,
       rpcHidUnreliableReady,
@@ -304,7 +298,6 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
 
   useEffect(() => {
     if (!rpcHidChannel) return;
-    if (hidRpcDisabled) return;
 
     const messageHandler = (e: MessageEvent) => {
       if (typeof e.data === "string") {
@@ -338,7 +331,7 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
       rpcHidChannel.removeEventListener("message", messageHandler);
       rpcHidChannel.removeEventListener("error", errorHandler);
     };
-  }, [rpcHidChannel, onHidRpcMessage, setRpcHidProtocolVersion, hidRpcDisabled]);
+  }, [rpcHidChannel, onHidRpcMessage, setRpcHidProtocolVersion]);
 
   return {
     reportKeyboardEvent,

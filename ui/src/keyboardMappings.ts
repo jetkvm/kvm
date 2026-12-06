@@ -265,17 +265,6 @@ export const modifiers = {
   AltGr: 0x40,
 } as Record<string, number>;
 
-export const hidKeyToModifierMask = {
-  0xe0: modifiers.ControlLeft,
-  0xe1: modifiers.ShiftLeft,
-  0xe2: modifiers.AltLeft,
-  0xe3: modifiers.MetaLeft,
-  0xe4: modifiers.ControlRight,
-  0xe5: modifiers.ShiftRight,
-  0xe6: modifiers.AltRight, // can also be AltGr
-  0xe7: modifiers.MetaRight,
-} as Record<number, number>;
-
 export const latchingKeys = ["CapsLock", "ScrollLock", "NumLock", "Meta", "Compose", "Kana"];
 
 export function decodeModifiers(modifier: number) {
