@@ -13,7 +13,6 @@ import type { UsbDeviceChange, UsbDeviceFix, UsbDeviceSet } from "@components/Us
 import { UsbDeviceSetting, type UsbDeviceConfig } from "@components/UsbDeviceSetting";
 import { useRTCStore } from "@hooks/stores";
 import { type ShareError, shareError, useHostMediaStore } from "@hooks/useHostMedia";
-import SettingsAudioRoute from "@routes/devices.$id.settings.audio";
 import { cx } from "@/cva.config";
 import { m } from "@localizations/messages.js";
 
@@ -732,11 +731,7 @@ function Sandbox() {
         <ActionBarButton sound={soundOn(device)} sharing={sharing} />
         <HostMediaPopover key={`${browser.secure}-${browser.session}-${speaker}`} />
       </div>
-      <div
-        className="w-[600px] space-y-8"
-        key={`${JSON.stringify(device.usb)}-${device.osServices}-${device.sound}`}
-      >
-        <SettingsAudioRoute />
+      <div className="w-[600px]" key={`${JSON.stringify(device.usb)}-${device.osServices}`}>
         <UsbDeviceSetting />
       </div>
     </div>
