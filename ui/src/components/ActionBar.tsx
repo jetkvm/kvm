@@ -28,7 +28,6 @@ import {
   useVideoStore,
 } from "@hooks/stores";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import { phoneKeyboardInputId } from "@components/VirtualKeyboardPhone";
 import ScrollFade from "@components/ScrollFade";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import { Button } from "@components/Button";
@@ -50,11 +49,7 @@ export default function Actionbar({
   const { navigateTo } = useDeviceUiNavigation();
   const { isVirtualKeyboardEnabled, setVirtualKeyboardEnabled } = useHidStore();
   const isPhone = usePhoneLayout();
-  const toggleVirtualKeyboard = () => {
-    const phoneInput = document.getElementById(phoneKeyboardInputId);
-    if (isPhone && phoneInput && !isVirtualKeyboardEnabled) return phoneInput.focus();
-    setVirtualKeyboardEnabled(!isVirtualKeyboardEnabled);
-  };
+  const toggleVirtualKeyboard = () => setVirtualKeyboardEnabled(!isVirtualKeyboardEnabled);
   const {
     setDisableVideoFocusTrap,
     terminalType,
@@ -394,15 +389,17 @@ export default function Actionbar({
             </Popover>
           )}
 
-          <div className="block lg:hidden">
-            <Button
-              size="XS"
-              theme="light"
-              text={m.action_bar_virtual_keyboard()}
-              LeadingIcon={FaKeyboard}
-              onClick={toggleVirtualKeyboard}
-            />
-          </div>
+          {!isPhone && (
+            <div className="block lg:hidden">
+              <Button
+                size="XS"
+                theme="light"
+                text={m.action_bar_virtual_keyboard()}
+                LeadingIcon={FaKeyboard}
+                onClick={toggleVirtualKeyboard}
+              />
+            </div>
+          )}
           <div className="hidden md:block">
             <Button
               size="XS"

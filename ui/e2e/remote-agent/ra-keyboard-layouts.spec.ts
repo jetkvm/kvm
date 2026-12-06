@@ -23,7 +23,7 @@ test.describe.configure({ mode: "serial" });
 
 let page: Page;
 let originalHardware: HardwareState | undefined;
-let originalLayout = "en-US";
+let originalLayout: string | undefined;
 
 const { LEFT_SHIFT: SHIFT, RIGHT_ALT: ALTGR, GRAVE, KEY_102ND } = KEY;
 
@@ -74,12 +74,18 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test.afterAll(async () => {
-  try {
-    if (page) await callJsonRpc(page, "setKeyboardLayout", { layout: originalLayout });
-    if (page && originalHardware) await restoreHardwareState(page, originalHardware);
-  } finally {
-    if (page) await page.close();
-  }
+  if (!page) return;
+  const restored = await Promise.allSettled([
+    originalLayout && callJsonRpc(page, "setKeyboardLayout", { layout: originalLayout }),
+    originalHardware && restoreHardwareState(page, originalHardware),
+  ]);
+  await page.close();
+  const failed = restored.filter(r => r.status === "rejected");
+  if (failed.length)
+    throw new AggregateError(
+      failed.map(r => r.reason),
+      "teardown failed",
+    );
 });
 
 test("the device lists every built-in layout and refuses an unknown one", async () => {
@@ -158,7 +164,7 @@ test("the virtual keyboard shows the layout and types its keys", async () => {
 async function openPhoneKeyboard(layout: string) {
   await selectLayout(layout);
   await page.setViewportSize({ width: 390, height: 664 });
-  await page.locator("button:visible", { hasText: "Virtual Keyboard" }).first().click();
+  await page.getByTestId("virtual-keyboard-phone-open").click();
   const phone = page.getByTestId("virtual-keyboard-phone");
   await expect(phone).toBeVisible();
   const input = page.getByTestId("virtual-keyboard-phone-input");
@@ -199,24 +205,59 @@ test.describe("phone keyboard", () => {
       .toEqual([KEY.Y, KEY.Z, ALTGR, KEY.Q, KEY.BACKSPACE, KEY.ENTER]);
   });
 
-  test("a tapped Ctrl applies to the next typed character only", async () => {
-    const { key } = await openPhoneKeyboard("en-US");
-    await agent!.clearKeyboardEvents();
-    await key("ControlLeft").dispatchEvent("pointerdown");
-    await page.keyboard.insertText("c");
-    await page.keyboard.insertText("v");
-    await expect.poll(pressedCodes, { timeout: 5_000 }).toEqual([KEY.LEFT_CTRL, KEY.C, KEY.V]);
-    await expect
-      .poll(async () => (await agent!.getKeyboardEvents()).map(e => [e.type, e.code]))
-      .toEqual([
+  for (const inserts of [["c", "v"], ["cv"]]) {
+    test(`a tapped Ctrl applies to the next typed character only (${inserts.join(", ")})`, async () => {
+      const { key } = await openPhoneKeyboard("en-US");
+      await agent!.clearKeyboardEvents();
+      await key("ControlLeft").click();
+      for (const text of inserts) await page.keyboard.insertText(text);
+      await expect.poll(pressedCodes, { timeout: 5_000 }).toEqual([KEY.LEFT_CTRL, KEY.C, KEY.V]);
+      await expect
+        .poll(async () => (await agent!.getKeyboardEvents()).map(e => [e.type, e.code]))
+        .toEqual([
+          ["key_press", KEY.LEFT_CTRL],
+          ["key_press", KEY.C],
+          ["key_release", KEY.C],
+          ["key_release", KEY.LEFT_CTRL],
+          ["key_press", KEY.V],
+          ["key_release", KEY.V],
+        ]);
+    });
+  }
+
+  for (const leave of ["window blur", "hidden page"]) {
+    test(`a locked Ctrl stays down while typing and is released on ${leave}`, async () => {
+      const { key } = await openPhoneKeyboard("en-US");
+      const events = async () =>
+        (await agent!.getKeyboardEvents()).map(e => [e.type, e.code] as [string, number]);
+      await agent!.clearKeyboardEvents();
+      await key("ControlLeft").click();
+      await key("ControlLeft").click();
+      await page.keyboard.insertText("c");
+      await page.keyboard.insertText("v");
+      const typed: [string, number][] = [
         ["key_press", KEY.LEFT_CTRL],
         ["key_press", KEY.C],
         ["key_release", KEY.C],
-        ["key_release", KEY.LEFT_CTRL],
         ["key_press", KEY.V],
         ["key_release", KEY.V],
-      ]);
-  });
+      ];
+      await expect.poll(events, { timeout: 5_000 }).toEqual(typed);
+      await page.evaluate(hidden => {
+        if (!hidden) {
+          window.dispatchEvent(new Event("blur"));
+          return;
+        }
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+        document.dispatchEvent(new Event("visibilitychange"));
+        delete (document as { hidden?: boolean }).hidden;
+      }, leave === "hidden page");
+      await expect
+        .poll(events, { timeout: 5_000 })
+        .toEqual([...typed, ["key_release", KEY.LEFT_CTRL]]);
+      await expect(key("ControlLeft")).toHaveAttribute("aria-pressed", "false");
+    });
+  }
 
   test("composed text is typed as it changes and never deletes text it did not type", async () => {
     const { phone } = await openPhoneKeyboard("en-US");
@@ -250,11 +291,28 @@ test.describe("phone keyboard", () => {
     expect(await pressedCodes()).toEqual(pressed);
   });
 
+  test("a quick drag from the corner button sends arrows without opening the keyboard", async () => {
+    await selectLayout("en-US");
+    await page.setViewportSize({ width: 390, height: 664 });
+    const corner = page.getByTestId("virtual-keyboard-phone-open");
+    const box = (await corner.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await agent!.clearKeyboardEvents();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 40, y, { steps: 2 });
+    await page.waitForTimeout(100);
+    await page.mouse.up();
+    await expect.poll(pressedCodes, { timeout: 5_000 }).toEqual([KEY.LEFT]);
+    await expect(page.getByTestId("virtual-keyboard-phone-input")).not.toBeFocused();
+  });
+
   test("the phone Fn page sends function keys", async () => {
     const { key } = await openPhoneKeyboard("en-US");
-    await key("Fn").dispatchEvent("pointerdown");
+    await key("Fn").click();
     await agent!.clearKeyboardEvents();
-    await key("F5").dispatchEvent("pointerdown");
+    await key("F5").click();
     await expect.poll(pressedCodes, { timeout: 5_000 }).toEqual([KEY.F5]);
   });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDownIcon } from "@heroicons/react/16/solid";
 import {
   LuArrowDown,
@@ -22,21 +22,49 @@ import { m } from "@localizations/messages.js";
 
 type Keyboard = ReturnType<typeof useKeyboard>;
 
-export const phoneKeyboardInputId = "virtual-keyboard-phone-input";
-
 const sentinel = " ".repeat(8);
 const strokeGapMs = 12;
 
 const barKeys = ["Escape", "Tab", "ControlLeft", "AltLeft", "ShiftLeft", "MetaLeft"];
 
-const hapticId = "virtual-keyboard-phone-haptic";
-
-function haptic() {
+export function haptic() {
   if ("vibrate" in navigator) navigator.vibrate(8);
-  else document.querySelector<HTMLLabelElement>(`label[for="${hapticId}"]`)?.click();
+}
+
+export const tapSlop = 10;
+
+const keyTone = (on: boolean | undefined) =>
+  on
+    ? "bg-blue-500 text-white dark:bg-blue-600"
+    : "bg-white text-slate-800 dark:bg-slate-700 dark:text-slate-100";
+
+function useTouchTap(native: boolean, action?: () => void) {
+  const pending = useRef<(() => void) | null>(null);
+  const take = () => {
+    const action = pending.current;
+    pending.current = null;
+    action?.();
+  };
+  return {
+    run: (e: React.PointerEvent, action: () => void) => {
+      if (e.pointerType === "touch") pending.current = action;
+      else action();
+    },
+    onTouchEnd: (e: React.TouchEvent) => {
+      if (native) return;
+      e.preventDefault();
+      take();
+    },
+    onMouseDown: (e: React.MouseEvent) => e.preventDefault(),
+    onClick: (e: React.MouseEvent) => {
+      if (e.detail === 0) action?.();
+      else if (native) take();
+    },
+  };
 }
 
 const dpadThreshold = 14;
+const dpadHoldMs = 150;
 const dpadRepeatDelayMs = 350;
 const dpadRepeatMs = 90;
 
@@ -79,35 +107,60 @@ interface PhoneKeyProps {
   locked?: boolean;
   icon?: React.ReactNode;
   className?: string;
-  onPress?: () => void;
-  onClick?: () => void;
+  native?: boolean;
+  onPress: () => void;
 }
 
-function PhoneKey({ label, code, down, locked, icon, className, onPress, onClick }: PhoneKeyProps) {
+export function PhoneKey({
+  label,
+  code,
+  down,
+  locked,
+  icon,
+  className,
+  native,
+  onPress,
+}: PhoneKeyProps) {
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const press = () => {
+    haptic();
+    onPress();
+  };
+  const touchTap = useTouchTap(Boolean(native), press);
   return (
     <div
       role="button"
-      tabIndex={-1}
       aria-label={label || code}
       aria-pressed={down}
       data-code={code}
-      className={cx("h-full touch-manipulation p-[2.5px] select-none", className)}
+      className={cx(
+        "h-full touch-manipulation p-[2.5px] select-none [&_*]:pointer-events-none",
+        className,
+      )}
       onPointerDown={e => {
         e.preventDefault();
         e.stopPropagation();
-        haptic();
-        onPress?.();
+        start.current = { x: e.clientX, y: e.clientY };
       }}
-      onClick={onClick}
+      onPointerCancel={() => {
+        start.current = null;
+      }}
+      onPointerUp={e => {
+        const from = start.current;
+        start.current = null;
+        if (!from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > tapSlop) return;
+        touchTap.run(e, press);
+      }}
+      onTouchEnd={touchTap.onTouchEnd}
+      onMouseDown={touchTap.onMouseDown}
+      onClick={touchTap.onClick}
     >
       <div
         className={cx(
           "flex h-full w-full items-center justify-center rounded-md px-1.5 font-display leading-none",
           "shadow-[0_1px_0_rgba(15,23,42,0.35)] transition-colors duration-75 active:brightness-90",
           "text-[13px]",
-          down
-            ? "bg-blue-500 text-white dark:bg-blue-600"
-            : "bg-white text-slate-800 dark:bg-slate-700 dark:text-slate-100",
+          keyTone(down),
           { "ring-2 ring-blue-300 ring-inset": locked },
         )}
       >
@@ -117,12 +170,16 @@ function PhoneKey({ label, code, down, locked, icon, className, onPress, onClick
   );
 }
 
-function DPad({ onArrow }: { onArrow: (code: string) => void }) {
+function useDPad(onArrow: (code: string) => void, onTap?: () => void) {
+  const onArrowRef = useRef(onArrow);
+  onArrowRef.current = onArrow;
   const origin = useRef<{ x: number; y: number } | null>(null);
   const aimed = useRef<string | null>(null);
   const repeat = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const hold = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [active, setActive] = useState(false);
   const [direction, setDirection] = useState<string | null>(null);
+  const touchTap = useTouchTap(Boolean(onTap), onTap);
 
   const aim = (next: string | null) => {
     if (next === aimed.current) return;
@@ -132,53 +189,108 @@ function DPad({ onArrow }: { onArrow: (code: string) => void }) {
     if (!next) return;
     const fire = (delay: number) => {
       haptic();
-      onArrow(next);
+      onArrowRef.current(next);
       repeat.current = setTimeout(() => fire(dpadRepeatMs), delay);
     };
     fire(dpadRepeatDelayMs);
   };
 
   const release = () => {
+    clearTimeout(hold.current);
     origin.current = null;
     setActive(false);
     aim(null);
   };
 
-  useEffect(() => () => clearTimeout(repeat.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(repeat.current);
+      clearTimeout(hold.current);
+    },
+    [],
+  );
 
+  const handlers = {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      origin.current = { x: e.clientX, y: e.clientY };
+      const activate = () => {
+        setActive(true);
+        haptic();
+      };
+      if (onTap) hold.current = setTimeout(activate, dpadHoldMs);
+      else activate();
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      if (!origin.current) return;
+      const dx = e.clientX - origin.current.x;
+      const dy = e.clientY - origin.current.y;
+      const far = Math.max(Math.abs(dx), Math.abs(dy)) >= dpadThreshold;
+      if (!far) return active ? aim(null) : undefined;
+      if (!active) {
+        clearTimeout(hold.current);
+        setActive(true);
+      }
+      if (Math.abs(dx) > Math.abs(dy)) aim(dx > 0 ? "ArrowRight" : "ArrowLeft");
+      else aim(dy > 0 ? "ArrowDown" : "ArrowUp");
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
+      const tapped = origin.current !== null && !active && aimed.current === null;
+      release();
+      if (tapped && onTap) touchTap.run(e, onTap);
+    },
+    onPointerCancel: release,
+    onTouchEnd: touchTap.onTouchEnd,
+    onMouseDown: touchTap.onMouseDown,
+    onClick: touchTap.onClick,
+  };
+
+  return { active, direction, handlers };
+}
+
+export function KeyBar({
+  className,
+  onArrow,
+  trailing,
+  children,
+}: {
+  className?: string;
+  onArrow: (code: string) => void;
+  trailing?: ReactNode;
+  children: ReactNode;
+}) {
+  const scroll = useRef<HTMLDivElement>(null);
+  return (
+    <div className={cx("flex", className)}>
+      <div className="relative flex min-w-0 flex-1">
+        <div ref={scroll} className="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
+          {children}
+        </div>
+        <ScrollFade target={scroll} className="from-slate-200 dark:from-slate-900" />
+      </div>
+      <DPad onArrow={onArrow} />
+      {trailing}
+    </div>
+  );
+}
+
+function DPad({ onArrow }: { onArrow: (code: string) => void }) {
+  const { active, direction, handlers } = useDPad(onArrow);
   return (
     <div
       role="button"
-      tabIndex={-1}
       aria-label={m.virtual_keyboard_arrow_keys()}
       data-testid="virtual-keyboard-phone-dpad"
-      className="h-full w-12 shrink-0 touch-none p-[2.5px] select-none"
-      onPointerDown={e => {
-        e.preventDefault();
-        e.stopPropagation();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        origin.current = { x: e.clientX, y: e.clientY };
-        setActive(true);
-        haptic();
-      }}
-      onPointerMove={e => {
-        if (!origin.current) return;
-        const dx = e.clientX - origin.current.x;
-        const dy = e.clientY - origin.current.y;
-        if (Math.max(Math.abs(dx), Math.abs(dy)) < dpadThreshold) return aim(null);
-        if (Math.abs(dx) > Math.abs(dy)) aim(dx > 0 ? "ArrowRight" : "ArrowLeft");
-        else aim(dy > 0 ? "ArrowDown" : "ArrowUp");
-      }}
-      onPointerUp={release}
-      onPointerCancel={release}
+      className="h-full w-12 shrink-0 touch-none p-[2.5px] select-none [&_*]:pointer-events-none"
+      {...handlers}
     >
       <div
         className={cx(
           "flex h-full w-full items-center justify-center rounded-md",
           "shadow-[0_1px_0_rgba(15,23,42,0.35)] transition-colors duration-75",
-          active
-            ? "bg-blue-500 text-white dark:bg-blue-600"
-            : "bg-white text-slate-800 dark:bg-slate-700 dark:text-slate-100",
+          keyTone(active),
         )}
       >
         {(direction && dpadIcons[direction]) ?? <LuMove className="h-5 w-5" />}
@@ -187,12 +299,47 @@ function DPad({ onArrow }: { onArrow: (code: string) => void }) {
   );
 }
 
-function useVisualViewportHeight(active: boolean) {
+function CornerButton({ onArrow, onTap }: { onArrow: (code: string) => void; onTap: () => void }) {
+  const { active, direction, handlers } = useDPad(onArrow, onTap);
+  return (
+    <div
+      role="button"
+      aria-label={m.action_bar_virtual_keyboard()}
+      data-testid="virtual-keyboard-phone-open"
+      className={cx(
+        "absolute right-3 bottom-3 z-20 flex h-14 w-14 touch-none items-center justify-center rounded-full select-none [&_*]:pointer-events-none",
+        "shadow-lg ring-1 ring-slate-900/10 transition-colors duration-75 dark:ring-white/10",
+        keyTone(active),
+      )}
+      {...handlers}
+    >
+      {active ? (
+        ((direction && dpadIcons[direction]) ?? <LuMove className="h-6 w-6" />)
+      ) : (
+        <LuKeyboard className="h-6 w-6" />
+      )}
+    </div>
+  );
+}
+
+const keyboardMinHeight = 100;
+
+function useKeyboardViewport(active: boolean) {
+  const [shown, setShown] = useState(false);
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!active || !viewport) return;
+    let width = viewport.width;
+    let height = viewport.height;
     const fit = () => {
-      document.body.style.height = `${viewport.height}px`;
+      const up = viewport.height < window.innerHeight - keyboardMinHeight;
+      if (!up || viewport.width !== width) {
+        width = viewport.width;
+        height = viewport.height;
+      }
+      if (viewport.height >= keyboardMinHeight) height = Math.min(height, viewport.height);
+      setShown(up);
+      document.body.style.height = `${height}px`;
       window.scrollTo(0, 0);
     };
     fit();
@@ -202,8 +349,10 @@ function useVisualViewportHeight(active: boolean) {
       viewport.removeEventListener("resize", fit);
       viewport.removeEventListener("scroll", fit);
       document.body.style.height = "";
+      setShown(false);
     };
   }, [active]);
+  return shown;
 }
 
 interface MirrorChar {
@@ -230,7 +379,6 @@ export default function PhoneKeyboard({
   const [skipped, setSkipped] = useState<string | null>(null);
 
   const input = useRef<HTMLTextAreaElement>(null);
-  const barScroll = useRef<HTMLDivElement>(null);
   const mirror = useRef<MirrorChar[]>(sentinelMirror());
   const composing = useRef(false);
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -241,7 +389,7 @@ export default function PhoneKeyboard({
   const template = layout?.template ?? "ansi";
   const functionKeys = useMemo(() => phoneFunctionKeys(template), [template]);
 
-  useVisualViewportHeight(typing);
+  const keyboardShown = useKeyboardViewport(typing);
 
   const setOneShotKeys = useCallback((next: Set<string>) => {
     oneShotRef.current = next;
@@ -334,7 +482,7 @@ export default function PhoneKeyboard({
   const syncInput = useCallback(() => {
     const field = input.current;
     if (!field) return;
-    const next = Array.from(field.value);
+    const next = Array.from(field.value.normalize("NFC"));
     const previous = mirror.current;
     let common = 0;
     while (
@@ -373,12 +521,48 @@ export default function PhoneKeyboard({
 
   const openKeyboard = useCallback(() => {
     setPanel("none");
-    input.current?.focus({ preventScroll: true });
+    const field = input.current;
+    if (document.activeElement === field) field?.blur();
+    field?.focus({ preventScroll: true });
   }, []);
 
+  const releaseModifiers = useCallback(() => {
+    const held = [...new Set([...oneShotRef.current, ...locked])];
+    if (held.length === 0) return;
+    setOneShotKeys(new Set());
+    setLocked(new Set());
+    enqueue(() => {
+      for (const modifier of held) {
+        void handleKeyPress(keys[modifier as keyof typeof keys], false);
+      }
+    });
+  }, [enqueue, handleKeyPress, locked, setOneShotKeys]);
+
   useEffect(() => {
-    if (!visible) input.current?.blur();
-  }, [visible]);
+    if (visible) return;
+    input.current?.blur();
+    releaseModifiers();
+  }, [releaseModifiers, visible]);
+
+  const releaseOnUnmount = useRef(releaseModifiers);
+  releaseOnUnmount.current = releaseModifiers;
+  useEffect(() => () => releaseOnUnmount.current(), []);
+
+  useEffect(() => {
+    const leave = () => {
+      input.current?.blur();
+      releaseModifiers();
+    };
+    const hidden = () => {
+      if (document.hidden) leave();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("blur", leave);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("blur", leave);
+    };
+  }, [releaseModifiers]);
 
   useEffect(() => () => clearTimeout(skippedTimer.current), []);
 
@@ -387,10 +571,9 @@ export default function PhoneKeyboard({
   const textField = (
     <textarea
       ref={input}
-      id={phoneKeyboardInputId}
       aria-label={m.virtual_keyboard_header()}
       data-testid="virtual-keyboard-phone-input"
-      className="pointer-events-none absolute top-0 left-0 h-px w-px resize-none text-base opacity-0"
+      className="pointer-events-none fixed top-0 left-0 h-6 w-6 resize-none border-0 bg-transparent p-0 text-base text-transparent caret-transparent shadow-none ring-0 outline-none focus:ring-0 focus:ring-offset-0"
       rows={1}
       autoComplete="off"
       autoCorrect="off"
@@ -419,20 +602,24 @@ export default function PhoneKeyboard({
     />
   );
 
-  if (!visible) return <div className="relative">{textField}</div>;
+  if (!visible) {
+    return (
+      <div className="relative">
+        {textField}
+        <CornerButton onArrow={pressKey} onTap={openKeyboard} />
+      </div>
+    );
+  }
 
   return (
     <div
       className="relative bg-slate-200 px-1 pt-1 pb-[max(4px,env(safe-area-inset-bottom))] dark:bg-slate-900"
       data-testid="virtual-keyboard-phone"
+      onTouchEnd={e => {
+        if (!(e.target as Element).closest("[role=button]")) e.preventDefault();
+      }}
     >
       {textField}
-      <label
-        htmlFor={hapticId}
-        className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0"
-      >
-        <input id={hapticId} type="checkbox" tabIndex={-1} {...{ switch: "" }} />
-      </label>
 
       {skipped && (
         <div
@@ -445,61 +632,58 @@ export default function PhoneKeyboard({
         </div>
       )}
 
-      <div className={cx("flex", keyHeight)}>
-        <div className="relative flex min-w-0 flex-1">
-          <div
-            ref={barScroll}
-            className="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]"
-          >
-            {barKeys.map(code => (
-              <PhoneKey
-                key={code}
-                code={code}
-                label={label(code)}
-                className="min-w-11 shrink-0"
-                down={downKeys.has(code) || oneShot.has(code)}
-                locked={locked.has(code)}
-                onPress={() => pressKey(code)}
-              />
-            ))}
-            <PhoneKey
-              code="Fn"
-              label="Fn"
-              className="min-w-11 shrink-0"
-              down={panel === "functions"}
-              onPress={() => {
-                if (panel === "functions") return setPanel("none");
-                input.current?.blur();
-                setPanel("functions");
-              }}
-            />
-            {macros.map(macro => (
-              <PhoneKey
-                key={macro.id}
-                label={macro.name}
-                className="shrink-0"
-                onPress={() => void executeMacro(macro.steps)}
-              />
-            ))}
-            <PhoneKey
-              label={m.hide()}
-              className="w-11 shrink-0"
-              icon={<ChevronDownIcon className="h-5 w-5" />}
-              onPress={() => setVirtualKeyboardEnabled(false)}
-            />
-          </div>
-          <ScrollFade target={barScroll} className="from-slate-200 dark:from-slate-900" />
-        </div>
-        <DPad onArrow={pressKey} />
+      <KeyBar
+        className={keyHeight}
+        onArrow={pressKey}
+        trailing={
+          <PhoneKey
+            code="Keyboard"
+            label={m.virtual_keyboard_header()}
+            className="w-12 shrink-0"
+            down={keyboardShown}
+            native
+            icon={<LuKeyboard className="h-5 w-5" />}
+            onPress={() => (keyboardShown ? input.current?.blur() : openKeyboard())}
+          />
+        }
+      >
+        {barKeys.map(code => (
+          <PhoneKey
+            key={code}
+            code={code}
+            label={label(code)}
+            className="min-w-11 shrink-0"
+            down={downKeys.has(code) || oneShot.has(code)}
+            locked={locked.has(code)}
+            onPress={() => pressKey(code)}
+          />
+        ))}
         <PhoneKey
-          code="Keyboard"
-          label={m.virtual_keyboard_header()}
-          className="w-12 shrink-0"
-          down={typing}
-          icon={<LuKeyboard className="h-5 w-5" />}
-          onClick={() => (typing ? input.current?.blur() : openKeyboard())}
+          code="Fn"
+          label="Fn"
+          className="min-w-11 shrink-0"
+          down={panel === "functions"}
+          onPress={() => {
+            if (panel === "functions") return setPanel("none");
+            input.current?.blur();
+            setPanel("functions");
+          }}
         />
-      </div>
+        {macros.map(macro => (
+          <PhoneKey
+            key={macro.id}
+            label={macro.name}
+            className="shrink-0"
+            onPress={() => void executeMacro(macro.steps)}
+          />
+        ))}
+        <PhoneKey
+          label={m.hide()}
+          className="w-11 shrink-0"
+          icon={<ChevronDownIcon className="h-5 w-5" />}
+          onPress={() => setVirtualKeyboardEnabled(false)}
+        />
+      </KeyBar>
 
       {panel === "functions" && (
         <div className="grid grid-cols-6 pt-1">

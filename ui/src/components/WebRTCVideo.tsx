@@ -26,6 +26,8 @@ import {
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useHostMediaStore } from "@hooks/useHostMedia";
 import VirtualKeyboard from "@components/VirtualKeyboard";
+import VideoTouch from "@components/VideoTouch";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 import Actionbar from "@components/ActionBar";
 import MacroBar from "@components/MacroBar";
 import InfoBar from "@components/InfoBar";
@@ -95,6 +97,7 @@ export default function WebRTCVideo({
   const overlaysRef = useRef<HTMLDivElement>(null);
   const { mediaStream, mediaStreamTrackVersion, peerConnectionState } = useRTCStore();
   const isVirtualKeyboardEnabled = useHidStore(state => state.isVirtualKeyboardEnabled);
+  const isPhone = usePhoneLayout();
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioAutoplayBlocked, setAudioAutoplayBlocked] = useState(false);
   const audioEnabled = useHostMediaStore(s => s.speakerSound === true);
@@ -797,6 +800,7 @@ export default function WebRTCVideo({
           if (e.type === "pointerdown") agent.noteBlockedInput();
           return;
         }
+        if (!isRelativeMouseMode && "pointerType" in e && e.pointerType === "touch") return;
         dragInProgressRef.current = e.buttons !== 0;
         sendMouse(e);
       };
@@ -1044,13 +1048,14 @@ export default function WebRTCVideo({
                         controls={false}
                         onPlaying={onVideoPlaying}
                         onPlay={onVideoPlaying}
+                        onPause={e => void e.currentTarget.play().catch(() => {})}
                         muted
                         playsInline
                         disablePictureInPicture
                         controlsList="nofullscreen"
                         style={videoStyle}
                         className={cx(
-                          "h-full w-full object-contain transition-[opacity,scale] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                          "h-full w-full touch-none object-contain transition-[opacity,scale] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]",
                           {
                             "cursor-none": settings.isCursorHidden && !watching,
                             "pointer-events-none": isOcrMode,
@@ -1067,6 +1072,11 @@ export default function WebRTCVideo({
                       {audioEnabled && <audio ref={audioElm} autoPlay playsInline hidden />}
                       <OcrOverlay />
                       <AgentVideoOverlay />
+                      <VideoTouch
+                        video={videoElm}
+                        enabled={mouseMode === "absolute" && !isOcrMode && !watching}
+                        send={absMouseMoveHandler}
+                      />
                       {peerConnection?.connectionState == "connected" && !hasConnectionIssues && (
                         <div
                           style={{ animationDuration: "500ms" }}
@@ -1126,7 +1136,7 @@ export default function WebRTCVideo({
           </div>
         </div>
       </div>
-      {!hideStatusBar && (
+      {!hideStatusBar && !(isPhone && isVirtualKeyboardEnabled) && (
         <div className="row-start-3">
           <InfoBar />
         </div>

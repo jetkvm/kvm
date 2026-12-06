@@ -3,6 +3,8 @@ import { useCallback, useRef, useState } from "react";
 import { useHidRpc } from "./useHidRpc";
 import { useMouseStore, useSettingsStore } from "./stores";
 
+export type PointerSample = Pick<MouseEvent, "offsetX" | "offsetY" | "buttons">;
+
 export interface AbsMouseMoveHandlerProps {
   videoClientWidth: number;
   videoClientHeight: number;
@@ -63,7 +65,7 @@ export default function useMouse() {
 
   const getAbsMouseMoveHandler = useCallback(
     ({ videoClientWidth, videoClientHeight, videoWidth, videoHeight }: AbsMouseMoveHandlerProps) =>
-      (e: MouseEvent) => {
+      (e: PointerSample) => {
         if (!videoClientWidth || !videoClientHeight) return;
         if (mouseMode !== "absolute") return;
 
