@@ -2675,7 +2675,7 @@ const file_internal_native_proto_native_proto_rawDesc = "" +
 	"VideoFrame\x12\x14\n" +
 	"\x05frame\x18\x01 \x01(\fR\x05frame\x12\x1f\n" +
 	"\vduration_ns\x18\x02 \x01(\x03R\n" +
-	"durationNs2\xd8\x13\n" +
+	"durationNs2\x8e\x14\n" +
 	"\rNativeService\x12:\n" +
 	"\aIsReady\x12\x16.native.IsReadyRequest\x1a\x17.native.IsReadyResponse\x12D\n" +
 	"\x11VideoSetSleepMode\x12 .native.VideoSetSleepModeRequest\x1a\r.native.Empty\x12E\n" +
@@ -2690,7 +2690,8 @@ const file_internal_native_proto_native_proto_rawDesc = "" +
 	"\x0eVideoLogStatus\x12\r.native.Empty\x1a\x1e.native.VideoLogStatusResponse\x12)\n" +
 	"\tVideoStop\x12\r.native.Empty\x1a\r.native.Empty\x12*\n" +
 	"\n" +
-	"VideoStart\x12\r.native.Empty\x1a\r.native.Empty\x12L\n" +
+	"VideoStart\x12\r.native.Empty\x1a\r.native.Empty\x124\n" +
+	"\x14VideoRequestKeyframe\x12\r.native.Empty\x1a\r.native.Empty\x12L\n" +
 	"\rVideoSnapshot\x12\x1c.native.VideoSnapshotRequest\x1a\x1d.native.VideoSnapshotResponse\x12?\n" +
 	"\x0eGetLVGLVersion\x12\r.native.Empty\x1a\x1e.native.GetLVGLVersionResponse\x12@\n" +
 	"\tUIObjHide\x12\x18.native.UIObjHideRequest\x1a\x19.native.UIObjHideResponse\x12@\n" +
@@ -2795,65 +2796,67 @@ var file_internal_native_proto_native_proto_depIdxs = []int32{
 	0,  // 12: native.NativeService.VideoLogStatus:input_type -> native.Empty
 	0,  // 13: native.NativeService.VideoStop:input_type -> native.Empty
 	0,  // 14: native.NativeService.VideoStart:input_type -> native.Empty
-	14, // 15: native.NativeService.VideoSnapshot:input_type -> native.VideoSnapshotRequest
-	0,  // 16: native.NativeService.GetLVGLVersion:input_type -> native.Empty
-	17, // 17: native.NativeService.UIObjHide:input_type -> native.UIObjHideRequest
-	19, // 18: native.NativeService.UIObjShow:input_type -> native.UIObjShowRequest
-	21, // 19: native.NativeService.UISetVar:input_type -> native.UISetVarRequest
-	22, // 20: native.NativeService.UIGetVar:input_type -> native.UIGetVarRequest
-	24, // 21: native.NativeService.UIObjAddState:input_type -> native.UIObjAddStateRequest
-	26, // 22: native.NativeService.UIObjClearState:input_type -> native.UIObjClearStateRequest
-	28, // 23: native.NativeService.UIObjAddFlag:input_type -> native.UIObjAddFlagRequest
-	30, // 24: native.NativeService.UIObjClearFlag:input_type -> native.UIObjClearFlagRequest
-	32, // 25: native.NativeService.UIObjSetOpacity:input_type -> native.UIObjSetOpacityRequest
-	34, // 26: native.NativeService.UIObjFadeIn:input_type -> native.UIObjFadeInRequest
-	36, // 27: native.NativeService.UIObjFadeOut:input_type -> native.UIObjFadeOutRequest
-	38, // 28: native.NativeService.UIObjSetLabelText:input_type -> native.UIObjSetLabelTextRequest
-	40, // 29: native.NativeService.UIObjSetImageSrc:input_type -> native.UIObjSetImageSrcRequest
-	42, // 30: native.NativeService.DisplaySetRotation:input_type -> native.DisplaySetRotationRequest
-	44, // 31: native.NativeService.UpdateLabelIfChanged:input_type -> native.UpdateLabelIfChangedRequest
-	45, // 32: native.NativeService.UpdateLabelAndChangeVisibility:input_type -> native.UpdateLabelAndChangeVisibilityRequest
-	46, // 33: native.NativeService.SwitchToScreenIf:input_type -> native.SwitchToScreenIfRequest
-	47, // 34: native.NativeService.SwitchToScreenIfDifferent:input_type -> native.SwitchToScreenIfDifferentRequest
-	0,  // 35: native.NativeService.DoNotUseThisIsForCrashTestingOnly:input_type -> native.Empty
-	0,  // 36: native.NativeService.StreamEvents:input_type -> native.Empty
-	2,  // 37: native.NativeService.IsReady:output_type -> native.IsReadyResponse
-	0,  // 38: native.NativeService.VideoSetSleepMode:output_type -> native.Empty
-	5,  // 39: native.NativeService.VideoGetSleepMode:output_type -> native.VideoGetSleepModeResponse
-	6,  // 40: native.NativeService.VideoSleepModeSupported:output_type -> native.VideoSleepModeSupportedResponse
-	0,  // 41: native.NativeService.VideoSetQualityFactor:output_type -> native.Empty
-	8,  // 42: native.NativeService.VideoGetQualityFactor:output_type -> native.VideoGetQualityFactorResponse
-	0,  // 43: native.NativeService.VideoSetCodecType:output_type -> native.Empty
-	10, // 44: native.NativeService.VideoGetCodecType:output_type -> native.VideoGetCodecTypeResponse
-	0,  // 45: native.NativeService.VideoSetEDID:output_type -> native.Empty
-	12, // 46: native.NativeService.VideoGetEDID:output_type -> native.VideoGetEDIDResponse
-	13, // 47: native.NativeService.VideoLogStatus:output_type -> native.VideoLogStatusResponse
-	0,  // 48: native.NativeService.VideoStop:output_type -> native.Empty
-	0,  // 49: native.NativeService.VideoStart:output_type -> native.Empty
-	15, // 50: native.NativeService.VideoSnapshot:output_type -> native.VideoSnapshotResponse
-	16, // 51: native.NativeService.GetLVGLVersion:output_type -> native.GetLVGLVersionResponse
-	18, // 52: native.NativeService.UIObjHide:output_type -> native.UIObjHideResponse
-	20, // 53: native.NativeService.UIObjShow:output_type -> native.UIObjShowResponse
-	0,  // 54: native.NativeService.UISetVar:output_type -> native.Empty
-	23, // 55: native.NativeService.UIGetVar:output_type -> native.UIGetVarResponse
-	25, // 56: native.NativeService.UIObjAddState:output_type -> native.UIObjAddStateResponse
-	27, // 57: native.NativeService.UIObjClearState:output_type -> native.UIObjClearStateResponse
-	29, // 58: native.NativeService.UIObjAddFlag:output_type -> native.UIObjAddFlagResponse
-	31, // 59: native.NativeService.UIObjClearFlag:output_type -> native.UIObjClearFlagResponse
-	33, // 60: native.NativeService.UIObjSetOpacity:output_type -> native.UIObjSetOpacityResponse
-	35, // 61: native.NativeService.UIObjFadeIn:output_type -> native.UIObjFadeInResponse
-	37, // 62: native.NativeService.UIObjFadeOut:output_type -> native.UIObjFadeOutResponse
-	39, // 63: native.NativeService.UIObjSetLabelText:output_type -> native.UIObjSetLabelTextResponse
-	41, // 64: native.NativeService.UIObjSetImageSrc:output_type -> native.UIObjSetImageSrcResponse
-	43, // 65: native.NativeService.DisplaySetRotation:output_type -> native.DisplaySetRotationResponse
-	0,  // 66: native.NativeService.UpdateLabelIfChanged:output_type -> native.Empty
-	0,  // 67: native.NativeService.UpdateLabelAndChangeVisibility:output_type -> native.Empty
-	0,  // 68: native.NativeService.SwitchToScreenIf:output_type -> native.Empty
-	0,  // 69: native.NativeService.SwitchToScreenIfDifferent:output_type -> native.Empty
-	0,  // 70: native.NativeService.DoNotUseThisIsForCrashTestingOnly:output_type -> native.Empty
-	48, // 71: native.NativeService.StreamEvents:output_type -> native.Event
-	37, // [37:72] is the sub-list for method output_type
-	2,  // [2:37] is the sub-list for method input_type
+	0,  // 15: native.NativeService.VideoRequestKeyframe:input_type -> native.Empty
+	14, // 16: native.NativeService.VideoSnapshot:input_type -> native.VideoSnapshotRequest
+	0,  // 17: native.NativeService.GetLVGLVersion:input_type -> native.Empty
+	17, // 18: native.NativeService.UIObjHide:input_type -> native.UIObjHideRequest
+	19, // 19: native.NativeService.UIObjShow:input_type -> native.UIObjShowRequest
+	21, // 20: native.NativeService.UISetVar:input_type -> native.UISetVarRequest
+	22, // 21: native.NativeService.UIGetVar:input_type -> native.UIGetVarRequest
+	24, // 22: native.NativeService.UIObjAddState:input_type -> native.UIObjAddStateRequest
+	26, // 23: native.NativeService.UIObjClearState:input_type -> native.UIObjClearStateRequest
+	28, // 24: native.NativeService.UIObjAddFlag:input_type -> native.UIObjAddFlagRequest
+	30, // 25: native.NativeService.UIObjClearFlag:input_type -> native.UIObjClearFlagRequest
+	32, // 26: native.NativeService.UIObjSetOpacity:input_type -> native.UIObjSetOpacityRequest
+	34, // 27: native.NativeService.UIObjFadeIn:input_type -> native.UIObjFadeInRequest
+	36, // 28: native.NativeService.UIObjFadeOut:input_type -> native.UIObjFadeOutRequest
+	38, // 29: native.NativeService.UIObjSetLabelText:input_type -> native.UIObjSetLabelTextRequest
+	40, // 30: native.NativeService.UIObjSetImageSrc:input_type -> native.UIObjSetImageSrcRequest
+	42, // 31: native.NativeService.DisplaySetRotation:input_type -> native.DisplaySetRotationRequest
+	44, // 32: native.NativeService.UpdateLabelIfChanged:input_type -> native.UpdateLabelIfChangedRequest
+	45, // 33: native.NativeService.UpdateLabelAndChangeVisibility:input_type -> native.UpdateLabelAndChangeVisibilityRequest
+	46, // 34: native.NativeService.SwitchToScreenIf:input_type -> native.SwitchToScreenIfRequest
+	47, // 35: native.NativeService.SwitchToScreenIfDifferent:input_type -> native.SwitchToScreenIfDifferentRequest
+	0,  // 36: native.NativeService.DoNotUseThisIsForCrashTestingOnly:input_type -> native.Empty
+	0,  // 37: native.NativeService.StreamEvents:input_type -> native.Empty
+	2,  // 38: native.NativeService.IsReady:output_type -> native.IsReadyResponse
+	0,  // 39: native.NativeService.VideoSetSleepMode:output_type -> native.Empty
+	5,  // 40: native.NativeService.VideoGetSleepMode:output_type -> native.VideoGetSleepModeResponse
+	6,  // 41: native.NativeService.VideoSleepModeSupported:output_type -> native.VideoSleepModeSupportedResponse
+	0,  // 42: native.NativeService.VideoSetQualityFactor:output_type -> native.Empty
+	8,  // 43: native.NativeService.VideoGetQualityFactor:output_type -> native.VideoGetQualityFactorResponse
+	0,  // 44: native.NativeService.VideoSetCodecType:output_type -> native.Empty
+	10, // 45: native.NativeService.VideoGetCodecType:output_type -> native.VideoGetCodecTypeResponse
+	0,  // 46: native.NativeService.VideoSetEDID:output_type -> native.Empty
+	12, // 47: native.NativeService.VideoGetEDID:output_type -> native.VideoGetEDIDResponse
+	13, // 48: native.NativeService.VideoLogStatus:output_type -> native.VideoLogStatusResponse
+	0,  // 49: native.NativeService.VideoStop:output_type -> native.Empty
+	0,  // 50: native.NativeService.VideoStart:output_type -> native.Empty
+	0,  // 51: native.NativeService.VideoRequestKeyframe:output_type -> native.Empty
+	15, // 52: native.NativeService.VideoSnapshot:output_type -> native.VideoSnapshotResponse
+	16, // 53: native.NativeService.GetLVGLVersion:output_type -> native.GetLVGLVersionResponse
+	18, // 54: native.NativeService.UIObjHide:output_type -> native.UIObjHideResponse
+	20, // 55: native.NativeService.UIObjShow:output_type -> native.UIObjShowResponse
+	0,  // 56: native.NativeService.UISetVar:output_type -> native.Empty
+	23, // 57: native.NativeService.UIGetVar:output_type -> native.UIGetVarResponse
+	25, // 58: native.NativeService.UIObjAddState:output_type -> native.UIObjAddStateResponse
+	27, // 59: native.NativeService.UIObjClearState:output_type -> native.UIObjClearStateResponse
+	29, // 60: native.NativeService.UIObjAddFlag:output_type -> native.UIObjAddFlagResponse
+	31, // 61: native.NativeService.UIObjClearFlag:output_type -> native.UIObjClearFlagResponse
+	33, // 62: native.NativeService.UIObjSetOpacity:output_type -> native.UIObjSetOpacityResponse
+	35, // 63: native.NativeService.UIObjFadeIn:output_type -> native.UIObjFadeInResponse
+	37, // 64: native.NativeService.UIObjFadeOut:output_type -> native.UIObjFadeOutResponse
+	39, // 65: native.NativeService.UIObjSetLabelText:output_type -> native.UIObjSetLabelTextResponse
+	41, // 66: native.NativeService.UIObjSetImageSrc:output_type -> native.UIObjSetImageSrcResponse
+	43, // 67: native.NativeService.DisplaySetRotation:output_type -> native.DisplaySetRotationResponse
+	0,  // 68: native.NativeService.UpdateLabelIfChanged:output_type -> native.Empty
+	0,  // 69: native.NativeService.UpdateLabelAndChangeVisibility:output_type -> native.Empty
+	0,  // 70: native.NativeService.SwitchToScreenIf:output_type -> native.Empty
+	0,  // 71: native.NativeService.SwitchToScreenIfDifferent:output_type -> native.Empty
+	0,  // 72: native.NativeService.DoNotUseThisIsForCrashTestingOnly:output_type -> native.Empty
+	48, // 73: native.NativeService.StreamEvents:output_type -> native.Event
+	38, // [38:74] is the sub-list for method output_type
+	2,  // [2:38] is the sub-list for method input_type
 	2,  // [2:2] is the sub-list for extension type_name
 	2,  // [2:2] is the sub-list for extension extendee
 	0,  // [0:2] is the sub-list for field type_name

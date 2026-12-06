@@ -77,6 +77,49 @@ export interface AudioDeviceInfo {
   is_jetkvm: boolean;
 }
 
+export interface CameraCaptureRequest {
+  width: number;
+  height: number;
+  fps: number;
+  seconds: number;
+  timeline?: boolean;
+}
+
+export interface CameraFrameSample {
+  time_ms: number;
+  bytes: number;
+  center: { r: number; g: number; b: number };
+}
+
+export interface CameraCaptureResult {
+  device: string;
+  frames: number;
+  fps: number;
+  first_frame_ms: number;
+  max_gap_ms: number;
+  avg_bytes: number;
+  invalid: number;
+  wrong_size: number;
+  mean: { r: number; g: number; b: number };
+  timeline?: CameraFrameSample[];
+}
+
+export interface MicrophoneRecordRequest {
+  seconds: number;
+  tone_hz: number;
+}
+
+export interface MicrophoneRecordResult {
+  pcm: string;
+  rate: number;
+  samples: number;
+  rms_db: number;
+  peak: number;
+  tone_ratio: number;
+  silent_gaps: number;
+  tone_start_ms: number;
+}
+
 // Linux evdev key codes (matching input-event-codes.h)
 export const KEY = {
   ESC: 1,
@@ -403,6 +446,39 @@ export class RemoteAgent {
 
   async stopAudioTone(): Promise<void> {
     await this.get("/audio/stop-tone");
+  }
+
+  async clockOffsetMs(): Promise<number> {
+    let best = { roundTrip: Infinity, offset: 0 };
+    for (let i = 0; i < 10; i++) {
+      const before = Date.now();
+      const { unix_ms } = await this.get<{ unix_ms: number }>("/time");
+      const after = Date.now();
+      if (after - before < best.roundTrip) {
+        best = { roundTrip: after - before, offset: unix_ms - (before + after) / 2 };
+      }
+    }
+    return best.offset;
+  }
+
+  captureCamera(request: CameraCaptureRequest): Promise<CameraCaptureResult> {
+    return this.post<CameraCaptureResult>(
+      "/camera/capture",
+      request,
+      request.seconds * 1000 + 15_000,
+    );
+  }
+
+  async setMicrophoneMixer(muted: boolean, volumeDb: number): Promise<void> {
+    await this.post("/microphone/mixer", { muted, volume_db: volumeDb });
+  }
+
+  recordMicrophone(request: MicrophoneRecordRequest): Promise<MicrophoneRecordResult> {
+    return this.post<MicrophoneRecordResult>(
+      "/microphone/record",
+      request,
+      request.seconds * 1000 + 15_000,
+    );
   }
 
   // ── High-level verification helpers ──

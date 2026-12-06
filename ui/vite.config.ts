@@ -27,7 +27,7 @@ export default defineConfig(({ mode, command }) => {
     paraglideVitePlugin({
       project: "./localization/jetKVM.UI.inlang",
       outdir: "./localization/paraglide",
-      outputStructure: "message-modules",
+      outputStructure: command === "serve" ? "locale-modules" : "message-modules",
       cookieName: "JETKVM_LOCALE",
       strategy: ["cookie", "baseLocale"],
     }),

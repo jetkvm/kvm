@@ -13,9 +13,8 @@ type gadgetConfigItem struct {
 	configAttrs gadgetAttributes
 	configPath  []string
 	reportDesc  []byte
-	// inEndpoints is the number of IN endpoints the function takes from
-	// the USB controller, besides the control endpoint.
-	inEndpoints int
+	links       map[string][]string
+	in          []endpointUse
 }
 
 type gadgetAttributes map[string]string
@@ -27,7 +26,7 @@ type gadgetConfigItemWithKey struct {
 
 type orderedGadgetConfigItems []gadgetConfigItemWithKey
 
-var defaultGadgetConfig = map[string]gadgetConfigItem{
+var defaultGadgetConfig = withCameraConfigItems(map[string]gadgetConfigItem{
 	"base": {
 		order: 0,
 		attrs: gadgetAttributes{
@@ -68,44 +67,10 @@ var defaultGadgetConfig = map[string]gadgetConfigItem{
 	"mass_storage_lun0": massStorageLun0Config,
 	// serial console (CDC-ACM)
 	"serial_console": serialConsoleConfig,
-}
+})
 
 func (u *UsbGadget) isGadgetConfigItemEnabled(itemKey string) bool {
-	switch itemKey {
-	case "absolute_mouse":
-		return u.enabledDevices.AbsoluteMouse
-	case "relative_mouse":
-		return u.enabledDevices.RelativeMouse
-	case "keyboard":
-		return u.enabledDevices.Keyboard
-	case "mass_storage_base":
-		return u.enabledDevices.MassStorage
-	case "mass_storage_lun0":
-		return u.enabledDevices.MassStorage
-	case "serial_console":
-		return u.enabledDevices.SerialConsole
-	case "audio":
-		return u.enabledDevices.Audio
-	default:
-		if f := registeredExternalFunction(); f != nil && itemKey == f.Key {
-			return u.externalReady
-		}
-		return true
-	}
-}
-
-// inEndpointsBefore is the number of IN endpoints of the enabled functions
-// that come before order. The controller numbers the IN endpoints from 1 in
-// the order of the functions, so the next function's first IN endpoint is
-// this number plus 1.
-func (u *UsbGadget) inEndpointsBefore(order uint) int {
-	count := 0
-	for key, item := range u.configMap {
-		if item.order < order && u.isGadgetConfigItemEnabled(key) {
-			count += item.inEndpoints
-		}
-	}
-	return count
+	return u.itemEnabled(itemKey, u.effectiveDevices, u.externalReady)
 }
 
 func (u *UsbGadget) loadGadgetConfig() {
@@ -254,11 +219,14 @@ func (u *UsbGadget) configureUsbGadget(resetUsb bool, forceRebind bool) (bool, e
 }
 
 func (u *UsbGadget) configureUsbGadgetLocked(resetUsb bool, forceRebind bool) (bool, error) {
+	u.applyEndpointLayout()
 	u.externalReady = u.prepareExternalFunction()
 	u.setExternalDeviceRevision()
 	disconnected := false
 	adopted := false
+	attachAfterCommit := false
 	err := u.WithTransaction(func() error {
+		attachAfterCommit = u.tx.attachAfterCommit
 		u.tx.MountConfigFS()
 		u.tx.CreateConfigPath()
 		u.tx.WriteGadgetConfig()
@@ -289,9 +257,17 @@ func (u *UsbGadget) configureUsbGadgetLocked(resetUsb bool, forceRebind bool) (b
 		u.ResetHIDFiles()
 		_ = softDisconnect(u.udc)
 		disconnected = true
-		u.tx.RebindUsb(true)
+		if !attachAfterCommit {
+			u.tx.RebindUsb(true)
+		}
 		return nil
 	})
+	if err == nil && attachAfterCommit && disconnected {
+		err = u.rebindController(true)
+		if err == nil && !u.IsGadgetAttachedToUDC() {
+			err = u.attachGadget()
+		}
+	}
 	if err != nil && disconnected {
 		_ = softConnect(u.udc)
 	}

@@ -47,6 +47,10 @@ func (e *EmptyNativeInterface) VideoStop() error {
 	return nil
 }
 
+func (e *EmptyNativeInterface) VideoRequestKeyframe() error {
+	return nil
+}
+
 func (e *EmptyNativeInterface) VideoStart() error {
 	return nil
 }

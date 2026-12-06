@@ -22,6 +22,7 @@ import {
   useVideoStore,
 } from "@hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { useHostMediaStore } from "@hooks/useHostMedia";
 import VirtualKeyboard from "@components/VirtualKeyboard";
 import Actionbar from "@components/ActionBar";
 import MacroBar from "@components/MacroBar";
@@ -656,7 +657,9 @@ export default function WebRTCVideo({
       if (peerConnection?.connectionState !== "connected") return;
       sendRpc("getAudioConfig", {}, (resp: JsonRpcResponse) => {
         if ("error" in resp) return;
-        setAudioEnabled((resp.result as { enabled: boolean }).enabled);
+        const { enabled } = resp.result as { enabled: boolean };
+        setAudioEnabled(enabled);
+        useHostMediaStore.getState().setSpeakerSound(enabled);
       });
     },
     [peerConnection?.connectionState, sendRpc],

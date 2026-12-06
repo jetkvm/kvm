@@ -33,6 +33,8 @@ void video_start_streaming();
  */
 void video_stop_streaming();
 
+void video_request_keyframe();
+
 /**
  * @brief Get the streaming status of the video
  *

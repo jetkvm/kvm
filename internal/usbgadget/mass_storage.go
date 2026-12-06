@@ -21,7 +21,7 @@ var massStorageBaseConfig = gadgetConfigItem{
 		// stalls off the function pads with a zero-length packet instead.
 		"stall": "0",
 	},
-	inEndpoints: 1,
+	in: []endpointUse{endpointData},
 }
 
 func (u *UsbGadget) lunFilePath() (string, error) {

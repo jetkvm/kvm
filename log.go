@@ -29,6 +29,8 @@ var (
 	cdcACMLogger    = logging.GetSubsystemLogger("cdcacm")
 	displayLogger   = logging.GetSubsystemLogger("display")
 	audioLogger     = logging.GetSubsystemLogger("audio")
+	cameraLogger    = logging.GetSubsystemLogger("camera")
+	micLogger       = logging.GetSubsystemLogger("microphone")
 	wolLogger       = logging.GetSubsystemLogger("wol")
 	usbLogger       = logging.GetSubsystemLogger("usb")
 	tailscaleLogger = logging.GetSubsystemLogger("tailscale")

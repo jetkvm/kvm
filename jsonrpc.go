@@ -1086,25 +1086,48 @@ func rpcGetUsbDevices() (usbgadget.Devices, error) {
 }
 
 func updateUsbRelatedConfig() error {
-	setUSBRecoveryTimer(time.Now())
-	if err := gadget.UpdateGadgetConfig(); err != nil {
+	if err := updateUsbGadgetOnly(); err != nil {
 		return fmt.Errorf("failed to write gadget config: %w", err)
 	}
-	// Reset recovery timer so auto-recovery doesn't interfere during
-	// the host's USB re-enumeration window after a deliberate config change.
-	setUSBRecoveryTimer(time.Now())
 	if err := SaveConfig(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 	return nil
 }
 
-func rpcSetUsbDevices(usbDevices usbgadget.Devices) error {
+type usbDeviceSet struct {
+	usbgadget.Devices
+	OSServices *bool `json:"os_services,omitempty"`
+}
+
+func (s usbDeviceSet) osServices() bool {
+	if s.OSServices != nil {
+		return *s.OSServices
+	}
+	return osServicesEnabled()
+}
+
+type usbDeviceCheck struct {
+	Fits  bool                       `json:"fits"`
+	Fixes [][]usbgadget.DeviceChange `json:"fixes"`
+}
+
+func rpcCheckUsbDevices(set usbDeviceSet, keep []string) usbDeviceCheck {
+	if gadget.CheckDeviceSet(set.Devices, set.osServices()) == nil {
+		return usbDeviceCheck{Fits: true, Fixes: [][]usbgadget.DeviceChange{}}
+	}
+	return usbDeviceCheck{Fixes: gadget.DeviceSetFixes(set.Devices, set.osServices(), keep)}
+}
+
+func applyUsbDevices(devices usbgadget.Devices) error {
+	if devices.Camera {
+		camera.clearFault()
+	}
 	osServicesNoteKVMRestart()
-	if !usbDevices.Audio {
+	if !devices.Audio {
 		config.AudioEnabled = false
 	}
-	config.UsbDevices = &usbDevices
+	config.UsbDevices = &devices
 	if !effectiveAudioEnabled() {
 		stopAudio()
 	}
@@ -1112,32 +1135,43 @@ func rpcSetUsbDevices(usbDevices usbgadget.Devices) error {
 	return updateUsbRelatedConfig()
 }
 
+func rpcSetUsbDevices(set usbDeviceSet) error {
+	if set.osServices() != osServicesEnabled() {
+		s, err := requireOSServices()
+		if err != nil {
+			return err
+		}
+		return s.switchWithUsbDevices(set.osServices(), set.Devices)
+	}
+	if err := gadget.CheckDeviceSet(set.Devices, set.osServices()); err != nil {
+		return err
+	}
+	return applyUsbDevices(set.Devices)
+}
+
 func rpcSetUsbDeviceState(device string, enabled bool) error {
-	osServicesNoteKVMRestart()
+	devices := *config.UsbDevices
 	switch device {
 	case "absoluteMouse":
-		config.UsbDevices.AbsoluteMouse = enabled
+		devices.AbsoluteMouse = enabled
 	case "relativeMouse":
-		config.UsbDevices.RelativeMouse = enabled
+		devices.RelativeMouse = enabled
 	case "keyboard":
-		config.UsbDevices.Keyboard = enabled
+		devices.Keyboard = enabled
 	case "massStorage":
-		config.UsbDevices.MassStorage = enabled
+		devices.MassStorage = enabled
 	case "serialConsole":
-		config.UsbDevices.SerialConsole = enabled
+		devices.SerialConsole = enabled
 	case "audio":
-		config.UsbDevices.Audio = enabled
-		if !enabled {
-			config.AudioEnabled = false
-		}
+		devices.Audio = enabled
+	case "camera":
+		devices.Camera = enabled
+	case "microphone":
+		devices.Microphone = enabled
 	default:
 		return fmt.Errorf("invalid device: %s", device)
 	}
-	if !effectiveAudioEnabled() {
-		stopAudio()
-	}
-	gadget.SetGadgetDevices(effectiveUsbDevices())
-	return updateUsbRelatedConfig()
+	return rpcSetUsbDevices(usbDeviceSet{Devices: devices})
 }
 
 func rpcSetCloudUrl(apiUrl string, appUrl string) error {
@@ -1647,7 +1681,10 @@ var rpcHandlers = map[string]RPCHandler{
 	"setTerminalPaused":          {Func: rpcSetTerminalPaused, Params: []string{"terminalPaused"}},
 	"getUsbDevices":              {Func: rpcGetUsbDevices},
 	"setUsbDevices":              {Func: rpcSetUsbDevices, Params: []string{"devices"}},
+	"checkUsbDevices":            {Func: rpcCheckUsbDevices, Params: []string{"devices"}, OptionalParams: []string{"keep"}},
 	"setUsbDeviceState":          {Func: rpcSetUsbDeviceState, Params: []string{"device", "enabled"}},
+	"getCameraState":             {Func: rpcGetCameraState},
+	"getMicrophoneState":         {Func: rpcGetMicrophoneState},
 	"setCloudUrl":                {Func: rpcSetCloudUrl, Params: []string{"apiUrl", "appUrl"}},
 	"getKeyboardLayout":          {Func: rpcGetKeyboardLayout, Role: APIRoleView},
 	"setKeyboardLayout":          {Func: rpcSetKeyboardLayout, Params: []string{"layout"}},

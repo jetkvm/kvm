@@ -16,7 +16,30 @@ func effectiveUsbDevices() *usbgadget.Devices {
 	}
 
 	devices := *config.UsbDevices
+	if camera.faulted() {
+		devices.Camera = false
+	}
 	return &devices
+}
+
+func syncUsbMediaServices() {
+	if gadget == nil {
+		return
+	}
+	d := gadget.EffectiveDevices()
+	camera.sync(d.Camera)
+	microphone.sync(d.Microphone)
+}
+
+func updateUsbGadgetOnly() error {
+	camera.sync(false)
+	setUSBRecoveryTimer(time.Now())
+	err := gadget.UpdateGadgetConfig()
+	// Reset recovery timer so auto-recovery doesn't interfere during
+	// the host's USB re-enumeration window after a deliberate config change.
+	setUSBRecoveryTimer(time.Now())
+	syncUsbMediaServices()
+	return err
 }
 
 func serialConsoleEnabled() bool {
@@ -70,6 +93,8 @@ func initUsbGadget() {
 	if err := gadget.OpenKeyboardHidFile(); err != nil {
 		usbLogger.Error().Err(err).Msg("failed to open keyboard hid file")
 	}
+
+	syncUsbMediaServices()
 }
 
 // rpcHidReport wraps a HID gadget call with the common guard (skip if USB not

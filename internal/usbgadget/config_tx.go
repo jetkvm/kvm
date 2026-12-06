@@ -2,6 +2,7 @@ package usbgadget
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
@@ -25,6 +26,7 @@ type UsbGadgetTransaction struct {
 	orderedConfigItems        orderedGadgetConfigItems
 	isGadgetConfigItemEnabled func(key string) bool
 
+	attachAfterCommit     bool
 	reorderSymlinkChanges *RequestedFileChange
 	// disabledFunctionKeys are the symlink removals the UDC write waits on.
 	disabledFunctionKeys []string
@@ -49,6 +51,7 @@ func (u *UsbGadget) newUsbGadgetTransaction(lock bool) error {
 		configC1Path:              u.configC1Path,
 		orderedConfigItems:        u.getOrderedConfigItems(),
 		isGadgetConfigItemEnabled: u.isGadgetConfigItemEnabled,
+		attachAfterCommit:         u.effectiveDevices.Camera,
 	}
 	u.tx = tx
 
@@ -156,7 +159,7 @@ func (u *UsbGadget) getOrderedConfigItems() orderedGadgetConfigItems {
 	}
 
 	sort.Slice(items, func(i, j int) bool {
-		return items[i].item.order < items[j].item.order
+		return u.itemOrder(items[i].key, items[i].item, u.layout) < u.itemOrder(items[j].key, items[j].item, u.layout)
 	})
 
 	return items
@@ -203,7 +206,9 @@ func (tx *UsbGadgetTransaction) WriteGadgetConfig() {
 		deps = tx.writeGadgetItemConfig(item, deps)
 	}
 
-	tx.WriteUDC()
+	if !tx.attachAfterCommit {
+		tx.WriteUDC()
+	}
 }
 
 func (tx *UsbGadgetTransaction) getDisableKeys() []string {
@@ -259,6 +264,18 @@ func (tx *UsbGadgetTransaction) writeGadgetItemConfig(item gadgetConfigItem, dep
 			component,
 			beforeChange,
 		)...)
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(item.links)) {
+		linkPath := path.Join(gadgetItemPath, name)
+		tx.addFileChange(component, RequestedFileChange{
+			Path:            linkPath,
+			ExpectedState:   FileStateSymlink,
+			ExpectedContent: []byte(joinPath(tx.kvmGadgetPath, item.links[name])),
+			Description:     "link gadget item",
+			DependsOn:       slices.Clone(files),
+		})
+		files = append(files, linkPath)
 	}
 
 	// write report descriptor if available

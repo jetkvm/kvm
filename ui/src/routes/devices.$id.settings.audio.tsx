@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { LinkButton } from "@components/Button";
+import { Button } from "@components/Button";
 import { Checkbox } from "@components/Checkbox";
 import { GridCard } from "@components/Card";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { UsbDeviceFixes, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useRTCStore } from "@hooks/stores";
 import notifications from "@/notifications";
@@ -61,16 +62,14 @@ export default function SettingsAudioRoute() {
   );
 
   const audioBlockedByUsb = usbAudioEnabled === false;
+  const onUsbApplied = useCallback(() => setUsbAudioEnabled(true), []);
+  const usb = useUsbDeviceSwitch(onUsbApplied);
 
   return (
     <div className="space-y-4">
       <SettingsPageHeader title={m.audio_title()} description={m.audio_page_description()} />
       <div className="space-y-3">
-        <SettingsItem
-          title={m.audio_enable_title()}
-          badge="Experimental"
-          description={m.audio_enable_description()}
-        >
+        <SettingsItem title={m.audio_enable_title()} description={m.audio_enable_description()}>
           <Checkbox
             checked={enabled ?? false}
             disabled={enabled === null || usbAudioEnabled === null || audioBlockedByUsb}
@@ -90,15 +89,18 @@ export default function SettingsAudioRoute() {
                   {m.audio_usb_device_disabled_hint()}
                 </div>
               </div>
-              <LinkButton
-                to="../hardware"
+              <Button
                 size="XS"
                 theme="light"
-                text={m.audio_usb_device_disabled_link()}
+                text={m.usb_device_turn_on()}
+                disabled={usb.busy}
+                data-testid="audio-usb-turn-on"
+                onClick={() => usb.request({ audio: true })}
               />
             </div>
           </GridCard>
         )}
+        <UsbDeviceFixes usb={usb} />
       </div>
     </div>
   );

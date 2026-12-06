@@ -90,11 +90,10 @@ function Terminal({
   }, [terminalType, type]);
 
   useEffect(() => {
-    setTimeout(() => {
-      setDisableVideoFocusTrap(isTerminalTypeEnabled);
-    }, 500);
-
+    if (!isTerminalTypeEnabled) return;
+    const timer = setTimeout(() => setDisableVideoFocusTrap(true), 500);
     return () => {
+      clearTimeout(timer);
       setDisableVideoFocusTrap(false);
     };
   }, [setDisableVideoFocusTrap, isTerminalTypeEnabled]);

@@ -70,6 +70,7 @@ import { pathUsage, type PathBaselines } from "@/connection/quality";
 import { m } from "@localizations/messages.js";
 import notifications from "@/notifications";
 import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
+import { useHostMediaStore } from "@hooks/useHostMedia";
 import useKeyboard from "@hooks/useKeyboard";
 import { registerTestHandlers, cleanupTestHooks } from "@/test/testHooks";
 import { useSignaling } from "@/webrtc/signaling";
@@ -209,7 +210,17 @@ export default function KvmIdRoute() {
       setTransceiver(pc.addTransceiver("video", { direction: "recvonly" }));
       // Always offer audio; the backend gates it on device config and leaves
       // the m-line inactive when disabled.
-      pc.addTransceiver("audio", { direction: "recvonly" });
+      const hostMedia = useHostMediaStore.getState();
+      hostMedia.stopAll();
+      hostMedia.setAudioSender(pc.addTransceiver("audio", { direction: "sendrecv" }).sender);
+      pc.addEventListener("connectionstatechange", () => {
+        if (pc.connectionState !== "closed" && pc.connectionState !== "failed") return;
+        const current = useHostMediaStore.getState();
+        if (current.audioSender && pc.getSenders().includes(current.audioSender)) {
+          current.stopAll();
+          current.setAudioSender(null);
+        }
+      });
 
       const rpcDataChannel = pc.createDataChannel("rpc");
       holdRpcEvents(rpcDataChannel);
