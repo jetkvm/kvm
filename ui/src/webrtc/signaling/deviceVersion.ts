@@ -2,9 +2,14 @@ import { CLOUD_BACKWARDS_COMPATIBLE_VERSION, CLOUD_ENABLE_VERSIONED_UI } from "@
 import { selectCloudUiVersion, versionedCloudPath } from "@/cloudVersion";
 import { isOnDevice } from "@/main";
 
+const BUNDLE_CHECK_TIMEOUT_MS = 5000;
+
 let seenDeviceVersion: string | undefined;
 
-export async function leaveForDeviceVersion(deviceVersion: unknown): Promise<boolean> {
+export async function leaveForDeviceVersion(
+  deviceVersion: unknown,
+  isCurrent: () => boolean,
+): Promise<boolean> {
   if (typeof deviceVersion !== "string" || deviceVersion === "") return false;
 
   if (isOnDevice || !CLOUD_ENABLE_VERSIONED_UI) {
@@ -18,10 +23,12 @@ export async function leaveForDeviceVersion(deviceVersion: unknown): Promise<boo
   const path = versionedCloudPath(window.location.pathname, version);
   if (!path) return false;
 
-  const bundle = await fetch(`/v/${version}/`, { method: "HEAD", cache: "no-store" }).catch(
-    () => null,
-  );
-  if (!bundle?.ok) return false;
+  const bundle = await fetch(`/v/${version}/`, {
+    method: "HEAD",
+    cache: "no-store",
+    signal: AbortSignal.timeout(BUNDLE_CHECK_TIMEOUT_MS),
+  }).catch(() => null);
+  if (!bundle?.ok || !isCurrent()) return false;
 
   window.location.replace(path + window.location.search + window.location.hash);
   return true;

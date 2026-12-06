@@ -62,7 +62,12 @@ const { leaveForDeviceVersion } = await import(
   ).toString("base64")}`
 );
 
-async function cloudTab(pathname, deviceVersion, publishedVersions) {
+async function cloudTab(
+  pathname,
+  deviceVersion,
+  publishedVersions,
+  { closedMeanwhile = false } = {},
+) {
   const asked = [];
   const replaced = [];
   globalThis.window = {
@@ -74,11 +79,14 @@ async function cloudTab(pathname, deviceVersion, publishedVersions) {
       reload: () => replaced.push("reload"),
     },
   };
+  let current = true;
   globalThis.fetch = async url => {
     asked.push(url);
+    if (publishedVersions === "unreachable") throw new Error("offline test network error");
+    current = !closedMeanwhile;
     return { ok: publishedVersions.some(version => url === `/v/${version}/`) };
   };
-  const leaving = await leaveForDeviceVersion(deviceVersion);
+  const leaving = await leaveForDeviceVersion(deviceVersion, () => current);
   return { leaving, asked, replaced };
 }
 
@@ -101,6 +109,16 @@ assert.deepEqual(
   await cloudTab("/v/0.5.10/devices/abc", null, ["0.5.10"]),
   { leaving: false, asked: [], replaced: [] },
   "a device that reports no version keeps the UI that is open",
+);
+assert.deepEqual(
+  await cloudTab("/v/0.5.10/devices/abc", "0.5.11", ["0.5.11"], { closedMeanwhile: true }),
+  { leaving: false, asked: ["/v/0.5.11/"], replaced: [] },
+  "an answer for a connection that has closed does not move the tab",
+);
+assert.deepEqual(
+  await cloudTab("/v/0.5.10/devices/abc", "0.5.11", "unreachable"),
+  { leaving: false, asked: ["/v/0.5.11/"], replaced: [] },
+  "a failed request keeps the UI that is open",
 );
 
 console.log("PASS cloud UI version");
