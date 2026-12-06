@@ -662,6 +662,7 @@ export default function WebRTCVideo({
         const { enabled } = resp.result as { enabled: boolean };
         useHostMediaStore.getState().setSpeakerSound(enabled);
       });
+      return () => useHostMediaStore.getState().setSpeakerSound(null);
     },
     [peerConnection?.connectionState, sendRpc],
   );

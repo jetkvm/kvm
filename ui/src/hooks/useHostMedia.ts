@@ -511,7 +511,7 @@ interface HostMediaState {
   audioSender: RTCRtpSender | null;
   setAudioSender: (sender: RTCRtpSender | null) => void;
   speakerSound: boolean | null;
-  setSpeakerSound: (enabled: boolean) => void;
+  setSpeakerSound: (enabled: boolean | null) => void;
 
   camera: CameraSender | null;
   cameraDeviceId: string | null;
