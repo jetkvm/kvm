@@ -1154,8 +1154,10 @@ func rpcSetUsbDeviceState(device string, enabled bool) error {
 	switch device {
 	case "absoluteMouse":
 		devices.AbsoluteMouse = enabled
+		devices.RelativeMouse = devices.RelativeMouse && !enabled
 	case "relativeMouse":
 		devices.RelativeMouse = enabled
+		devices.AbsoluteMouse = devices.AbsoluteMouse && !enabled
 	case "keyboard":
 		devices.Keyboard = enabled
 	case "massStorage":

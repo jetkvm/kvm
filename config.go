@@ -179,7 +179,6 @@ var (
 	}
 	defaultUsbDevices = usbgadget.Devices{
 		AbsoluteMouse: true,
-		RelativeMouse: true,
 		Keyboard:      true,
 		MassStorage:   true,
 		Audio:         true,
@@ -291,6 +290,10 @@ func LoadConfig() {
 		loadedConfig.UsbDevices = getDefaultConfig().UsbDevices
 	} else if !usbDevicesConfigHasAudio(rawConfig) {
 		loadedConfig.UsbDevices.Audio = defaultUsbDevices.Audio
+	}
+
+	if loadedConfig.UsbDevices.AbsoluteMouse {
+		loadedConfig.UsbDevices.RelativeMouse = false
 	}
 
 	if !loadedConfig.UsbDevices.Audio {

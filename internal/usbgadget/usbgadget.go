@@ -43,7 +43,6 @@ type Config struct {
 
 var defaultUsbGadgetDevices = Devices{
 	AbsoluteMouse: true,
-	RelativeMouse: true,
 	Keyboard:      true,
 	MassStorage:   true,
 	Audio:         false,
@@ -192,6 +191,8 @@ func newUsbGadget(name string, configMap map[string]gadgetConfigItem, enabledDev
 		logSuppressionCounter: make(map[string]int),
 
 		absMouseAccumulatedWheelY: 0,
+		absMouseX:                 absMouseMax / 2,
+		absMouseY:                 absMouseMax / 2,
 	}
 	if err := g.Init(); err != nil {
 		logger.Error().Err(err).Msg("failed to init USB gadget")

@@ -102,6 +102,43 @@ func (u *UsbGadget) HasAbsoluteMouse() bool {
 	return u.enabledDevices.AbsoluteMouse
 }
 
+const (
+	absMouseMax      = 32767
+	absMouseMoveStep = 32
+)
+
+func absMouseMoved(position int, steps int8) int {
+	moved := position + int(steps)*absMouseMoveStep
+	if moved < 0 || moved > absMouseMax {
+		return position - int(steps)*absMouseMoveStep
+	}
+	return moved
+}
+
+func (u *UsbGadget) MoveMouse(dx int8, dy int8) error {
+	u.hidLifecycle.RLock()
+	defer u.hidLifecycle.RUnlock()
+
+	var err error
+	switch {
+	case u.enabledDevices.AbsoluteMouse:
+		u.absMouseLock.Lock()
+		err = u.absMouseReportLocked(absMouseMoved(u.absMouseX, dx), absMouseMoved(u.absMouseY, dy), u.absMouseButtons)
+		u.absMouseLock.Unlock()
+	case u.enabledDevices.RelativeMouse:
+		u.relMouseLock.Lock()
+		err = u.relMouseWriteHidFile([]byte{u.relMouseButtons, byte(dx), byte(dy), 0, 0})
+		u.relMouseLock.Unlock()
+	default:
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	u.resetUserInputTime()
+	return nil
+}
+
 func (u *UsbGadget) AbsMouseReport(x int, y int, buttons uint8) error {
 	u.hidLifecycle.RLock()
 	defer u.hidLifecycle.RUnlock()

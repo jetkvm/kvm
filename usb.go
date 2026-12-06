@@ -125,6 +125,10 @@ func rpcRelMouseReport(dx int8, dy int8, buttons uint8) error {
 	return rpcHidReport(func() error { return gadget.RelMouseReport(dx, dy, buttons) })
 }
 
+func moveMouse(dx int8, dy int8) error {
+	return rpcHidReport(func() error { return gadget.MoveMouse(dx, dy) })
+}
+
 func rpcWheelReport(wheelY int8, wheelX int8) error {
 	return rpcHidReport(func() error {
 		if gadget.HasAbsoluteMouse() {

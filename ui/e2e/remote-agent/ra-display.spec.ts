@@ -164,7 +164,7 @@ test.describe("Remote Host Agent: display", () => {
 
       await sharedPage.goto("/", { waitUntil: "networkidle" });
       await ensureRpcReady(sharedPage);
-      await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 15000);
+      await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 15000);
     }
     // Verify keyboard works after EDID changes
     const kbEvents = await waitForKeyboardReady(agent!, sharedPage);

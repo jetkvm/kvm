@@ -116,6 +116,8 @@ The role of the token sets the tools that the agent gets.
 | `shell` | Admin | Run commands in a root shell on the JetKVM itself. |
 
 - All coordinates are pixels in the image from `screenshot`.
+- `click`, `move_mouse`, `drag`, and `scroll` need the absolute mouse. With the
+  relative mode in **Settings > Mouse**, they return an error.
 - Each tool that changes the screen returns a new screenshot. The JetKVM waits
   until the screen stops changing, for a maximum of 1.2 seconds.
 - `type_text` uses the keyboard layout from **Settings > Keyboard**. Set it to the

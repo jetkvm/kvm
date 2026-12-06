@@ -109,19 +109,42 @@ func TestCameraFrameBudgetFollowsBusRate(t *testing.T) {
 	}
 }
 
-func TestSetUsbDevicesRefusesASetThatDoesNotFit(t *testing.T) {
+func useUsbDevices(t *testing.T, current usbgadget.Devices) {
+	t.Helper()
 	previousConfig, previousGadget := config, gadget
 	t.Cleanup(func() { config, gadget = previousConfig, previousGadget })
-	current := usbgadget.Devices{AbsoluteMouse: true, RelativeMouse: true, Keyboard: true, MassStorage: true}
 	config = &Config{UsbDevices: &current}
 	gadget = usbgadget.NewUsbGadget("test", &current, nil, nil)
+}
+
+func TestSetUsbDevicesRefusesASetThatDoesNotFit(t *testing.T) {
+	current := usbgadget.Devices{AbsoluteMouse: true, Keyboard: true, MassStorage: true}
+	useUsbDevices(t, current)
 
 	refused := current
-	refused.Camera, refused.Microphone, refused.SerialConsole = true, true, true
+	refused.Camera = true
 	if err := rpcSetUsbDevices(usbDeviceSet{Devices: refused}); !errors.Is(err, usbgadget.ErrEndpointLayout) {
 		t.Fatalf("got %v, want ErrEndpointLayout", err)
 	}
 	if *config.UsbDevices != current {
 		t.Fatalf("stored devices %+v, want %+v", *config.UsbDevices, current)
+	}
+}
+
+func TestSetUsbDeviceStateTurnsTheOtherMouseOff(t *testing.T) {
+	for _, c := range []struct {
+		device  string
+		current usbgadget.Devices
+	}{
+		{"relativeMouse", usbgadget.Devices{AbsoluteMouse: true, Keyboard: true, MassStorage: true, Camera: true}},
+		{"absoluteMouse", usbgadget.Devices{RelativeMouse: true, Keyboard: true, MassStorage: true, Camera: true}},
+	} {
+		useUsbDevices(t, c.current)
+		if err := rpcSetUsbDeviceState(c.device, true); !errors.Is(err, usbgadget.ErrEndpointLayout) {
+			t.Errorf("%s on: got %v, want ErrEndpointLayout for a set with only that mouse", c.device, err)
+		}
+		if *config.UsbDevices != c.current {
+			t.Errorf("%s on: stored devices %+v, want %+v", c.device, *config.UsbDevices, c.current)
+		}
 	}
 }

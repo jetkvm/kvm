@@ -14,6 +14,7 @@ import {
   agentWatching,
   useAgentStore,
   useCapability,
+  useMouseStore,
   useRTCStore,
   useSettingsStore,
   useStorageDownloadStore,
@@ -105,6 +106,7 @@ export default function WebRTCVideo({
 
   // Store hooks
   const settings = useSettingsStore();
+  const mouseMode = useMouseStore(s => s.mouseMode);
   const { handleKeyPress, resetKeyboardState, releaseHeldKeys } = useKeyboard();
   const watching = useAgentStore(agentWatching);
   const dragInProgressRef = useRef(false);
@@ -309,14 +311,14 @@ export default function WebRTCVideo({
 
     const isPointerLockGranted = await checkNavigatorPermissions("pointer-lock");
 
-    if (isPointerLockGranted && settings.mouseMode === "relative") {
+    if (isPointerLockGranted && mouseMode === "relative") {
       try {
         await videoElm.current.requestPointerLock();
       } catch {
         // ignore errors
       }
     }
-  }, [checkNavigatorPermissions, isPointerLockPossible, settings.mouseMode]);
+  }, [checkNavigatorPermissions, isPointerLockPossible, mouseMode]);
 
   const requestKeyboardLock = useCallback(async () => {
     if (videoElm.current === null) return;
@@ -778,7 +780,7 @@ export default function WebRTCVideo({
       const videoElmRefValue = videoElm.current;
       if (!videoElmRefValue) return;
 
-      const isRelativeMouseMode = settings.mouseMode === "relative";
+      const isRelativeMouseMode = mouseMode === "relative";
       const sendMouse = isRelativeMouseMode ? relMouseMoveHandler : absMouseMoveHandler;
 
       const mouseHandler = (e: MouseEvent) => {
@@ -872,7 +874,7 @@ export default function WebRTCVideo({
       relMouseMoveHandler,
       mouseWheelHandler,
       resetMousePosition,
-      settings.mouseMode,
+      mouseMode,
     ],
   );
 
@@ -953,7 +955,7 @@ export default function WebRTCVideo({
   }
 
   const showPointerLockBar = useMemo(() => {
-    if (settings.mouseMode !== "relative") return false;
+    if (mouseMode !== "relative") return false;
     if (!isPointerLockPossible) return false;
     if (isPointerLockActive) return false;
     if (isVideoLoading) return false;
@@ -965,7 +967,7 @@ export default function WebRTCVideo({
     isPointerLockActive,
     isPointerLockPossible,
     isVideoLoading,
-    settings.mouseMode,
+    mouseMode,
     videoHeight,
     videoWidth,
   ]);

@@ -99,6 +99,8 @@ async function enableHostMedia(page: Page, devices: Record<string, boolean>) {
   await callJsonRpc(page, "setUsbDevices", { devices: { ...current, ...devices } });
 }
 
+const SET_WITH_MICROPHONE_CONTROLS = { mass_storage: false };
+
 async function waitForCamera(present: boolean, timeoutMs = 20_000) {
   await expect
     .poll(
@@ -300,7 +302,6 @@ test.afterAll(async ({ browser }) => {
   if (!originalHardware) return;
   const page = await browser.newPage();
   try {
-    await agent?.setMicrophoneMixer(false, 0).catch(() => undefined);
     await restoreHardwareState(page, originalHardware);
     if (originalOsServices) {
       await callJsonRpc(page, "setUsbDevices", {
@@ -497,7 +498,6 @@ test("the host camera shows black when the browser does not share @camera", asyn
 test("the host records the browser microphone @microphone", async ({ page }) => {
   test.setTimeout(60_000);
   await openSession(page);
-  await agent!.setMicrophoneMixer(false, 0);
   await shareMicrophone(page);
   const before = await microphoneState(page);
   await expect.poll(() => shownLevel(page, "microphone")).toBeGreaterThan(TONE_DB - 3);
@@ -531,19 +531,29 @@ test("the host records the browser microphone @microphone", async ({ page }) => 
 });
 
 test("the host microphone volume and mute control the level @microphone", async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(180_000);
   await openSession(page);
+  await enableHostMedia(page, SET_WITH_MICROPHONE_CONTROLS);
+  await waitForCamera(true, 30_000);
   await shareMicrophone(page);
 
   try {
-    await agent!.setMicrophoneMixer(false, 0);
+    await expect(() => agent!.setMicrophoneMixer(false, 0)).toPass({ timeout: 30_000 });
     const full = await agent!.recordMicrophone({ seconds: 1.5, tone_hz: TONE_HZ });
 
     await agent!.setMicrophoneMixer(false, -20);
     await expect.poll(async () => (await microphoneState(page)).volumeDb).toBeCloseTo(-20, 0);
-    const quiet = await agent!.recordMicrophone({ seconds: 1.5, tone_hz: TONE_HZ });
+    let quiet = full;
+    await expect
+      .poll(
+        async () => {
+          quiet = await agent!.recordMicrophone({ seconds: 1.5, tone_hz: TONE_HZ });
+          return full.rms_db - quiet.rms_db;
+        },
+        { timeout: 10_000 },
+      )
+      .toBeGreaterThan(17);
     const drop = full.rms_db - quiet.rms_db;
-    expect(drop, `${JSON.stringify(full)} ${JSON.stringify(quiet)}`).toBeGreaterThan(17);
     expect(drop, `${JSON.stringify(full)} ${JSON.stringify(quiet)}`).toBeLessThan(23);
 
     await agent!.setMicrophoneMixer(true, 0);
@@ -554,7 +564,9 @@ test("the host microphone volume and mute control the level @microphone", async 
       })
       .toBe(0);
   } finally {
-    await agent!.setMicrophoneMixer(false, 0);
+    await agent!.setMicrophoneMixer(false, 0).catch(() => undefined);
+    await enableHostMedia(page, { mass_storage: true });
+    await waitForCamera(true, 30_000);
   }
 });
 

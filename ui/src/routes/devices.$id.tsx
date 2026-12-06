@@ -71,6 +71,7 @@ import { m } from "@localizations/messages.js";
 import notifications from "@/notifications";
 import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
 import { useHostMediaStore } from "@hooks/useHostMedia";
+import { syncMouseMode } from "@components/UsbDeviceFixes";
 import useKeyboard from "@hooks/useKeyboard";
 import { registerTestHandlers, cleanupTestHooks } from "@/test/testHooks";
 import { useSignaling } from "@/webrtc/signaling";
@@ -546,6 +547,11 @@ export default function KvmIdRoute() {
       if ("error" in resp) return;
       const access = resp.result as { enabled: boolean; personControl: boolean };
       setPersonControl(access.enabled && access.personControl);
+    });
+
+    send("getUsbDevices", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp) return;
+      syncMouseMode(resp.result as { absolute_mouse: boolean; relative_mouse: boolean });
     });
 
     console.log("Requesting network settings");

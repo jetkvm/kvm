@@ -337,6 +337,9 @@ func mcpPointer(token *APIToken, x, y int, buttons uint8) error {
 	if apiErr := apiInputError(token); apiErr != nil {
 		return apiErr
 	}
+	if !config.UsbDevices.AbsoluteMouse {
+		return errors.New("the pointer needs the absolute mouse, and it is off. A person can choose the absolute mode in the Mouse settings of the JetKVM")
+	}
 	return rpcAbsMouseReport(x, y, buttons)
 }
 

@@ -130,7 +130,7 @@ test.describe("Remote Host Agent: virtual media", () => {
     expect(stateAfter!.mode).toBe("Disk");
 
     // Wait for HID devices to re-enumerate after USB rebind
-    await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 15000);
+    await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 15000);
 
     // Verify keyboard works after disk mount (this would fail without the ResetHIDFiles fix)
     const postMountEvents = await waitForKeyboardReady(agent!, sharedPage);
@@ -143,7 +143,7 @@ test.describe("Remote Host Agent: virtual media", () => {
     expect(stateEnd).toBeNull();
 
     // Wait for HID devices after unmount (unmount also triggers rebind back to CDROM default)
-    await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 15000);
+    await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 15000);
 
     // Verify keyboard works after unmount too
     const postUnmountEvents = await waitForKeyboardReady(agent!, sharedPage);
@@ -229,7 +229,7 @@ test.describe("Remote Host Agent: virtual media", () => {
       expect(stateEnd, "Virtual media should be unmounted after EBUSY fallback").toBeNull();
 
       // Wait for HID devices to re-enumerate after the USB rebind
-      await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 15000);
+      await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 15000);
 
       // Verify keyboard still works after the rebind
       const postEvents = await waitForKeyboardReady(agent!, sharedPage);
