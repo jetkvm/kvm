@@ -163,12 +163,19 @@ function hostOf(url: string) {
   return url.replace(/^https?:\/\//, "");
 }
 
-function addressLabel(address: AgentAddress) {
+function networkLabel(address: AgentAddress) {
   const host = hostOf(address.url);
   if (address.network === "tailscale") return "Tailscale";
   if (host.endsWith(".local")) return "Local name";
   if (/^[\d.]+$/.test(host) || host.startsWith("[")) return "IP address";
   return host;
+}
+
+function addressLabels(addresses: AgentAddress[]) {
+  const labels = addresses.map(networkLabel);
+  return labels.map((label, index) =>
+    labels.indexOf(label) === labels.lastIndexOf(label) ? label : hostOf(addresses[index].url),
+  );
 }
 
 const capabilities = [
@@ -476,9 +483,10 @@ function ConnectFlow({
     setStep(4);
   };
 
+  const labels = addressLabels(addresses);
   const addressTabs = (
     <div className="flex min-w-0 gap-x-1 overflow-x-auto select-none [scrollbar-width:none]">
-      {addresses.map(option => (
+      {addresses.map((option, index) => (
         <button
           key={option.url}
           type="button"
@@ -492,7 +500,7 @@ function ConnectFlow({
           )}
         >
           {option.network === "tailscale" && <SiTailscale className="h-3 w-3 shrink-0" />}
-          {addressLabel(option)}
+          {labels[index]}
         </button>
       ))}
       {addresses.every(option => option.network !== "tailscale") && (
