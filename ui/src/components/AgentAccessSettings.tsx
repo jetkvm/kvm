@@ -159,8 +159,12 @@ const clientById = (id: AgentClientId) =>
 
 const tailscaleDocsUrl = "https://jetkvm.com/docs/networking/tailscale";
 
+function hostOf(url: string) {
+  return url.replace(/^https?:\/\//, "");
+}
+
 function addressLabel(address: AgentAddress) {
-  const host = address.url.replace(/^https?:\/\//, "");
+  const host = hostOf(address.url);
   if (address.network === "tailscale") return "Tailscale";
   if (host.endsWith(".local")) return "Local name";
   if (/^[\d.]+$/.test(host) || host.startsWith("[")) return "IP address";
@@ -441,7 +445,8 @@ function ConnectFlow({
   const [connection, setConnection] = useState<Connection | null>(null);
   const [expires, setExpires] = useState(kind === "api" ? "never" : "30");
   const [url, setUrl] = useState<string | null>(null);
-  const address = addresses.find(option => option.url === (url ?? defaultAddress)) ?? addresses[0];
+  const selectedHost = hostOf(url ?? defaultAddress);
+  const address = addresses.find(option => hostOf(option.url) === selectedHost) ?? addresses[0];
   const localOnlyThroughCloud =
     throughCloud && addresses.every(option => option.network === "local");
 
@@ -478,7 +483,7 @@ function ConnectFlow({
           key={option.url}
           type="button"
           onClick={() => setUrl(option.url)}
-          title={option.url.replace(/^https?:\/\//, "")}
+          title={hostOf(option.url)}
           className={cx(
             "flex shrink-0 items-center gap-x-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition-colors",
             address.url === option.url
