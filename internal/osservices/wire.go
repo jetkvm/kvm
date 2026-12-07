@@ -55,13 +55,14 @@ const (
 
 // Service IDs.
 const (
-	ServiceSession   = 0
-	ServiceVideo     = 1
-	ServiceClipboard = 2
-	ServiceTerminal  = 3
-	ServiceFile      = 4
-	ServiceUpdate    = 5
-	serviceCount     = 6
+	ServiceSession       = 0
+	ServiceVideo         = 1
+	ServiceClipboard     = 2
+	ServiceTerminal      = 3
+	ServiceFile          = 4
+	ServiceUpdate        = 5
+	ServiceAccessibility = 6
+	serviceCount         = 7
 )
 
 // Session service kinds.
@@ -105,10 +106,13 @@ const (
 	videoStatus          = 4
 	videoFrame           = 5
 	videoRequestKeyframe = 6
+	videoSnapshot        = 7
+	videoImage           = 8
 
 	VideoCodecFlagH264      = 1 << 0
 	VideoCodecFlagH265      = 1 << 1
 	videoFlagSetsDisplay    = 1 << 2
+	videoFlagSnapshot       = 1 << 3
 	videoCapabilitiesLen    = 16
 	videoConfigLen          = 20
 	videoStatusMinLen       = 32
@@ -116,6 +120,20 @@ const (
 	frameKeyframe           = 1 << 0
 	frameParameterSets      = 1 << 1
 	videoErrorDisplayAsleep = 1
+	videoSnapshotLen        = 20
+	videoImageHeaderLen     = 24
+	imageMore               = 1 << 0
+	imageStill              = 1 << 1
+)
+
+// SnapshotStatus is the status of a video.image.
+type SnapshotStatus uint8
+
+const (
+	SnapshotOK          SnapshotStatus = 0
+	SnapshotUnavailable SnapshotStatus = 1
+	SnapshotBusy        SnapshotStatus = 2
+	SnapshotFailed      SnapshotStatus = 3
 )
 
 // Codec is a video codec of the video service.
@@ -302,6 +320,50 @@ const (
 	UpdateInstalling    = 0
 	UpdateFailed        = 1
 	UpdateCancelled     = 2
+)
+
+// Accessibility service.
+const (
+	accessibilityCapabilities = 1
+	accessibilityGet          = 2
+	accessibilityTree         = 3
+
+	accessibilityFlagTree      = 1 << 0
+	accessibilityKVMDisplay    = 1 << 0
+	accessibilityGetLen        = 20
+	accessibilityTreeHeaderLen = 8
+	accessibilityMore          = 1 << 0
+	accessibilityTruncated     = 1 << 1
+	recordWindow               = 1
+	recordElement              = 2
+	recordFixedLen             = 12
+	// AccessibilityElementsMax is the largest max_elements.
+	AccessibilityElementsMax = 4096
+	accessibilityWindowsMax  = 64
+	// Texts: application and role have a u8 length, the others a u16.
+	recordShortTextMax = 64
+	recordTextMax      = 256
+)
+
+// The flags of an element record. A window record has only
+// AccessibilityFocused.
+const (
+	AccessibilityFocused  = 1 << 0
+	AccessibilityDisabled = 1 << 1
+	AccessibilitySelected = 1 << 2
+	AccessibilityChecked  = 1 << 3
+	AccessibilityPassword = 1 << 4
+)
+
+// AccessibilityStatus is the status of an accessibility.tree.
+type AccessibilityStatus uint8
+
+const (
+	AccessibilityOK          AccessibilityStatus = 0
+	AccessibilityUnsupported AccessibilityStatus = 1
+	AccessibilityBusy        AccessibilityStatus = 2
+	AccessibilityDenied      AccessibilityStatus = 3
+	AccessibilityFailed      AccessibilityStatus = 4
 )
 
 var le = binary.LittleEndian

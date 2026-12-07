@@ -21,6 +21,7 @@ const (
 	svcTerminal  = 3
 	svcFile      = 4
 	svcUpdate    = 5
+	svcA11y      = 6
 
 	kHello  = 1
 	kReady  = 2
@@ -34,6 +35,8 @@ const (
 	kVideoStatus   = 4
 	kVideoFrame    = 5
 	kVideoKeyframe = 6
+	kVideoSnapshot = 7
+	kVideoImage    = 8
 
 	kClipCaps    = 1
 	kClipGet     = 2
@@ -67,6 +70,10 @@ const (
 	kUpdateCredit = 5
 	kUpdateStatus = 6
 	kUpdateCancel = 7
+
+	kA11yCaps = 1
+	kA11yGet  = 2
+	kA11yTree = 3
 )
 
 // Field values and sizes from PROTOCOL.md.
@@ -176,6 +183,19 @@ type fakePlatform struct {
 	termOutputCalls int
 	backedUp        bool
 	hooks           []hookEvent
+
+	images []snapshotEvent
+	trees  []treeEvent
+}
+
+type snapshotEvent struct {
+	requestID uint32
+	image     SnapshotImage
+}
+
+type treeEvent struct {
+	requestID uint32
+	tree      AccessibilityTree
 }
 
 func newFakePlatform(t *testing.T) *fakePlatform {
@@ -277,6 +297,14 @@ func (f *fakePlatform) FileCredit(dropID, transferID uint32, bytes uint64) {
 
 func (f *fakePlatform) FileDone(dropID, transferID uint32, status FileStatus, path string, last bool) {
 	f.hooks = append(f.hooks, hookEvent{kind: "done", id: dropID, transfer: transferID, status: status, text: path, last: last})
+}
+
+func (f *fakePlatform) SnapshotDone(requestID uint32, image SnapshotImage) {
+	f.images = append(f.images, snapshotEvent{requestID, image})
+}
+
+func (f *fakePlatform) AccessibilityDone(requestID uint32, tree AccessibilityTree) {
+	f.trees = append(f.trees, treeEvent{requestID, tree})
 }
 
 // closed returns the TerminalClosed calls so far.
@@ -722,6 +750,10 @@ func (h *harness) checkConfig(m sentMessage, terminal, files bool, display strin
 	// The KVM leaves the display's mode to a sender that says it sets it.
 	if mode, ok := config["display_mode_by_sender"].(bool); !ok || !mode {
 		h.t.Fatalf("session.config %s without display_mode_by_sender true", m.payload)
+	}
+	// The KVM takes bit 3 of codec_flags.
+	if snapshot, ok := config["video_snapshot"].(bool); !ok || !snapshot {
+		h.t.Fatalf("session.config %s without video_snapshot true", m.payload)
 	}
 }
 

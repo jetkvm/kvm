@@ -251,7 +251,7 @@ func (s *Session) handleVideoCapabilities(payload []byte) {
 	height := le.Uint32(payload[8:])
 	fps := le.Uint32(payload[12:])
 	withdrawal := flags|width|height|fps == 0
-	const known = VideoCodecFlagH264 | VideoCodecFlagH265 | videoFlagSetsDisplay
+	const known = VideoCodecFlagH264 | VideoCodecFlagH265 | videoFlagSetsDisplay | videoFlagSnapshot
 	if !withdrawal && (flags&VideoCodecFlagH264 == 0 || flags&^uint32(known) != 0 ||
 		width == 0 || width > MaxDimension || height == 0 || height > MaxDimension || fps == 0 || fps > MaxFPS) {
 		s.faultService(ServiceVideo, "invalid video.capabilities")
@@ -260,6 +260,9 @@ func (s *Session) handleVideoCapabilities(payload []byte) {
 	if withdrawal && s.videoSenderEnabled {
 		s.faultService(ServiceVideo, "video withdrawn without a disabled video.status")
 		return
+	}
+	if flags&videoFlagSnapshot == 0 {
+		s.failSnapshot()
 	}
 	s.serviceFaulted[ServiceVideo] = false
 	s.videoError = ""
@@ -402,7 +405,9 @@ func (s *Session) handleVideo(payload []byte) {
 		s.handleVideoCapabilities(payload)
 	case videoStatus:
 		s.handleVideoStatus(payload)
-	case videoConfig, videoRequestKeyframe:
+	case videoImage:
+		s.handleVideoImage(payload)
+	case videoConfig, videoRequestKeyframe, videoSnapshot:
 		s.faultService(ServiceVideo, "a KVM-to-sender video message from the sender")
 	default:
 		s.Counters.MessagesSkipped++
