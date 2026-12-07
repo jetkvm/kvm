@@ -271,8 +271,9 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
   const reportRelMouseEvent = useCallback(
     (dx: number, dy: number, buttons: number) => {
       sendMessage(new MouseReportMessage(dx, dy, buttons));
+      lastAbsButtons.current = null;
     },
-    [sendMessage],
+    [sendMessage, lastAbsButtons],
   );
 
   const reportWheelEvent = useCallback(

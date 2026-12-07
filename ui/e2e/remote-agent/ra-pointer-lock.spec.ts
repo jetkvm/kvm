@@ -76,13 +76,28 @@ async function pointerMoveReachesTarget(page: Page, type: "mouse_move_rel" | "mo
   }).toPass({ timeout: 30_000 });
 }
 
+async function mouseEventsSettled() {
+  let count = -1;
+  await expect
+    .poll(
+      async () => {
+        const now = (await agent!.getMouseEvents()).length;
+        const settled = now === count;
+        count = now;
+        return settled;
+      },
+      { intervals: [250] },
+    )
+    .toBe(true);
+}
+
 async function fastMoveReachesTarget(page: Page) {
   const REL_X = 0x00;
   const box = (await page.locator("video").boundingBox())!;
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   await agent!.expectMouseMove(() => page.mouse.move(x - 150, y), 2000);
-  await page.waitForTimeout(300);
+  await mouseEventsSettled();
   await agent!.clearMouseEvents();
   await page.mouse.move(x + 150, y);
   await expect
