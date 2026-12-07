@@ -11,7 +11,7 @@ export function selectCloudUiVersion(
   appVersion: string | undefined,
   backwardsCompatibleVersion: string,
 ): string {
-  if (appVersion?.endsWith("-mini")) return appVersion;
+  if (appVersion && /^[\w.+-]+-mini$/.test(appVersion)) return appVersion;
   return appVersion &&
     semver.valid(appVersion) &&
     semver.gte(appVersion, backwardsCompatibleVersion)
