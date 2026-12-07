@@ -387,7 +387,7 @@ func attemptHidWriteRecovery(state string) string {
 func triggerUSBStateUpdate() {
 	go func() {
 		if currentSession == nil {
-			usbLogger.Info().Msg("No active RPC session, skipping USB state update")
+			usbLogger.Debug().Msg("No active RPC session, skipping USB state update")
 			return
 		}
 		writeJSONRPCEvent("usbState", usbState, currentSession)
