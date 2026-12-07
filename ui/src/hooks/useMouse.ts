@@ -46,6 +46,11 @@ export default function useMouse() {
     [reportRelMouseEvent, setMouseMove],
   );
 
+  const releaseRelMouseButtons = useCallback(
+    () => sendRelMouseMovement(0, 0, 0),
+    [sendRelMouseMovement],
+  );
+
   const getRelMouseMoveHandler = useCallback(
     () => (e: MouseEvent) => {
       // Send mouse movement
@@ -153,5 +158,6 @@ export default function useMouse() {
     getAbsMouseMoveHandler,
     getMouseWheelHandler,
     resetMousePosition,
+    releaseRelMouseButtons,
   };
 }

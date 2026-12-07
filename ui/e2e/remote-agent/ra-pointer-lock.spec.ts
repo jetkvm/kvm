@@ -94,6 +94,21 @@ async function fastMoveReachesTarget(page: Page) {
     .toBe(300);
 }
 
+async function unlockReleasesHeldButton(page: Page) {
+  const BTN_LEFT = 0x110;
+  await agent!.clearMouseEvents();
+  await page.mouse.down();
+  await agent!.waitForMouseEvent(
+    ev => ev.type === "mouse_button" && ev.code === BTN_LEFT && ev.value === 1,
+  );
+  await agent!.clearMouseEvents();
+  await unlockPointer(page);
+  await agent!.waitForMouseEvent(
+    ev => ev.type === "mouse_button" && ev.code === BTN_LEFT && ev.value === 0,
+  );
+  await page.mouse.up();
+}
+
 function wakeTargetDisplay() {
   try {
     remoteHostSetDPMS(false);
@@ -138,7 +153,7 @@ test("pointer lock in absolute mode sends relative movement without a USB reconn
   await pointerMoveReachesTarget(page, "mouse_move_rel");
   await fastMoveReachesTarget(page);
 
-  await unlockPointer(page);
+  await unlockReleasesHeldButton(page);
   await expect(page.getByTestId("pointer-lock")).toBeVisible();
   await pointerMoveReachesTarget(page, "mouse_move_abs");
 

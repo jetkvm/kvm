@@ -153,7 +153,11 @@ func (u *UsbGadget) MoveMouse(dx int8, dy int8) error {
 	switch {
 	case u.enabledDevices.AbsoluteMouse:
 		u.absMouseLock.Lock()
-		err = u.absMouseReportLocked(absMouseMoved(u.absMouseX, dx), absMouseMoved(u.absMouseY, dy), u.absMouseButtons)
+		if u.absMouseRelativeActive {
+			err = u.absMouseWriteHidFile([]byte{absMouseRelativeReportID, u.absMouseRelativeButtons, byte(dx), byte(dy)})
+		} else {
+			err = u.absMouseReportLocked(absMouseMoved(u.absMouseX, dx), absMouseMoved(u.absMouseY, dy), u.absMouseButtons)
+		}
 		u.absMouseLock.Unlock()
 	case u.enabledDevices.RelativeMouse:
 		u.relMouseLock.Lock()
@@ -183,6 +187,7 @@ func (u *UsbGadget) AbsMouseReport(x int, y int, buttons uint8) error {
 	if err := u.absMouseReportLocked(x, y, buttons); err != nil {
 		return err
 	}
+	u.absMouseRelativeActive = false
 
 	u.resetUserInputTime()
 	return nil
@@ -206,6 +211,7 @@ func (u *UsbGadget) absMouseRelativeReport(mx int8, my int8, buttons uint8) erro
 		return err
 	}
 	u.absMouseRelativeButtons = buttons
+	u.absMouseRelativeActive = true
 	u.resetUserInputTime()
 	return nil
 }

@@ -83,6 +83,7 @@ type UsbGadget struct {
 	absMousePressed         bool
 	absMouseButtons         uint8
 	absMouseRelativeButtons uint8
+	absMouseRelativeActive  bool
 	absMouseX               int
 	absMouseY               int
 	relMouseHidFile         *os.File

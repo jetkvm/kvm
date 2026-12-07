@@ -123,6 +123,7 @@ export default function WebRTCVideo({
     getAbsMouseMoveHandler,
     getMouseWheelHandler,
     resetMousePosition,
+    releaseRelMouseButtons,
   } = useMouse();
   const {
     setClientSize: setVideoClientSize,
@@ -351,6 +352,7 @@ export default function WebRTCVideo({
       } else {
         notifications.success(m.video_pointer_lock_disabled());
         setIsPointerLockActive(false);
+        releaseRelMouseButtons();
       }
     };
 
@@ -362,7 +364,7 @@ export default function WebRTCVideo({
     return () => {
       abortController.abort();
     };
-  }, [isPointerLockPossible]);
+  }, [isPointerLockPossible, releaseRelMouseButtons]);
 
   const requestFullscreen = useCallback(async () => {
     if (!isFullscreenEnabled || !fullscreenContainerRef.current) return;

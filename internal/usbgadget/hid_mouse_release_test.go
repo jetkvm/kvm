@@ -190,3 +190,34 @@ func TestReleaseMouseButtonsReleasesRelativeReportOfAbsoluteMouse(t *testing.T) 
 	expectNoReport(t, absR)
 	expectNoReport(t, relR)
 }
+
+func TestMoveMouseUsesTheReportOfTheLastPointerInput(t *testing.T) {
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+
+	if err := u.AbsMouseReport(1000, 2000, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{1, 0, 0xe8, 0x03, 0xd0, 0x07})
+
+	if err := u.RelMouseReport(5, 6, 1); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{3, 1, 5, 6})
+
+	if err := u.MoveMouse(1, -1); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{3, 1, 1, 0xff})
+	expectNoReport(t, absR)
+
+	if err := u.AbsMouseReport(1000, 2000, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{3, 0, 0, 0})
+	expectReport(t, absR, []byte{1, 0, 0xe8, 0x03, 0xd0, 0x07})
+
+	if err := u.MoveMouse(1, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{1, 0, 0x08, 0x04, 0xd0, 0x07})
+}
