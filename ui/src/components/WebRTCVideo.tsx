@@ -956,7 +956,10 @@ export default function WebRTCVideo({
     videoWidth > 0 &&
     videoHeight > 0 &&
     !hdmiError &&
-    !watching;
+    !watching &&
+    !showSourceSwitchOverlay &&
+    !updatePausesVideo &&
+    !downloadPausesVideo;
 
   // Conditionally set the filter style so we don't fallback to software rendering if these values are default of 1.0
   const videoStyle = useMemo(() => {
