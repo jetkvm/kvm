@@ -168,7 +168,7 @@ test("pointer lock in absolute mode sends relative movement without a USB reconn
 
   await expect(page.getByTestId("pointer-lock")).toHaveText("Lock in fullscreen");
   await lockPointer(page);
-  expect(await inFullscreen(page)).toBe(true);
+  await expect.poll(() => inFullscreen(page)).toBe(true);
   await pointerMoveReachesTarget(page, "mouse_move_rel");
   await fastMoveReachesTarget(page);
 
@@ -178,6 +178,12 @@ test("pointer lock in absolute mode sends relative movement without a USB reconn
 
   await page.evaluate(() => document.exitFullscreen());
   await expect(page.getByTestId("pointer-lock")).toHaveText("Lock in fullscreen");
+
+  await page.getByTestId("pointer-lock").dblclick();
+  await expect.poll(() => pointerLocked(page)).toBe(true);
+  await expect.poll(() => inFullscreen(page)).toBe(true);
+  await unlockPointer(page);
+  await expect(page.getByTestId("pointer-lock")).toHaveText("Lock pointer");
 
   expect(await mice(page)).toEqual(ABSOLUTE);
   expect(await agent!.expectJetKVMConnected()).toEqual(connected);

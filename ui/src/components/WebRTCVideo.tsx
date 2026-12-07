@@ -105,6 +105,7 @@ export default function WebRTCVideo({
   const [isPointerLockActive, setIsPointerLockActive] = useState(false);
   const [isKeyboardLockActive, setIsKeyboardLockActive] = useState(false);
   const keyboardLockedRef = useRef(false);
+  const fullscreenPendingRef = useRef(false);
 
   const { send: sendRpc } = useJsonRpc();
 
@@ -369,6 +370,9 @@ export default function WebRTCVideo({
   const enterFullscreen = useCallback(
     async (lockPointer: boolean) => {
       if (!isFullscreenEnabled || !fullscreenContainerRef.current) return;
+      if (fullscreenPendingRef.current) return;
+      fullscreenPendingRef.current = true;
+      const pointerWasLocked = document.pointerLockElement !== null;
 
       // per https://wicg.github.io/keyboard-lock/#system-key-press-handler
       // If keyboard lock is activated after fullscreen is already in effect, then the user my
@@ -383,6 +387,9 @@ export default function WebRTCVideo({
         });
       } catch {
         releaseKeyboardLock();
+        if (lockPointer && !pointerWasLocked) document.exitPointerLock();
+      } finally {
+        fullscreenPendingRef.current = false;
       }
     },
     [isFullscreenEnabled, releaseKeyboardLock, requestKeyboardLock, requestPointerLock],
@@ -394,9 +401,13 @@ export default function WebRTCVideo({
   );
 
   const lockInput = useCallback(async () => {
-    if (isKeyboardLockPossible && !document.fullscreenElement) await enterFullscreen(true);
-    else await requestPointerLock();
-  }, [enterFullscreen, isKeyboardLockPossible, requestPointerLock]);
+    if (isKeyboardLockPossible && !document.fullscreenElement) {
+      await enterFullscreen(true);
+      return;
+    }
+    if (isKeyboardLockPossible && !keyboardLockedRef.current) await requestKeyboardLock();
+    await requestPointerLock();
+  }, [enterFullscreen, isKeyboardLockPossible, requestKeyboardLock, requestPointerLock]);
 
   // setup to release the keyboard lock anytime the fullscreen ends
   useEffect(() => {
