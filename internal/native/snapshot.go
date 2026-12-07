@@ -23,6 +23,9 @@ type Snapshot struct {
 	Width        int
 	Height       int
 	Fingerprint  uint64
+	// OSServices: OS Services made the image from its video. Otherwise the
+	// image is from the capture.
+	OSServices bool
 }
 
 var (

@@ -141,6 +141,16 @@ func (v *screenView) region(x, y, width, height int) (native.SnapshotOptions, er
 	}, nil
 }
 
+// viewArea is the part of the screenshot that a crop of the source shows:
+// each pixel of the screenshot that the crop touches.
+func (v *screenView) viewArea(crop native.SnapshotOptions) [4]int {
+	left := crop.CropX * v.viewW / v.sourceW
+	top := crop.CropY * v.viewH / v.sourceH
+	right := ((crop.CropX+crop.CropWidth)*v.viewW + v.sourceW - 1) / v.sourceW
+	bottom := ((crop.CropY+crop.CropHeight)*v.viewH + v.sourceH - 1) / v.sourceH
+	return [4]int{left, top, right - left, bottom - top}
+}
+
 func parseScreenshotRegion(raw string) (region [4]int, err error) {
 	parts := strings.Split(raw, ",")
 	if len(parts) != len(region) {

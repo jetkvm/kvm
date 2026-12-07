@@ -142,6 +142,28 @@ func TestSnapshotTimeout(t *testing.T) {
 	}
 }
 
+// A cancelled snapshot ends without a call, and the next request goes out.
+func TestSnapshotCancel(t *testing.T) {
+	h := snapshotOpen(t)
+	id, _ := h.s.SnapshotRequest(SnapshotParams{})
+	h.expect(svcVideo, kVideoSnapshot)
+	h.s.SnapshotCancel(id + 1)
+	if other, status := h.s.SnapshotRequest(SnapshotParams{}); other != 0 || status != SnapshotBusy {
+		t.Fatalf("after the cancel of another ID: %d %v", other, status)
+	}
+	h.s.SnapshotCancel(id)
+	next, status := h.s.SnapshotRequest(SnapshotParams{})
+	if next == 0 || next == id || status != SnapshotOK {
+		t.Fatalf("after the cancel: %d %v", next, status)
+	}
+	h.expect(svcVideo, kVideoSnapshot)
+	// The late answer to the cancelled request does not end the next one.
+	h.feed(imageMsg(id, 2, 0, [8]uint16{}, nil))
+	if len(h.f.images) != 0 || h.s.Counters.ServiceFaults != 0 {
+		t.Fatalf("late answer: %d events, %d faults", len(h.f.images), h.s.Counters.ServiceFaults)
+	}
+}
+
 // An open snapshot fails when the session, the video registration or its
 // snapshot bit goes away.
 func TestSnapshotFailsWithItsService(t *testing.T) {
@@ -156,6 +178,7 @@ func TestSnapshotFailsWithItsService(t *testing.T) {
 			h.videoFlags = 1
 			h.registerVideo(3840, 2160, 60)
 		}},
+		{"a new stream starts", func(h *harness) { h.videoStatus(true, true, 1920, 1080, 60, 0) }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

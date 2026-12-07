@@ -60,7 +60,7 @@ func (s *Session) SnapshotAvailable() bool {
 // SnapshotRequest sends video.snapshot. It returns the request ID, or 0 and
 // why no request went out: Unavailable without a sender that answers, Busy
 // while a snapshot is open, Failed for an invalid area or a failed write.
-// SnapshotDone follows each request that went out.
+// SnapshotDone follows each request that went out, unless it is cancelled.
 func (s *Session) SnapshotRequest(p SnapshotParams) (uint32, SnapshotStatus) {
 	if !s.SnapshotAvailable() {
 		return 0, SnapshotUnavailable
@@ -81,6 +81,14 @@ func (s *Session) SnapshotRequest(p SnapshotParams) (uint32, SnapshotStatus) {
 	}
 	s.snapshot = snapshotRequest{id: id, deadlineMS: s.nowMS() + int64(p.SettleMS) + SnapshotTimeoutMS, params: p}
 	return id, SnapshotOK
+}
+
+// SnapshotCancel: the platform stops waiting for a snapshot. No SnapshotDone
+// follows, and a late answer is ignored.
+func (s *Session) SnapshotCancel(id uint32) {
+	if id != 0 && s.snapshot.id == id {
+		s.snapshot = snapshotRequest{}
+	}
 }
 
 func (s *Session) finishSnapshot(image SnapshotImage) {

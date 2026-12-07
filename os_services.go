@@ -70,10 +70,8 @@ type osServicesService struct {
 	snapshotWaits  map[uint32]chan osservices.SnapshotImage
 	treeWaits      map[uint32]chan osservices.AccessibilityTree
 
-	// The session keeps one snapshot and one accessibility request open;
-	// callers wait here for their turn.
+	// The session keeps one snapshot open; callers wait here for their turn.
 	snapshotMu sync.Mutex
-	treeMu     sync.Mutex
 
 	video guestVideo
 }

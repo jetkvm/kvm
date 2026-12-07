@@ -1,9 +1,12 @@
 package kvm
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/binary"
 	"errors"
+	"image"
+	"image/jpeg"
 	"testing"
 	"time"
 
@@ -86,6 +89,16 @@ func le16s(values ...uint16) []byte {
 	return out
 }
 
+// testJPEG is a JPEG image of width x height pixels.
+func testJPEG(t *testing.T, width, height int) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, image.NewGray(image.Rect(0, 0, width, height)), nil); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
 func TestOSServicesScreenshotTakesTheSnapshotAnswer(t *testing.T) {
 	s := testOSServices(t, osservices.Settings{})
 	if _, err := osServicesScreenshot(native.SnapshotOptions{}, 0); !errors.Is(err, errScreenshotServiceVideo) {
@@ -106,18 +119,30 @@ func TestOSServicesScreenshotTakesTheSnapshotAnswer(t *testing.T) {
 	go take()
 	s.waitForRequest(t, 1, true)
 	head := le16s(2560, 1440, 1280, 720, 640, 360, 640, 360)
-	s.receive(t, 1, 8, binary.LittleEndian.AppendUint32(nil, 1), []byte{0, 1, 0, 0}, head, []byte("ab"))
-	s.receive(t, 1, 8, binary.LittleEndian.AppendUint32(nil, 1), []byte{0, 0, 0, 0}, head, []byte("cd"))
+	picture := testJPEG(t, 640, 360)
+	half := len(picture) / 2
+	s.receive(t, 1, 8, binary.LittleEndian.AppendUint32(nil, 1), []byte{0, 1, 0, 0}, head, picture[:half])
+	s.receive(t, 1, 8, binary.LittleEndian.AppendUint32(nil, 1), []byte{0, 0, 0, 0}, head, picture[half:])
 	got := <-done
-	if got.err != nil || string(got.snapshot.JPEG) != "abcd" || got.snapshot.SourceWidth != 2560 ||
-		got.snapshot.SourceHeight != 1440 || got.snapshot.Width != 640 || got.snapshot.Height != 360 {
+	if got.err != nil || !bytes.Equal(got.snapshot.JPEG, picture) || got.snapshot.SourceWidth != 2560 ||
+		got.snapshot.SourceHeight != 1440 || got.snapshot.Width != 640 || got.snapshot.Height != 360 ||
+		!got.snapshot.OSServices {
 		t.Fatalf("snapshot %+v, %v", got.snapshot, got.err)
+	}
+
+	// An image of another size than the answer states: a caller would take
+	// coordinates from the wrong size.
+	go take()
+	s.waitForRequest(t, 2, true)
+	s.receive(t, 1, 8, binary.LittleEndian.AppendUint32(nil, 2), []byte{0, 0, 0, 0}, head, testJPEG(t, 320, 180))
+	if got := <-done; !errors.Is(got.err, errScreenshotWrongImage) {
+		t.Fatalf("an image of another size: %+v", got)
 	}
 
 	// No video at the sender: the next request has its own ID.
 	go take()
-	s.waitForRequest(t, 2, true)
-	s.receive(t, 1, 8, binary.LittleEndian.AppendUint32(nil, 2), []byte{1, 0, 0, 0}, make([]byte, 16))
+	s.waitForRequest(t, 3, true)
+	s.receive(t, 1, 8, binary.LittleEndian.AppendUint32(nil, 3), []byte{1, 0, 0, 0}, make([]byte, 16))
 	if got := <-done; !errors.Is(got.err, errScreenshotSwitching) {
 		t.Fatalf("Unavailable: %+v", got)
 	}
@@ -127,19 +152,23 @@ func TestOSServicesScreenshotTakesTheSnapshotAnswer(t *testing.T) {
 // waiting for does not keep the next one from the sender.
 func TestOSServicesElementsWaitAShortTime(t *testing.T) {
 	s := testOSServices(t, osservices.Settings{AccessibilityEnabled: true})
-	if got := osServicesElements(1280, 720, [4]int{}); got != "" {
+	if got := osServicesElements(1280, 720, [4]int{}, false); got != "" {
 		t.Fatalf("without the service: %q", got)
 	}
 	s.receive(t, 6, 1, binary.LittleEndian.AppendUint32(nil, 1))
 
 	done := make(chan string, 1)
-	ask := func() { done <- osServicesElements(1280, 720, [4]int{}) }
+	ask := func() { done <- osServicesElements(1280, 720, [4]int{}, false) }
 	go ask()
 	s.waitForRequest(t, 1, false)
+	// A call during the read does not wait for it.
+	if got := osServicesElements(1280, 720, [4]int{}, false); got != "No elements: OS Services still reads them for an earlier call." {
+		t.Fatalf("a call during a read: %q", got)
+	}
 	window := append([]byte{1, 0}, le16s(1, 0, 25, 1280, 695)...)
 	window = append(append(window, 1, 'A', 1, 0), 'T')
 	s.receive(t, 6, 3, binary.LittleEndian.AppendUint32(nil, 1), []byte{0, 0, 0, 0}, window)
-	if got := <-done; got != "Elements, in screenshot pixels:\nwindow* \"A\" \"T\" 0,25 1280x695" {
+	if got := <-done; got != elementsHeading+"\nwindow* \"A\" \"T\" 0,25 1280x695" {
 		t.Fatalf("elements %q", got)
 	}
 
@@ -170,7 +199,7 @@ func TestFormatElements(t *testing.T) {
 				Role: "SecureTextField", Name: "Pass \"word\"\n"},
 			{Depth: 1, X: 520, Y: 450, Width: 80, Height: 32, Role: "Button"},
 		}}
-	want := `Elements, in screenshot pixels:
+	want := elementsHeading + `
 window* "Safari" "Sign in" 0,25 1440x875
 window "Finder" "" 0,0 300x200
 TextField "Email" = "a@b.c" 520,300 400x32 focused
@@ -183,6 +212,27 @@ OS Services left out more elements.`
 	}
 	if got := formatElements(osservices.AccessibilityTree{Answered: true}); got != "No elements in this part of the screen." {
 		t.Fatalf("no records: %q", got)
+	}
+}
+
+// A zoom shows at least 32 source pixels, and moves in from the edge of the
+// screen. The elements are asked for the part of the screenshot that the
+// image shows.
+func TestViewAreaIsWhatTheZoomShows(t *testing.T) {
+	view := &screenView{sourceW: 3840, sourceH: 2160, viewW: 1280, viewH: 720}
+	cases := []struct{ region, area [4]int }{
+		{[4]int{100, 100, 400, 300}, [4]int{100, 100, 400, 300}},
+		{[4]int{100, 100, 5, 5}, [4]int{100, 100, 11, 11}},
+		{[4]int{1279, 719, 1, 1}, [4]int{1269, 709, 11, 11}},
+	}
+	for _, c := range cases {
+		crop, err := view.region(c.region[0], c.region[1], c.region[2], c.region[3])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if area := view.viewArea(crop); area != c.area {
+			t.Errorf("region %v: area %v, want %v", c.region, area, c.area)
+		}
 	}
 }
 

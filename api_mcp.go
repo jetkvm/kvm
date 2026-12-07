@@ -167,7 +167,7 @@ func mcpAfterAction(done string) (*mcpResult, error) {
 	if err != nil {
 		return mcpText(fmt.Sprintf("%s No screenshot: %s.", done, err)), nil
 	}
-	return mcpImage(snapshot, done, osServicesElements(snapshot.Width, snapshot.Height, [4]int{})), nil
+	return mcpImage(snapshot, done, osServicesElements(snapshot.Width, snapshot.Height, [4]int{}, !snapshot.OSServices)), nil
 }
 
 var mcpButtons = map[string]uint8{"left": 1, "right": 2, "middle": 4}
@@ -646,7 +646,7 @@ func mcpTakeScreenshot(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	reportAPIActivity(token, "Took a screenshot", nil, false)
 	return mcpImage(snapshot, fmt.Sprintf("The screen is %dx%d and this image is %dx%d. Give coordinates as pixels in this image.",
 		snapshot.SourceWidth, snapshot.SourceHeight, snapshot.Width, snapshot.Height),
-		osServicesElements(snapshot.Width, snapshot.Height, [4]int{})), nil
+		osServicesElements(snapshot.Width, snapshot.Height, [4]int{}, !snapshot.OSServices)), nil
 }
 
 func mcpZoom(token *APIToken, args mcpArgs) (*mcpResult, error) {
@@ -670,7 +670,9 @@ func mcpZoom(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	}
 	reportAPIActivity(token, "Took a screenshot", nil, false)
 	return mcpImage(snapshot, fmt.Sprintf("The region %d,%d %dx%d in more detail. Do not take coordinates from this image.", region[0], region[1], region[2], region[3]),
-		osServicesElements(screen.viewW, screen.viewH, region)), nil
+		// The image shows more than the region when the region is small or
+		// at an edge, and the elements are those of the image.
+		osServicesElements(screen.viewW, screen.viewH, screen.viewArea(opts), !snapshot.OSServices)), nil
 }
 
 func mcpListMethods(token *APIToken, args mcpArgs) (*mcpResult, error) {
