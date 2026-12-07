@@ -104,7 +104,7 @@ func TestAPITokenAuthentication(t *testing.T) {
 	at := setupAPIAccessTest(t)
 	secret := at.token("view", 0)
 
-	if got := at.call("Bearer "+secret, "ping"); got.status != http.StatusOK || got.Result != "pong" {
+	if got := at.call("Bearer "+secret, "getDeviceID"); got.status != http.StatusOK || got.Result != GetDeviceID() {
 		t.Fatalf("valid token: got status %d result %v", got.status, got.Result)
 	}
 	for name, authorization := range map[string]string{
@@ -113,13 +113,13 @@ func TestAPITokenAuthentication(t *testing.T) {
 		"wrong token":  "Bearer jk_" + strings.Repeat("0", 48),
 		"token prefix": "Bearer " + secret[:len(secret)-1],
 	} {
-		if got := at.call(authorization, "ping"); got.status != http.StatusUnauthorized || got.Error.Code != apiErrUnauthorized {
+		if got := at.call(authorization, "getDeviceID"); got.status != http.StatusUnauthorized || got.Error.Code != apiErrUnauthorized {
 			t.Errorf("%s: got status %d code %d", name, got.status, got.Error.Code)
 		}
 	}
 
 	config.APIAccess.Enabled = false
-	if got := at.call("Bearer "+secret, "ping"); got.status != http.StatusForbidden || got.Error.Code != apiErrDisabled {
+	if got := at.call("Bearer "+secret, "getDeviceID"); got.status != http.StatusForbidden || got.Error.Code != apiErrDisabled {
 		t.Fatalf("access off: got status %d code %d", got.status, got.Error.Code)
 	}
 }
@@ -188,11 +188,11 @@ func TestAPITokenExpiry(t *testing.T) {
 	secret := at.token("view", 7)
 
 	at.now = at.now.Add(7*24*time.Hour - time.Second)
-	if got := at.call("Bearer "+secret, "ping"); got.status != http.StatusOK {
+	if got := at.call("Bearer "+secret, "getDeviceID"); got.status != http.StatusOK {
 		t.Fatalf("one second before expiry: got status %d", got.status)
 	}
 	at.now = at.now.Add(time.Second)
-	got := at.call("Bearer "+secret, "ping")
+	got := at.call("Bearer "+secret, "getDeviceID")
 	if got.status != http.StatusUnauthorized || !strings.Contains(got.Error.Message, "expired") {
 		t.Fatalf("at expiry: got status %d message %q", got.status, got.Error.Message)
 	}
@@ -407,10 +407,10 @@ func TestAPIRevokedTokenStopsWorking(t *testing.T) {
 	if err := rpcRevokeAPIToken(config.APIAccess.Tokens[1].ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := at.call("Bearer "+revoke, "ping"); got.status != http.StatusUnauthorized {
+	if got := at.call("Bearer "+revoke, "getDeviceID"); got.status != http.StatusUnauthorized {
 		t.Fatalf("revoked token: got status %d", got.status)
 	}
-	if got := at.call("Bearer "+keep, "ping"); got.status != http.StatusOK {
+	if got := at.call("Bearer "+keep, "getDeviceID"); got.status != http.StatusOK {
 		t.Fatalf("other token: got status %d", got.status)
 	}
 }
@@ -517,7 +517,7 @@ func TestAPILastUseIsSavedAtMostHourly(t *testing.T) {
 	t.Cleanup(func() { apiSaveConfig = previousSave })
 
 	for range 3 {
-		at.call("Bearer "+secret, "ping")
+		at.call("Bearer "+secret, "getDeviceID")
 		at.now = at.now.Add(10 * time.Minute)
 	}
 	if saves != 1 {
@@ -527,7 +527,7 @@ func TestAPILastUseIsSavedAtMostHourly(t *testing.T) {
 		t.Fatalf("the web UI got last use %v", used)
 	}
 	at.now = at.now.Add(time.Hour)
-	at.call("Bearer "+secret, "ping")
+	at.call("Bearer "+secret, "getDeviceID")
 	if saves != 2 {
 		t.Fatalf("a call after one more hour saved the config %d times in total", saves)
 	}

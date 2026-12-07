@@ -123,7 +123,7 @@ tail -f /userdata/jetkvm/last.log
 ├── pkg/                      # External packages that have customizations
 │   ├── myip/                 # Get public IP information
 │   └── nmlite/               # Network link manager
-├── resource/                 # netboot iso and other resources
+├── resource/                 # Script that runs the Go tests on the device
 ├── scripts/                  # Bash shell scripts for building and deploying
 └── static/                   #  (react client build output)
 └── ui/                       # React frontend
@@ -261,7 +261,6 @@ JSON-RPC methods:
 - `setTailscaleEnabled` starts or stops the built-in client and persists the choice
 - `loginTailscale` joins with an auth key; an empty key requests a new login URL
 - `logoutTailscale` removes the device from the tailnet
-- `getTailscaleControlURL` returns the effective control server URL
 - `setTailscaleControlURL` updates and persists the URL (empty value resets to default)
 
 The device sends a `tailscaleStatus` event on each state change.

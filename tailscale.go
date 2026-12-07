@@ -258,11 +258,6 @@ func rpcSwitchTailscaleToBuiltin() error {
 	return nil
 }
 
-func rpcGetTailscaleControlURL() (string, error) {
-	ensureConfigLoaded()
-	return tailscale.EffectiveControlURL(config.TailscaleControlURL), nil
-}
-
 func rpcSetTailscaleControlURL(controlURL string) error {
 	ensureConfigLoaded()
 	tailscaleMu.Lock()

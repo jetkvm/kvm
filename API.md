@@ -260,12 +260,10 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getLocalVersion` |  | object |
 | `getStorageDownloadState` |  | object |
 | `getStorageSpace` |  | object |
-| `getUSBState` |  | string |
 | `getUsbEmulationState` |  | boolean |
 | `getVideoState` |  | object |
 | `getVirtualMediaState` |  | object |
 | `listStorageFiles` |  | object |
-| `ping` |  | string |
 
 ### Control
 
@@ -273,7 +271,6 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 |---|---|---|
 | `absMouseReport` | `x`: number, `y`: number, `buttons`: number |  |
 | `cancelStorageDownload` |  |  |
-| `checkMountUrl` | `url`: string | object |
 | `getKeyboardMacros` |  | any |
 | `getWakeOnLanDevices` |  | object[] |
 | `guestClipboardGet` |  | object |
@@ -284,7 +281,6 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `mountWithHTTP` | `url`: string, `mode`: string |  |
 | `mountWithStorage` | `filename`: string, `mode`: string |  |
 | `relMouseReport` | `dx`: number, `dy`: number, `buttons`: number |  |
-| `rpcMountBuiltInImage` | `filename`: string |  |
 | `runKeyboardMacro` | `macro`: string |  |
 | `sendWOLMagicPacket` | `macAddress`: string, `broadcastIP?`: string |  |
 | `setATXPowerAction` | `action`: string |  |
@@ -299,13 +295,11 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 
 | Method | Parameters | Result |
 |---|---|---|
-| `checkPublicIPAddresses` |  |  |
 | `checkUpdateComponents` | `params`: object, `includePreRelease`: boolean | object |
 | `checkUsbDevices` | `devices`: object, `keep?`: string[] | object |
 | `deleteSerialCommandHistory` |  |  |
 | `deleteStorageFile` | `filename`: string |  |
 | `deregisterDevice` |  |  |
-| `emitTestLog` | `level`: string |  |
 | `factoryReset` |  |  |
 | `getAudioConfig` |  | object |
 | `getAutoUpdateState` |  | boolean |
@@ -322,7 +316,6 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getJigglerConfig` |  | object |
 | `getLocalAuthSessionTimeout` |  | number |
 | `getLocalLoopbackOnly` |  | boolean |
-| `getMassStorageMode` |  | string |
 | `getMicrophoneState` |  | object |
 | `getMqttSettings` |  | object |
 | `getMqttStatus` |  | object |
@@ -336,11 +329,9 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getStreamQualityFactor` |  | number |
 | `getSupportedVideoCodecs` |  | string[] |
 | `getTLSState` |  | object |
-| `getTailscaleControlURL` |  | string |
 | `getTailscaleStatus` |  | object |
 | `getTimezones` |  | string[] |
 | `getUpdateStatus` |  | object |
-| `getUpdateStatusChannel` |  | object |
 | `getUsbConfig` |  | object |
 | `getUsbDevices` |  | object |
 | `getVideoCodecPreference` |  | string |
@@ -348,7 +339,6 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getVideoSleepMode` |  | object |
 | `guestFileDrop` | `drop`: object | object |
 | `guestUpdateStart` |  |  |
-| `isUpdatePending` |  | boolean |
 | `loginTailscale` | `authKey`: string |  |
 | `logoutTailscale` |  |  |
 | `reboot` | `force`: boolean |  |
@@ -371,7 +361,6 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setKeyboardMacros` | `params`: object | any |
 | `setLocalAuthSessionTimeout` | `timeoutMinutes`: number |  |
 | `setLocalLoopbackOnly` | `enabled`: boolean |  |
-| `setMassStorageMode` | `mode`: string | string |
 | `setMqttSettings` | `settings`: object |  |
 | `setNetworkSettings` | `settings`: object | object |
 | `setOsServicesSettings` | `settings`: object | object |
@@ -383,7 +372,6 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setTailscaleEnabled` | `enabled`: boolean |  |
 | `setTerminalPaused` | `terminalPaused`: boolean |  |
 | `setUsbConfig` | `usbConfig`: object |  |
-| `setUsbDeviceState` | `device`: string, `enabled`: boolean |  |
 | `setUsbDevices` | `devices`: object |  |
 | `setUsbEmulationState` | `enabled`: boolean |  |
 | `setVideoCodecPreference` | `codec`: string |  |
@@ -400,6 +388,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | Method | Parameters | Result |
 |---|---|---|
 | `createApiToken` | `name`: string, `role`: string, `client`: string, `expiresInDays?`: number | object |
+| `emitTestLog` | `level`: string |  |
 | `getApiAccess` |  | object |
 | `revokeApiToken` | `id`: string |  |
 | `setApiAccessEnabled` | `enabled`: boolean |  |

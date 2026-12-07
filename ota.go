@@ -134,17 +134,6 @@ func rpcGetUpdateStatus() (*ota.UpdateStatus, error) {
 	return getUpdateStatus(config.IncludePreRelease)
 }
 
-func rpcGetUpdateStatusChannel(channel string) (*ota.UpdateStatus, error) {
-	switch channel {
-	case "stable":
-		return getUpdateStatus(false)
-	case "dev":
-		return getUpdateStatus(true)
-	default:
-		return nil, fmt.Errorf("invalid channel: %s", channel)
-	}
-}
-
 func rpcGetLocalVersion() (*ota.LocalMetadata, error) {
 	systemVersion, appVersion, err := GetLocalVersion()
 	if err != nil {

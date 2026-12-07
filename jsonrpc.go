@@ -194,10 +194,6 @@ func onRPCMessage(message webrtc.DataChannelMessage, session *Session) {
 	writeJSONRPCResponse(response, session)
 }
 
-func rpcPing() (string, error) {
-	return "pong", nil
-}
-
 func rpcGetDeviceID() (string, error) {
 	return GetDeviceID(), nil
 }
@@ -777,49 +773,6 @@ func asError(value reflect.Value) (bool, error) {
 	return false, nil
 }
 
-func rpcSetMassStorageMode(mode string) (string, error) {
-	logger.Info().Str("mode", mode).Msg("Setting mass storage mode")
-	var cdrom bool
-	switch mode {
-	case "cdrom":
-		cdrom = true
-	case "file":
-		cdrom = false
-	default:
-		logger.Info().Str("mode", mode).Msg("Invalid mode provided")
-		return "", fmt.Errorf("invalid mode: %s", mode)
-	}
-
-	logger.Info().Str("mode", mode).Msg("Setting mass storage mode")
-
-	err := setMassStorageMode(cdrom)
-	if err != nil {
-		return "", fmt.Errorf("failed to set mass storage mode: %w", err)
-	}
-
-	logger.Info().Str("mode", mode).Msg("Mass storage mode set")
-
-	// Get the updated mode after setting
-	return rpcGetMassStorageMode()
-}
-
-func rpcGetMassStorageMode() (string, error) {
-	cdrom, err := getMassStorageCDROMEnabled()
-	if err != nil {
-		return "", fmt.Errorf("failed to get mass storage mode: %w", err)
-	}
-
-	mode := "file"
-	if cdrom {
-		mode = "cdrom"
-	}
-	return mode, nil
-}
-
-func rpcIsUpdatePending() (bool, error) {
-	return otaState.IsUpdatePending(), nil
-}
-
 func rpcGetUsbEmulationState() (bool, error) {
 	return gadget.IsUDCBound()
 }
@@ -1151,33 +1104,6 @@ func rpcSetUsbDevices(set usbDeviceSet) error {
 		return err
 	}
 	return applyUsbDevices(set.Devices)
-}
-
-func rpcSetUsbDeviceState(device string, enabled bool) error {
-	devices := *config.UsbDevices
-	switch device {
-	case "absoluteMouse":
-		devices.AbsoluteMouse = enabled
-		devices.RelativeMouse = devices.RelativeMouse && !enabled
-	case "relativeMouse":
-		devices.RelativeMouse = enabled
-		devices.AbsoluteMouse = devices.AbsoluteMouse && !enabled
-	case "keyboard":
-		devices.Keyboard = enabled
-	case "massStorage":
-		devices.MassStorage = enabled
-	case "serialConsole":
-		devices.SerialConsole = enabled
-	case "audio":
-		devices.Audio = enabled
-	case "camera":
-		devices.Camera = enabled
-	case "microphone":
-		devices.Microphone = enabled
-	default:
-		return fmt.Errorf("invalid device: %s", device)
-	}
-	return rpcSetUsbDevices(usbDeviceSet{Devices: devices})
 }
 
 func rpcSetCloudUrl(apiUrl string, appUrl string) error {
@@ -1627,7 +1553,6 @@ func rpcDoExecuteKeyboardMacro(ctx context.Context, session *Session, macro []hi
 }
 
 var rpcHandlers = map[string]RPCHandler{
-	"ping":                       {Func: rpcPing, Role: APIRoleView},
 	"reboot":                     {Func: rpcReboot, Params: []string{"force"}},
 	"getDeviceID":                {Func: rpcGetDeviceID, Role: APIRoleView},
 	"getDeviceCapabilities":      {Func: rpcGetDeviceCapabilities, Role: APIRoleView},
@@ -1653,9 +1578,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"guestFileDrop":              {Func: rpcGuestFileDrop, Params: []string{"drop"}},
 	"guestUpdateStart":           {Func: rpcGuestUpdateStart},
 	"mountBuiltinInstaller":      {Func: rpcMountBuiltinInstaller, Role: APIRoleControl},
-	"getUSBState":                {Func: rpcGetUSBState, Role: APIRoleView},
 	"unmountImage":               {Func: rpcUnmountImage, Role: APIRoleControl},
-	"rpcMountBuiltInImage":       {Func: rpcMountBuiltInImage, Params: []string{"filename"}, Role: APIRoleControl},
 	"setJigglerState":            {Func: rpcSetJigglerState, Params: []string{"enabled"}, Role: APIRoleControl},
 	"getJigglerState":            {Func: rpcGetJigglerState, Role: APIRoleView},
 	"getLocalAuthSessionTimeout": {Func: rpcGetLocalAuthSessionTimeout},
@@ -1685,7 +1608,6 @@ var rpcHandlers = map[string]RPCHandler{
 	"getLocalVersion":            {Func: rpcGetLocalVersion, Role: APIRoleView},
 	"getUpdateStatus":            {Func: rpcGetUpdateStatus},
 	"checkUpdateComponents":      {Func: rpcCheckUpdateComponents, Params: []string{"params", "includePreRelease"}},
-	"getUpdateStatusChannel":     {Func: rpcGetUpdateStatusChannel},
 	"tryUpdate":                  {Func: rpcTryUpdate},
 	"tryUpdateComponents":        {Func: rpcTryUpdateComponents, Params: []string{"params", "includePreRelease", "resetConfig"}},
 	"getDevModeState":            {Func: rpcGetDevModeState},
@@ -1695,14 +1617,10 @@ var rpcHandlers = map[string]RPCHandler{
 	"getTLSState":                {Func: rpcGetTLSState},
 	"setTLSState":                {Func: rpcSetTLSState, Params: []string{"state"}},
 	"retryTailscaleCertificate":  {Func: rpcRetryTailscaleCertificate},
-	"setMassStorageMode":         {Func: rpcSetMassStorageMode, Params: []string{"mode"}},
-	"getMassStorageMode":         {Func: rpcGetMassStorageMode},
-	"isUpdatePending":            {Func: rpcIsUpdatePending},
 	"getUsbEmulationState":       {Func: rpcGetUsbEmulationState, Role: APIRoleView},
 	"setUsbEmulationState":       {Func: rpcSetUsbEmulationState, Params: []string{"enabled"}},
 	"getUsbConfig":               {Func: rpcGetUsbConfig},
 	"setUsbConfig":               {Func: rpcSetUsbConfig, Params: []string{"usbConfig"}},
-	"checkMountUrl":              {Func: rpcCheckMountUrl, Params: []string{"url"}, Role: APIRoleControl},
 	"getVirtualMediaState":       {Func: rpcGetVirtualMediaState, Role: APIRoleView},
 	"getStorageSpace":            {Func: rpcGetStorageSpace, Role: APIRoleView},
 	"mountWithHTTP":              {Func: rpcMountWithHTTP, Params: []string{"url", "mode"}, Role: APIRoleControl},
@@ -1739,7 +1657,6 @@ var rpcHandlers = map[string]RPCHandler{
 	"getUsbDevices":              {Func: rpcGetUsbDevices},
 	"setUsbDevices":              {Func: rpcSetUsbDevices, Params: []string{"devices"}},
 	"checkUsbDevices":            {Func: rpcCheckUsbDevices, Params: []string{"devices"}, OptionalParams: []string{"keep"}},
-	"setUsbDeviceState":          {Func: rpcSetUsbDeviceState, Params: []string{"device", "enabled"}},
 	"getCameraState":             {Func: rpcGetCameraState},
 	"getMicrophoneState":         {Func: rpcGetMicrophoneState},
 	"setCloudUrl":                {Func: rpcSetCloudUrl, Params: []string{"apiUrl", "appUrl"}},
@@ -1754,15 +1671,13 @@ var rpcHandlers = map[string]RPCHandler{
 	"setLocalLoopbackOnly":       {Func: rpcSetLocalLoopbackOnly, Params: []string{"enabled"}},
 	"getDefaultLogLevel":         {Func: rpcGetDefaultLogLevel},
 	"setDefaultLogLevel":         {Func: rpcSetDefaultLogLevel, Params: []string{"level"}},
-	"emitTestLog":                {Func: rpcEmitTestLog, Params: []string{"level"}},
+	"emitTestLog":                {Func: rpcEmitTestLog, Params: []string{"level"}, Role: APIRoleWebUI},
 	"getPublicIPAddresses":       {Func: rpcGetPublicIPAddresses, Params: []string{"refresh"}},
-	"checkPublicIPAddresses":     {Func: rpcCheckPublicIPAddresses},
 	"getTailscaleStatus":         {Func: rpcGetTailscaleStatus},
 	"setTailscaleEnabled":        {Func: rpcSetTailscaleEnabled, Params: []string{"enabled"}},
 	"loginTailscale":             {Func: rpcLoginTailscale, Params: []string{"authKey"}},
 	"logoutTailscale":            {Func: rpcLogoutTailscale},
 	"switchTailscaleToBuiltin":   {Func: rpcSwitchTailscaleToBuiltin},
-	"getTailscaleControlURL":     {Func: rpcGetTailscaleControlURL},
 	"setTailscaleControlURL":     {Func: rpcSetTailscaleControlURL, Params: []string{"controlURL"}},
 	"getMqttSettings":            {Func: rpcGetMqttSettings},
 	"setMqttSettings":            {Func: rpcSetMqttSettings, Params: []string{"settings"}},
