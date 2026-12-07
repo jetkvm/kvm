@@ -43,9 +43,9 @@ type SnapshotImage struct {
 }
 
 type snapshotRequest struct {
-	id                  uint32
-	deadlineMS          int64
-	maxWidth, maxHeight uint16
+	id         uint32
+	deadlineMS int64
+	params     SnapshotParams
 	// The first video.image's fields before data, without the more bit.
 	head  []byte
 	image []byte
@@ -79,12 +79,7 @@ func (s *Session) SnapshotRequest(p SnapshotParams) (uint32, SnapshotStatus) {
 	if !s.sendMessage(ServiceVideo, videoSnapshot, payload) {
 		return 0, SnapshotFailed
 	}
-	s.snapshot = snapshotRequest{
-		id:         id,
-		deadlineMS: s.nowMS() + int64(p.SettleMS) + SnapshotTimeoutMS,
-		maxWidth:   p.MaxWidth,
-		maxHeight:  p.MaxHeight,
-	}
+	s.snapshot = snapshotRequest{id: id, deadlineMS: s.nowMS() + int64(p.SettleMS) + SnapshotTimeoutMS, params: p}
 	return id, SnapshotOK
 }
 
@@ -125,6 +120,45 @@ func imageHeadError(p []byte) string {
 	return ""
 }
 
+// SnapshotImageSize is the size of the image of a width x height area that
+// the sender makes for the limits maxWidth and maxHeight (zero: no limit):
+// the area, or smaller with the same proportions.
+func SnapshotImageSize(width, height, maxWidth, maxHeight int) (int, int) {
+	limit := func(side, max int) int {
+		if max != 0 && max < side {
+			return max
+		}
+		return side
+	}
+	w, h := limit(width, maxWidth), limit(height, maxHeight)
+	if w*height <= h*width {
+		return w, max(height*w/width, 1)
+	}
+	return max(width*h/height, 1), h
+}
+
+// answerError tells why the fields of an OK video.image before data do not
+// answer the request, or "": the area is the one asked for, and the image
+// has the size that the limits give.
+func (p *SnapshotParams) answerError(head []byte) string {
+	field := func(offset int) uint16 { return le.Uint16(head[offset:]) }
+	if SnapshotStatus(head[4]) != SnapshotOK {
+		return ""
+	}
+	x, y, width, height := p.X, p.Y, p.Width, p.Height
+	if width == 0 {
+		x, y, width, height = 0, 0, field(8), field(10)
+	}
+	if field(12) != x || field(14) != y || field(16) != width || field(18) != height {
+		return "a video.image of another area"
+	}
+	imageWidth, imageHeight := SnapshotImageSize(int(width), int(height), int(p.MaxWidth), int(p.MaxHeight))
+	if int(field(20)) != imageWidth || int(field(22)) != imageHeight {
+		return "a video.image of another size"
+	}
+	return ""
+}
+
 func (s *Session) handleVideoImage(payload []byte) {
 	if !s.videoRegistered {
 		return
@@ -142,8 +176,8 @@ func (s *Session) handleVideoImage(payload []byte) {
 	field := func(offset int) uint16 { return le.Uint16(head[offset:]) }
 	switch {
 	case r.head == nil:
-		if (r.maxWidth != 0 && field(20) > r.maxWidth) || (r.maxHeight != 0 && field(22) > r.maxHeight) {
-			s.faultService(ServiceVideo, "a video.image above max_width or max_height")
+		if reason := r.params.answerError(head); reason != "" {
+			s.faultService(ServiceVideo, reason)
 			return
 		}
 		r.head = head
@@ -183,10 +217,12 @@ func (s *Session) handleVideoImage(payload []byte) {
 
 // AccessibilityParams is an accessibility.get: the picture of the display
 // that the KVM works with, an area of it (four zeros: all of it), the most
-// element records, and whether the KVM shows its hardware capture.
+// element records, the longest time for the read (zero: the sender's limit),
+// and whether the KVM shows its hardware capture.
 type AccessibilityParams struct {
 	KVMDisplay                  bool
 	MaxElements                 uint16
+	TimeLimitMS                 uint16
 	PictureWidth, PictureHeight uint16
 	X, Y, Width, Height         uint16
 }
@@ -259,7 +295,7 @@ func (s *Session) AccessibilityRequest(p AccessibilityParams) (uint32, Accessibi
 		flags = accessibilityKVMDisplay
 	}
 	payload := append(le.AppendUint32(make([]byte, 0, accessibilityGetLen), id), flags, 0)
-	for _, v := range []uint16{p.MaxElements, p.PictureWidth, p.PictureHeight, p.X, p.Y, p.Width, p.Height} {
+	for _, v := range []uint16{p.MaxElements, p.TimeLimitMS, p.PictureWidth, p.PictureHeight, p.X, p.Y, p.Width, p.Height} {
 		payload = le.AppendUint16(payload, v)
 	}
 	if !s.sendMessage(ServiceAccessibility, accessibilityGet, payload) {

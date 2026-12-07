@@ -186,9 +186,12 @@ OS Services left out more elements.`
 	}
 }
 
-// The view of service video has the shape of a hardware screenshot.
-func TestScreenshotSizeKeepsTheProportions(t *testing.T) {
+// The view of service video has the size of the image that the sender makes:
+// the rule of PROTOCOL.md, where one division gives the smaller side.
+func TestSnapshotImageSize(t *testing.T) {
 	cases := []struct{ width, height, viewW, viewH int }{
+		{1921, 1201, 1151, 720},
+		{2000, 2, 1280, 1},
 		{1920, 1080, 1280, 720},
 		{3840, 2160, 1280, 720},
 		{1440, 900, 1152, 720},
@@ -198,7 +201,8 @@ func TestScreenshotSizeKeepsTheProportions(t *testing.T) {
 		{800, 600, 800, 600},
 	}
 	for _, c := range cases {
-		if viewW, viewH := screenshotSize(c.width, c.height); viewW != c.viewW || viewH != c.viewH {
+		viewW, viewH := osservices.SnapshotImageSize(c.width, c.height, screenshotMaxWidth, screenshotMaxHeight)
+		if viewW != c.viewW || viewH != c.viewH {
 			t.Errorf("%dx%d: view %dx%d, want %dx%d", c.width, c.height, viewW, viewH, c.viewW, c.viewH)
 		}
 	}

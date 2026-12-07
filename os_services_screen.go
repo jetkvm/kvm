@@ -18,8 +18,10 @@ import (
 const (
 	// A screenshot call waits this long past the session's own timeout.
 	osServicesSnapshotSlack = 2500 * time.Millisecond
-	// A result waits this long for the screen elements.
-	osServicesElementsWait = 1500 * time.Millisecond
+	// The sender reads the screen elements for this long at most, and a
+	// result waits a little longer for them.
+	osServicesElementsLimit = 1200 * time.Millisecond
+	osServicesElementsWait  = osServicesElementsLimit + 300*time.Millisecond
 	// mcpElementsMax is the most elements that a result lists.
 	mcpElementsMax = 200
 )
@@ -60,7 +62,7 @@ func osServicesScreenView() (*screenView, error) {
 	if st.Source != osservices.SourceGuest || !st.StreamStarted {
 		return nil, errScreenshotSwitching
 	}
-	width, height := screenshotSize(int(st.StreamWidth), int(st.StreamHeight))
+	width, height := osservices.SnapshotImageSize(int(st.StreamWidth), int(st.StreamHeight), screenshotMaxWidth, screenshotMaxHeight)
 	return &screenView{sourceW: int(st.StreamWidth), sourceH: int(st.StreamHeight), viewW: width, viewH: height}, nil
 }
 
@@ -132,6 +134,7 @@ func osServicesElements(pictureW, pictureH int, area [4]int) string {
 	params := osservices.AccessibilityParams{
 		KVMDisplay:    !osServicesOwnsVideo(),
 		MaxElements:   mcpElementsMax,
+		TimeLimitMS:   uint16(osServicesElementsLimit.Milliseconds()),
 		PictureWidth:  uint16(pictureW),
 		PictureHeight: uint16(pictureH),
 		X:             uint16(area[0]),

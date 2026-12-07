@@ -140,11 +140,11 @@ func (s *screenView) point(args mcpArgs, xName, yName string) (mcpPoint, error) 
 }
 
 func mcpSettledScreenshot() (*native.Snapshot, error) {
-	time.Sleep(mcpSettleDelay)
 	if osServicesOwnsVideo() {
-		// The sender waits for a still picture itself.
-		return osServicesScreenshot(native.SnapshotOptions{}, mcpSettleTimeout)
+		// The sender waits for a still picture itself, from the request on.
+		return osServicesScreenshot(native.SnapshotOptions{}, mcpSettleDelay+mcpSettleTimeout)
 	}
+	time.Sleep(mcpSettleDelay)
 	probe := native.SnapshotOptions{FingerprintOnly: true}
 	deadline := time.Now().Add(mcpSettleTimeout)
 	var last uint64

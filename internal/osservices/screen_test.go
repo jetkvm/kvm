@@ -193,8 +193,11 @@ func TestSnapshotInvalidImages(t *testing.T) {
 		{"image larger than the area", func(id uint32) []byte {
 			return imageMsg(id, 0, 0, [8]uint16{1920, 1080, 0, 0, 640, 360, 641, 360}, []byte{1})
 		}},
-		{"image above max_width", func(id uint32) []byte {
-			return imageMsg(id, 0, 0, [8]uint16{1920, 1080, 0, 0, 1920, 1080, 1281, 720}, []byte{1})
+		{"another area than the request", func(id uint32) []byte {
+			return imageMsg(id, 0, 0, [8]uint16{1920, 1080, 0, 0, 640, 360, 640, 360}, []byte{1})
+		}},
+		{"another size than the limits give", func(id uint32) []byte {
+			return imageMsg(id, 0, 0, [8]uint16{1920, 1080, 0, 0, 1920, 1080, 1278, 719}, []byte{1})
 		}},
 		{"OK without an image", func(id uint32) []byte { return imageMsg(id, 0, 0, full, nil) }},
 		{"messages differ in a size", func(id uint32) []byte {
@@ -263,7 +266,7 @@ func (h *harness) expectTreeFailed(id uint32) {
 func TestAccessibility(t *testing.T) {
 	h := newHarness(t, hooksServices, defaultSettings())
 	h.openSession()
-	params := AccessibilityParams{KVMDisplay: true, MaxElements: 200, PictureWidth: 1280, PictureHeight: 720}
+	params := AccessibilityParams{KVMDisplay: true, MaxElements: 200, TimeLimitMS: 1200, PictureWidth: 1280, PictureHeight: 720}
 	h.registerService(svcA11y, 1)
 	// The setting is off.
 	if id, status := h.s.AccessibilityRequest(params); id != 0 || status != AccessibilityUnsupported {
@@ -279,7 +282,7 @@ func TestAccessibility(t *testing.T) {
 		t.Fatalf("request: %d %v", id, status)
 	}
 	m := h.expect(svcA11y, kA11yGet)
-	want := cat(le32(id), []byte{1, 0}, le16(200), le16(1280), le16(720), make([]byte, 8))
+	want := cat(le32(id), []byte{1, 0}, le16(200), le16(1200), le16(1280), le16(720), make([]byte, 8))
 	if !bytes.Equal(m.payload, want) {
 		t.Fatalf("accessibility.get % x, want % x", m.payload, want)
 	}
@@ -313,7 +316,7 @@ func TestAccessibility(t *testing.T) {
 	params = AccessibilityParams{MaxElements: 4096, PictureWidth: 1280, PictureHeight: 720, X: 640, Y: 360, Width: 640, Height: 360}
 	next, _ := h.s.AccessibilityRequest(params)
 	m = h.expect(svcA11y, kA11yGet)
-	want = cat(le32(next), []byte{0, 0}, le16(4096), le16(1280), le16(720), le16(640), le16(360), le16(640), le16(360))
+	want = cat(le32(next), []byte{0, 0}, le16(4096), le16(0), le16(1280), le16(720), le16(640), le16(360), le16(640), le16(360))
 	if next == id || !bytes.Equal(m.payload, want) {
 		t.Fatalf("accessibility.get % x, want % x", m.payload, want)
 	}

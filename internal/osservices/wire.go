@@ -330,7 +330,7 @@ const (
 
 	accessibilityFlagTree      = 1 << 0
 	accessibilityKVMDisplay    = 1 << 0
-	accessibilityGetLen        = 20
+	accessibilityGetLen        = 22
 	accessibilityTreeHeaderLen = 8
 	accessibilityMore          = 1 << 0
 	accessibilityTruncated     = 1 << 1

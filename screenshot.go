@@ -127,20 +127,6 @@ func currentScreenView() (*screenView, error) {
 	return &screenView{sourceW: snapshot.SourceWidth, sourceH: snapshot.SourceHeight, viewW: snapshot.Width, viewH: snapshot.Height}, nil
 }
 
-// screenshotSize is the size of a screenshot of a width x height screen: the
-// same proportions, at most screenshotMaxWidth x screenshotMaxHeight.
-func screenshotSize(width, height int) (int, int) {
-	if width > screenshotMaxWidth {
-		height = height * screenshotMaxWidth / width
-		width = screenshotMaxWidth
-	}
-	if height > screenshotMaxHeight {
-		width = width * screenshotMaxHeight / height
-		height = screenshotMaxHeight
-	}
-	return width, height
-}
-
 func (v *screenView) region(x, y, width, height int) (native.SnapshotOptions, error) {
 	if width < 1 || height < 1 || x < 0 || y < 0 || x > v.viewW-width || y > v.viewH-height {
 		return native.SnapshotOptions{}, fmt.Errorf("the region must be inside the %dx%d screenshot", v.viewW, v.viewH)
