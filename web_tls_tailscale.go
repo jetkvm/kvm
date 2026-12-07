@@ -71,6 +71,14 @@ func tailscaleCertDomain(status *tailscale.Status) string {
 	return status.CertDomains[0]
 }
 
+func runTailscaleCertRenewal() {
+	ticker := time.NewTicker(tailscaleCertRenewEvery)
+	defer ticker.Stop()
+	for range ticker.C {
+		tailscaleCert.ensure(false)
+	}
+}
+
 func (t *tailscaleCertificate) setDomain(domain string) {
 	t.mu.Lock()
 	if domain != t.domain {
@@ -88,9 +96,14 @@ func (t *tailscaleCertificate) ensure(retry bool) {
 		t.mu.Unlock()
 		return
 	}
+	if t.cert != nil && !t.valid() {
+		t.cert = nil
+		t.state = TailscaleCertState{}
+	}
+	recently := t.now().Sub(t.asked) < tailscaleCertRenewEvery
 	failed := t.state.State == "failed"
-	renewSoon := t.cert != nil && t.now().Sub(t.asked) < tailscaleCertRenewEvery
-	if t.cert != nil && (!t.needsRenewal() || renewSoon) || failed && !retry {
+	waitAfterFailure := failed && !retry && (recently || t.now().Before(t.state.RetryAfter))
+	if t.cert != nil && (!t.needsRenewal() || recently) || waitAfterFailure {
 		t.mu.Unlock()
 		return
 	}
@@ -104,6 +117,10 @@ func (t *tailscaleCertificate) ensure(retry bool) {
 	broadcastTLSState()
 
 	t.runFetch(func() { t.fetchFor(domain) })
+}
+
+func (t *tailscaleCertificate) valid() bool {
+	return t.cert != nil && (t.cert.Leaf == nil || t.now().Before(t.cert.Leaf.NotAfter))
 }
 
 func (t *tailscaleCertificate) needsRenewal() bool {
@@ -142,13 +159,14 @@ func (t *tailscaleCertificate) fetchFor(domain string) {
 func (t *tailscaleCertificate) certificateFor(serverName string) *tls.Certificate {
 	t.mu.Lock()
 	cert := t.cert
+	expired := cert != nil && !t.valid()
 	matches := cert != nil && strings.EqualFold(strings.TrimSuffix(serverName, "."), t.domain)
 	renew := matches && t.needsRenewal()
 	t.mu.Unlock()
 	if renew {
 		t.ensure(false)
 	}
-	if !matches {
+	if !matches || expired {
 		return nil
 	}
 	return cert
@@ -164,7 +182,7 @@ func (t *tailscaleCertificate) httpsRedirect(r *http.Request) string {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.cert == nil || !strings.EqualFold(strings.TrimSuffix(host, "."), t.domain) {
+	if !t.valid() || !strings.EqualFold(strings.TrimSuffix(host, "."), t.domain) {
 		return ""
 	}
 	return "https://" + t.domain + r.URL.RequestURI()

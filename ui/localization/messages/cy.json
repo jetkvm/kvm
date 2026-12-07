@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "Mae HTTPS wedi'i ddiffodd yn eich tailnet",
     "access_tls_tailscale_connecting": "Yn cysylltu â Tailscale",
     "access_tls_tailscale_dialog_description": "Bydd porwyr yn peidio â rhybuddio am y dystysgrif. Mae Let's Encrypt yn rhestru'r enw mewn log cyhoeddus:",
-    "access_tls_tailscale_dialog_scope": "Dim ond yr enw sy'n gyhoeddus. Dim ond eich tailnet all gyrraedd y ddyfais.",
+    "access_tls_tailscale_dialog_scope": "Dim ond yr enw sy'n gyhoeddus. Dim ond eich tailnet all gyrraedd y ddyfais drwy'r enw hwn.",
     "access_tls_tailscale_dialog_title": "Troi HTTPS dibynadwy ymlaen?",
     "access_tls_tailscale_failed": "Methu cael tystysgrif",
     "access_tls_tailscale_getting": "Yn cael tystysgrif ar gyfer {name}",

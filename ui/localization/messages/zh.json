@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "您的 tailnet 未开启 HTTPS",
     "access_tls_tailscale_connecting": "正在连接 Tailscale",
     "access_tls_tailscale_dialog_description": "浏览器将不再显示证书警告。Let's Encrypt 会将该名称记录在公开日志中：",
-    "access_tls_tailscale_dialog_scope": "只有名称是公开的。只有您的 tailnet 能访问此设备。",
+    "access_tls_tailscale_dialog_scope": "只有名称是公开的。只有您的 tailnet 能通过此名称访问此设备。",
     "access_tls_tailscale_dialog_title": "开启受信任的 HTTPS？",
     "access_tls_tailscale_failed": "无法获取证书",
     "access_tls_tailscale_getting": "正在为 {name} 获取证书",

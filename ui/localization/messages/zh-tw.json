@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "您的 tailnet 未開啟 HTTPS",
     "access_tls_tailscale_connecting": "正在連線至 Tailscale",
     "access_tls_tailscale_dialog_description": "瀏覽器將不再顯示憑證警告。Let's Encrypt 會將此名稱記錄在公開日誌中：",
-    "access_tls_tailscale_dialog_scope": "只有名稱會公開。只有您的 tailnet 能存取此裝置。",
+    "access_tls_tailscale_dialog_scope": "只有名稱會公開。只有您的 tailnet 能透過此名稱存取此裝置。",
     "access_tls_tailscale_dialog_title": "要開啟受信任的 HTTPS 嗎？",
     "access_tls_tailscale_failed": "無法取得憑證",
     "access_tls_tailscale_getting": "正在為 {name} 取得憑證",

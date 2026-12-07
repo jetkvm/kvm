@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "tailnet에서 HTTPS가 꺼져 있습니다",
     "access_tls_tailscale_connecting": "Tailscale에 연결 중",
     "access_tls_tailscale_dialog_description": "브라우저에 더 이상 인증서 경고가 표시되지 않습니다. Let's Encrypt는 이름을 공개 로그에 기록합니다:",
-    "access_tls_tailscale_dialog_scope": "공개되는 것은 이름뿐입니다. 이 장치에는 tailnet에서만 접근할 수 있습니다.",
+    "access_tls_tailscale_dialog_scope": "공개되는 것은 이름뿐입니다. 이 이름으로는 tailnet에서만 장치에 접근할 수 있습니다.",
     "access_tls_tailscale_dialog_title": "신뢰할 수 있는 HTTPS를 켜시겠습니까?",
     "access_tls_tailscale_failed": "인증서를 가져오지 못했습니다",
     "access_tls_tailscale_getting": "{name}의 인증서를 가져오는 중",

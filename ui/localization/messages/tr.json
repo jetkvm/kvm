@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "Tailnet'inizde HTTPS kapalı",
     "access_tls_tailscale_connecting": "Tailscale'e bağlanıyor",
     "access_tls_tailscale_dialog_description": "Tarayıcılar artık sertifika hakkında uyarı göstermez. Let's Encrypt, adı herkese açık bir günlükte listeler:",
-    "access_tls_tailscale_dialog_scope": "Yalnızca ad herkese açıktır. Cihaza yalnızca tailnet'iniz erişebilir.",
+    "access_tls_tailscale_dialog_scope": "Yalnızca ad herkese açıktır. Bu adla cihaza yalnızca tailnet'iniz erişebilir.",
     "access_tls_tailscale_dialog_title": "Güvenilir HTTPS açılsın mı?",
     "access_tls_tailscale_failed": "Sertifika alınamadı",
     "access_tls_tailscale_getting": "{name} için sertifika alınıyor",

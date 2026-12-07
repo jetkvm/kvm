@@ -205,6 +205,54 @@ func TestTailscaleCertRenewsNearExpiryAndKeepsTheOldOneOnFailure(t *testing.T) {
 	assert.Empty(t, f.pending)
 }
 
+func TestTailscaleCertRenewsWithoutIncomingRequests(t *testing.T) {
+	f := newCertFixture(t, tlsModeTailscale)
+	renewed := certValidFor(t, testTailnetName, 89*24*time.Hour)
+	f.results = []certResult{{cert: certValidFor(t, testTailnetName, 31*24*time.Hour)}, {cert: renewed}}
+	f.t.setDomain(testTailnetName)
+	f.finishFetches()
+
+	f.t.ensure(false)
+	assert.Empty(t, f.pending)
+
+	f.now = testNow.Add(2 * 24 * time.Hour)
+	f.t.ensure(false)
+	f.finishFetches()
+	assert.Same(t, renewed, f.t.certificateFor(testTailnetName))
+}
+
+func TestTailscaleCertFailureIsRetriedAfterAnHour(t *testing.T) {
+	f := newCertFixture(t, tlsModeTailscale)
+	f.results = []certResult{{err: errors.New("x509: certificate has expired or is not yet valid")}, {cert: certValidFor(t, testTailnetName, 89*24*time.Hour)}}
+	f.t.setDomain(testTailnetName)
+	f.finishFetches()
+
+	f.now = testNow.Add(59 * time.Minute)
+	f.t.ensure(false)
+	assert.Empty(t, f.pending)
+
+	f.now = testNow.Add(61 * time.Minute)
+	f.t.ensure(false)
+	f.finishFetches()
+	assert.Equal(t, "on", f.t.snapshot().State)
+}
+
+func TestTailscaleCertIsNotServedOnceItExpired(t *testing.T) {
+	f := newCertFixture(t, tlsModeTailscale)
+	f.results = []certResult{{cert: certValidFor(t, testTailnetName, 2*time.Hour)}, {err: errors.New("acme: down")}}
+	f.t.setDomain(testTailnetName)
+	f.finishFetches()
+	plain := httptest.NewRequest("GET", "http://"+testTailnetName+"/", nil)
+	assert.NotEmpty(t, f.t.httpsRedirect(plain))
+
+	f.now = testNow.Add(3 * time.Hour)
+
+	assert.Nil(t, f.t.certificateFor(testTailnetName))
+	assert.Empty(t, f.t.httpsRedirect(plain))
+	f.finishFetches()
+	assert.Equal(t, "failed", f.t.snapshot().State)
+}
+
 func TestTailscaleNameRedirectsToHTTPSOnceTheCertIsThere(t *testing.T) {
 	f := newCertFixture(t, tlsModeTailscale)
 	f.results = []certResult{{cert: certValidFor(t, testTailnetName, 89*24*time.Hour)}}

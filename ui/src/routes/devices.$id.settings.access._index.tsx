@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type TailscaleStatus, useCapability } from "@hooks/stores";
 import { Navigate, useLoaderData, type LoaderFunction } from "react-router";
 
@@ -109,8 +109,11 @@ export default function SettingsAccessIndexRoute() {
     );
   };
 
+  const tlsRead = useRef(0);
   const getTLSState = useCallback(() => {
+    const read = ++tlsRead.current;
     send("getTLSState", {}, (resp: JsonRpcResponse) => {
+      if (read !== tlsRead.current) return;
       if ("error" in resp) return console.error(resp.error);
       const tlsState = resp.result as TLSState;
 
@@ -155,6 +158,7 @@ export default function SettingsAccessIndexRoute() {
   const tailnet = tailnetState(tailscaleStatus);
 
   const handleTlsModeChange = (value: string) => {
+    tlsRead.current++;
     setTlsMode(value);
 
     if (value === "tailscale") {

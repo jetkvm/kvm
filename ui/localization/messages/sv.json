@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "HTTPS är avstängt i ditt tailnet",
     "access_tls_tailscale_connecting": "Ansluter till Tailscale",
     "access_tls_tailscale_dialog_description": "Webbläsare slutar varna för certifikatet. Let's Encrypt listar namnet i en offentlig logg:",
-    "access_tls_tailscale_dialog_scope": "Bara namnet är offentligt. Bara ditt tailnet kan nå enheten.",
+    "access_tls_tailscale_dialog_scope": "Bara namnet är offentligt. Bara ditt tailnet kan nå enheten på det här namnet.",
     "access_tls_tailscale_dialog_title": "Slå på betrodd HTTPS?",
     "access_tls_tailscale_failed": "Kunde inte hämta ett certifikat",
     "access_tls_tailscale_getting": "Hämtar ett certifikat för {name}",

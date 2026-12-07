@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "HTTPS er slået fra i dit tailnet",
     "access_tls_tailscale_connecting": "Forbinder til Tailscale",
     "access_tls_tailscale_dialog_description": "Browsere holder op med at advare om certifikatet. Let's Encrypt opfører navnet i en offentlig log:",
-    "access_tls_tailscale_dialog_scope": "Kun navnet er offentligt. Kun dit tailnet kan nå enheden.",
+    "access_tls_tailscale_dialog_scope": "Kun navnet er offentligt. Kun dit tailnet kan nå enheden på dette navn.",
     "access_tls_tailscale_dialog_title": "Slå betroet HTTPS til?",
     "access_tls_tailscale_failed": "Kunne ikke hente et certifikat",
     "access_tls_tailscale_getting": "Henter et certifikat til {name}",

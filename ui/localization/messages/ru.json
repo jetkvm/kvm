@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "HTTPS выключен в вашей сети tailnet",
     "access_tls_tailscale_connecting": "Подключение к Tailscale",
     "access_tls_tailscale_dialog_description": "Браузеры перестанут предупреждать о сертификате. Let's Encrypt публикует имя в публичном журнале:",
-    "access_tls_tailscale_dialog_scope": "Публичным становится только имя. Доступ к устройству есть только у вашей сети tailnet.",
+    "access_tls_tailscale_dialog_scope": "Публичным становится только имя. По этому имени доступ к устройству есть только у вашей сети tailnet.",
     "access_tls_tailscale_dialog_title": "Включить доверенный HTTPS?",
     "access_tls_tailscale_failed": "Не удалось получить сертификат",
     "access_tls_tailscale_getting": "Получение сертификата для {name}",

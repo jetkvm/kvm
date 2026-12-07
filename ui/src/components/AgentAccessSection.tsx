@@ -85,8 +85,15 @@ export default function AgentAccessSection() {
   );
 
   useEffect(() => {
+    const readTls = () =>
+      rpc<TLSState>("getTLSState")
+        .then(setTls)
+        .catch(() => setTls(null));
     void refresh();
-    const timer = setInterval(() => void refresh(), refreshMs);
+    const timer = setInterval(() => {
+      void refresh();
+      void readTls();
+    }, refreshMs);
     rpc<{ mdns_mode: mDNSMode }>("getNetworkSettings")
       .then(settings => setMdns(settings.mdns_mode))
       .catch(() => setMdns("unknown"));
@@ -96,9 +103,7 @@ export default function AgentAccessSection() {
     rpc<TailscaleStatus>("getTailscaleStatus")
       .then(setTailscale)
       .catch(() => setTailscale(null));
-    rpc<TLSState>("getTLSState")
-      .then(setTls)
-      .catch(() => setTls(null));
+    void readTls();
     return () => clearInterval(timer);
   }, [refresh]);
 

@@ -181,6 +181,7 @@ func Main() {
 	go RunWebServer()
 
 	go RunWebSecureServer()
+	go runTailscaleCertRenewal()
 	// Web secure server is started only if TLS mode is enabled
 	if config.TLSMode != "" {
 		startWebSecureServer()

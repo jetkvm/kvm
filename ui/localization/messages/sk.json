@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "HTTPS je vo vašom tailnete vypnuté",
     "access_tls_tailscale_connecting": "Pripájanie k Tailscale",
     "access_tls_tailscale_dialog_description": "Prehliadače prestanú upozorňovať na certifikát. Let's Encrypt uvádza názov vo verejnom logu:",
-    "access_tls_tailscale_dialog_scope": "Verejný je iba názov. Zariadenie je dostupné iba z vášho tailnetu.",
+    "access_tls_tailscale_dialog_scope": "Verejný je iba názov. Pod týmto názvom je zariadenie dostupné iba z vášho tailnetu.",
     "access_tls_tailscale_dialog_title": "Zapnúť dôveryhodné HTTPS?",
     "access_tls_tailscale_failed": "Certifikát sa nepodarilo získať",
     "access_tls_tailscale_getting": "Získavanie certifikátu pre {name}",

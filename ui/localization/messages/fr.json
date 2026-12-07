@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "HTTPS est désactivé dans votre tailnet",
     "access_tls_tailscale_connecting": "Connexion à Tailscale",
     "access_tls_tailscale_dialog_description": "Les navigateurs n'affichent plus d'avertissement pour le certificat. Let's Encrypt publie le nom dans un journal public :",
-    "access_tls_tailscale_dialog_scope": "Seul le nom est public. Seul votre tailnet peut accéder à l'appareil.",
+    "access_tls_tailscale_dialog_scope": "Seul le nom est public. Seul votre tailnet peut accéder à l'appareil par ce nom.",
     "access_tls_tailscale_dialog_title": "Activer le HTTPS de confiance ?",
     "access_tls_tailscale_failed": "Impossible d'obtenir un certificat",
     "access_tls_tailscale_getting": "Obtention d'un certificat pour {name}",

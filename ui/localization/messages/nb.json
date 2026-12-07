@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "HTTPS er slått av i tailnettet ditt",
     "access_tls_tailscale_connecting": "Kobler til Tailscale",
     "access_tls_tailscale_dialog_description": "Nettlesere slutter å advare om sertifikatet. Let's Encrypt fører opp navnet i en offentlig logg:",
-    "access_tls_tailscale_dialog_scope": "Bare navnet er offentlig. Bare tailnettet ditt kan nå enheten.",
+    "access_tls_tailscale_dialog_scope": "Bare navnet er offentlig. Bare tailnettet ditt kan nå enheten på dette navnet.",
     "access_tls_tailscale_dialog_title": "Slå på klarert HTTPS?",
     "access_tls_tailscale_failed": "Kunne ikke hente et sertifikat",
     "access_tls_tailscale_getting": "Henter et sertifikat for {name}",

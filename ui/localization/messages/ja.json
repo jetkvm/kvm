@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "tailnetでHTTPSがオフになっています",
     "access_tls_tailscale_connecting": "Tailscaleに接続中",
     "access_tls_tailscale_dialog_description": "ブラウザで証明書の警告が表示されなくなります。Let's Encryptはこの名前を公開ログに記載します：",
-    "access_tls_tailscale_dialog_scope": "公開されるのは名前だけです。このデバイスにアクセスできるのはtailnetのみです。",
+    "access_tls_tailscale_dialog_scope": "公開されるのは名前だけです。この名前でデバイスにアクセスできるのはtailnetのみです。",
     "access_tls_tailscale_dialog_title": "信頼されたHTTPSをオンにしますか？",
     "access_tls_tailscale_failed": "証明書を取得できませんでした",
     "access_tls_tailscale_getting": "{name}の証明書を取得中",

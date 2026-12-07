@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "HTTPS is off in your tailnet",
     "access_tls_tailscale_connecting": "Connecting to Tailscale",
     "access_tls_tailscale_dialog_description": "Browsers stop warning about the certificate. Let's Encrypt lists the name in a public log:",
-    "access_tls_tailscale_dialog_scope": "The name is all that's public. Only your tailnet can reach the device.",
+    "access_tls_tailscale_dialog_scope": "The name is all that's public. Only your tailnet can reach the device at this name.",
     "access_tls_tailscale_dialog_title": "Turn on trusted HTTPS?",
     "access_tls_tailscale_failed": "Could not get a certificate",
     "access_tls_tailscale_getting": "Getting a certificate for {name}",

@@ -54,7 +54,7 @@
     "access_tls_tailscale_certs_off": "HTTPS ist in Ihrem Tailnet ausgeschaltet",
     "access_tls_tailscale_connecting": "Verbindung zu Tailscale wird hergestellt",
     "access_tls_tailscale_dialog_description": "Browser warnen nicht mehr vor dem Zertifikat. Let's Encrypt führt den Namen in einem öffentlichen Protokoll:",
-    "access_tls_tailscale_dialog_scope": "Öffentlich ist nur der Name. Nur Ihr Tailnet kann das Gerät erreichen.",
+    "access_tls_tailscale_dialog_scope": "Öffentlich ist nur der Name. Unter diesem Namen kann nur Ihr Tailnet das Gerät erreichen.",
     "access_tls_tailscale_dialog_title": "Vertrauenswürdiges HTTPS einschalten?",
     "access_tls_tailscale_failed": "Zertifikat konnte nicht abgerufen werden",
     "access_tls_tailscale_getting": "Zertifikat für {name} wird abgerufen",
