@@ -2,6 +2,7 @@ package tailscale
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -22,7 +23,10 @@ import (
 
 const wireGuardPort = 41641
 
-var logoutTimeout = 10 * time.Second
+var (
+	logoutTimeout      = 10 * time.Second
+	statusPollInterval = 15 * time.Second
+)
 
 type Link struct {
 	Device   tun.Device
@@ -48,9 +52,10 @@ type Node struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 
-	mu     sync.Mutex
-	status *Status
-	addrs  []netip.Addr
+	refreshMu sync.Mutex
+	mu        sync.Mutex
+	status    *Status
+	addrs     []netip.Addr
 }
 
 func StartNode(opts NodeOptions) (*Node, error) {
@@ -117,6 +122,22 @@ func (n *Node) Status() *Status {
 	return n.status
 }
 
+func (n *Node) Certificate(ctx context.Context, domain string) (*tls.Certificate, error) {
+	certPEM, keyPEM, err := n.lc.CertPair(ctx, domain)
+	if err != nil {
+		return nil, err
+	}
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return nil, err
+	}
+	return &cert, nil
+}
+
+func CertificateRetryAfter(err error) (time.Duration, bool) {
+	return local.RateLimitRetryAfter(err)
+}
+
 func (n *Node) Close() error {
 	n.cancel()
 	err := n.srv.Close()
@@ -151,6 +172,9 @@ func LogoutStored(opts NodeOptions) error {
 
 func (n *Node) watch(ctx context.Context) {
 	defer close(n.done)
+	polled := make(chan struct{})
+	go n.poll(ctx, polled)
+	defer func() { <-polled }()
 
 	for ctx.Err() == nil {
 		watcher, err := n.lc.WatchIPNBus(ctx, ipn.NotifyInitialState)
@@ -172,7 +196,23 @@ func (n *Node) watch(ctx context.Context) {
 	}
 }
 
+func (n *Node) poll(ctx context.Context, done chan<- struct{}) {
+	defer close(done)
+	ticker := time.NewTicker(statusPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			n.refresh(ctx)
+		}
+	}
+}
+
 func (n *Node) refresh(ctx context.Context) {
+	n.refreshMu.Lock()
+	defer n.refreshMu.Unlock()
 	st, err := n.lc.StatusWithoutPeers(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -209,6 +249,7 @@ func statusFromIPN(st *ipnstate.Status, controlURL string) *Status {
 		AuthURL:      st.AuthURL,
 		ControlURL:   EffectiveControlURL(controlURL),
 		Health:       st.Health,
+		CertDomains:  st.CertDomains,
 	}
 	if st.CurrentTailnet != nil {
 		status.Tailnet = st.CurrentTailnet.Name

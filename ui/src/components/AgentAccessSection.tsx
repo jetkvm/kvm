@@ -6,6 +6,7 @@ import AgentAccessSettings, {
   AgentRole,
   AgentToken,
 } from "@components/AgentAccessSettings";
+import type { TailscaleCertState } from "@components/TailscaleHttps";
 import { mDNSMode } from "@hooks/stores";
 import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
@@ -28,6 +29,11 @@ interface TailscaleStatus {
   self?: { dnsName: string; tailscaleIPs: string[] | null };
 }
 
+interface TLSState {
+  mode: string;
+  tailscale?: TailscaleCertState;
+}
+
 const refreshMs = 3000;
 
 async function rpc<T>(method: string, params?: Record<string, unknown>): Promise<T> {
@@ -45,6 +51,7 @@ export default function AgentAccessSection() {
   const [access, setAccess] = useState<ApiAccessState | null>(null);
   const [mdns, setMdns] = useState<mDNSMode>("unknown");
   const [tailscale, setTailscale] = useState<TailscaleStatus | null>(null);
+  const [tls, setTls] = useState<TLSState | null>(null);
   const [network, setNetwork] = useState<{
     hostname?: string;
     ipv4_address?: string;
@@ -89,8 +96,17 @@ export default function AgentAccessSection() {
     rpc<TailscaleStatus>("getTailscaleStatus")
       .then(setTailscale)
       .catch(() => setTailscale(null));
+    rpc<TLSState>("getTLSState")
+      .then(setTls)
+      .catch(() => setTls(null));
     return () => clearInterval(timer);
   }, [refresh]);
+
+  const trustedName =
+    tls?.mode === "tailscale" && tls.tailscale?.state === "on" ? tls.tailscale.domain : undefined;
+  const browserAddress = `${
+    window.location.hostname === trustedName ? "https" : "http"
+  }://${window.location.hostname}`;
 
   const addresses = useMemo(() => {
     const list: AgentAddress[] = [];
@@ -105,24 +121,26 @@ export default function AgentAccessSection() {
     if (tailscale?.running && tailscale.self) {
       const host =
         tailscale.self.dnsName.replace(/\.$/, "") || tailscale.self.tailscaleIPs?.[0] || "";
-      if (host) list.push({ network: "tailscale", url: `http://${host}` });
+      if (host) {
+        const scheme = host === trustedName ? "https" : "http";
+        list.push({ network: "tailscale", url: `${scheme}://${host}` });
+      }
     }
-    const browser = `http://${window.location.hostname}`;
-    if (isOnDevice && !list.some(address => address.url === browser)) {
-      list.unshift({ network: "local", url: browser });
+    if (isOnDevice && !list.some(address => address.url === browserAddress)) {
+      list.unshift({ network: "local", url: browserAddress });
     }
     return list;
-  }, [hostname, ipv4, ipv6, mdns, tailscale]);
+  }, [browserAddress, hostname, ipv4, ipv6, mdns, tailscale, trustedName]);
 
   const defaultAddress = useMemo(() => {
-    if (isOnDevice) return `http://${window.location.hostname}`;
+    if (isOnDevice) return browserAddress;
     return (
       addresses.find(address => address.network === "tailscale")?.url ??
       addresses.find(address => /^http:\/\/[\d.]+$/.test(address.url))?.url ??
       addresses[0]?.url ??
       ""
     );
-  }, [addresses]);
+  }, [addresses, browserAddress]);
 
   const tokens = useMemo<AgentToken[]>(
     () =>

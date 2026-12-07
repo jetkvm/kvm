@@ -264,6 +264,10 @@ const devRoutes: RouteObject[] = import.meta.env.DEV
         path: "/playground/media",
         lazy: async () => ({ Component: (await import("@routes/playground.media")).default }),
       },
+      {
+        path: "/playground/https",
+        lazy: async () => ({ Component: (await import("@routes/playground.https")).default }),
+      },
     ]
   : [];
 

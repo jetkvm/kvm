@@ -125,6 +125,15 @@ func setupRouter() *gin.Engine {
 		staticFS.(fs.ReadDirFS),
 	))
 
+	r.Use(func(c *gin.Context) {
+		if target := tailscaleCert.httpsRedirect(c.Request); target != "" {
+			c.Redirect(http.StatusTemporaryRedirect, target)
+			c.Abort()
+			return
+		}
+		c.Next()
+	})
+
 	// Security headers middleware
 	r.Use(func(c *gin.Context) {
 		c.Header("X-Frame-Options", "DENY")

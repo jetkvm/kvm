@@ -351,6 +351,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `logoutTailscale` |  |  |
 | `reboot` | `force`: boolean |  |
 | `renewDHCPLease` |  |  |
+| `retryTailscaleCertificate` |  |  |
 | `sendCustomCommand` | `command`: string |  |
 | `setActiveExtension` | `extensionId`: string |  |
 | `setAudioConfig` | `params`: object |  |

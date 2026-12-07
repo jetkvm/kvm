@@ -950,6 +950,7 @@ export interface TailscaleStatus {
   tailnet?: string;
   self?: TailscalePeer;
   health?: string[];
+  certDomains?: string[];
   error?: string;
 }
 
