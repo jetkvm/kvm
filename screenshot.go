@@ -19,6 +19,10 @@ const (
 	screenshotStartTimeout = 8 * time.Second
 	screenshotVideoHold    = 30 * time.Second
 	screenshotRegionMin    = 32
+	// The largest screenshot: JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH and
+	// JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT of the native snapshot.
+	screenshotMaxWidth  = 1280
+	screenshotMaxHeight = 720
 )
 
 var (
@@ -83,7 +87,7 @@ func stopVideoUnlessBrowserWatches() bool {
 
 func captureScreenshot(opts native.SnapshotOptions) (*native.Snapshot, error) {
 	if osServicesOwnsVideo() {
-		return nil, errors.New("a screenshot is not available while OS Services sends the video. A person can turn off Video in the OS Services settings of the web UI. An Admin token can call setOsServicesSettings with settings {\"video_enabled\": false}")
+		return osServicesScreenshot(opts, 0)
 	}
 
 	extendScreenshotVideo()
@@ -113,11 +117,28 @@ type screenView struct {
 }
 
 func currentScreenView() (*screenView, error) {
+	if osServicesOwnsVideo() {
+		return osServicesScreenView()
+	}
 	snapshot, err := captureScreenshot(native.SnapshotOptions{FingerprintOnly: true})
 	if err != nil {
 		return nil, err
 	}
 	return &screenView{sourceW: snapshot.SourceWidth, sourceH: snapshot.SourceHeight, viewW: snapshot.Width, viewH: snapshot.Height}, nil
+}
+
+// screenshotSize is the size of a screenshot of a width x height screen: the
+// same proportions, at most screenshotMaxWidth x screenshotMaxHeight.
+func screenshotSize(width, height int) (int, int) {
+	if width > screenshotMaxWidth {
+		height = height * screenshotMaxWidth / width
+		width = screenshotMaxWidth
+	}
+	if height > screenshotMaxHeight {
+		width = width * screenshotMaxHeight / height
+		height = screenshotMaxHeight
+	}
+	return width, height
 }
 
 func (v *screenView) region(x, y, width, height int) (native.SnapshotOptions, error) {

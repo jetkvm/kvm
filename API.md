@@ -74,8 +74,10 @@ If video capture is off, the JetKVM starts it for the call. That first call can
 take 1 to 3 seconds. Capture stops 30 seconds after the last call.
 
 The call returns status 503 when the computer sends no picture, for example when
-it is off or asleep, and while OS Services sends the video. To get screenshots
-in that case, turn off **Video** in the OS Services settings.
+it is off or asleep. While OS Services sends the video, the screenshot comes from
+OS Services. A release of OS Services that cannot send screenshots also gives
+status 503. To get screenshots in that case, turn off **Video** in the OS
+Services settings.
 
 ## Connect an AI agent
 
@@ -120,6 +122,9 @@ The role of the token sets the tools that the agent gets.
   relative mode in **Settings > Mouse**, they return an error.
 - Each tool that changes the screen returns a new screenshot. The JetKVM waits
   until the screen stops changing, for a maximum of 1.2 seconds.
+- With **Screen elements for agents** on in the OS Services settings, each
+  result with a screenshot also lists the windows and the controls of the
+  focused window as text, with their positions in screenshot pixels.
 - `type_text` uses the keyboard layout from **Settings > Keyboard**. Set it to the
   layout of the connected computer. One call types a maximum of 2000 characters.
 - `paste_text` and `copy_text` use the clipboard of the connected computer. They
