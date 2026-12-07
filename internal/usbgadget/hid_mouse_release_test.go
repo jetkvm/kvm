@@ -221,3 +221,15 @@ func TestMoveMouseUsesTheReportOfTheLastPointerInput(t *testing.T) {
 	}
 	expectReport(t, absR, []byte{1, 0, 0x08, 0x04, 0xd0, 0x07})
 }
+
+func TestAdoptionKeepsTheJigglerOnTheAbsoluteReport(t *testing.T) {
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+
+	u.adoptLiveGadget()
+	expectReport(t, absR, []byte{3, 0, 0, 0})
+
+	if err := u.MoveMouse(1, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{1, 0, 32, 0, 0, 0})
+}

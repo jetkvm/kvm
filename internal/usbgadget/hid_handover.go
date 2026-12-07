@@ -91,6 +91,9 @@ func (u *UsbGadget) adoptLiveGadget() {
 	if err := u.RelMouseReport(0, 0, 0); err != nil {
 		u.log.Warn().Err(err).Msg("failed to release inherited relative mouse buttons")
 	}
+	u.absMouseLock.Lock()
+	u.absMouseRelativeActive = false
+	u.absMouseLock.Unlock()
 	if ok && h.AbsPressed {
 		// Seed the press state so the release below is a real edge and clears
 		// the handover entry; otherwise the next adoption would replay it.
