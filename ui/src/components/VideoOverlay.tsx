@@ -170,16 +170,17 @@ export function AudioPermissionBanner({ show, onEnableAudio }: AudioPermissionBa
 
 interface PointerLockBannerProps {
   readonly show: boolean;
+  readonly locksKeyboard: boolean;
   readonly onLock: () => void;
 }
 
-export function PointerLockBanner({ show, onLock }: PointerLockBannerProps) {
+export function PointerLockBanner({ show, locksKeyboard, onLock }: PointerLockBannerProps) {
   return (
     <VideoBanner
       show={show}
       icon={LuMousePointer2}
-      text={m.video_pointer_lock_title()}
-      action={m.video_pointer_lock_action()}
+      text={locksKeyboard ? m.video_input_lock_title() : m.video_pointer_lock_title()}
+      action={locksKeyboard ? m.video_input_lock_action() : m.video_pointer_lock_action()}
       testId="pointer-lock"
       onAction={onLock}
     />
