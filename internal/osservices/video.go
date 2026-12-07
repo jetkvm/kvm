@@ -72,8 +72,9 @@ func (s *Session) takeKeyframeRequest(now int64) bool {
 }
 
 // videoStopStream: frames stop; the platform's stream ends if the KVM owned
-// it.
+// it. An open snapshot ends with the stream that it asked about.
 func (s *Session) videoStopStream() {
+	s.failSnapshot()
 	s.frameRelease()
 	s.giveBackKeyframe(false)
 	s.videoStreamStarted = false

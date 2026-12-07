@@ -127,6 +127,15 @@ func currentScreenView() (*screenView, error) {
 	return &screenView{sourceW: snapshot.SourceWidth, sourceH: snapshot.SourceHeight, viewW: snapshot.Width, viewH: snapshot.Height}, nil
 }
 
+// shows tells if the snapshot is of a screen with the size of the view. A
+// crop that was made for another size shows another part of the screen.
+func (v *screenView) shows(snapshot *native.Snapshot) error {
+	if snapshot.SourceWidth != v.sourceW || snapshot.SourceHeight != v.sourceH {
+		return errors.New("the screen changed its size. Take a new screenshot")
+	}
+	return nil
+}
+
 func (v *screenView) region(x, y, width, height int) (native.SnapshotOptions, error) {
 	if width < 1 || height < 1 || x < 0 || y < 0 || x > v.viewW-width || y > v.viewH-height {
 		return native.SnapshotOptions{}, fmt.Errorf("the region must be inside the %dx%d screenshot", v.viewW, v.viewH)
@@ -179,14 +188,14 @@ func handleAPIScreenshot(c *gin.Context) {
 	}
 
 	var opts native.SnapshotOptions
+	var view *screenView
 	if raw := c.Query("region"); raw != "" {
 		region, err := parseScreenshotRegion(raw)
 		if err != nil {
 			badRequest(err)
 			return
 		}
-		view, err := currentScreenView()
-		if err != nil {
+		if view, err = currentScreenView(); err != nil {
 			unavailable(err)
 			return
 		}
@@ -196,6 +205,9 @@ func handleAPIScreenshot(c *gin.Context) {
 		}
 	}
 	snapshot, err := captureScreenshot(opts)
+	if err == nil && view != nil {
+		err = view.shows(snapshot)
+	}
 	if err != nil {
 		unavailable(err)
 		return

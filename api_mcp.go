@@ -668,9 +668,8 @@ func mcpZoom(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The crop was made for the size that the screen had before.
-	if snapshot.SourceWidth != screen.sourceW || snapshot.SourceHeight != screen.sourceH {
-		return nil, errors.New("the screen changed its size. Take a new screenshot")
+	if err := screen.shows(snapshot); err != nil {
+		return nil, err
 	}
 	reportAPIActivity(token, "Took a screenshot", nil, false)
 	return mcpImage(snapshot, fmt.Sprintf("The region %d,%d %dx%d in more detail. Do not take coordinates from this image.", region[0], region[1], region[2], region[3]),

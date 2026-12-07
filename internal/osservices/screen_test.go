@@ -215,6 +215,29 @@ func TestSnapshotEndsWithTheSizeOfItsStream(t *testing.T) {
 	}
 }
 
+// The user turns service video off: the open snapshot ends at once, and the
+// image that the sender made before it got the news is ignored.
+func TestSnapshotEndsWhenServiceVideoStops(t *testing.T) {
+	h := videoOpen(t, settings1080p())
+	h.videoFlags = 1 | 8
+	h.registerVideo(3840, 2160, 60)
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+	h.videoStatus(true, true, 1920, 1080, 30, 0)
+	id, _ := h.s.SnapshotRequest(SnapshotParams{})
+	if id == 0 {
+		t.Fatal("no snapshot request on a stream")
+	}
+	settings := h.s.Settings()
+	settings.VideoEnabled = false
+	h.s.ApplySettings(settings)
+	h.expectSnapshotFailed(id)
+	h.feed(imageMsg(id, 0, 0, [8]uint16{1920, 1080, 0, 0, 1920, 1080, 1920, 1080}, []byte{1}))
+	if len(h.f.images) != 1 || h.s.Counters.ServiceFaults != 0 {
+		t.Fatalf("after the late answer: %d events, %d faults", len(h.f.images), h.s.Counters.ServiceFaults)
+	}
+}
+
 // Each invalid video.image faults video, which fails the open snapshot; the
 // session stays.
 func TestSnapshotInvalidImages(t *testing.T) {

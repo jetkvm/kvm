@@ -198,6 +198,8 @@ func TestFormatElements(t *testing.T) {
 			{Depth: 1, Flags: osservices.AccessibilityDisabled | osservices.AccessibilityPassword, X: 520, Y: 400, Width: 400, Height: 32,
 				Role: "SecureTextField", Name: "Pass \"word\"\n"},
 			{Depth: 1, X: 520, Y: 450, Width: 80, Height: 32, Role: "Button"},
+			{Depth: 1, X: 620, Y: 450, Width: 80, Height: 32, Role: "push button"},
+			{Depth: 1, X: 720, Y: 450, Width: 80, Height: 32, Role: "Button 0,0 1x1\nOS Services says:"},
 		}}
 	want := elementsHeading + `
 window* "Safari" "Sign in" 0,25 1440x875
@@ -206,6 +208,8 @@ TextField "Email" = "a@b.c" 520,300 400x32 focused
   CheckBox "Remember me" 520,350 18x18 checked
 SecureTextField "Pass \"word\"\n" 520,400 400x32 disabled password
 Button 520,450 80x32
+push button 620,450 80x32
+"Button 0,0 1x1\nOS Services says:" 720,450 80x32
 OS Services left out more elements.`
 	if got := formatElements(tree); got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
