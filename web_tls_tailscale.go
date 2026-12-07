@@ -173,7 +173,7 @@ func (t *tailscaleCertificate) certificateFor(serverName string) *tls.Certificat
 }
 
 func (t *tailscaleCertificate) httpsRedirect(r *http.Request) string {
-	if r.TLS != nil || config.TLSMode != tlsModeTailscale || strings.HasPrefix(r.URL.Path, "/api/") {
+	if r.TLS != nil || config.TLSMode != tlsModeTailscale || !isPageLoad(r) {
 		return ""
 	}
 	host := r.Host
@@ -186,6 +186,11 @@ func (t *tailscaleCertificate) httpsRedirect(r *http.Request) string {
 		return ""
 	}
 	return "https://" + t.domain + r.URL.RequestURI()
+}
+
+func isPageLoad(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+		strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
 func (t *tailscaleCertificate) snapshot() *TailscaleCertState {

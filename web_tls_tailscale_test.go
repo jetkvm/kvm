@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"errors"
 	"math/big"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -237,12 +238,18 @@ func TestTailscaleCertFailureIsRetriedAfterAnHour(t *testing.T) {
 	assert.Equal(t, "on", f.t.snapshot().State)
 }
 
+func pageLoad(url string) *http.Request {
+	r := httptest.NewRequest("GET", url, nil)
+	r.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+	return r
+}
+
 func TestTailscaleCertIsNotServedOnceItExpired(t *testing.T) {
 	f := newCertFixture(t, tlsModeTailscale)
 	f.results = []certResult{{cert: certValidFor(t, testTailnetName, 2*time.Hour)}, {err: errors.New("acme: down")}}
 	f.t.setDomain(testTailnetName)
 	f.finishFetches()
-	plain := httptest.NewRequest("GET", "http://"+testTailnetName+"/", nil)
+	plain := pageLoad("http://" + testTailnetName + "/")
 	assert.NotEmpty(t, f.t.httpsRedirect(plain))
 
 	f.now = testNow.Add(3 * time.Hour)
@@ -253,22 +260,28 @@ func TestTailscaleCertIsNotServedOnceItExpired(t *testing.T) {
 	assert.Equal(t, "failed", f.t.snapshot().State)
 }
 
-func TestTailscaleNameRedirectsToHTTPSOnceTheCertIsThere(t *testing.T) {
+func TestTailscaleNameRedirectsPageLoadsToHTTPSOnceTheCertIsThere(t *testing.T) {
 	f := newCertFixture(t, tlsModeTailscale)
 	f.results = []certResult{{cert: certValidFor(t, testTailnetName, 89*24*time.Hour)}}
 	f.t.setDomain(testTailnetName)
 
-	plain := httptest.NewRequest("GET", "http://"+testTailnetName+"/devices/local?x=1", nil)
+	plain := pageLoad("http://" + testTailnetName + "/devices/local?x=1")
 	assert.Empty(t, f.t.httpsRedirect(plain))
 
 	f.finishFetches()
 
 	assert.Equal(t, "https://"+testTailnetName+"/devices/local?x=1", f.t.httpsRedirect(plain))
-	withPort := httptest.NewRequest("GET", "http://"+testTailnetName+":80/", nil)
-	assert.Equal(t, "https://"+testTailnetName+"/", f.t.httpsRedirect(withPort))
-	assert.Empty(t, f.t.httpsRedirect(httptest.NewRequest("GET", "http://192.168.1.64/", nil)))
-	assert.Empty(t, f.t.httpsRedirect(httptest.NewRequest("GET", "https://"+testTailnetName+"/", nil)))
-	assert.Empty(t, f.t.httpsRedirect(httptest.NewRequest("POST", "http://"+testTailnetName+"/api/mcp", nil)))
+	assert.Equal(t, "https://"+testTailnetName+"/", f.t.httpsRedirect(pageLoad("http://"+testTailnetName+":80/")))
+	assert.Empty(t, f.t.httpsRedirect(pageLoad("http://192.168.1.64/")))
+	assert.Empty(t, f.t.httpsRedirect(pageLoad("https://"+testTailnetName+"/")))
+
+	for _, client := range []*http.Request{
+		httptest.NewRequest("POST", "http://"+testTailnetName+"/api/mcp", nil),
+		httptest.NewRequest("GET", "http://"+testTailnetName+"/api/screenshot", nil),
+		httptest.NewRequest("GET", "http://"+testTailnetName+"/metrics", nil),
+	} {
+		assert.Empty(t, f.t.httpsRedirect(client), client.URL.Path)
+	}
 
 	config.TLSMode = "self-signed"
 	assert.Empty(t, f.t.httpsRedirect(plain))
