@@ -224,6 +224,7 @@ func TestMoveMouseUsesTheReportOfTheLastPointerInput(t *testing.T) {
 
 func TestAdoptionKeepsTheJigglerOnTheAbsoluteReport(t *testing.T) {
 	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+	updateHidHandover(func(h *hidHandover) { *h = hidHandover{} })
 
 	u.adoptLiveGadget()
 	expectReport(t, absR, []byte{3, 0, 0, 0})
