@@ -497,6 +497,11 @@ function OsServicesSettingsPage() {
                             copy: clipboardShortcut("C"),
                           }),
                         ],
+                        [
+                          "accessibility_enabled",
+                          m.os_services_accessibility_title(),
+                          m.os_services_accessibility_description(),
+                        ],
                       ] as const
                     ).map(([field, title, description]) => (
                       <SettingsItem

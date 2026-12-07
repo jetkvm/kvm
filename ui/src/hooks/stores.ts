@@ -303,6 +303,7 @@ export interface OsServicesSettings {
   resolution: string;
   display_mode: "mirror" | "extend";
   clipboard_enabled: boolean;
+  accessibility_enabled: boolean;
 }
 
 export interface OsServicesSettingsEvent {
