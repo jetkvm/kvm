@@ -29,7 +29,6 @@ type certFixture struct {
 	pending  []func()
 	requests []string
 	results  []certResult
-	changes  int
 	now      time.Time
 }
 
@@ -54,7 +53,6 @@ func newCertFixture(t *testing.T, mode string) *certFixture {
 			f.results = f.results[1:]
 			return r.cert, r.err
 		},
-		onChange: func() { f.changes++ },
 		now:      func() time.Time { return f.now },
 		runFetch: func(run func()) { f.pending = append(f.pending, run) },
 	}
@@ -157,6 +155,24 @@ func TestTailscaleCertFromAPreviousNameIsDropped(t *testing.T) {
 
 	assert.Nil(t, f.t.snapshot())
 	assert.Nil(t, f.t.certificateFor(testTailnetName))
+}
+
+func TestTailscaleCertIsFetchedForANameThatChangedDuringARequest(t *testing.T) {
+	f := newCertFixture(t, tlsModeTailscale)
+	const renamed = "jetkvm-2.tail1a2b3.ts.net"
+	f.results = []certResult{
+		{cert: certValidFor(t, testTailnetName, 89*24*time.Hour)},
+		{cert: certValidFor(t, renamed, 89*24*time.Hour)},
+	}
+
+	f.t.setDomain(testTailnetName)
+	f.t.setDomain(renamed)
+	f.finishFetches()
+	f.finishFetches()
+
+	assert.Equal(t, []string{testTailnetName, renamed}, f.requests)
+	assert.NotNil(t, f.t.certificateFor(renamed))
+	assert.Equal(t, "on", f.t.snapshot().State)
 }
 
 func TestTailscaleCertRenewsNearExpiryAndKeepsTheOldOneOnFailure(t *testing.T) {

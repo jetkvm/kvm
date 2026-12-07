@@ -36,7 +36,6 @@ type tailscaleCertificate struct {
 	state    TailscaleCertState
 
 	fetch    func(ctx context.Context, domain string) (*tls.Certificate, error)
-	onChange func()
 	now      func() time.Time
 	runFetch func(func())
 }
@@ -47,10 +46,6 @@ var tailscaleCert = &tailscaleCertificate{
 	fetch:    fetchTailscaleCertificate,
 	now:      time.Now,
 	runFetch: func(f func()) { go f() },
-}
-
-func init() {
-	tailscaleCert.onChange = broadcastTLSState
 }
 
 func broadcastTLSState() {
@@ -106,7 +101,7 @@ func (t *tailscaleCertificate) ensure(retry bool) {
 		t.state = TailscaleCertState{State: "getting", Domain: domain}
 	}
 	t.mu.Unlock()
-	t.onChange()
+	broadcastTLSState()
 
 	t.runFetch(func() { t.fetchFor(domain) })
 }
@@ -124,6 +119,7 @@ func (t *tailscaleCertificate) fetchFor(domain string) {
 	t.fetching = false
 	if domain != t.domain {
 		t.mu.Unlock()
+		t.ensure(false)
 		return
 	}
 	switch {
@@ -140,7 +136,7 @@ func (t *tailscaleCertificate) fetchFor(domain string) {
 		}
 	}
 	t.mu.Unlock()
-	t.onChange()
+	broadcastTLSState()
 }
 
 func (t *tailscaleCertificate) certificateFor(serverName string) *tls.Certificate {
