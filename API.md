@@ -254,6 +254,8 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getJigglerState` |  | boolean |
 | `getKeyDownState` |  | object |
 | `getKeyboardLayout` |  | string |
+| `getKeyboardLayoutData` |  | object |
+| `getKeyboardLayouts` |  | object[] |
 | `getKeyboardLedState` |  | object |
 | `getLocalVersion` |  | object |
 | `getStorageDownloadState` |  | object |

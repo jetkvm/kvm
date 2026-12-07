@@ -265,18 +265,20 @@ export const modifiers = {
   AltGr: 0x40,
 } as Record<string, number>;
 
-export const hidKeyToModifierMask = {
-  0xe0: modifiers.ControlLeft,
-  0xe1: modifiers.ShiftLeft,
-  0xe2: modifiers.AltLeft,
-  0xe3: modifiers.MetaLeft,
-  0xe4: modifiers.ControlRight,
-  0xe5: modifiers.ShiftRight,
-  0xe6: modifiers.AltRight, // can also be AltGr
-  0xe7: modifiers.MetaRight,
-} as Record<number, number>;
-
 export const latchingKeys = ["CapsLock", "ScrollLock", "NumLock", "Meta", "Compose", "Kana"];
+
+export function downKeyNames(state: { modifier: number; keys: number[] }): string[] {
+  const mask = state.modifier || 0;
+  const codes = state.keys || [];
+  return [
+    ...Object.entries(modifiers)
+      .filter(([, bit]) => (mask & bit) !== 0)
+      .map(([name]) => name),
+    ...Object.entries(keys)
+      .filter(([, code]) => codes.includes(code))
+      .map(([name]) => name),
+  ];
+}
 
 export function decodeModifiers(modifier: number) {
   return {

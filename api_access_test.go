@@ -285,7 +285,7 @@ func TestTokenTypingDoesNotStopARunningMacro(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	paste := registerKeyboardMacro()
+	paste := registerKeyboardMacro(nil, 0, keyboardAdmission.Load())
 	defer paste.finish()
 
 	err = executeTokenKeyboardMacro(&APIToken{ID: created.ID}, slowMacro())

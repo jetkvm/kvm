@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -307,24 +306,6 @@ func mcpScroll(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	return mcpAfterAction(fmt.Sprintf("Turned the wheel %s %d step(s) at %v,%v. If the content moved the wrong way or did not move, the computer has natural scrolling: use the opposite direction.", direction, amount, args["x"], args["y"]))
 }
 
-var (
-	keyboardLayoutsOnce sync.Once
-	keyboardLayouts     map[string]keyboard.Layout
-	keyboardLayoutsErr  error
-)
-
-func loadKeyboardLayouts() (map[string]keyboard.Layout, error) {
-	keyboardLayoutsOnce.Do(func() {
-		data, err := staticFiles.ReadFile("static/keyboard-layouts.json")
-		if err != nil {
-			keyboardLayoutsErr = err
-			return
-		}
-		keyboardLayouts, keyboardLayoutsErr = keyboard.ParseLayouts(data)
-	})
-	return keyboardLayouts, keyboardLayoutsErr
-}
-
 func mcpRunKeys(token *APIToken, steps []keyboard.MacroStep) error {
 	hidSteps, err := keyboard.HIDSteps(steps)
 	if err != nil {
@@ -351,24 +332,20 @@ func mcpTypeText(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	if utf8.RuneCountInString(text) > mcpMaxTypeText {
 		return nil, fmt.Errorf("text must have at most %d characters. Send the rest in a second call", mcpMaxTypeText)
 	}
-	layouts, err := loadKeyboardLayouts()
+	name := config.KeyboardLayout
+	layout, err := keyboard.GetLayout(name)
 	if err != nil {
 		return nil, err
 	}
-	name := config.KeyboardLayout
-	if name == "" {
-		name = "en-US"
-	}
-	layout, ok := layouts[name]
-	if !ok {
-		return nil, fmt.Errorf("the keyboard layout %s of the JetKVM is not known", name)
-	}
-	steps, err := layout.TextSteps(text, mcpTypeDelayMs)
-	if err != nil {
-		return nil, fmt.Errorf("%w (JetKVM keyboard layout: %s)", err, name)
+	if missing := layout.Missing(text); len(missing) > 0 {
+		quoted := make([]string, len(missing))
+		for i, char := range missing {
+			quoted[i] = strconv.Quote(char)
+		}
+		return nil, fmt.Errorf("the keyboard layout cannot type %s (JetKVM keyboard layout: %s)", strings.Join(quoted, ", "), name)
 	}
 	reportAPIActivity(token, fmt.Sprintf("Typed \u201c%s\u201d", mcpActionText(text)), nil, false)
-	if err := mcpRunKeys(token, steps); err != nil {
+	if err := executeTokenKeyboardMacro(token, layout.TextSteps(text, 0, mcpTypeDelayMs)); err != nil {
 		return nil, err
 	}
 	return mcpAfterAction(fmt.Sprintf("Typed %d character(s) with the %s layout.", len([]rune(text)), name))

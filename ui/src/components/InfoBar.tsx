@@ -4,14 +4,13 @@ import {
   useCapability,
   useHidStore,
   useMouseStore,
-  useRTCStore,
   useSettingsStore,
   useVideoStore,
   VideoState,
 } from "@hooks/stores";
 import { useHidRpc } from "@hooks/useHidRpc";
 import useKeyboard from "@hooks/useKeyboard";
-import { keys, modifiers } from "@/keyboardMappings";
+import { downKeyNames, keys } from "@/keyboardMappings";
 import { cx } from "@/cva.config";
 import { useConnectionStatsStore } from "@/connection/store";
 import { m } from "@localizations/messages.js";
@@ -47,7 +46,6 @@ export default function InfoBar() {
   const { debugMode, showPressedKeys } = useSettingsStore();
   const { isPasteInProgress } = useHidStore();
   const { keyboardLedState, usbState } = useHidStore();
-  const { rpcDataChannel } = useRTCStore();
   const isTurnServerInUse = useConnectionStatsStore(state => state.last?.relayed ?? false);
   const videoCodec = useConnectionStatsStore(state => state.last?.codec ?? null);
   const videoKbps = useConnectionStatsStore(state => state.points.at(-1)?.kbps ?? null);
@@ -55,8 +53,7 @@ export default function InfoBar() {
   const { hdmiState, osServices } = useVideoStore();
   const hasOsServices = useCapability("os_services");
 
-  const keyboardAvailable =
-    usbState === "configured" && (rpcHidReady || rpcDataChannel?.readyState === "open");
+  const keyboardAvailable = usbState === "configured" && rpcHidReady;
 
   const toggleLock = (key: number) => {
     if (!keyboardAvailable) return;
@@ -64,20 +61,10 @@ export default function InfoBar() {
     setTimeout(() => void handleKeyPress(key, false), 100);
   };
 
-  const displayKeys = useMemo(() => {
-    if (!showPressedKeys) return "";
-
-    const activeModifierMask = keysDownState.modifier || 0;
-    const keysDown = keysDownState.keys || [];
-    const modifierNames = Object.entries(modifiers)
-      .filter(([_, mask]) => (activeModifierMask & mask) !== 0)
-      .map(([name]) => name);
-    const keyNames = Object.entries(keys)
-      .filter(([_, value]) => keysDown.includes(value))
-      .map(([name]) => name);
-
-    return [...modifierNames, ...keyNames].join(", ");
-  }, [keysDownState, showPressedKeys]);
+  const displayKeys = useMemo(
+    () => (showPressedKeys ? downKeyNames(keysDownState).join(", ") : ""),
+    [keysDownState, showPressedKeys],
+  );
 
   return (
     <div className="border-t border-t-slate-800/30 bg-white text-slate-800 dark:border-t-slate-300/20 dark:bg-slate-900 dark:text-slate-300">

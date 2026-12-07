@@ -106,6 +106,7 @@ tail -f /userdata/jetkvm/last.log
 ├── internal/                 # Internal Go packages
 │   ├── confparser/           # Configuration file implementation
 │   ├── hidrpc/               # HIDRPC implementation for HID devices (keyboard, mouse, etc.)
+│   ├── keyboard/             # Keyboard layouts (layouts/*.json) and macro key codes
 │   ├── logging/              # Logging implementation
 │   ├── mdns/                 # mDNS implementation
 │   ├── native/               # CGO / Native code glue layer (on-device hardware)
@@ -134,7 +135,6 @@ tail -f /userdata/jetkvm/last.log
         ├── assets/           # UI in-page images
         ├── components/       # UI components
         ├── hooks/            # Hooks (stores, RPC handling, virtual devices)
-        ├── keyboardLayouts/  # Keyboard layout definitions
         ├── paraglide/        #  (localization compiled messages output)
         ├── providers/        # Feature flags
         └── routes/           # Pages (login, settings, etc.)
@@ -660,6 +660,17 @@ If you enable the [Sherlock](https://inlang.com/m/r7kp499g/app-inlang-ideExtensi
    - **Note** you will get an error _DB has been closed_, ignore that message, we're not using a database.
    - **Note** you likely will get errors while running this command due to rate limits and such (it uses anonymous Google Translate).
    Just keep running the command over and over... it'll translate a bunch each time until it says _Machine translate complete_.
+
+### Adding a keyboard layout
+
+Keyboard layouts are JSON files in _internal/keyboard/layouts_. The device serves them to the UI, which uses them for paste, macros and the virtual keyboard. Do not edit the files by hand. Generate them from the Windows layout data on [kbdlayout.info](https://kbdlayout.info):
+
+1. Find the layout on kbdlayout.info and note its name in the URL (for example `kbdpl1` for Polish (Programmers)).
+2. Add a line to `sources` in _cmd/keyboard-layouts/main.go_: the layout id (for example `pl-PL`), the kbdlayout.info name, the key shape (`ansi`, `iso` or `jis`) and the name shown in the UI.
+3. Run `go run ./cmd/keyboard-layouts -only pl-PL` from the repository root. The tool downloads the KLC file and writes _internal/keyboard/layouts/pl-PL.json_.
+4. Run `go test ./internal/keyboard/`.
+
+When one character is on more than one key in the same layer, typing uses a letter key first, then the first key in row order. If Linux and Windows agree on a different key, set it in the `prefer` map of that source line.
 
 ### Other notes
 

@@ -122,9 +122,6 @@ export interface RTCState {
   setRpcDataChannel: (channel: RTCDataChannel | null) => void;
   rpcDataChannel: RTCDataChannel | null;
 
-  hidRpcDisabled: boolean;
-  setHidRpcDisabled: (disabled: boolean) => void;
-
   rpcHidProtocolVersion: number | null;
   setRpcHidProtocolVersion: (version: number | null) => void;
 
@@ -160,9 +157,6 @@ export const useRTCStore = create<RTCState>(set => ({
 
   rpcDataChannel: null,
   setRpcDataChannel: channel => set({ rpcDataChannel: channel }),
-
-  hidRpcDisabled: false,
-  setHidRpcDisabled: disabled => set({ hidRpcDisabled: disabled }),
 
   rpcHidProtocolVersion: null,
   setRpcHidProtocolVersion: version => set({ rpcHidProtocolVersion: version }),
@@ -447,9 +441,6 @@ export interface SettingsState {
   backlightSettings: BacklightSettings;
   setBacklightSettings: (settings: BacklightSettings) => void;
 
-  keyboardLayout: string;
-  setKeyboardLayout: (layout: string) => void;
-
   scrollThrottling: number;
   setScrollThrottling: (value: number) => void;
 
@@ -501,9 +492,6 @@ export const useSettingsStore = create(
         off_after: 50000,
       },
       setBacklightSettings: (settings: BacklightSettings) => set({ backlightSettings: settings }),
-
-      keyboardLayout: "en-US",
-      setKeyboardLayout: (layout: string) => set({ keyboardLayout: layout }),
 
       scrollThrottling: 0,
       setScrollThrottling: (value: number) => set({ scrollThrottling: value }),
@@ -619,7 +607,6 @@ export interface KeyboardLedState {
 }
 
 export const hidKeyBufferSize = 6;
-export const hidErrorRollOver = 0x01;
 
 export interface KeysDownState {
   modifier: number;

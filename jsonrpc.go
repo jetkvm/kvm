@@ -12,12 +12,14 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/webrtc/v4"
 	"github.com/rs/zerolog"
 
 	"github.com/jetkvm/kvm/internal/hidrpc"
+	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/logging"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/jetkvm/kvm/internal/utils"
@@ -1202,7 +1204,14 @@ func rpcGetKeyboardLayout() (string, error) {
 	return config.KeyboardLayout, nil
 }
 
+func rpcGetKeyboardLayoutData() (*keyboard.Layout, error) {
+	return keyboard.GetLayout(config.KeyboardLayout)
+}
+
 func rpcSetKeyboardLayout(layout string) error {
+	if _, err := keyboard.GetLayout(layout); err != nil {
+		return err
+	}
 	config.KeyboardLayout = layout
 	if err := SaveConfig(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
@@ -1400,6 +1409,8 @@ type keyboardMacroRun struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	allowed func() error
+	id      byte
+	session *Session
 }
 
 var (
@@ -1407,6 +1418,8 @@ var (
 	keyboardMacroCurrent *keyboardMacroRun
 
 	keyboardMacroExec sync.Mutex
+
+	keyboardAdmission atomic.Uint64
 )
 
 // cancelKeyboardMacro cancels the registered keyboard macro, running or
@@ -1414,6 +1427,7 @@ var (
 func cancelKeyboardMacro() {
 	keyboardMacroLock.Lock()
 	defer keyboardMacroLock.Unlock()
+	keyboardAdmission.Add(1)
 
 	if keyboardMacroCurrent != nil {
 		keyboardMacroCurrent.cancel()
@@ -1422,15 +1436,18 @@ func cancelKeyboardMacro() {
 	}
 }
 
-func registerKeyboardMacro() *keyboardMacroRun {
+func registerKeyboardMacro(session *Session, id byte, admission uint64) *keyboardMacroRun {
 	keyboardMacroLock.Lock()
 	defer keyboardMacroLock.Unlock()
 
+	if keyboardAdmission.Load() != admission || (session != nil && !session.acceptsInput()) {
+		return nil
+	}
 	if keyboardMacroCurrent != nil {
 		keyboardMacroCurrent.cancel()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	keyboardMacroCurrent = &keyboardMacroRun{ctx: ctx, cancel: cancel}
+	keyboardMacroCurrent = &keyboardMacroRun{ctx: ctx, cancel: cancel, id: id, session: session}
 	return keyboardMacroCurrent
 }
 
@@ -1455,40 +1472,75 @@ func (r *keyboardMacroRun) finish() {
 	r.cancel()
 }
 
+func (r *keyboardMacroRun) report(state bool) {
+	target := r.session
+	if target == nil {
+		target = activeSession()
+	}
+	if target != nil {
+		target.reportHidRPCKeyboardMacroState(hidrpc.KeyboardMacroState{State: state, Run: r.id})
+	}
+}
+
 func (r *keyboardMacroRun) execute(session *Session, macro []hidrpc.KeyboardMacroStep) error {
+	return r.hold(func() error {
+		return rpcDoExecuteKeyboardMacro(r.ctx, session, macro, r.allowed)
+	})
+}
+
+func (r *keyboardMacroRun) hold(work func() error) error {
 	defer r.finish()
 
 	keyboardMacroExec.Lock()
 	defer keyboardMacroExec.Unlock()
 
 	if err := r.ctx.Err(); err != nil {
+		r.report(false)
 		return err
 	}
 
-	s := hidrpc.KeyboardMacroState{
-		State:   true,
-		IsPaste: true,
-	}
-
-	if current := activeSession(); current != nil {
-		current.reportHidRPCKeyboardMacroState(s)
-	}
-
-	err := rpcDoExecuteKeyboardMacro(r.ctx, session, macro, r.allowed)
-
-	s.State = false
-	if current := activeSession(); current != nil {
-		current.reportHidRPCKeyboardMacroState(s)
-	}
-
-	return err
+	r.report(true)
+	defer r.report(false)
+	return work()
 }
 
-func rpcExecuteKeyboardMacro(session *Session, macro []hidrpc.KeyboardMacroStep) error {
+func rpcExecuteKeyboardMacro(session *Session, run byte, macro []hidrpc.KeyboardMacroStep, admission uint64) error {
+	r := registerKeyboardMacro(session, run, admission)
+	if r == nil {
+		if session != nil && !session.acceptsInput() {
+			return errSessionInputRetired
+		}
+		(&keyboardMacroRun{id: run, session: session}).report(false)
+		return nil
+	}
+	return r.execute(session, macro)
+}
+
+func rpcTypeText(session *Session, request hidrpc.TypeText, admission uint64) error {
 	if session != nil && !session.acceptsInput() {
 		return errSessionInputRetired
 	}
-	return registerKeyboardMacro().execute(session, macro)
+	layout, err := keyboard.GetLayout(config.KeyboardLayout)
+	if err != nil {
+		return err
+	}
+	keyboardMacroExec.Lock()
+	defer keyboardMacroExec.Unlock()
+	admitted := func() error {
+		if keyboardAdmission.Load() != admission {
+			return context.Canceled
+		}
+		return nil
+	}
+	if admitted() != nil {
+		return nil
+	}
+	steps := layout.TextSteps(request.Text, gadget.GetKeysDownState().Modifier, int(request.Delay))
+	err = rpcDoExecuteKeyboardMacro(context.Background(), session, steps, admitted)
+	if errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return err
 }
 
 // rpcRunKeyboardMacro runs a stored macro by ID or case-insensitive name, the
@@ -1510,7 +1562,7 @@ func rpcRunKeyboardMacro(session *Session, token *APIToken, macro string) error 
 		return executeTokenKeyboardMacro(token, steps)
 	}
 	recordHumanInput()
-	return rpcExecuteKeyboardMacro(session, steps)
+	return rpcExecuteKeyboardMacro(session, 0, steps, keyboardAdmission.Load())
 }
 
 func rpcCancelKeyboardMacro() {
@@ -1693,6 +1745,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"setCloudUrl":                {Func: rpcSetCloudUrl, Params: []string{"apiUrl", "appUrl"}},
 	"getKeyboardLayout":          {Func: rpcGetKeyboardLayout, Role: APIRoleView},
 	"setKeyboardLayout":          {Func: rpcSetKeyboardLayout, Params: []string{"layout"}},
+	"getKeyboardLayouts":         {Func: keyboard.Layouts, Role: APIRoleView},
+	"getKeyboardLayoutData":      {Func: rpcGetKeyboardLayoutData, Role: APIRoleView},
 	"getKeyboardMacros":          {Func: getKeyboardMacros, Role: APIRoleControl},
 	"setKeyboardMacros":          {Func: setKeyboardMacros, Params: []string{"params"}},
 	"runKeyboardMacro":           {Func: rpcRunKeyboardMacro, Params: []string{"macro"}, Role: APIRoleControl},

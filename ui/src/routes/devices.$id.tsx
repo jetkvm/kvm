@@ -42,14 +42,9 @@ import {
   useCapability,
   useDeviceStore,
 } from "@hooks/stores";
-import {
-  holdRpcEvents,
-  JsonRpcRequest,
-  JsonRpcResponse,
-  RpcMethodNotFound,
-  useJsonRpc,
-} from "@hooks/useJsonRpc";
+import { holdRpcEvents, JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 import type { VersionInfo as LocalVersion } from "@hooks/useVersion";
 import { useHiddenVideoStreamPause } from "@hooks/useHiddenVideoStreamPause";
 import WebRTCVideo from "@components/WebRTCVideo";
@@ -162,6 +157,7 @@ export default function KvmIdRoute() {
   const settingsHideHeaderBar = useSettingsStore(state => state.hideHeaderBar);
   const settingsHideStatusBar = useSettingsStore(state => state.hideStatusBar);
   const hideHeaderBar = isEmbedMode || settingsHideHeaderBar;
+  const isPhone = usePhoneLayout();
   const hideStatusBar = isEmbedMode || settingsHideStatusBar;
 
   const {
@@ -383,7 +379,6 @@ export default function KvmIdRoute() {
   }, [browserCodecNotOffered]);
   const { keyboardLedState, setKeyboardLedState, keysDownState, setKeysDownState, setUsbState } =
     useHidStore();
-  const setHidRpcDisabled = useRTCStore(state => state.setHidRpcDisabled);
   const { setFailsafeMode } = useFailsafeModeStore();
   const applyAgentActivity = useAgentStore(state => state.applyActivity);
   const setPersonControl = useAgentStore(state => state.setPersonControl);
@@ -392,7 +387,7 @@ export default function KvmIdRoute() {
   const { handleKeyPress, pauseKeepAlive } = useKeyboard();
 
   // Mouse handler for E2E tests
-  const { reportAbsMouseEvent, reportWheelEvent, rpcHidReady } = useHidRpc();
+  const { reportAbsMouseEvent, reportWheelEvent } = useHidRpc();
 
   const [hasUpdated, setHasUpdated] = useState(false);
   const { navigateTo } = useDeviceUiNavigation();
@@ -520,18 +515,6 @@ export default function KvmIdRoute() {
     if (rpcDataChannel?.readyState !== "open") setCapabilities(null);
   }, [rpcDataChannel?.readyState, setCapabilities]);
 
-  // Mouse movement handler for E2E tests (needs send from useJsonRpc)
-  const handleAbsMouseMove = useCallback(
-    (x: number, y: number, buttons: number) => {
-      if (rpcHidReady) {
-        reportAbsMouseEvent(x, y, buttons);
-      } else {
-        send("absMouseReport", { x, y, buttons });
-      }
-    },
-    [reportAbsMouseEvent, rpcHidReady, send],
-  );
-
   useEffect(() => {
     if (rpcDataChannel?.readyState !== "open") return;
     // A new connection may be a restarted device whose OS Services settings
@@ -615,14 +598,7 @@ export default function KvmIdRoute() {
 
     send("getKeyDownState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
-        // -32601 means the method is not supported
-        if (resp.error.code === RpcMethodNotFound) {
-          // if we don't support key down state, we know key press is also not available
-          console.warn("Failed to get key down state, switching to old-school", resp.error);
-          setHidRpcDisabled(true);
-        } else {
-          console.error("Failed to get key down state", resp.error);
-        }
+        console.error("Failed to get key down state", resp.error);
       } else {
         const downState = resp.result as KeysDownState;
         console.debug("Keyboard key down state", downState);
@@ -630,14 +606,7 @@ export default function KvmIdRoute() {
       }
       setNeedKeyDownState(false);
     });
-  }, [
-    keysDownState,
-    needKeyDownState,
-    rpcDataChannel?.readyState,
-    send,
-    setKeysDownState,
-    setHidRpcDisabled,
-  ]);
+  }, [keysDownState, needKeyDownState, rpcDataChannel?.readyState, send, setKeysDownState]);
 
   // When the update is successful, we need to refresh the client javascript and show a success modal
   useEffect(() => {
@@ -737,7 +706,7 @@ export default function KvmIdRoute() {
     registerTestHandlers({
       handleKeyPress,
       pauseKeepAlive,
-      handleAbsMouseMove,
+      handleAbsMouseMove: reportAbsMouseEvent,
       handleWheel: reportWheelEvent,
       getKeyboardLedState: () => useHidStore.getState().keyboardLedState,
       getKeysDownState: () => useHidStore.getState().keysDownState,
@@ -751,7 +720,7 @@ export default function KvmIdRoute() {
       getPeerConnection: () => useRTCStore.getState().peerConnection,
     });
     return cleanupTestHooks;
-  }, [handleKeyPress, pauseKeepAlive, handleAbsMouseMove, reportWheelEvent]);
+  }, [handleKeyPress, pauseKeepAlive, reportAbsMouseEvent, reportWheelEvent]);
 
   const outlet = useOutlet();
   const onModalClose = useCallback(() => {
@@ -817,7 +786,7 @@ export default function KvmIdRoute() {
       <div className="relative h-full">
         {!hideHeaderBar && (
           <FocusTrap
-            paused={disableVideoFocusTrap}
+            paused={disableVideoFocusTrap || isPhone}
             focusTrapOptions={{
               allowOutsideClick: true,
               escapeDeactivates: false,

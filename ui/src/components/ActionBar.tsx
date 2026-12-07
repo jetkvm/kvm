@@ -28,6 +28,8 @@ import {
   useVideoStore,
 } from "@hooks/stores";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
+import ScrollFade from "@components/ScrollFade";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 import { Button } from "@components/Button";
 import Container from "@components/Container";
 import PasteModal from "@components/popovers/PasteModal";
@@ -46,6 +48,8 @@ export default function Actionbar({
 }) {
   const { navigateTo } = useDeviceUiNavigation();
   const { isVirtualKeyboardEnabled, setVirtualKeyboardEnabled } = useHidStore();
+  const isPhone = usePhoneLayout();
+  const toggleVirtualKeyboard = () => setVirtualKeyboardEnabled(!isVirtualKeyboardEnabled);
   const {
     setDisableVideoFocusTrap,
     terminalType,
@@ -59,6 +63,7 @@ export default function Actionbar({
     isEmbedMode,
   } = useUiStore();
   const pasteButtonRef = useRef<HTMLButtonElement>(null);
+  const barScroll = useRef<HTMLDivElement>(null);
 
   // A clipboard chord on the video hands its text to the paste popover; the
   // popover consumes the text once it is open.
@@ -129,13 +134,28 @@ export default function Actionbar({
     setTerminalType(terminalType === type ? "none" : type);
 
   return (
-    <Container className="border-b border-b-slate-800/20 bg-white dark:border-b-slate-300/20 dark:bg-slate-900">
+    <Container
+      className={cx(
+        "border-b border-b-slate-800/20 bg-white dark:border-b-slate-300/20 dark:bg-slate-900",
+        { "relative px-2": isPhone },
+      )}
+    >
+      {isPhone && <ScrollFade target={barScroll} className="from-white dark:from-slate-900" />}
       <div
+        ref={barScroll}
         onKeyUp={e => e.stopPropagation()}
         onKeyDown={e => e.stopPropagation()}
-        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1.5"
+        className={cx(
+          "flex items-center justify-between gap-x-4 gap-y-2 py-1.5",
+          isPhone ? "overflow-x-auto [scrollbar-width:none]" : "flex-wrap",
+        )}
       >
-        <div className="relative flex flex-wrap items-center gap-x-2 gap-y-2">
+        <div
+          className={cx(
+            "relative flex items-center gap-x-2 gap-y-2",
+            isPhone ? "shrink-0" : "flex-wrap",
+          )}
+        >
           {terminals.length > 1 ? (
             <SplitButtonGroup>
               <SplitButtonPrimary
@@ -332,12 +352,14 @@ export default function Actionbar({
               theme="light"
               text={m.action_bar_virtual_keyboard()}
               LeadingIcon={FaKeyboard}
-              onClick={() => setVirtualKeyboardEnabled(!isVirtualKeyboardEnabled)}
+              onClick={toggleVirtualKeyboard}
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+        <div
+          className={cx("flex items-center gap-x-2 gap-y-2", isPhone ? "shrink-0" : "flex-wrap")}
+        >
           {extensions && (
             <Popover>
               <PopoverButton as={Fragment}>
@@ -367,15 +389,17 @@ export default function Actionbar({
             </Popover>
           )}
 
-          <div className="block lg:hidden">
-            <Button
-              size="XS"
-              theme="light"
-              text={m.action_bar_virtual_keyboard()}
-              LeadingIcon={FaKeyboard}
-              onClick={() => setVirtualKeyboardEnabled(!isVirtualKeyboardEnabled)}
-            />
-          </div>
+          {!isPhone && (
+            <div className="block lg:hidden">
+              <Button
+                size="XS"
+                theme="light"
+                text={m.action_bar_virtual_keyboard()}
+                LeadingIcon={FaKeyboard}
+                onClick={toggleVirtualKeyboard}
+              />
+            </div>
+          )}
           <div className="hidden md:block">
             <Button
               size="XS"

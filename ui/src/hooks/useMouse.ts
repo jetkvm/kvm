@@ -1,8 +1,9 @@
 import { useCallback, useRef, useState } from "react";
 
-import { useJsonRpc } from "./useJsonRpc";
 import { useHidRpc } from "./useHidRpc";
 import { useMouseStore, useSettingsStore } from "./stores";
+
+export type PointerSample = Pick<MouseEvent, "offsetX" | "offsetY" | "buttons">;
 
 export interface AbsMouseMoveHandlerProps {
   videoClientWidth: number;
@@ -22,8 +23,7 @@ export default function useMouse() {
   const lastAbsPos = useRef({ x: 0, y: 0 });
 
   // RPC hooks
-  const { send } = useJsonRpc();
-  const { reportAbsMouseEvent, reportRelMouseEvent, reportWheelEvent, rpcHidReady } = useHidRpc();
+  const { reportAbsMouseEvent, reportRelMouseEvent, reportWheelEvent } = useHidRpc();
   // Mouse-related
 
   const sendRelMouseMovement = useCallback(
@@ -33,15 +33,10 @@ export default function useMouse() {
       // if (x === 0 && y === 0 && buttons === 0) return;
       // Keep L/R/M/X1/X2; drop pen-eraser and any future high bits.
       const b = buttons & 0x1f;
-      if (rpcHidReady) {
-        reportRelMouseEvent(x, y, b);
-      } else {
-        // kept for backward compatibility
-        send("relMouseReport", { dx: x, dy: y, buttons: b });
-      }
+      reportRelMouseEvent(x, y, b);
       setMouseMove({ x, y, buttons: b });
     },
-    [send, reportRelMouseEvent, setMouseMove, mouseMode, rpcHidReady],
+    [reportRelMouseEvent, setMouseMove, mouseMode],
   );
 
   const getRelMouseMoveHandler = useCallback(
@@ -60,22 +55,17 @@ export default function useMouse() {
       if (mouseMode !== "absolute") return;
       // Keep L/R/M/X1/X2; drop pen-eraser and any future high bits.
       const b = buttons & 0x1f;
-      if (rpcHidReady) {
-        reportAbsMouseEvent(x, y, b);
-      } else {
-        // kept for backward compatibility
-        send("absMouseReport", { x, y, buttons: b });
-      }
+      reportAbsMouseEvent(x, y, b);
       // We set that for the debug info bar
       setMousePosition(x, y);
       lastAbsPos.current = { x, y };
     },
-    [send, reportAbsMouseEvent, setMousePosition, mouseMode, rpcHidReady],
+    [reportAbsMouseEvent, setMousePosition, mouseMode],
   );
 
   const getAbsMouseMoveHandler = useCallback(
     ({ videoClientWidth, videoClientHeight, videoWidth, videoHeight }: AbsMouseMoveHandlerProps) =>
-      (e: MouseEvent) => {
+      (e: PointerSample) => {
         if (!videoClientWidth || !videoClientHeight) return;
         if (mouseMode !== "absolute") return;
 

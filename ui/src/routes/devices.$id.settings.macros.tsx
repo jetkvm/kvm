@@ -13,6 +13,7 @@ import {
 
 import { KeySequence, useMacrosStore, generateMacroId } from "@hooks/stores";
 import useKeyboardLayout from "@hooks/useKeyboardLayout";
+import { keyLabel, modifierLabels } from "@/keyboardLayouts";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { Button } from "@components/Button";
 import Card from "@components/Card";
@@ -30,7 +31,7 @@ export default function SettingsMacrosRoute() {
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [macroToDelete, setMacroToDelete] = useState<KeySequence | null>(null);
-  const { selectedKeyboard } = useKeyboardLayout();
+  const selectedKeyboard = useKeyboardLayout();
 
   const isMaxMacrosReached = useMemo(() => macros.length >= MAX_TOTAL_MACROS, [macros.length]);
 
@@ -181,7 +182,7 @@ export default function SettingsMacrosRoute() {
                                   step.modifiers.map((modifier, idx) => (
                                     <Fragment key={`mod-${idx}`}>
                                       <span className="font-medium text-slate-600 dark:text-slate-200">
-                                        {selectedKeyboard.modifierDisplayMap[modifier] || modifier}
+                                        {modifierLabels[modifier] || modifier}
                                       </span>
                                       {idx < step.modifiers.length - 1 && (
                                         <span className="text-slate-400 dark:text-slate-600">
@@ -204,7 +205,7 @@ export default function SettingsMacrosRoute() {
                                   step.keys.map((key, idx) => (
                                     <Fragment key={`key-${idx}`}>
                                       <span className="font-medium text-blue-600 dark:text-blue-400">
-                                        {selectedKeyboard.keyDisplayMap[key] || key}
+                                        {keyLabel(selectedKeyboard, key)}
                                       </span>
                                       {idx < step.keys.length - 1 && (
                                         <span className="text-slate-400 dark:text-slate-600">
@@ -292,8 +293,7 @@ export default function SettingsMacrosRoute() {
       actionLoadingId,
       handleDeleteMacro,
       handleMoveMacro,
-      selectedKeyboard.modifierDisplayMap,
-      selectedKeyboard.keyDisplayMap,
+      selectedKeyboard,
       handleDuplicateMacro,
       navigate,
     ],

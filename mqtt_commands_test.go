@@ -104,7 +104,7 @@ func TestMQTTMacroRunsOneAtATime(t *testing.T) {
 
 func TestMQTTMacroDoesNotInterruptBrowserMacro(t *testing.T) {
 	useConfig(t, macroConfig(true))
-	browser := registerKeyboardMacro()
+	browser := registerKeyboardMacro(nil, 0, keyboardAdmission.Load())
 	(&MQTTManager{}).handleKeyboardMacroCommand(nil, macroMessage{payload: "macro-1"})
 	if registeredKeyboardMacro() != browser || browser.ctx.Err() != nil {
 		t.Fatal("an MQTT message interrupted a macro from the browser")

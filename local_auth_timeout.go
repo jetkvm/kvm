@@ -168,6 +168,7 @@ func hidMessageCountsAsLocalAuthActivity(t hidrpc.MessageType) bool {
 		hidrpc.TypeMouseReport,
 		hidrpc.TypeWheelReport,
 		hidrpc.TypeKeyboardMacroReport,
+		hidrpc.TypeTypeText,
 		hidrpc.TypeCancelKeyboardMacroReport:
 		return true
 	}
