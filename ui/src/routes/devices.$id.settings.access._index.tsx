@@ -1,14 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
-import { useCapability } from "@hooks/stores";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { type TailscaleStatus, useCapability } from "@hooks/stores";
 import { Navigate, useLoaderData, type LoaderFunction } from "react-router";
 
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
 import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
+import {
+  certState,
+  type TailscaleCertState,
+  TailscaleHttpsDialog,
+  TailscaleHttpsState,
+  tailnetName,
+  tailnetState,
+} from "@components/TailscaleHttps";
 import { TextAreaWithLabel } from "@components/TextArea";
 import api from "@/api";
 import notifications from "@/notifications";
@@ -19,9 +27,10 @@ import { m } from "@localizations/messages.js";
 import { LocalDevice } from "./devices.$id";
 
 export interface TLSState {
-  mode: "self-signed" | "custom" | "disabled";
+  mode: "self-signed" | "custom" | "disabled" | "tailscale";
   certificate?: string;
   privateKey?: string;
+  tailscale?: TailscaleCertState;
 }
 
 const loader: LoaderFunction = async () => {
@@ -54,9 +63,21 @@ export default function SettingsAccessIndexRoute() {
 
   const { navigateTo } = useDeviceUiNavigation();
 
-  const { send } = useJsonRpc();
-
   const [tlsMode, setTlsMode] = useState<string>("unknown");
+  const [savedTlsMode, setSavedTlsMode] = useState("unknown");
+  const [tailscaleCert, setTailscaleCert] = useState<TailscaleCertState | undefined>();
+  const [tailscaleStatus, setTailscaleStatus] = useState<TailscaleStatus | null>(null);
+  const [confirmTailscale, setConfirmTailscale] = useState(false);
+
+  const onEvent = useCallback((event: JsonRpcRequest) => {
+    if (event.method === "tlsState") {
+      setTailscaleCert((event.params as TLSState).tailscale);
+    } else if (event.method === "tailscaleStatus") {
+      setTailscaleStatus(event.params as TailscaleStatus);
+    }
+  }, []);
+  const { send } = useJsonRpc(onEvent);
+
   const tls = useCapability("tls");
   const [tlsCert, setTlsCert] = useState<string>("");
   const [tlsKey, setTlsKey] = useState<string>("");
@@ -88,12 +109,17 @@ export default function SettingsAccessIndexRoute() {
     );
   };
 
+  const tlsRead = useRef(0);
   const getTLSState = useCallback(() => {
+    const read = ++tlsRead.current;
     send("getTLSState", {}, (resp: JsonRpcResponse) => {
+      if (read !== tlsRead.current) return;
       if ("error" in resp) return console.error(resp.error);
       const tlsState = resp.result as TLSState;
 
       setTlsMode(tlsState.mode);
+      setSavedTlsMode(tlsState.mode);
+      setTailscaleCert(tlsState.tailscale);
       if (tlsState.certificate) setTlsCert(tlsState.certificate);
       if (tlsState.privateKey) setTlsKey(tlsState.privateKey);
     });
@@ -109,6 +135,7 @@ export default function SettingsAccessIndexRoute() {
 
       send("setTLSState", { state }, (resp: JsonRpcResponse) => {
         if ("error" in resp) {
+          setTlsMode(savedTlsMode);
           notifications.error(
             m.access_failed_update_tls({
               error: resp.error.data || m.unknown_error(),
@@ -117,18 +144,33 @@ export default function SettingsAccessIndexRoute() {
           return;
         }
 
+        setSavedTlsMode(mode);
+        if (mode === "tailscale") {
+          getTLSState();
+          return;
+        }
         notifications.success(m.access_tls_updated());
       });
     },
-    [send],
+    [getTLSState, savedTlsMode, send],
   );
 
+  const tailnet = tailnetState(tailscaleStatus);
+
   const handleTlsModeChange = (value: string) => {
+    tlsRead.current++;
     setTlsMode(value);
 
-    if (value !== "custom") {
+    if (value === "tailscale") {
+      if (tailnet === "ready") setConfirmTailscale(true);
+    } else if (value !== "custom") {
       updateTlsState(value);
     }
+  };
+
+  const cancelTailscale = () => {
+    setConfirmTailscale(false);
+    if (savedTlsMode !== "tailscale") setTlsMode(savedTlsMode);
   };
 
   const handleCustomTlsUpdate = () => {
@@ -136,8 +178,13 @@ export default function SettingsAccessIndexRoute() {
   };
 
   useEffect(() => {
-    if (tls) getTLSState();
-  }, [getTLSState, tls]);
+    if (!tls) return;
+    getTLSState();
+    send("getTailscaleStatus", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp) return;
+      setTailscaleStatus(resp.result as TailscaleStatus);
+    });
+  }, [getTLSState, send, tls]);
 
   if (!loaderData?.authMode) return <Navigate to="cloud" replace />;
 
@@ -159,11 +206,41 @@ export default function SettingsAccessIndexRoute() {
             options={[
               { value: "disabled", label: m.access_tls_disabled() },
               { value: "self-signed", label: m.access_tls_self_signed() },
+              { value: "tailscale", label: m.access_tls_tailscale() },
               { value: "custom", label: m.access_tls_custom() },
             ]}
           />
         </SettingsItem>
       )}
+
+      {tls && tlsMode === "tailscale" && (
+        <NestedSettingsGroup className="mt-4">
+          <TailscaleHttpsState
+            facts={{
+              tailnet,
+              cert: savedTlsMode === "tailscale" ? certState(tailscaleCert) : "off",
+              name: tailscaleCert?.domain ?? tailnetName(tailscaleStatus),
+              retryAfter: tailscaleCert?.retryAfter,
+              openedOnName: window.location.hostname === tailscaleCert?.domain,
+            }}
+            actions={{
+              onTurnOn: () => setConfirmTailscale(true),
+              onRetry: () => send("retryTailscaleCertificate", {}),
+              onTailscaleSettings: () => navigateTo("./tailscale"),
+            }}
+          />
+        </NestedSettingsGroup>
+      )}
+
+      <TailscaleHttpsDialog
+        open={confirmTailscale}
+        name={tailnetName(tailscaleStatus)}
+        onClose={cancelTailscale}
+        onConfirm={() => {
+          setConfirmTailscale(false);
+          updateTlsState("tailscale");
+        }}
+      />
 
       {tls && tlsMode === "custom" && (
         <NestedSettingsGroup className="mt-4">

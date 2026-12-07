@@ -26,6 +26,7 @@ type Status struct {
 	Tailnet      string   `json:"tailnet,omitempty"`
 	Self         *Peer    `json:"self,omitempty"`
 	Health       []string `json:"health,omitempty"`
+	CertDomains  []string `json:"certDomains,omitempty"`
 	Error        string   `json:"error,omitempty"`
 }
 

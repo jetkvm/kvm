@@ -107,6 +107,7 @@ func tailscaleDebugf(format string, args ...any) {
 }
 
 func broadcastTailscaleStatus(status *tailscale.Status) {
+	tailscaleCert.setDomain(tailscaleCertDomain(status))
 	if session := currentSession; session != nil {
 		writeJSONRPCEvent("tailscaleStatus", status, session)
 	}
@@ -198,7 +199,7 @@ func rpcLogoutTailscale() error {
 	defer tailscaleMu.Unlock()
 
 	if tailscaleNode == nil {
-		return errors.New("tailscale is not running")
+		return errTailscaleNotRunning
 	}
 
 	if err := logoutTailscaleLocked(config.TailscaleControlURL); err != nil {

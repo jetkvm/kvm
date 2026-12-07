@@ -613,6 +613,10 @@ func rpcSetTLSState(state TLSState) error {
 	return nil
 }
 
+func rpcRetryTailscaleCertificate() {
+	tailscaleCert.ensure(true)
+}
+
 type RPCHandler struct {
 	Func           any
 	Params         []string
@@ -1638,6 +1642,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"setSSHKeyState":             {Func: rpcSetSSHKeyState, Params: []string{"sshKey"}, Role: APIRoleWebUI},
 	"getTLSState":                {Func: rpcGetTLSState},
 	"setTLSState":                {Func: rpcSetTLSState, Params: []string{"state"}},
+	"retryTailscaleCertificate":  {Func: rpcRetryTailscaleCertificate},
 	"setMassStorageMode":         {Func: rpcSetMassStorageMode, Params: []string{"mode"}},
 	"getMassStorageMode":         {Func: rpcGetMassStorageMode},
 	"isUpdatePending":            {Func: rpcIsUpdatePending},
