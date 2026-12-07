@@ -8,6 +8,7 @@ import useGuestClipboard from "@hooks/useGuestClipboard";
 import useGuestFileDrop from "@hooks/useGuestFileDrop";
 import useKeyboard from "@hooks/useKeyboard";
 import useMouse from "@hooks/useMouse";
+import usePointerLockMouse from "@hooks/usePointerLockMouse";
 import { useDevicePixelRatio } from "@hooks/useDevicePixelRatio";
 import {
   RpcVideoState,
@@ -34,7 +35,8 @@ import InfoBar from "@components/InfoBar";
 import {
   AudioPermissionBanner,
   LoadingConnectionOverlay,
-  PointerLockBar,
+  PointerLockBanner,
+  VideoBanners,
   VideoPausedOverlay,
 } from "@components/VideoOverlay";
 import DiagnosisCard from "@components/DiagnosisCard";
@@ -107,7 +109,9 @@ export default function WebRTCVideo({
   const { send: sendRpc } = useJsonRpc();
 
   const isPointerLockPossible =
-    window.location.protocol === "https:" || window.location.hostname === "localhost";
+    window.isSecureContext &&
+    "requestPointerLock" in Element.prototype &&
+    window.matchMedia("(any-pointer: fine)").matches;
 
   // Store hooks
   const settings = useSettingsStore();
@@ -314,16 +318,14 @@ export default function WebRTCVideo({
   const requestPointerLock = useCallback(async () => {
     if (!isPointerLockPossible || videoElm.current === null || document.pointerLockElement) return;
 
-    const isPointerLockGranted = await checkNavigatorPermissions("pointer-lock");
-
-    if (isPointerLockGranted && mouseMode === "relative") {
-      try {
-        await videoElm.current.requestPointerLock();
-      } catch {
-        // ignore errors
-      }
+    try {
+      await videoElm.current.requestPointerLock();
+    } catch {
+      // ignore errors
     }
-  }, [checkNavigatorPermissions, isPointerLockPossible, mouseMode]);
+  }, [isPointerLockPossible]);
+
+  usePointerLockMouse(isPointerLockActive);
 
   const requestKeyboardLock = useCallback(async () => {
     if (videoElm.current === null) return;
@@ -390,12 +392,12 @@ export default function WebRTCVideo({
     // see multiple messages about how to exit fullscreen. For this reason, we recommend that
     // developers call lock() before they enter fullscreen:
     await requestKeyboardLock();
-    await requestPointerLock();
+    if (mouseMode === "relative") await requestPointerLock();
 
     await fullscreenContainerRef.current.requestFullscreen({
       navigationUI: "show",
     });
-  }, [isFullscreenEnabled, requestKeyboardLock, requestPointerLock]);
+  }, [isFullscreenEnabled, mouseMode, requestKeyboardLock, requestPointerLock]);
 
   // setup to release the keyboard lock anytime the fullscreen ends
   useEffect(() => {
@@ -966,23 +968,14 @@ export default function WebRTCVideo({
       .catch(() => undefined);
   }
 
-  const showPointerLockBar = useMemo(() => {
-    if (mouseMode !== "relative") return false;
-    if (!isPointerLockPossible) return false;
-    if (isPointerLockActive) return false;
-    if (isVideoLoading) return false;
-    if (!isPlaying) return false;
-    if (videoHeight === 0 || videoWidth === 0) return false;
-    return true;
-  }, [
-    isPlaying,
-    isPointerLockActive,
-    isPointerLockPossible,
-    isVideoLoading,
-    mouseMode,
-    videoHeight,
-    videoWidth,
-  ]);
+  const showPointerLockBanner =
+    isPointerLockPossible &&
+    !isPointerLockActive &&
+    isPlaying &&
+    videoWidth > 0 &&
+    videoHeight > 0 &&
+    !hdmiError &&
+    !watching;
 
   // Conditionally set the filter style so we don't fallback to software rendering if these values are default of 1.0
   const videoStyle = useMemo(() => {
@@ -1035,8 +1028,6 @@ export default function WebRTCVideo({
             <div className="relative grow overflow-hidden">
               <div className="flex h-full flex-col">
                 <div className="grid grow grid-cols-[minmax(0,1fr)] grid-rows-(--grid-bodyFooter) overflow-hidden">
-                  {/* In relative mouse mode and under https, we enable the pointer lock, and to do so we need a bar to show the user to click on the video to enable mouse control */}
-                  <PointerLockBar show={showPointerLockBar} />
                   <div className="relative mx-4 my-2 flex items-center justify-center overflow-hidden">
                     <div
                       ref={fullscreenContainerRef}
@@ -1065,7 +1056,6 @@ export default function WebRTCVideo({
                               hdmiError ||
                               hasConnectionIssues ||
                               peerConnectionState !== "connected",
-                            "opacity-60!": showPointerLockBar,
                           },
                         )}
                       />
@@ -1101,15 +1091,23 @@ export default function WebRTCVideo({
                               title={m.video_overlay_download_paused_title()}
                               description={m.video_overlay_download_paused_description()}
                             />
-                            <AudioPermissionBanner
-                              show={isPlaying && audioEnabled && audioAutoplayBlocked && !hdmiError}
-                              onEnableAudio={() => {
-                                audioElm.current
-                                  ?.play()
-                                  .then(() => setAudioAutoplayBlocked(false))
-                                  .catch(() => undefined);
-                              }}
-                            />
+                            <VideoBanners>
+                              <AudioPermissionBanner
+                                show={
+                                  isPlaying && audioEnabled && audioAutoplayBlocked && !hdmiError
+                                }
+                                onEnableAudio={() => {
+                                  audioElm.current
+                                    ?.play()
+                                    .then(() => setAudioAutoplayBlocked(false))
+                                    .catch(() => undefined);
+                                }}
+                              />
+                              <PointerLockBanner
+                                show={showPointerLockBanner}
+                                onLock={requestPointerLock}
+                              />
+                            </VideoBanners>
                           </div>
                         </div>
                       )}
