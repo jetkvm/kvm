@@ -312,8 +312,10 @@ func (s *Session) enabledStatusError(payload []byte) string {
 func (s *Session) videoStartStream(width, height, fps uint32, codec Codec, reset bool) {
 	s.giveBackKeyframe(false)
 	// An open snapshot asked about the stream before this one, and its
-	// answer can have the size of that stream.
-	s.failSnapshot()
+	// answer can have the frame size of that stream.
+	if width != s.videoWidth || height != s.videoHeight {
+		s.failSnapshot()
+	}
 	capacity := s.video.VideoStream(width, height, fps, codec)
 	if capacity == 0 {
 		s.faultService(ServiceVideo, fmt.Sprintf("the KVM cannot show %dx%d at %d fps", width, height, fps))

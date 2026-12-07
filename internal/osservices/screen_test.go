@@ -178,7 +178,6 @@ func TestSnapshotFailsWithItsService(t *testing.T) {
 			h.videoFlags = 1
 			h.registerVideo(3840, 2160, 60)
 		}},
-		{"a new stream starts", func(h *harness) { h.videoStatus(true, true, 1920, 1080, 60, 0) }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -187,6 +186,32 @@ func TestSnapshotFailsWithItsService(t *testing.T) {
 			c.end(h)
 			h.expectSnapshotFailed(id)
 		})
+	}
+}
+
+// A stream of another size ends an open snapshot without a fault, and the
+// answer that the sender made from the stream before is ignored. A new
+// stream of the same size keeps the snapshot.
+func TestSnapshotEndsWithTheSizeOfItsStream(t *testing.T) {
+	h := videoOpen(t, settings1080p())
+	h.videoFlags = 1 | 8
+	h.registerVideo(3840, 2160, 60)
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+	h.videoStatus(true, true, 1920, 1080, 30, 0)
+	id, _ := h.s.SnapshotRequest(SnapshotParams{})
+	if id == 0 {
+		t.Fatal("no snapshot request on a stream")
+	}
+	h.videoStatus(true, true, 1920, 1080, 60, 0)
+	if len(h.f.images) != 0 {
+		t.Fatalf("a stream of the same size ended the snapshot: %+v", h.f.images)
+	}
+	h.videoStatus(true, true, 1280, 720, 30, 0)
+	h.expectSnapshotFailed(id)
+	h.feed(imageMsg(id, 0, 0, [8]uint16{1920, 1080, 0, 0, 1920, 1080, 1920, 1080}, []byte{1}))
+	if len(h.f.images) != 1 || h.s.Counters.ServiceFaults != 0 || h.source() != SourceGuest {
+		t.Fatalf("after the late answer: %d events, %d faults, source %v", len(h.f.images), h.s.Counters.ServiceFaults, h.source())
 	}
 }
 
