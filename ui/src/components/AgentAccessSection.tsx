@@ -85,10 +85,16 @@ export default function AgentAccessSection() {
   );
 
   useEffect(() => {
-    const readTls = () =>
-      rpc<TLSState>("getTLSState")
-        .then(setTls)
-        .catch(() => setTls(null));
+    let lastTlsRead = 0;
+    const readTls = async () => {
+      const read = ++lastTlsRead;
+      try {
+        const next = await rpc<TLSState>("getTLSState");
+        if (read === lastTlsRead) setTls(next);
+      } catch (error) {
+        console.warn("Failed to read the TLS state", error);
+      }
+    };
     void refresh();
     const timer = setInterval(() => {
       void refresh();
