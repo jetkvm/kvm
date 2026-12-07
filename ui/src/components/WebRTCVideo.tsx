@@ -774,8 +774,10 @@ export default function WebRTCVideo({
       if (!videoElmRefValue) return;
 
       const isRelativeMouseMode = mouseMode === "relative";
-      const sendMouse =
-        isRelativeMouseMode || isPointerLockActive ? relMouseMoveHandler : absMouseMoveHandler;
+      const sendMouse = (e: MouseEvent) =>
+        isRelativeMouseMode || document.pointerLockElement
+          ? relMouseMoveHandler(e)
+          : absMouseMoveHandler(e);
 
       const mouseHandler = (e: MouseEvent) => {
         const agent = useAgentStore.getState();

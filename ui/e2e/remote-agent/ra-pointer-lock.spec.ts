@@ -76,6 +76,24 @@ async function pointerMoveReachesTarget(page: Page, type: "mouse_move_rel" | "mo
   }).toPass({ timeout: 30_000 });
 }
 
+async function fastMoveReachesTarget(page: Page) {
+  const REL_X = 0x00;
+  const box = (await page.locator("video").boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await agent!.expectMouseMove(() => page.mouse.move(x - 150, y), 2000);
+  await page.waitForTimeout(300);
+  await agent!.clearMouseEvents();
+  await page.mouse.move(x + 150, y);
+  await expect
+    .poll(async () =>
+      (await agent!.getMouseEvents())
+        .filter(ev => ev.type === "mouse_move_rel" && ev.code === REL_X)
+        .reduce((sum, ev) => sum + ev.value, 0),
+    )
+    .toBe(300);
+}
+
 function wakeTargetDisplay() {
   try {
     remoteHostSetDPMS(false);
@@ -118,6 +136,7 @@ test("pointer lock in absolute mode sends relative movement without a USB reconn
 
   await lockPointer(page);
   await pointerMoveReachesTarget(page, "mouse_move_rel");
+  await fastMoveReachesTarget(page);
 
   await unlockPointer(page);
   await expect(page.getByTestId("pointer-lock")).toBeVisible();
