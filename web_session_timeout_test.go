@@ -193,7 +193,7 @@ func TestSessionTimeoutClosesIdleWebRTCSession(t *testing.T) {
 		st.advance(5 * time.Minute)
 		sendHid(session, hidrpc.TypeKeypressKeepAliveReport)
 		sendRPC(session, "getLocalAuthSessionTimeout", "{}")
-		sendRPC(session, "ping", "{}")
+		sendRPC(session, "getDeviceID", "{}")
 	}
 
 	if !expireIdleLocalAuth() {

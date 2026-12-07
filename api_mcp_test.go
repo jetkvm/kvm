@@ -104,7 +104,7 @@ func TestMCPCallMethodKeepsWebUIOnlyMethodsClosed(t *testing.T) {
 	if !got.Result.IsError || *calls != 0 {
 		t.Fatalf("admin token ran a web UI method: isError %v, calls %d", got.Result.IsError, *calls)
 	}
-	if listed := at.mcpTool(admin, "list_methods", `{}`).text(); strings.Contains(listed, "probe(") || !strings.Contains(listed, "ping(") {
+	if listed := at.mcpTool(admin, "list_methods", `{}`).text(); strings.Contains(listed, "probe(") || !strings.Contains(listed, "getDeviceID(") {
 		t.Fatalf("list_methods shows the wrong methods:\n%s", listed)
 	}
 }

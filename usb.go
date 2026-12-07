@@ -192,10 +192,6 @@ func usbReadyForHidReports() bool {
 	return usbgadget.IsUSBStateAttached(state)
 }
 
-func rpcGetUSBState() (state string) {
-	return gadget.GetUsbState()
-}
-
 func setUSBEmulationDesired(enabled bool) {
 	usbStateLock.Lock()
 	defer usbStateLock.Unlock()

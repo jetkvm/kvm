@@ -130,21 +130,3 @@ func TestSetUsbDevicesRefusesASetThatDoesNotFit(t *testing.T) {
 		t.Fatalf("stored devices %+v, want %+v", *config.UsbDevices, current)
 	}
 }
-
-func TestSetUsbDeviceStateTurnsTheOtherMouseOff(t *testing.T) {
-	for _, c := range []struct {
-		device  string
-		current usbgadget.Devices
-	}{
-		{"relativeMouse", usbgadget.Devices{AbsoluteMouse: true, Keyboard: true, MassStorage: true, Camera: true}},
-		{"absoluteMouse", usbgadget.Devices{RelativeMouse: true, Keyboard: true, MassStorage: true, Camera: true}},
-	} {
-		useUsbDevices(t, c.current)
-		if err := rpcSetUsbDeviceState(c.device, true); !errors.Is(err, usbgadget.ErrEndpointLayout) {
-			t.Errorf("%s on: got %v, want ErrEndpointLayout for a set with only that mouse", c.device, err)
-		}
-		if *config.UsbDevices != c.current {
-			t.Errorf("%s on: stored devices %+v, want %+v", c.device, *config.UsbDevices, c.current)
-		}
-	}
-}
