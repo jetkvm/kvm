@@ -268,6 +268,7 @@ func TestTailscaleNameRedirectsToHTTPSOnceTheCertIsThere(t *testing.T) {
 	assert.Equal(t, "https://"+testTailnetName+"/", f.t.httpsRedirect(withPort))
 	assert.Empty(t, f.t.httpsRedirect(httptest.NewRequest("GET", "http://192.168.1.64/", nil)))
 	assert.Empty(t, f.t.httpsRedirect(httptest.NewRequest("GET", "https://"+testTailnetName+"/", nil)))
+	assert.Empty(t, f.t.httpsRedirect(httptest.NewRequest("POST", "http://"+testTailnetName+"/api/mcp", nil)))
 
 	config.TLSMode = "self-signed"
 	assert.Empty(t, f.t.httpsRedirect(plain))

@@ -173,7 +173,7 @@ func (t *tailscaleCertificate) certificateFor(serverName string) *tls.Certificat
 }
 
 func (t *tailscaleCertificate) httpsRedirect(r *http.Request) string {
-	if r.TLS != nil || config.TLSMode != tlsModeTailscale {
+	if r.TLS != nil || config.TLSMode != tlsModeTailscale || strings.HasPrefix(r.URL.Path, "/api/") {
 		return ""
 	}
 	host := r.Host
