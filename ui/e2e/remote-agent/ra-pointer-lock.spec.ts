@@ -24,7 +24,6 @@ test.use({
 test.describe.configure({ mode: "serial" });
 
 let originalHardware: HardwareState | undefined;
-let originalOsServices = false;
 
 async function mice(page: Page) {
   const devices = (await callJsonRpc(page, "getUsbDevices")) as Record<string, boolean>;
@@ -93,17 +92,7 @@ test.beforeAll(async ({ browser }) => {
     await page.goto("/");
     await waitForWebRTCReady(page);
     originalHardware = await captureHardwareState(page);
-    originalOsServices = (
-      (await callJsonRpc(page, "getOsServicesSettings")) as { enabled: boolean }
-    ).enabled;
     await configureTestUSB(page, originalHardware);
-    const devices = (await callJsonRpc(page, "getUsbDevices")) as Record<string, boolean>;
-    await callJsonRpc(
-      page,
-      "setUsbDevices",
-      { devices: { ...devices, os_services: false } },
-      30_000,
-    );
   } finally {
     await page.close();
   }
@@ -115,40 +104,30 @@ test.afterAll(async ({ browser }) => {
   const page = await browser.newPage();
   try {
     await restoreHardwareState(page, originalHardware);
-    if (originalOsServices) {
-      await callJsonRpc(
-        page,
-        "setUsbDevices",
-        { devices: { ...originalHardware.devices, os_services: true } },
-        30_000,
-      );
-    }
   } finally {
     await page.close();
   }
 });
 
-test("pointer lock from absolute mode gives the target computer the relative mouse until the unlock", async ({
+test("pointer lock in absolute mode sends relative movement without a USB reconnect", async ({
   page,
 }) => {
   test.setTimeout(180_000);
   await openSession(page, ABSOLUTE);
+  const connected = await agent!.expectJetKVMConnected();
 
   await lockPointer(page);
-  await agent!.waitForInputDevices(["keyboard", "relative_mouse"], 30_000);
-  expect(await mice(page)).toEqual(RELATIVE);
   await pointerMoveReachesTarget(page, "mouse_move_rel");
 
   await unlockPointer(page);
-  await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 30_000);
-  expect(await mice(page)).toEqual(ABSOLUTE);
   await expect(page.getByTestId("pointer-lock")).toBeVisible();
   await pointerMoveReachesTarget(page, "mouse_move_abs");
+
+  expect(await mice(page)).toEqual(ABSOLUTE);
+  expect(await agent!.expectJetKVMConnected()).toEqual(connected);
 });
 
-test("pointer lock from relative mode keeps the relative mouse after the unlock", async ({
-  page,
-}) => {
+test("pointer lock in relative mode sends relative movement", async ({ page }) => {
   test.setTimeout(180_000);
   await openSession(page, RELATIVE);
 
@@ -159,17 +138,4 @@ test("pointer lock from relative mode keeps the relative mouse after the unlock"
   await expect(page.getByTestId("pointer-lock")).toBeVisible();
   await pointerMoveReachesTarget(page, "mouse_move_rel");
   expect(await mice(page)).toEqual(RELATIVE);
-});
-
-test("a page reload during pointer lock brings the absolute mouse back", async ({ page }) => {
-  test.setTimeout(180_000);
-  await openSession(page, ABSOLUTE);
-
-  await lockPointer(page);
-  await agent!.waitForInputDevices(["keyboard", "relative_mouse"], 30_000);
-
-  await page.reload({ waitUntil: "networkidle" });
-  await waitForWebRTCReady(page);
-  await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 30_000);
-  expect(await mice(page)).toEqual(ABSOLUTE);
 });

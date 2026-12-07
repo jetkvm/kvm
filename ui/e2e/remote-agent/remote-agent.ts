@@ -50,6 +50,7 @@ export interface InputDeviceInfo {
   handler: string;
   path: string;
   type: "keyboard" | "absolute_mouse" | "relative_mouse" | "unknown";
+  phys: string;
   is_jetkvm: boolean;
 }
 
@@ -566,11 +567,12 @@ export class RemoteAgent {
   }
 
   /**
-   * Get JetKVM input devices currently registered on the host.
+   * Get JetKVM input devices currently registered on the host, one for each USB interface.
    */
   async getJetKVMInputDevices(): Promise<InputDeviceInfo[]> {
-    const devices = await this.getInputDevices();
-    return devices.filter(d => d.is_jetkvm);
+    const devices = (await this.getInputDevices()).filter(d => d.is_jetkvm);
+    const absolute = new Set(devices.filter(d => d.type === "absolute_mouse").map(d => d.phys));
+    return devices.filter(d => d.type !== "relative_mouse" || !absolute.has(d.phys));
   }
 
   /**

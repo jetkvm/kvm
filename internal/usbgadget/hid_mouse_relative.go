@@ -96,7 +96,7 @@ func (u *UsbGadget) RelMouseReport(mx int8, my int8, buttons uint8) error {
 	defer u.hidLifecycle.RUnlock()
 
 	if !u.enabledDevices.RelativeMouse {
-		return nil
+		return u.absMouseRelativeReport(mx, my, buttons)
 	}
 
 	u.relMouseLock.Lock()

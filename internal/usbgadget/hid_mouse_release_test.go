@@ -131,3 +131,62 @@ func TestReleaseMouseButtonsReleasesHeldButtonsAtLastPosition(t *testing.T) {
 		expectNoReport(t, relR)
 	})
 }
+
+func TestRelativeReportOnAbsoluteMouse(t *testing.T) {
+	u, absR, relR := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+	if err := u.RelMouseReport(-3, 4, 0xe2); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{3, 2, 0xfd, 4})
+	expectNoReport(t, relR)
+}
+
+func TestRelativeReportWithoutMouseSendsNothing(t *testing.T) {
+	u, absR, relR := mouseReleaseGadget(t, Devices{})
+	if err := u.RelMouseReport(-3, 4, 2); err != nil {
+		t.Fatal(err)
+	}
+	expectNoReport(t, absR)
+	expectNoReport(t, relR)
+}
+
+func TestAbsoluteMouseReleasesButtonsOfTheOtherReport(t *testing.T) {
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+	if err := u.AbsMouseReport(100, 200, 1); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{1, 1, 100, 0, 200, 0})
+
+	if err := u.RelMouseReport(5, 6, 1); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{1, 0, 100, 0, 200, 0})
+	expectReport(t, absR, []byte{3, 1, 5, 6})
+
+	if err := u.AbsMouseReport(300, 400, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{3, 0, 0, 0})
+	expectReport(t, absR, []byte{1, 0, 0x2c, 0x01, 0x90, 0x01})
+
+	if err := u.AbsMouseReport(300, 400, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{1, 0, 0x2c, 0x01, 0x90, 0x01})
+	expectNoReport(t, absR)
+}
+
+func TestReleaseMouseButtonsReleasesRelativeReportOfAbsoluteMouse(t *testing.T) {
+	u, absR, relR := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+	if err := u.RelMouseReport(0, 0, 4); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{3, 4, 0, 0})
+
+	if err := u.ReleaseMouseButtons(); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{3, 0, 0, 0})
+	expectNoReport(t, absR)
+	expectNoReport(t, relR)
+}

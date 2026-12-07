@@ -179,7 +179,7 @@ export function PointerLockBanner({ show, onLock }: PointerLockBannerProps) {
       show={show}
       icon={LuMousePointer2}
       text={m.video_pointer_lock_title()}
-      action={m.usb_device_turn_on()}
+      action={m.video_pointer_lock_action()}
       testId="pointer-lock"
       onAction={onLock}
     />
