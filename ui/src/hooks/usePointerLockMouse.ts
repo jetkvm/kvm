@@ -25,6 +25,7 @@ async function followPointerLock(restoreKey: string) {
 
   try {
     const devices = await rpc<UsbDeviceConfig>("getUsbDevices");
+    if ((document.pointerLockElement !== null) !== locked) return;
     if (locked ? devices.absolute_mouse : devices.relative_mouse) {
       if (locked) localStorage.setItem(restoreKey, "1");
       const set = { ...devices, absolute_mouse: !locked, relative_mouse: locked };
@@ -34,7 +35,6 @@ async function followPointerLock(restoreKey: string) {
     if (!locked) localStorage.removeItem(restoreKey);
   } catch (error) {
     if (error instanceof DeviceRefused) {
-      localStorage.removeItem(restoreKey);
       notifications.error(m.usb_device_failed_set({ error: error.message }));
     }
     if (locked) document.exitPointerLock();

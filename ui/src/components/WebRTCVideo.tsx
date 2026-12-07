@@ -803,6 +803,7 @@ export default function WebRTCVideo({
           return;
         }
         if (!isRelativeMouseMode && "pointerType" in e && e.pointerType === "touch") return;
+        if (!isRelativeMouseMode && document.pointerLockElement) return;
         dragInProgressRef.current = e.buttons !== 0;
         sendMouse(e);
       };
