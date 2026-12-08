@@ -189,6 +189,7 @@ func Main() {
 	<-sigs
 
 	logger.Log().Msg("JetKVM Shutting Down")
+	syncReadWriteImage()
 
 	if mDNS != nil {
 		// Close the multicast sockets so we stop responding to

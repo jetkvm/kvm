@@ -17,6 +17,7 @@ import AutoHeight from "@components/AutoHeight";
 import { Button } from "@components/Button";
 import Card, { GridCard } from "@components/Card";
 import Fieldset from "@components/Fieldset";
+import { Checkbox } from "@components/Checkbox";
 import { InputFieldWithLabel } from "@/components/InputField";
 import { formatters } from "@/utils";
 import { DEVICE_API } from "@/ui.config";
@@ -92,11 +93,17 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
     });
   }
 
-  function handleStorageMount(fileName: string, mode: RemoteVirtualMediaState["mode"]) {
+  function handleStorageMount(
+    fileName: string,
+    mode: RemoteVirtualMediaState["mode"],
+    readWrite: boolean,
+  ) {
     console.log(`Mounting ${fileName} as ${mode}`);
 
     setMountInProgress(true);
-    send("mountWithStorage", { filename: fileName, mode }, (resp: JsonRpcResponse) => {
+    const params =
+      mode === "Disk" ? { filename: fileName, mode, readWrite } : { filename: fileName, mode };
+    send("mountWithStorage", params, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
         triggerError(typeof resp.error.data === "string" ? resp.error.data : resp.error.message);
         setMountInProgress(false);
@@ -180,8 +187,8 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
                     setModalView("mode");
                   }}
                   mountInProgress={mountInProgress}
-                  onMountStorageFile={(fileName, mode) => {
-                    handleStorageMount(fileName, mode);
+                  onMountStorageFile={(fileName, mode, readWrite) => {
+                    handleStorageMount(fileName, mode, readWrite);
                   }}
                   onNewImageClick={incompleteFile => {
                     if (!isOnDevice && !uploadChannel) {
@@ -618,7 +625,11 @@ function DeviceFileView({
   onNewImageClick,
   onDownloadClick,
 }: {
-  onMountStorageFile: (name: string, mode: RemoteVirtualMediaState["mode"]) => void;
+  onMountStorageFile: (
+    name: string,
+    mode: RemoteVirtualMediaState["mode"],
+    readWrite: boolean,
+  ) => void;
   mountInProgress: boolean;
   onBack: () => void;
   onNewImageClick: (incompleteFileName?: string) => void;
@@ -628,6 +639,8 @@ function DeviceFileView({
 
   const [selected, setSelected] = useState<string | null>(null);
   const [usbMode, setUsbMode] = useState<RemoteVirtualMediaState["mode"]>("CDROM");
+  const [readWrite, setReadWrite] = useState(false);
+  const readWriteTouched = useRef(false);
   const [currentPage, setCurrentPage] = useState(1);
   const filesPerPage = 5;
 
@@ -721,6 +734,13 @@ function DeviceFileView({
   useEffect(() => {
     syncStorage();
   }, [syncStorage]);
+
+  // Preset from the default; older firmware has no such setting.
+  useEffect(() => {
+    send("getMassStorageWritable", {}, (resp: JsonRpcResponse) => {
+      if (!("error" in resp) && !readWriteTouched.current) setReadWrite(resp.result === true);
+    });
+  }, [send]);
 
   // A card can be inserted, removed or finish mounting while the view is
   // open: ask again every few seconds and resync when the state changes.
@@ -894,8 +914,22 @@ function DeviceFileView({
             animationDelay: "0.15s",
           }}
         >
-          <Fieldset disabled={selected === null}>
+          <Fieldset disabled={selected === null} className="space-y-2">
             <UsbModeSelector usbMode={usbMode} setUsbMode={setUsbMode} />
+            {usbMode === "Disk" && (
+              <label className="flex items-center gap-x-2 text-sm text-slate-900 dark:text-white">
+                <Checkbox
+                  size="SM"
+                  data-testid="mount-read-write"
+                  checked={readWrite}
+                  onChange={e => {
+                    readWriteTouched.current = true;
+                    setReadWrite(e.target.checked);
+                  }}
+                />
+                {m.mount_read_write()}
+              </label>
+            )}
           </Fieldset>
           <div className="flex items-center gap-x-2">
             <Button size="MD" theme="blank" text="Back" onClick={() => onBack()} />
@@ -909,6 +943,7 @@ function DeviceFileView({
                 onMountStorageFile(
                   onStorageFiles.find(f => f.name === selected)?.name || "",
                   usbMode,
+                  readWrite,
                 )
               }
             />

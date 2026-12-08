@@ -632,6 +632,7 @@ export const useSettingsStore = create(
 export interface RemoteVirtualMediaState {
   source: "HTTP" | "Storage" | "Builtin" | null;
   mode: "CDROM" | "Disk" | null;
+  writable?: boolean;
   filename: string | null;
   url: string | null;
   path: string | null;

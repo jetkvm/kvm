@@ -187,6 +187,10 @@ export function UsbDeviceSetting() {
         />
       </SettingsItem>
 
+      {selectedPreset !== "custom" && usbDeviceConfig.mass_storage && (
+        <MassStorageWritableSetting />
+      )}
+
       {selectedPreset === "custom" && (
         <div className="ml-2 border-l border-slate-800/10 pl-4 dark:border-slate-300/20">
           <div className="space-y-4">
@@ -233,6 +237,7 @@ export function UsbDeviceSetting() {
                   onChange={onUsbConfigItemChange("mass_storage")}
                 />
               </SettingsItem>
+              {usbDeviceConfig.mass_storage && <MassStorageWritableSetting />}
             </div>
             <div className="space-y-4">
               <SettingsItem
@@ -277,5 +282,42 @@ export function UsbDeviceSetting() {
         </div>
       )}
     </Fieldset>
+  );
+}
+
+// Applies at the next mount; it saves on its own, without a USB update.
+function MassStorageWritableSetting() {
+  const { send } = useJsonRpc();
+  const [enabled, setEnabled] = useState(false);
+
+  useEffect(() => {
+    send("getMassStorageWritable", {}, (resp: JsonRpcResponse) => {
+      if (!("error" in resp)) setEnabled(resp.result === true);
+    });
+  }, [send]);
+
+  const handleChange = (value: boolean) => {
+    setEnabled(value);
+    send("setMassStorageWritable", { enabled: value }, (resp: JsonRpcResponse) => {
+      if ("error" in resp) {
+        setEnabled(!value);
+        notifications.error(
+          m.usb_device_failed_set({ error: String(resp.error.data || m.unknown_error()) }),
+        );
+      }
+    });
+  };
+
+  return (
+    <SettingsItem
+      title={m.usb_device_mass_storage_writable_title()}
+      description={m.usb_device_mass_storage_writable_description()}
+    >
+      <Checkbox
+        data-testid="mass-storage-writable"
+        checked={enabled}
+        onChange={e => handleChange(e.target.checked)}
+      />
+    </SettingsItem>
   );
 }

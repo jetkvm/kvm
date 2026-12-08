@@ -233,7 +233,7 @@ func (m *MQTTManager) handleVirtualMediaCommand(client mqtt.Client, msg mqtt.Mes
 
 		// Mount the image as Disk mode (default).
 		// rpcMountWithStorage validates the filename and checks file existence.
-		if err := rpcMountWithStorage(payload, Disk); err != nil {
+		if err := rpcMountWithStorage(payload, Disk, config.MassStorageWritable); err != nil {
 			mqttLogger.Error().Err(err).Msg("failed to mount image")
 		}
 	}

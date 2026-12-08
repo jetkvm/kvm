@@ -125,6 +125,8 @@ type Config struct {
 	MqttConfig           *MQTTConfig          `json:"mqtt_config"`
 	AudioEnabled         bool                 `json:"audio_enabled"`
 	OSServices           *OSServicesConfig    `json:"os_services"`
+	// MassStorageWritable mounts disk images from storage read-write.
+	MassStorageWritable bool `json:"mass_storage_writable"`
 }
 
 // GetUpdateAPIURL returns the update API URL
