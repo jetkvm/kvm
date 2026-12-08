@@ -34,7 +34,8 @@ import InfoBar from "@components/InfoBar";
 import {
   AudioPermissionBanner,
   LoadingConnectionOverlay,
-  PointerLockBar,
+  PointerLockBanner,
+  VideoBanners,
   VideoPausedOverlay,
 } from "@components/VideoOverlay";
 import DiagnosisCard from "@components/DiagnosisCard";
@@ -103,11 +104,17 @@ export default function WebRTCVideo({
   const audioEnabled = useHostMediaStore(s => s.speakerSound === true);
   const [isPointerLockActive, setIsPointerLockActive] = useState(false);
   const [isKeyboardLockActive, setIsKeyboardLockActive] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const keyboardLockedRef = useRef(false);
+  const fullscreenPendingRef = useRef(false);
+  const pointerLockAnnouncedRef = useRef(false);
 
   const { send: sendRpc } = useJsonRpc();
 
   const isPointerLockPossible =
-    window.location.protocol === "https:" || window.location.hostname === "localhost";
+    window.isSecureContext &&
+    "requestPointerLock" in Element.prototype &&
+    window.matchMedia("(any-pointer: fine)").matches;
 
   // Store hooks
   const settings = useSettingsStore();
@@ -120,6 +127,7 @@ export default function WebRTCVideo({
     getAbsMouseMoveHandler,
     getMouseWheelHandler,
     resetMousePosition,
+    releaseRelMouseButtons,
   } = useMouse();
   const {
     setClientSize: setVideoClientSize,
@@ -296,80 +304,65 @@ export default function WebRTCVideo({
   // Pointer lock and keyboard lock related
   const isFullscreenEnabled = document.fullscreenEnabled;
 
-  const checkNavigatorPermissions = useCallback(async (permissionName: string) => {
-    if (!navigator || !navigator.permissions || !navigator.permissions.query) {
-      return false; // if can't query permissions, assume NOT granted
-    }
-
-    try {
-      const name = permissionName as PermissionName;
-      const { state } = await navigator.permissions.query({ name });
-      return state === "granted";
-    } catch {
-      // ignore errors
-    }
-    return false; // if query fails, assume NOT granted
-  }, []);
-
   const requestPointerLock = useCallback(async () => {
     if (!isPointerLockPossible || videoElm.current === null || document.pointerLockElement) return;
 
-    const isPointerLockGranted = await checkNavigatorPermissions("pointer-lock");
-
-    if (isPointerLockGranted && mouseMode === "relative") {
-      try {
-        await videoElm.current.requestPointerLock();
-      } catch {
-        // ignore errors
-      }
+    try {
+      await videoElm.current.requestPointerLock();
+    } catch {
+      // ignore errors
     }
-  }, [checkNavigatorPermissions, isPointerLockPossible, mouseMode]);
+  }, [isPointerLockPossible]);
 
   const requestKeyboardLock = useCallback(async () => {
     if (videoElm.current === null) return;
 
-    const isKeyboardLockGranted = await checkNavigatorPermissions("keyboard-lock");
-
-    if (isKeyboardLockGranted && navigator && "keyboard" in navigator) {
+    if (navigator && "keyboard" in navigator) {
       try {
         // @ts-expect-error - keyboard lock is not supported in all browsers
         await navigator.keyboard.lock();
+        keyboardLockedRef.current = true;
         setIsKeyboardLockActive(true);
       } catch {
         // ignore errors
       }
     }
-  }, [checkNavigatorPermissions, setIsKeyboardLockActive]);
+  }, [setIsKeyboardLockActive]);
 
-  const releaseKeyboardLock = useCallback(async () => {
-    if (
-      fullscreenContainerRef.current === null ||
-      document.fullscreenElement !== fullscreenContainerRef.current
-    )
-      return;
-
+  const releaseKeyboardLock = useCallback(() => {
     if (navigator && "keyboard" in navigator) {
       try {
         // @ts-expect-error - keyboard unlock is not supported in all browsers
-        await navigator.keyboard.unlock();
+        navigator.keyboard.unlock();
       } catch {
         // ignore errors
       }
+      keyboardLockedRef.current = false;
       setIsKeyboardLockActive(false);
     }
   }, [setIsKeyboardLockActive]);
+
+  const announcePointerLock = useCallback(() => {
+    const locked = document.pointerLockElement !== null;
+    if (pointerLockAnnouncedRef.current === locked) return;
+    pointerLockAnnouncedRef.current = locked;
+    if (!locked) {
+      notifications.success(m.video_pointer_lock_disabled());
+      return;
+    }
+    notifications.success(
+      keyboardLockedRef.current ? m.video_input_lock_enabled() : m.video_pointer_lock_enabled(),
+    );
+  }, []);
 
   useEffect(() => {
     if (!isPointerLockPossible || !videoElm.current) return;
 
     const handlePointerLockChange = () => {
-      if (document.pointerLockElement) {
-        notifications.success(m.video_pointer_lock_enabled());
-        setIsPointerLockActive(true);
-      } else {
-        notifications.success(m.video_pointer_lock_disabled());
-        setIsPointerLockActive(false);
-      }
+      const locked = document.pointerLockElement !== null;
+      setIsPointerLockActive(locked);
+      if (!locked) releaseRelMouseButtons();
+      if (!fullscreenPendingRef.current) announcePointerLock();
     };
 
     const abortController = new AbortController();
@@ -380,28 +373,62 @@ export default function WebRTCVideo({
     return () => {
       abortController.abort();
     };
-  }, [isPointerLockPossible]);
+  }, [announcePointerLock, isPointerLockPossible, releaseRelMouseButtons]);
 
-  const requestFullscreen = useCallback(async () => {
-    if (!isFullscreenEnabled || !fullscreenContainerRef.current) return;
+  const enterFullscreen = useCallback(
+    async (lockPointer: boolean) => {
+      if (!isFullscreenEnabled || !fullscreenContainerRef.current) return;
+      if (fullscreenPendingRef.current) return;
+      fullscreenPendingRef.current = true;
+      const pointerWasLocked = document.pointerLockElement !== null;
 
-    // per https://wicg.github.io/keyboard-lock/#system-key-press-handler
-    // If keyboard lock is activated after fullscreen is already in effect, then the user my
-    // see multiple messages about how to exit fullscreen. For this reason, we recommend that
-    // developers call lock() before they enter fullscreen:
-    await requestKeyboardLock();
+      // per https://wicg.github.io/keyboard-lock/#system-key-press-handler
+      // If keyboard lock is activated after fullscreen is already in effect, then the user my
+      // see multiple messages about how to exit fullscreen. For this reason, we recommend that
+      // developers call lock() before they enter fullscreen:
+      await requestKeyboardLock();
+      if (lockPointer) await requestPointerLock();
+
+      try {
+        await fullscreenContainerRef.current.requestFullscreen({
+          navigationUI: "show",
+        });
+        if (lockPointer) await requestPointerLock();
+      } catch {
+        releaseKeyboardLock();
+        if (lockPointer && !pointerWasLocked) document.exitPointerLock();
+        return;
+      } finally {
+        fullscreenPendingRef.current = false;
+      }
+
+      announcePointerLock();
+    },
+    [
+      announcePointerLock,
+      isFullscreenEnabled,
+      releaseKeyboardLock,
+      requestKeyboardLock,
+      requestPointerLock,
+    ],
+  );
+
+  const requestFullscreen = useCallback(
+    () => enterFullscreen(mouseMode === "relative"),
+    [enterFullscreen, mouseMode],
+  );
+
+  const lockPointerInFullscreen = useCallback(async () => {
+    if (!keyboardLockedRef.current) await requestKeyboardLock();
     await requestPointerLock();
-
-    await fullscreenContainerRef.current.requestFullscreen({
-      navigationUI: "show",
-    });
-  }, [isFullscreenEnabled, requestKeyboardLock, requestPointerLock]);
+  }, [requestKeyboardLock, requestPointerLock]);
 
   // setup to release the keyboard lock anytime the fullscreen ends
   useEffect(() => {
     if (!videoElm.current) return;
 
     const handleFullscreenChange = () => {
+      setIsFullscreen(document.fullscreenElement !== null);
       if (!document.fullscreenElement) {
         releaseKeyboardLock();
       }
@@ -792,7 +819,10 @@ export default function WebRTCVideo({
       if (!videoElmRefValue) return;
 
       const isRelativeMouseMode = mouseMode === "relative";
-      const sendMouse = isRelativeMouseMode ? relMouseMoveHandler : absMouseMoveHandler;
+      const sendMouse = (e: MouseEvent) =>
+        isRelativeMouseMode || document.pointerLockElement
+          ? relMouseMoveHandler(e)
+          : absMouseMoveHandler(e);
 
       const mouseHandler = (e: MouseEvent) => {
         const agent = useAgentStore.getState();
@@ -966,23 +996,18 @@ export default function WebRTCVideo({
       .catch(() => undefined);
   }
 
-  const showPointerLockBar = useMemo(() => {
-    if (mouseMode !== "relative") return false;
-    if (!isPointerLockPossible) return false;
-    if (isPointerLockActive) return false;
-    if (isVideoLoading) return false;
-    if (!isPlaying) return false;
-    if (videoHeight === 0 || videoWidth === 0) return false;
-    return true;
-  }, [
-    isPlaying,
-    isPointerLockActive,
-    isPointerLockPossible,
-    isVideoLoading,
-    mouseMode,
-    videoHeight,
-    videoWidth,
-  ]);
+  const showPointerLockBanner =
+    isPointerLockPossible &&
+    isFullscreen &&
+    !isPointerLockActive &&
+    isPlaying &&
+    videoWidth > 0 &&
+    videoHeight > 0 &&
+    !hdmiError &&
+    !watching &&
+    !showSourceSwitchOverlay &&
+    !updatePausesVideo &&
+    !downloadPausesVideo;
 
   // Conditionally set the filter style so we don't fallback to software rendering if these values are default of 1.0
   const videoStyle = useMemo(() => {
@@ -1035,8 +1060,6 @@ export default function WebRTCVideo({
             <div className="relative grow overflow-hidden">
               <div className="flex h-full flex-col">
                 <div className="grid grow grid-cols-[minmax(0,1fr)] grid-rows-(--grid-bodyFooter) overflow-hidden">
-                  {/* In relative mouse mode and under https, we enable the pointer lock, and to do so we need a bar to show the user to click on the video to enable mouse control */}
-                  <PointerLockBar show={showPointerLockBar} />
                   <div className="relative mx-4 my-2 flex items-center justify-center overflow-hidden">
                     <div
                       ref={fullscreenContainerRef}
@@ -1065,7 +1088,6 @@ export default function WebRTCVideo({
                               hdmiError ||
                               hasConnectionIssues ||
                               peerConnectionState !== "connected",
-                            "opacity-60!": showPointerLockBar,
                           },
                         )}
                       />
@@ -1101,15 +1123,23 @@ export default function WebRTCVideo({
                               title={m.video_overlay_download_paused_title()}
                               description={m.video_overlay_download_paused_description()}
                             />
-                            <AudioPermissionBanner
-                              show={isPlaying && audioEnabled && audioAutoplayBlocked && !hdmiError}
-                              onEnableAudio={() => {
-                                audioElm.current
-                                  ?.play()
-                                  .then(() => setAudioAutoplayBlocked(false))
-                                  .catch(() => undefined);
-                              }}
-                            />
+                            <VideoBanners>
+                              <AudioPermissionBanner
+                                show={
+                                  isPlaying && audioEnabled && audioAutoplayBlocked && !hdmiError
+                                }
+                                onEnableAudio={() => {
+                                  audioElm.current
+                                    ?.play()
+                                    .then(() => setAudioAutoplayBlocked(false))
+                                    .catch(() => undefined);
+                                }}
+                              />
+                              <PointerLockBanner
+                                show={showPointerLockBanner}
+                                onLock={lockPointerInFullscreen}
+                              />
+                            </VideoBanners>
                           </div>
                         </div>
                       )}
