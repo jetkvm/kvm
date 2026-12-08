@@ -54,6 +54,9 @@ const pointerLocked = (page: Page) =>
 
 const inFullscreen = (page: Page) => page.evaluate(() => document.fullscreenElement !== null);
 
+const fullscreenButton = (page: Page) =>
+  page.getByRole("button", { name: "Fullscreen", exact: true });
+
 async function lockPointer(page: Page) {
   await page.getByTestId("pointer-lock").click();
   await expect.poll(() => pointerLocked(page)).toBe(true);
@@ -191,25 +194,26 @@ test("pointer lock in absolute mode sends relative movement without a USB reconn
   await openSession(page, ABSOLUTE);
   const connected = await agent!.expectJetKVMConnected();
 
-  await lockPointer(page);
+  await expect(page.getByTestId("pointer-lock")).toHaveCount(0);
+  await fullscreenButton(page).click();
   await expect.poll(() => inFullscreen(page)).toBe(true);
+  expect(await pointerLocked(page)).toBe(false);
+
+  await lockPointer(page);
   await pointerMoveReachesTarget(page, "mouse_move_rel");
   await fastMoveReachesTarget(page);
 
   await unlockReleasesHeldButton(page);
-  expect(await inFullscreen(page)).toBe(true);
+  await expect(page.getByTestId("pointer-lock")).toBeVisible();
   await pointerMoveReachesTarget(page, "mouse_move_abs");
 
-  await lockPointer(page);
-  await pointerMoveReachesTarget(page, "mouse_move_rel");
-  await unlockPointer(page);
-
   await leaveFullscreen(page);
+  await expect(page.getByTestId("pointer-lock")).toHaveCount(0);
+
   await countKeyboardUnlocks(page);
-  await page.getByTestId("pointer-lock").dblclick();
-  await expect.poll(() => pointerLocked(page)).toBe(true);
+  await fullscreenButton(page).dblclick();
   await expect.poll(() => inFullscreen(page)).toBe(true);
-  await unlockPointer(page);
+  await expect(page.getByTestId("pointer-lock")).toBeVisible();
   expect(await keyboardUnlocks(page)).toBe(0);
 
   expect(await mice(page)).toEqual(ABSOLUTE);
@@ -220,11 +224,17 @@ test("pointer lock in relative mode sends relative movement", async ({ page }) =
   test.setTimeout(180_000);
   await openSession(page, RELATIVE);
 
+  await expect(page.getByTestId("pointer-lock")).toHaveCount(0);
+  await fullscreenButton(page).click();
+  await expect.poll(() => pointerLocked(page)).toBe(true);
+  await expect.poll(() => inFullscreen(page)).toBe(true);
+  await pointerMoveReachesTarget(page, "mouse_move_rel");
+
+  await unlockPointer(page);
   await lockPointer(page);
   await pointerMoveReachesTarget(page, "mouse_move_rel");
 
   await unlockPointer(page);
-  await expect(page.getByTestId("pointer-lock")).toBeVisible();
   await pointerMoveReachesTarget(page, "mouse_move_rel");
   expect(await mice(page)).toEqual(RELATIVE);
 });
