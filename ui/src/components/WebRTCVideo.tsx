@@ -106,6 +106,7 @@ export default function WebRTCVideo({
   const [isKeyboardLockActive, setIsKeyboardLockActive] = useState(false);
   const keyboardLockedRef = useRef(false);
   const fullscreenPendingRef = useRef(false);
+  const pointerLockAnnouncedRef = useRef(false);
 
   const { send: sendRpc } = useJsonRpc();
 
@@ -301,7 +302,6 @@ export default function WebRTCVideo({
 
   // Pointer lock and keyboard lock related
   const isFullscreenEnabled = document.fullscreenEnabled;
-  const isKeyboardLockPossible = isFullscreenEnabled && "keyboard" in navigator;
 
   const requestPointerLock = useCallback(async () => {
     if (!isPointerLockPossible || videoElm.current === null || document.pointerLockElement) return;
@@ -341,20 +341,27 @@ export default function WebRTCVideo({
     }
   }, [setIsKeyboardLockActive]);
 
+  const announcePointerLock = useCallback(() => {
+    const locked = document.pointerLockElement !== null;
+    if (pointerLockAnnouncedRef.current === locked) return;
+    pointerLockAnnouncedRef.current = locked;
+    if (!locked) {
+      notifications.success(m.video_pointer_lock_disabled());
+      return;
+    }
+    notifications.success(
+      keyboardLockedRef.current ? m.video_input_lock_enabled() : m.video_pointer_lock_enabled(),
+    );
+  }, []);
+
   useEffect(() => {
     if (!isPointerLockPossible || !videoElm.current) return;
 
     const handlePointerLockChange = () => {
-      if (document.pointerLockElement) {
-        notifications.success(
-          keyboardLockedRef.current ? m.video_input_lock_enabled() : m.video_pointer_lock_enabled(),
-        );
-        setIsPointerLockActive(true);
-      } else {
-        notifications.success(m.video_pointer_lock_disabled());
-        setIsPointerLockActive(false);
-        releaseRelMouseButtons();
-      }
+      const locked = document.pointerLockElement !== null;
+      setIsPointerLockActive(locked);
+      if (!locked) releaseRelMouseButtons();
+      if (!fullscreenPendingRef.current) announcePointerLock();
     };
 
     const abortController = new AbortController();
@@ -365,7 +372,7 @@ export default function WebRTCVideo({
     return () => {
       abortController.abort();
     };
-  }, [isPointerLockPossible, releaseRelMouseButtons]);
+  }, [announcePointerLock, isPointerLockPossible, releaseRelMouseButtons]);
 
   const enterFullscreen = useCallback(
     async (lockPointer: boolean) => {
@@ -385,14 +392,22 @@ export default function WebRTCVideo({
         await fullscreenContainerRef.current.requestFullscreen({
           navigationUI: "show",
         });
+        if (lockPointer) await requestPointerLock();
       } catch {
         releaseKeyboardLock();
         if (lockPointer && !pointerWasLocked) document.exitPointerLock();
       } finally {
         fullscreenPendingRef.current = false;
+        announcePointerLock();
       }
     },
-    [isFullscreenEnabled, releaseKeyboardLock, requestKeyboardLock, requestPointerLock],
+    [
+      announcePointerLock,
+      isFullscreenEnabled,
+      releaseKeyboardLock,
+      requestKeyboardLock,
+      requestPointerLock,
+    ],
   );
 
   const requestFullscreen = useCallback(
@@ -401,13 +416,13 @@ export default function WebRTCVideo({
   );
 
   const lockInput = useCallback(async () => {
-    if (isKeyboardLockPossible && !document.fullscreenElement) {
+    if (isFullscreenEnabled && !document.fullscreenElement) {
       await enterFullscreen(true);
       return;
     }
-    if (isKeyboardLockPossible && !keyboardLockedRef.current) await requestKeyboardLock();
+    if (document.fullscreenElement && !keyboardLockedRef.current) await requestKeyboardLock();
     await requestPointerLock();
-  }, [enterFullscreen, isKeyboardLockPossible, requestKeyboardLock, requestPointerLock]);
+  }, [enterFullscreen, isFullscreenEnabled, requestKeyboardLock, requestPointerLock]);
 
   // setup to release the keyboard lock anytime the fullscreen ends
   useEffect(() => {
@@ -1121,7 +1136,7 @@ export default function WebRTCVideo({
                               />
                               <PointerLockBanner
                                 show={showPointerLockBanner}
-                                locksKeyboard={isKeyboardLockPossible && !isKeyboardLockActive}
+                                fullscreen={isFullscreenEnabled}
                                 onLock={lockInput}
                               />
                             </VideoBanners>
