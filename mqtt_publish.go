@@ -301,6 +301,9 @@ func (m *MQTTManager) publishVirtualMediaState() {
 				}
 			}
 			state.MountedImage = imageName
+		case Network:
+			state.Source = "network"
+			state.MountedImage = currentVirtualMediaState.Filename
 		}
 	}
 	virtualMediaStateMutex.RUnlock()
@@ -311,7 +314,7 @@ func (m *MQTTManager) publishVirtualMediaState() {
 	// (e.g. when a URL image is mounted/unmounted or files are added/removed).
 	if config.MqttConfig != nil && config.MqttConfig.EnableHADiscovery && config.MqttConfig.EnableActions {
 		vmOptions := getAvailableImages()
-		if state.Source == "url" {
+		if state.Source == "url" || state.Source == "network" {
 			vmOptions = append(vmOptions, state.MountedImage)
 		}
 		if !slicesEqual(vmOptions, m.lastVMOptions) {

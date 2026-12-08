@@ -19,9 +19,11 @@ func (r remoteImageBackend) ReadAt(p []byte, off int64) (n int, err error) {
 	logger.Debug().Interface("currentVirtualMediaState", currentVirtualMediaState).Msg("currentVirtualMediaState")
 	logger.Debug().Int64("read size", int64(len(p))).Int64("off", off).Msg("read size and off")
 	if currentVirtualMediaState == nil {
+		virtualMediaStateMutex.RUnlock()
 		return 0, errors.New("image not mounted")
 	}
 	source := currentVirtualMediaState.Source
+	network := networkImageReader
 	virtualMediaStateMutex.RUnlock()
 
 	_, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -30,6 +32,8 @@ func (r remoteImageBackend) ReadAt(p []byte, off int64) (n int, err error) {
 	switch source {
 	case HTTP:
 		return httpRangeReader.ReadAt(p, off)
+	case Network:
+		return network.ReadAt(p, off)
 	default:
 		return 0, errors.New("unknown image source")
 	}

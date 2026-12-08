@@ -24,6 +24,7 @@ func TestRedactConfigForDiagnosticsLeavesOutSecrets(t *testing.T) {
 		APIAccess: APIAccessConfig{Tokens: []APIToken{
 			{ID: "token-id", Name: "token-name", Role: APIRoleControl, Client: "token-client", Hash: "secret-token-hash"},
 		}},
+		SavedNetworkMedia: []NetworkMediaSettings{{Server: "nas", Username: "smb-user", Password: "secret-smb-password"}},
 	}
 
 	redacted := redactConfigForDiagnostics(original)
@@ -40,12 +41,13 @@ func TestRedactConfigForDiagnosticsLeavesOutSecrets(t *testing.T) {
 		"secret-mqtt-password",
 		"secret-proxy-password",
 		"secret-token-hash",
+		"secret-smb-password",
 	} {
 		if strings.Contains(out, secret) {
 			t.Errorf("diagnostics config contains %q: %s", secret, out)
 		}
 	}
-	for _, kept := range []string{"mqtt-user", "proxy-user", "token-id", "token-name", "token-client"} {
+	for _, kept := range []string{"mqtt-user", "proxy-user", "token-id", "token-name", "token-client", "smb-user"} {
 		if !strings.Contains(out, kept) {
 			t.Errorf("diagnostics config lost %q: %s", kept, out)
 		}
@@ -57,7 +59,8 @@ func TestRedactConfigForDiagnosticsLeavesOutSecrets(t *testing.T) {
 		original.GoogleIdentity != "secret-google-identity" ||
 		original.MqttConfig.Password != "secret-mqtt-password" ||
 		original.NetworkConfig.HTTPProxy.String != proxy ||
-		original.APIAccess.Tokens[0].Hash != "secret-token-hash" {
+		original.APIAccess.Tokens[0].Hash != "secret-token-hash" ||
+		original.SavedNetworkMedia[0].Password != "secret-smb-password" {
 		t.Errorf("redacting changed the running config: %+v", original)
 	}
 }

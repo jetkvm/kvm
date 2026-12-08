@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LuLink, LuRadioReceiver, LuCheck, LuUpload, LuDownload } from "react-icons/lu";
+import {
+  LuLink,
+  LuRadioReceiver,
+  LuCheck,
+  LuUpload,
+  LuDownload,
+  LuServer,
+  LuEye,
+  LuEyeOff,
+  LuFolder,
+  LuFolderUp,
+  LuDisc,
+} from "react-icons/lu";
 import { PlusCircleIcon, ExclamationTriangleIcon } from "@heroicons/react/20/solid";
 import { TrashIcon } from "@heroicons/react/16/solid";
 
@@ -17,7 +29,10 @@ import AutoHeight from "@components/AutoHeight";
 import { Button } from "@components/Button";
 import Card, { GridCard } from "@components/Card";
 import Fieldset from "@components/Fieldset";
-import { InputFieldWithLabel } from "@/components/InputField";
+import { CheckboxWithLabel } from "@components/Checkbox";
+import FieldLabel from "@components/FieldLabel";
+import { SelectMenuBasic } from "@components/SelectMenuBasic";
+import { FieldError, InputFieldWithLabel } from "@/components/InputField";
 import { formatters } from "@/utils";
 import { DEVICE_API } from "@/ui.config";
 import { isOnDevice } from "@/main";
@@ -46,6 +61,7 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
     useMountMediaStore();
   const [incompleteFileName, setIncompleteFileName] = useState<string | null>(null);
   const [mountInProgress, setMountInProgress] = useState(false);
+  const [networkMountError, setNetworkMountError] = useState<string | null>(null);
   function clearMountMediaState() {
     setRemoteVirtualMediaState(null);
   }
@@ -92,6 +108,55 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
     });
   }
 
+  function handleNetworkMount(
+    settings: NetworkMediaSettings,
+    mode: RemoteVirtualMediaState["mode"],
+    saveLogin: boolean,
+  ) {
+    setMountInProgress(true);
+    setNetworkMountError(null);
+    void send("mountWithNetwork", { settings, mode }, (resp: JsonRpcResponse) => {
+      if ("error" in resp) {
+        // Stay on the form, so what was typed is not lost.
+        setNetworkMountError(
+          typeof resp.error.data === "string" ? resp.error.data : resp.error.message,
+        );
+        setMountInProgress(false);
+        return;
+      }
+
+      // Save the image and login only once they have worked.
+      if (saveLogin) {
+        send("setNetworkMediaSettings", { settings }, (saveResp: JsonRpcResponse) => {
+          if ("error" in saveResp) {
+            notifications.error(
+              m.mount_network_save_failed({
+                error:
+                  typeof saveResp.error.data === "string"
+                    ? saveResp.error.data
+                    : saveResp.error.message,
+              }),
+            );
+          }
+        });
+      }
+
+      clearMountMediaState();
+      syncRemoteVirtualMediaState()
+        .then(() => onClose())
+        .catch(err => {
+          triggerError(err instanceof Error ? err.message : String(err));
+        })
+        .finally(() => {
+          setMountInProgress(false);
+        });
+    }).then(sent => {
+      if (sent) return;
+      setNetworkMountError(m.mount_network_connection_lost());
+      setMountInProgress(false);
+    });
+  }
+
   function handleStorageMount(fileName: string, mode: RemoteVirtualMediaState["mode"]) {
     console.log(`Mounting ${fileName} as ${mode}`);
 
@@ -125,13 +190,13 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
     clearMountMediaState();
   }
 
-  const [selectedMode, setSelectedMode] = useState<"url" | "device">("url");
+  const [selectedMode, setSelectedMode] = useState<MountSourceMode>("url");
   return (
     <AutoHeight>
       <div
         className={cx("mx-auto max-w-4xl px-4 transition-all duration-300 ease-in-out", {
           "max-w-4xl": modalView === "mode",
-          "max-w-2xl": modalView === "device",
+          "max-w-2xl": modalView === "device" || modalView === "network",
           "max-w-xl":
             modalView === "url" ||
             modalView === "upload" ||
@@ -169,6 +234,22 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
                   }}
                   onMount={(url, mode) => {
                     handleUrlMount(url, mode);
+                  }}
+                />
+              )}
+
+              {modalView === "network" && (
+                <NetworkView
+                  mountInProgress={mountInProgress}
+                  mountError={networkMountError}
+                  onBack={() => {
+                    setMountInProgress(false);
+                    setNetworkMountError(null);
+                    setModalView("mode");
+                  }}
+                  onEdit={() => setNetworkMountError(null)}
+                  onMount={(settings, mode, saveLogin) => {
+                    handleNetworkMount(settings, mode, saveLogin);
                   }}
                 />
               )}
@@ -231,16 +312,19 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
   );
 }
 
+type MountSourceMode = "url" | "device" | "network";
+
 function ModeSelectionView({
   onClose,
   selectedMode,
   setSelectedMode,
 }: {
   onClose: () => void;
-  selectedMode: "url" | "device";
-  setSelectedMode: (mode: "url" | "device") => void;
+  selectedMode: MountSourceMode;
+  setSelectedMode: (mode: MountSourceMode) => void;
 }) {
   const { setModalView } = useMountMediaStore();
+  const networkMedia = useCapability("network_media");
 
   return (
     <div className="w-full space-y-4">
@@ -270,6 +354,18 @@ function ModeSelectionView({
             tag: null,
             disabled: false,
           },
+          ...(networkMedia
+            ? [
+                {
+                  label: m.mount_network_mount(),
+                  value: "network",
+                  description: m.mount_network_description(),
+                  icon: LuServer,
+                  tag: m.experimental(),
+                  disabled: false,
+                },
+              ]
+            : []),
         ].map(({ label, description, value: mode, icon: Icon, tag, disabled }, index) => (
           <div
             key={label}
@@ -291,7 +387,7 @@ function ModeSelectionView({
             >
               <div
                 className="relative z-50 flex flex-col items-start p-4 select-none"
-                onClick={() => (disabled ? null : setSelectedMode(mode as "url" | "device"))}
+                onClick={() => (disabled ? null : setSelectedMode(mode as MountSourceMode))}
               >
                 <div>
                   <Card>
@@ -1813,6 +1909,384 @@ function PreUploadedImageItem({
         )}
       </div>
     </label>
+  );
+}
+
+export interface NetworkMediaSettings {
+  protocol: "auto" | "smb3" | "smb2";
+  server: string;
+  share: string;
+  path: string;
+  username: string;
+  password: string;
+  domain: string;
+}
+
+// The device sends this in place of a saved password, as for MQTT; sending it
+// back mounts with the saved one.
+const NETWORK_PASSWORD_MASK = "********";
+
+const EMPTY_NETWORK_MEDIA: NetworkMediaSettings = {
+  protocol: "auto",
+  server: "",
+  share: "",
+  path: "",
+  username: "",
+  password: "",
+  domain: "",
+};
+
+// Splits \\server\share\folder\image.iso (or smb://server/share/...) into its parts.
+function parseNetworkLocation(location: string) {
+  const [server = "", share = "", ...path] = location
+    .trim()
+    .replace(/^smb:/i, "")
+    .replaceAll("/", "\\")
+    .replace(/^\\+/, "")
+    .split("\\");
+  return { server, share, path: path.join("\\") };
+}
+
+// DOMAIN\user names the domain; a bare user is an account on the server itself.
+function parseNetworkUser(value: string) {
+  const i = value.indexOf("\\");
+  return i < 0
+    ? { domain: "", username: value }
+    : { domain: value.slice(0, i), username: value.slice(i + 1) };
+}
+
+function formatNetworkLocation({ server, share, path }: NetworkMediaSettings) {
+  return server ? `\\\\${server}\\${share}\\${path}` : "";
+}
+
+interface NetworkMediaEntry {
+  name: string;
+  folder: boolean;
+  size: number;
+}
+
+function NetworkEntryRow({
+  Icon,
+  name,
+  size,
+  onClick,
+  onDelete,
+}: {
+  Icon: React.ComponentType<{ className?: string }>;
+  name: string;
+  size?: string;
+  onClick: () => void;
+  onDelete?: () => void;
+}) {
+  return (
+    <div className="flex w-full items-center transition-colors hover:bg-gray-50 dark:hover:bg-slate-700/50">
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex min-w-0 flex-1 items-center gap-x-3 p-3 text-left"
+      >
+        <Icon className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" />
+        <span className="flex-1 truncate text-sm leading-none font-semibold dark:text-white">
+          {name}
+        </span>
+        {size && <span className="text-sm text-slate-600 dark:text-slate-400">{size}</span>}
+      </button>
+      {onDelete && (
+        <button
+          type="button"
+          onClick={onDelete}
+          aria-label={m.delete()}
+          className="p-3 text-slate-400 hover:text-red-500 dark:hover:text-red-400"
+        >
+          <TrashIcon className="h-4 w-4" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function NetworkView({
+  onBack,
+  onEdit,
+  onMount,
+  mountInProgress,
+  mountError,
+}: {
+  onBack: () => void;
+  onEdit: () => void;
+  onMount: (
+    settings: NetworkMediaSettings,
+    usbMode: RemoteVirtualMediaState["mode"],
+    saveLogin: boolean,
+  ) => void;
+  mountInProgress: boolean;
+  mountError: string | null;
+}) {
+  const { send } = useJsonRpc();
+  const [settings, setSettings] = useState<NetworkMediaSettings>(EMPTY_NETWORK_MEDIA);
+  const [location, setLocation] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [browser, setBrowser] = useState<{ folder: string; entries: NetworkMediaEntry[] } | null>(
+    null,
+  );
+  const [browseError, setBrowseError] = useState<string | null>(null);
+  const [saveLogin, setSaveLogin] = useState(false);
+  const [usbMode, setUsbMode] = useState<RemoteVirtualMediaState["mode"]>("CDROM");
+  const loaded = useRef(false);
+  const edited = useRef(false);
+  const browseRequest = useRef(0);
+  const [saved, setSaved] = useState<NetworkMediaSettings[]>([]);
+
+  useEffect(() => {
+    if (loaded.current) return; // a reconnect must not overwrite what was typed
+    send("getNetworkMediaSettings", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp || !Array.isArray(resp.result)) return;
+      loaded.current = true;
+      const list = resp.result as NetworkMediaSettings[];
+      setSaved(list);
+      if (edited.current || !list.length) return;
+      setSettings(list[0]); // the newest saved image
+      setLocation(formatNetworkLocation(list[0]));
+      setSaveLogin(true);
+      if (/\.img$/i.test(list[0].path)) setUsbMode("Disk");
+    });
+  }, [send]);
+
+  // Fills the form with a saved image; its password stays on the device.
+  function applySaved(entry: NetworkMediaSettings) {
+    setLocation(formatNetworkLocation(entry));
+    setBrowser(null);
+    setSaveLogin(true);
+    update(entry);
+  }
+
+  function update(change: Partial<NetworkMediaSettings>) {
+    edited.current = true;
+    browseRequest.current++; // a listing still on its way is for the old settings
+    onEdit();
+    setSettings(prev => {
+      const next = { ...prev, ...change };
+      // The saved password is only used for the server and login it was saved for.
+      const sameLogin = (["server", "username", "domain"] as const).every(
+        key => next[key] === prev[key],
+      );
+      if (!sameLogin && !change.password && prev.password === NETWORK_PASSWORD_MASK) {
+        next.password = "";
+      }
+      return next;
+    });
+    if (/\.iso$/i.test(change.path ?? "")) setUsbMode("CDROM");
+    if (/\.img$/i.test(change.path ?? "")) setUsbMode("Disk");
+  }
+
+  // Deletes a saved image and its login, or all of them without a location;
+  // no password is needed, so a login that no longer works can go too.
+  function deleteSaved(location = "") {
+    const question = location
+      ? m.mount_network_forget_confirm({ location })
+      : m.mount_network_forget_all_confirm();
+    if (!window.confirm(question)) return;
+    send("deleteNetworkMediaSettings", { location }, (resp: JsonRpcResponse) => {
+      if ("error" in resp) {
+        notifications.error(
+          m.mount_network_save_failed({
+            error: typeof resp.error.data === "string" ? resp.error.data : resp.error.message,
+          }),
+        );
+        return;
+      }
+      setSaved(list => list.filter(s => location && formatNetworkLocation(s) !== location));
+      setSaveLogin(false);
+    });
+  }
+
+  // The file picker lists one folder of the share at a time.
+  function openFolder(folder: string) {
+    const request = ++browseRequest.current;
+    send(
+      "listNetworkMediaFolder",
+      { settings: { ...settings, path: folder } },
+      (resp: JsonRpcResponse) => {
+        if (request !== browseRequest.current) return;
+        if ("error" in resp) {
+          setBrowseError(
+            typeof resp.error.data === "string" ? resp.error.data : resp.error.message,
+          );
+          return;
+        }
+        setBrowseError(null);
+        setBrowser({ folder, entries: resp.result as NetworkMediaEntry[] });
+      },
+    );
+  }
+
+  function pick(entry: NetworkMediaEntry) {
+    const path = browser?.folder ? `${browser.folder}\\${entry.name}` : entry.name;
+    if (entry.folder) return openFolder(path);
+    setLocation(formatNetworkLocation({ ...settings, path }));
+    setBrowser(null);
+    update({ path });
+  }
+
+  const canMount =
+    !mountInProgress && [settings.server, settings.share, settings.path].every(v => v.trim());
+
+  return (
+    <div className="w-full space-y-4">
+      <ViewHeader
+        title={m.mount_view_network_title()}
+        description={m.mount_view_network_description()}
+      />
+      <div className="animate-fadeIn space-y-4 opacity-0" style={{ animationDuration: "0.7s" }}>
+        <SelectMenuBasic
+          size="SM"
+          label={m.mount_network_protocol_label()}
+          value={settings.protocol}
+          fullWidth
+          onChange={e => update({ protocol: e.target.value as NetworkMediaSettings["protocol"] })}
+          options={[
+            { label: m.mount_network_protocol_auto(), value: "auto" },
+            { label: "SMB 3", value: "smb3" },
+            { label: "SMB 2", value: "smb2" },
+          ]}
+        />
+        {saved.length > 0 && (
+          <div className="space-y-1">
+            <FieldLabel label={m.mount_network_recent_label()} as="span" />
+            <Card className="max-h-40 overflow-y-auto">
+              <div className="w-full divide-y divide-slate-800/20 dark:divide-slate-300/20">
+                {saved.map(s => (
+                  <NetworkEntryRow
+                    key={formatNetworkLocation(s)}
+                    Icon={LuDisc}
+                    name={formatNetworkLocation(s)}
+                    size={s.domain ? `${s.domain}\\${s.username}` : s.username || "guest"}
+                    onClick={() => applySaved(s)}
+                    onDelete={() => deleteSaved(formatNetworkLocation(s))}
+                  />
+                ))}
+              </div>
+            </Card>
+          </div>
+        )}
+        <div className="flex items-end gap-x-2">
+          <InputFieldWithLabel
+            size="SM"
+            label={m.mount_network_path_label()}
+            placeholder="\\nas.local\isos\linux\ubuntu.iso"
+            value={location}
+            onChange={e => {
+              setLocation(e.target.value);
+              setBrowser(null);
+              setBrowseError(null);
+              update(parseNetworkLocation(e.target.value));
+            }}
+          />
+          <Button
+            size="SM"
+            theme="light"
+            text={m.mount_network_browse()}
+            disabled={!settings.server || !settings.share}
+            onClick={() => openFolder(settings.path.replace(/\\?[^\\]*\.(iso|img)$/i, ""))}
+          />
+        </div>
+        {browseError && <FieldError error={browseError} />}
+        {browser && (
+          <Card className="max-h-56 overflow-y-auto">
+            <div className="w-full divide-y divide-slate-800/20 dark:divide-slate-300/20">
+              {browser.folder && (
+                <NetworkEntryRow
+                  Icon={LuFolderUp}
+                  name=".."
+                  onClick={() => openFolder(browser.folder.replace(/\\?[^\\]*$/, ""))}
+                />
+              )}
+              {browser.entries.map(entry => (
+                <NetworkEntryRow
+                  key={entry.name}
+                  Icon={entry.folder ? LuFolder : LuDisc}
+                  name={entry.name}
+                  size={entry.folder ? undefined : formatters.bytes(entry.size)}
+                  onClick={() => pick(entry)}
+                />
+              ))}
+              {browser.entries.length === 0 && (
+                <p className="p-3 text-sm text-slate-600 dark:text-slate-400">
+                  {m.mount_network_browse_empty()}
+                </p>
+              )}
+            </div>
+          </Card>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <InputFieldWithLabel
+            size="SM"
+            label={m.mount_network_username_label()}
+            placeholder="DOMAIN\user"
+            autoComplete="off"
+            value={settings.domain ? `${settings.domain}\\${settings.username}` : settings.username}
+            onChange={e => update(parseNetworkUser(e.target.value))}
+          />
+          <InputFieldWithLabel
+            size="SM"
+            type={showPassword ? "text" : "password"}
+            className="min-w-0"
+            label={m.mount_network_password_label()}
+            autoComplete="new-password"
+            value={settings.password}
+            onFocus={e => e.target.select()}
+            onChange={e => update({ password: e.target.value })}
+            TrailingElm={
+              <div
+                onClick={() => setShowPassword(!showPassword)}
+                className="pointer-events-auto"
+                role="switch"
+                aria-checked={showPassword}
+              >
+                {showPassword ? (
+                  <LuEye className="h-4 w-4 cursor-pointer text-slate-500 dark:text-slate-400" />
+                ) : (
+                  <LuEyeOff className="h-4 w-4 cursor-pointer text-slate-500 dark:text-slate-400" />
+                )}
+              </div>
+            }
+          />
+        </div>
+        <CheckboxWithLabel
+          label={m.mount_network_save_login()}
+          description={m.mount_network_save_login_description()}
+          checked={saveLogin}
+          onChange={e => setSaveLogin(e.target.checked)}
+        />
+        {saved.length > 0 && (
+          <Button
+            size="XS"
+            theme="light"
+            LeadingIcon={TrashIcon}
+            text={m.mount_network_forget()}
+            onClick={() => deleteSaved()}
+            className="text-red-500 dark:text-red-400"
+          />
+        )}
+        {mountError && <FieldError error={mountError} />}
+      </div>
+      <div className="flex w-full items-end justify-between">
+        <Fieldset disabled={!canMount}>
+          <UsbModeSelector usbMode={usbMode} setUsbMode={setUsbMode} />
+        </Fieldset>
+        <div className="flex space-x-2">
+          <Button size="MD" theme="blank" text={m.back()} onClick={onBack} />
+          <Button
+            size="MD"
+            theme="primary"
+            loading={mountInProgress}
+            text={m.mount_button_mount_network()}
+            disabled={!canMount}
+            onClick={() => onMount(settings, usbMode, saveLogin)}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 

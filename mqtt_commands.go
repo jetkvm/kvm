@@ -223,7 +223,13 @@ func (m *MQTTManager) handleVirtualMediaCommand(client mqtt.Client, msg mqtt.Mes
 		// Check if something is already mounted, unmount first
 		virtualMediaStateMutex.RLock()
 		mounted := currentVirtualMediaState != nil
+		sameNetworkImage := mounted && currentVirtualMediaState.Source == Network &&
+			currentVirtualMediaState.Filename == payload
 		virtualMediaStateMutex.RUnlock()
+		if sameNetworkImage { // already mounted, and it is not in storage to mount again
+			m.publishVirtualMediaState()
+			return
+		}
 		if mounted {
 			if err := rpcUnmountImage(); err != nil {
 				mqttLogger.Error().Err(err).Msg("failed to unmount current image before mounting new one")

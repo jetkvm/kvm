@@ -453,12 +453,14 @@ type SSHKeyState struct {
 // Tailscale card (Network page), each shown only when reported.
 // storage_download: the device can download an image from a URL into its
 // storage (startStorageDownload); the mount page hides the control without it.
+// network_media: virtual media can be mounted from an SMB share
+// (mountWithNetwork); the mount page hides the Network source without it.
 func rpcGetDeviceCapabilities() ([]string, error) {
 	capabilities := []string{
 		"shell", "extensions", "usb_serial", "custom_edid", "upload_channel", "video_during_update",
 		"http_proxy", "domain", "mdns", "ipv6",
 		"tls", "local_loopback", "log_level", "tailscale",
-		"storage_download",
+		"storage_download", "network_media",
 	}
 	if osServices != nil {
 		capabilities = append(capabilities, "os_services")
@@ -1662,6 +1664,11 @@ var rpcHandlers = map[string]RPCHandler{
 	"getVirtualMediaState":       {Func: rpcGetVirtualMediaState, Role: APIRoleView},
 	"getStorageSpace":            {Func: rpcGetStorageSpace, Role: APIRoleView},
 	"mountWithHTTP":              {Func: rpcMountWithHTTP, Params: []string{"url", "mode"}, Role: APIRoleControl},
+	"mountWithNetwork":           {Func: rpcMountWithNetwork, Params: []string{"settings", "mode"}, Role: APIRoleControl},
+	"listNetworkMediaFolder":     {Func: rpcListNetworkMediaFolder, Params: []string{"settings"}, Role: APIRoleControl},
+	"getNetworkMediaSettings":    {Func: rpcGetNetworkMediaSettings},
+	"setNetworkMediaSettings":    {Func: rpcSetNetworkMediaSettings, Params: []string{"settings"}},
+	"deleteNetworkMediaSettings": {Func: rpcDeleteNetworkMediaSettings, Params: []string{"location"}},
 	"mountWithStorage":           {Func: rpcMountWithStorage, Params: []string{"filename", "mode"}, Role: APIRoleControl},
 	"listStorageFiles":           {Func: rpcListStorageFiles, Role: APIRoleView},
 	"deleteStorageFile":          {Func: rpcDeleteStorageFile, Params: []string{"filename"}},
