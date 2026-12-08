@@ -432,6 +432,9 @@ func checkUSBState() {
 	oldState := usbState
 	usbState = newState
 	usbLogger.Info().Str("from", oldState).Str("to", newState).Msg("USB state changed")
+	if newState == usbgadget.USBStateConfigured && oldState != "suspended" {
+		noteHostEnumerated()
+	}
 
 	if attached {
 		openErr := gadget.OpenKeyboardHidFile()

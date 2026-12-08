@@ -83,10 +83,57 @@ func (u *UsbGadget) SetMassStorageImage(imagePath string, cdrom bool) error {
 	u.configLock.Lock()
 	defer u.configLock.Unlock()
 
+	if !cdrom {
+		return u.setDiskImageLocked(imagePath, true)
+	}
 	if err := u.setLunImageLocked(massStorageDrive(!cdrom), ""); err != nil {
 		return err
 	}
 	return u.setLunImageLocked(massStorageDrive(cdrom), imagePath)
+}
+
+// SetMassStorageDiskImage mounts imagePath on the disk drive, writable when
+// readOnly is false.
+func (u *UsbGadget) SetMassStorageDiskImage(imagePath string, readOnly bool) error {
+	u.configLock.Lock()
+	defer u.configLock.Unlock()
+
+	return u.setDiskImageLocked(imagePath, readOnly)
+}
+
+// setDiskImageLocked empties both drives, then writes ro and only then the
+// image: f_mass_storage refuses ro while the drive holds an image. Neither
+// write needs a rebind.
+func (u *UsbGadget) setDiskImageLocked(imagePath string, readOnly bool) error {
+	if err := u.ejectLocked(); err != nil {
+		return err
+	}
+	lunPath, err := u.GetPath(massStorageDisk)
+	if err != nil {
+		return err
+	}
+	ro := "0"
+	if readOnly {
+		ro = "1"
+	}
+	if err := os.WriteFile(path.Join(lunPath, "ro"), []byte(ro), 0644); err != nil {
+		return err
+	}
+	u.configMap[massStorageDisk].attrs["ro"] = ro
+	return u.setLunImageLocked(massStorageDisk, imagePath)
+}
+
+// GetMassStorageDiskReadOnly reports the ro attribute of the disk drive.
+func (u *UsbGadget) GetMassStorageDiskReadOnly() (bool, error) {
+	lunPath, err := u.GetPath(massStorageDisk)
+	if err != nil {
+		return true, err
+	}
+	data, err := os.ReadFile(path.Join(lunPath, "ro"))
+	if err != nil {
+		return true, err
+	}
+	return strings.TrimSpace(string(data)) != "0", nil
 }
 
 func (u *UsbGadget) ejectLocked() error {
@@ -137,6 +184,10 @@ func (u *UsbGadget) lunHasDriveType(drive string) bool {
 		return false
 	}
 	for _, attr := range []string{"cdrom", "ro"} {
+		// The disk drive may be writable.
+		if drive == massStorageDisk && attr == "ro" {
+			continue
+		}
 		data, err := os.ReadFile(path.Join(lunPath, attr))
 		if err != nil || strings.TrimSpace(string(data)) != u.configMap[drive].attrs[attr] {
 			return false
@@ -158,6 +209,11 @@ func (u *UsbGadget) syncMassStorageImageFromKernel() {
 			continue
 		}
 		u.configMap[drive].attrs["file"] = img
+		if drive == massStorageDisk {
+			if ro, err := u.GetMassStorageDiskReadOnly(); err == nil && !ro {
+				u.configMap[drive].attrs["ro"] = "0"
+			}
+		}
 		u.log.Info().Str("image", img).Str("drive", drive).Msg("adopted already-mounted mass storage image from kernel")
 	}
 }

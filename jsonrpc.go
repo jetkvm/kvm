@@ -1033,6 +1033,9 @@ func updateUsbRelatedConfig() error {
 	if err := gadget.UpdateGadgetConfig(); err != nil {
 		return fmt.Errorf("failed to write gadget config: %w", err)
 	}
+	if !config.UsbDevices.MassStorage {
+		syncReadWriteImage()
+	}
 	// Reset recovery timer so auto-recovery doesn't interfere during
 	// the host's USB re-enumeration window after a deliberate config change.
 	setUSBRecoveryTimer(time.Now())
@@ -1538,7 +1541,9 @@ var rpcHandlers = map[string]RPCHandler{
 	"getVirtualMediaState":       {Func: rpcGetVirtualMediaState},
 	"getStorageSpace":            {Func: rpcGetStorageSpace},
 	"mountWithHTTP":              {Func: rpcMountWithHTTP, Params: []string{"url", "mode"}},
-	"mountWithStorage":           {Func: rpcMountWithStorage, Params: []string{"filename", "mode"}},
+	"mountWithStorage":           {Func: rpcMountWithStorage, Params: []string{"filename", "mode"}, OptionalParams: []string{"readWrite"}},
+	"getMassStorageWritable":     {Func: rpcGetMassStorageWritable},
+	"setMassStorageWritable":     {Func: rpcSetMassStorageWritable, Params: []string{"enabled"}},
 	"listStorageFiles":           {Func: rpcListStorageFiles},
 	"deleteStorageFile":          {Func: rpcDeleteStorageFile, Params: []string{"filename"}},
 	"startStorageFileUpload":     {Func: rpcStartStorageFileUpload, Params: []string{"filename", "size"}},

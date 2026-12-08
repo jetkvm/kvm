@@ -245,6 +245,7 @@ type VirtualMediaState struct {
 	Filename string             `json:"filename,omitempty"`
 	URL      string             `json:"url,omitempty"`
 	Size     int64              `json:"size"`
+	Writable bool               `json:"writable,omitempty"`
 }
 
 var currentVirtualMediaState *VirtualMediaState
@@ -260,9 +261,12 @@ func unmountImageLocked() error {
 	virtualMediaStateMutex.Lock()
 	defer virtualMediaStateMutex.Unlock()
 
+	setFlushLocked(nil)
 	if err := ejectMassStorageImage(); err != nil {
+		setFlushLocked(currentVirtualMediaState)
 		return fmt.Errorf("failed to unmount image: %w", err)
 	}
+	syncReadWriteImageLocked()
 
 	time.Sleep(500 * time.Millisecond)
 	if nbdDevice != nil {
@@ -319,6 +323,10 @@ func getInitialVirtualMediaState() (*VirtualMediaState, error) {
 		if diskPath == builtinInstallerPath {
 			initialState.Source = Builtin
 		}
+		if !cdromEnabled {
+			ro, err := gadget.GetMassStorageDiskReadOnly()
+			initialState.Writable = err == nil && !ro
+		}
 	}
 
 	return initialState, nil
@@ -332,6 +340,8 @@ func setInitialVirtualMediaState() error {
 		return fmt.Errorf("failed to get initial virtual media state: %w", err)
 	}
 	currentVirtualMediaState = initialState
+	setFlushLocked(initialState)
+	noteHostEnumerated()
 
 	logger.Info().Interface("initial_virtual_media_state", initialState).Msg("initial virtual media state set")
 	return nil
@@ -391,7 +401,12 @@ func rpcMountWithHTTP(url string, mode VirtualMediaMode) error {
 	logger.Debug().Msg("nbd device started")
 	//TODO: replace by polling on block device having right size
 	time.Sleep(1 * time.Second)
-	err = gadget.SetMassStorageImage("/dev/nbd0", mode == CDROM)
+	set := func() error { return gadget.SetMassStorageImage("/dev/nbd0", mode == CDROM) }
+	if mode == Disk {
+		err = noteDiskMount(true, set)
+	} else {
+		err = set()
+	}
 	if err != nil {
 		return err
 	}
@@ -402,7 +417,7 @@ func rpcMountWithHTTP(url string, mode VirtualMediaMode) error {
 	return nil
 }
 
-func prepareStorageMount(filename string, mode VirtualMediaMode) error {
+func prepareStorageMount(filename string, mode VirtualMediaMode, readWrite bool) error {
 	virtualMediaStateMutex.Lock()
 	defer virtualMediaStateMutex.Unlock()
 	if currentVirtualMediaState != nil {
@@ -422,7 +437,11 @@ func prepareStorageMount(filename string, mode VirtualMediaMode) error {
 		return fmt.Errorf("failed to eject before mounting: %w", err)
 	}
 
-	err = gadget.SetMassStorageImage(fullPath, mode == CDROM)
+	if mode == CDROM {
+		err = gadget.SetMassStorageImage(fullPath, true)
+	} else {
+		err = noteDiskMount(!readWrite, func() error { return gadget.SetMassStorageDiskImage(fullPath, !readWrite) })
+	}
 	if err != nil {
 		return fmt.Errorf("failed to set mass storage image: %w", err)
 	}
@@ -431,16 +450,23 @@ func prepareStorageMount(filename string, mode VirtualMediaMode) error {
 		Mode:     mode,
 		Filename: filename,
 		Size:     fileInfo.Size(),
+		Writable: readWrite,
 	}
+	setFlushLocked(currentVirtualMediaState)
 	return nil
 }
 
-func rpcMountWithStorage(filename string, mode VirtualMediaMode) error {
+// rpcMountWithStorage mounts a storage image. Only a Disk mount can be
+// read-write; a caller that leaves readWrite out mounts read-only.
+func rpcMountWithStorage(filename string, mode VirtualMediaMode, readWrite bool) error {
+	if readWrite && mode != Disk {
+		return errors.New("only a disk image mounted as Disk can be read-write")
+	}
 	filename, err := sanitizeFilename(filename)
 	if err != nil {
 		return err
 	}
-	if err := prepareStorageMount(filename, mode); err != nil {
+	if err := prepareStorageMount(filename, mode, readWrite); err != nil {
 		return err
 	}
 
@@ -528,6 +554,11 @@ func rpcDeleteStorageFile(filename string) error {
 	}
 
 	if err := errIfDownloading(sanitizedFilename); err != nil {
+		return err
+	}
+	virtualMediaStateMutex.RLock() // until the file is gone, so it cannot be mounted read-write meanwhile
+	defer virtualMediaStateMutex.RUnlock()
+	if err := errIfMountedReadWriteLocked(sanitizedFilename); err != nil {
 		return err
 	}
 

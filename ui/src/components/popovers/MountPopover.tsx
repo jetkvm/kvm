@@ -184,6 +184,14 @@ const MountPopopover = forwardRef<HTMLDivElement, object>((_props, ref) => {
                           ? m.mount_mode_disk()
                           : m.mount_mode_cdrom()}
                       </span>
+                      {remoteVirtualMediaState.writable && (
+                        <span
+                          data-testid="virtual-media-read-write-badge"
+                          className="ml-2 rounded-sm bg-amber-500/20 px-1.5 py-0.5 font-semibold text-amber-800 dark:text-amber-300"
+                        >
+                          {m.mount_read_write()}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-x-2">
