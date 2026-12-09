@@ -31,27 +31,37 @@ var absoluteMouseCombinedReportDesc = []byte{
 	0x85, 0x01, //     Report ID (1)
 	0x09, 0x01, //     Usage (Pointer)
 	0xA1, 0x00, //     Collection (Physical)
-	0x05, 0x09, //         Usage Page (Button)
-	0x19, 0x01, //         Usage Minimum (0x01)
-	0x29, 0x05, //         Usage Maximum (0x05)
-	0x15, 0x00, //         Logical Minimum (0)
-	0x25, 0x01, //         Logical Maximum (1)
-	0x75, 0x01, //         Report Size (1)
-	0x95, 0x05, //         Report Count (5)
-	0x81, 0x02, //         Input (Data, Var, Abs)
-	0x95, 0x01, //         Report Count (1)
-	0x75, 0x03, //         Report Size (3)
-	0x81, 0x03, //         Input (Cnst, Var, Abs)
-	0x05, 0x01, //         Usage Page (Generic Desktop Ctrls)
-	0x09, 0x30, //         Usage (X)
-	0x09, 0x31, //         Usage (Y)
-	0x16, 0x00, 0x00, //         Logical Minimum (0)
-	0x26, 0xFF, 0x7F, //         Logical Maximum (32767)
-	0x36, 0x00, 0x00, //         Physical Minimum (0)
-	0x46, 0xFF, 0x7F, //         Physical Maximum (32767)
-	0x75, 0x10, //         Report Size (16)
-	0x95, 0x02, //         Report Count (2)
-	0x81, 0x02, //         Input (Data, Var, Abs)
+	// The left button and the position are in a Stylus collection. With the
+	// relative pointer of report 3 on the same interface, macOS ignores a
+	// button of this report that is outside such a collection. The In Range
+	// bit is constant, so Linux does not take the device for a pen.
+	0x05, 0x0D, //         Usage Page (Digitizer)
+	0x09, 0x20, //         Usage (Stylus)
+	0xA1, 0x02, //         Collection (Logical)
+	0x05, 0x09, //             Usage Page (Button)
+	0x19, 0x01, //             Usage Minimum (0x01)
+	0x29, 0x01, //             Usage Maximum (0x01)
+	0x15, 0x00, //             Logical Minimum (0)
+	0x25, 0x01, //             Logical Maximum (1)
+	0x75, 0x01, //             Report Size (1)
+	0x95, 0x01, //             Report Count (1)
+	0x81, 0x02, //             Input (Data, Var, Abs)
+	0x05, 0x0D, //             Usage Page (Digitizer)
+	0x09, 0x32, //             Usage (In Range)
+	0x81, 0x03, //             Input (Cnst, Var, Abs)
+	0x95, 0x06, //             Report Count (6)
+	0x81, 0x03, //             Input (Cnst, Var, Abs)
+	0x05, 0x01, //             Usage Page (Generic Desktop Ctrls)
+	0x09, 0x30, //             Usage (X)
+	0x09, 0x31, //             Usage (Y)
+	0x16, 0x00, 0x00, //             Logical Minimum (0)
+	0x26, 0xFF, 0x7F, //             Logical Maximum (32767)
+	0x36, 0x00, 0x00, //             Physical Minimum (0)
+	0x46, 0xFF, 0x7F, //             Physical Maximum (32767)
+	0x75, 0x10, //             Report Size (16)
+	0x95, 0x02, //             Report Count (2)
+	0x81, 0x02, //             Input (Data, Var, Abs)
+	0xC0, //         End Collection
 	0xC0, //     End Collection
 
 	// Report ID 2: Relative Wheel Movement
@@ -133,8 +143,11 @@ func (u *UsbGadget) HasAbsoluteMouse() bool {
 const (
 	absMouseMax              = 32767
 	absMouseMoveStep         = 32
+	absMouseReportID         = 1
 	absMouseRelativeReportID = 3
 	absMouseButtonMask       = 0x1f
+	absMouseLeftButton       = 0x01
+	absMouseInRange          = 0x02
 )
 
 func absMouseMoved(position int, steps int8) int {
@@ -154,9 +167,9 @@ func (u *UsbGadget) MoveMouse(dx int8, dy int8) error {
 	case u.enabledDevices.AbsoluteMouse:
 		u.absMouseLock.Lock()
 		if u.absMouseRelativeActive {
-			err = u.absMouseWriteHidFile([]byte{absMouseRelativeReportID, u.absMouseRelativeButtons, byte(dx), byte(dy)})
+			err = u.absMouseWriteRelativeLocked(u.absMouseRelativeButtons, dx, dy)
 		} else {
-			err = u.absMouseReportLocked(absMouseMoved(u.absMouseX, dx), absMouseMoved(u.absMouseY, dy), u.absMouseButtons)
+			err = u.absMouseReportLocked(absMouseMoved(u.absMouseX, dx), absMouseMoved(u.absMouseY, dy), u.absMouseButtons|u.absMouseRelativeButtons)
 		}
 		u.absMouseLock.Unlock()
 	case u.enabledDevices.RelativeMouse:
@@ -202,54 +215,65 @@ func (u *UsbGadget) absMouseRelativeReport(mx int8, my int8, buttons uint8) erro
 	defer u.absMouseLock.Unlock()
 
 	if u.absMouseButtons != 0 {
-		if err := u.absMouseReportLocked(u.absMouseX, u.absMouseY, 0); err != nil {
+		if err := u.absMouseWritePositionLocked(u.absMouseX, u.absMouseY, 0); err != nil {
 			return err
 		}
 	}
-	buttons &= absMouseButtonMask
-	if err := u.absMouseWriteHidFile([]byte{absMouseRelativeReportID, buttons, byte(mx), byte(my)}); err != nil {
+	if err := u.absMouseWriteRelativeLocked(buttons&absMouseButtonMask, mx, my); err != nil {
 		return err
 	}
-	u.absMouseRelativeButtons = buttons
 	u.absMouseRelativeActive = true
 	u.resetUserInputTime()
 	return nil
 }
 
-func (u *UsbGadget) releaseAbsMouseRelativeButtonsLocked() error {
-	if u.absMouseRelativeButtons == 0 {
-		return nil
+// absMouseReportLocked sends the position with the left button in report 1.
+// Report 1 has no other button, so the other buttons go in report 3, without
+// movement and after the position, so that a press lands at the new place.
+func (u *UsbGadget) absMouseReportLocked(x int, y int, buttons uint8) error {
+	buttons &= absMouseButtonMask
+	if u.absMouseRelativeButtons&absMouseLeftButton != 0 {
+		if err := u.absMouseWriteRelativeLocked(u.absMouseRelativeButtons&^absMouseLeftButton, 0, 0); err != nil {
+			return err
+		}
 	}
-	if err := u.absMouseWriteHidFile([]byte{absMouseRelativeReportID, 0, 0, 0}); err != nil {
+	if err := u.absMouseWritePositionLocked(x, y, buttons&absMouseLeftButton); err != nil {
 		return err
 	}
-	u.absMouseRelativeButtons = 0
+	if others := buttons &^ absMouseLeftButton; others != u.absMouseRelativeButtons {
+		return u.absMouseWriteRelativeLocked(others, 0, 0)
+	}
 	return nil
 }
 
-func (u *UsbGadget) absMouseReportLocked(x int, y int, buttons uint8) error {
-	if err := u.releaseAbsMouseRelativeButtonsLocked(); err != nil {
-		return err
-	}
+func (u *UsbGadget) absMouseWritePositionLocked(x int, y int, left uint8) error {
 	err := u.absMouseWriteHidFile([]byte{
-		1,            // Report ID 1
-		buttons,      // Buttons
-		byte(x),      // X Low Byte
-		byte(x >> 8), // X High Byte
-		byte(y),      // Y Low Byte
-		byte(y >> 8), // Y High Byte
+		absMouseReportID,
+		left | absMouseInRange,
+		byte(x),
+		byte(x >> 8),
+		byte(y),
+		byte(y >> 8),
 	})
 	if err != nil {
 		return err
 	}
-
-	u.absMouseButtons, u.absMouseX, u.absMouseY = buttons, x, y
-	if pressed := buttons != 0; pressed != u.absMousePressed {
-		u.absMousePressed = pressed
+	u.absMouseX, u.absMouseY = x, y
+	if left != u.absMouseButtons {
+		u.absMouseButtons = left
+		pressed := left != 0
 		updateHidHandover(func(h *hidHandover) {
 			h.AbsPressed, h.AbsX, h.AbsY = pressed, x, y
 		})
 	}
+	return nil
+}
+
+func (u *UsbGadget) absMouseWriteRelativeLocked(buttons uint8, dx int8, dy int8) error {
+	if err := u.absMouseWriteHidFile([]byte{absMouseRelativeReportID, buttons, byte(dx), byte(dy)}); err != nil {
+		return err
+	}
+	u.absMouseRelativeButtons = buttons
 	return nil
 }
 
@@ -264,13 +288,15 @@ func (u *UsbGadget) releaseAbsMouseButtons() error {
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
 
-	if err := u.releaseAbsMouseRelativeButtonsLocked(); err != nil {
-		return err
+	if u.absMouseButtons != 0 {
+		if err := u.absMouseWritePositionLocked(u.absMouseX, u.absMouseY, 0); err != nil {
+			return err
+		}
 	}
-	if u.absMouseButtons == 0 {
-		return nil
+	if u.absMouseRelativeButtons != 0 {
+		return u.absMouseWriteRelativeLocked(0, 0, 0)
 	}
-	return u.absMouseReportLocked(u.absMouseX, u.absMouseY, 0)
+	return nil
 }
 
 func (u *UsbGadget) AbsMouseWheelReport(wheelY int8, wheelX int8) error {

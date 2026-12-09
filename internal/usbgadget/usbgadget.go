@@ -80,7 +80,6 @@ type UsbGadget struct {
 	wakeHidLock             sync.Mutex
 	absMouseHidFile         *os.File
 	absMouseLock            sync.Mutex
-	absMousePressed         bool
 	absMouseButtons         uint8
 	absMouseRelativeButtons uint8
 	absMouseRelativeActive  bool
