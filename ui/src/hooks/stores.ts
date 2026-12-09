@@ -862,12 +862,14 @@ export const useTerminalStore = create<TerminalState>(set => ({
   setTerminator: (version: string) => set({ terminator: version }),
 }));
 
+export type RFC3339Time = string;
+
 export interface DhcpLease {
   ip?: string;
   netmask?: string;
   broadcast?: string;
-  ttl?: string;
-  mtu?: string;
+  ttl?: number;
+  mtu?: number;
   hostname?: string;
   domain?: string;
   bootp_next_server?: string;
@@ -875,7 +877,6 @@ export interface DhcpLease {
   bootp_file?: string;
   timezone?: string;
   routers?: string[];
-  dns?: string[];
   dns_servers?: string[];
   ntp_servers?: string[];
   lpr_servers?: string[];
@@ -885,13 +886,13 @@ export interface DhcpLease {
   _cookie_servers?: string[];
   _wins_servers?: string[];
   _swap_server?: string;
-  boot_size?: string;
+  bootsize?: number;
   root_path?: string;
   lease?: number; // Go time.Duration, in nanoseconds
-  lease_expiry?: Date;
+  lease_expiry?: RFC3339Time;
   dhcp_type?: string;
   server_id?: string;
-  message?: string;
+  reason?: string;
   tftp?: string;
   bootfile?: string;
   dhcp_client?: string;
@@ -900,9 +901,9 @@ export interface DhcpLease {
 export interface IPv6Address {
   address: string;
   prefix: string;
-  valid_lifetime: string;
-  preferred_lifetime: string;
-  scope: string;
+  valid_lifetime: RFC3339Time | null;
+  preferred_lifetime: RFC3339Time | null;
+  scope: number;
   flags: number;
   flag_secondary?: boolean;
   flag_permanent?: boolean;
@@ -945,9 +946,9 @@ export interface TailscaleStatus {
 export interface NetworkState {
   interface_name?: string;
   mac_address?: string;
-  ipv4?: string;
+  ipv4_address?: string;
   ipv4_addresses?: string[];
-  ipv6?: string;
+  ipv6_address?: string;
   ipv6_addresses?: IPv6Address[];
   ipv6_link_local?: string;
   ipv6_gateway?: string;
@@ -955,8 +956,6 @@ export interface NetworkState {
   hostname?: string;
 
   setNetworkState: (state: NetworkState) => void;
-  setDhcpLease: (lease: NetworkState["dhcp_lease"]) => void;
-  setDhcpLeaseExpiry: (expiry: Date) => void;
 }
 
 export type IPv6Mode =
@@ -1005,19 +1004,8 @@ export interface NetworkSettings {
   time_sync_http_urls?: string[];
 }
 
-export const useNetworkStateStore = create<NetworkState>((set, get) => ({
+export const useNetworkStateStore = create<NetworkState>(set => ({
   setNetworkState: (state: NetworkState) => set(state),
-  setDhcpLease: (lease: NetworkState["dhcp_lease"]) => set({ dhcp_lease: lease }),
-  setDhcpLeaseExpiry: (expiry: Date) => {
-    const lease = get().dhcp_lease;
-    if (!lease) {
-      console.warn("No lease found");
-      return;
-    }
-
-    lease.lease_expiry = expiry;
-    set({ dhcp_lease: lease });
-  },
 }));
 
 export interface KeySequenceStep {
