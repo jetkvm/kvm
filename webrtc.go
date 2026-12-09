@@ -275,7 +275,11 @@ func drainRTCP(sender *webrtc.RTPSender) {
 // resolveCodec picks the video codec based on user preference and browser support.
 // Always validates against the browser's SDP offer to prevent negotiation failure.
 func resolveCodec(offerSDP string) string {
-	browserSupportsH265 := strings.Contains(strings.ToUpper(offerSDP), "H265")
+	upperSDP := strings.ToUpper(offerSDP)
+	browserSupportsH265 := strings.Contains(upperSDP, "H265")
+	if !browserSupportsH265 && !strings.Contains(upperSDP, "H264") {
+		return ""
+	}
 
 	// An OS Services sender that shows video without H.265 decides.
 	if osServicesPrefersH264() {
@@ -313,18 +317,20 @@ func (s *Session) ExchangeOffer(offerStr string) (string, error) {
 	codec := resolveCodec(offer.SDP)
 	s.codecMimeType = codec
 
-	s.VideoTrack, err = webrtc.NewTrackLocalStaticSample(
-		webrtc.RTPCodecCapability{MimeType: codec}, "video", "kvm")
-	if err != nil {
-		return "", err
-	}
+	if codec != "" {
+		s.VideoTrack, err = webrtc.NewTrackLocalStaticSample(
+			webrtc.RTPCodecCapability{MimeType: codec}, "video", "kvm")
+		if err != nil {
+			return "", err
+		}
 
-	rtpSender, err := s.peerConnection.AddTrack(s.VideoTrack)
-	if err != nil {
-		return "", err
-	}
+		rtpSender, err := s.peerConnection.AddTrack(s.VideoTrack)
+		if err != nil {
+			return "", err
+		}
 
-	go drainRTCP(rtpSender)
+		go drainRTCP(rtpSender)
+	}
 
 	if err := s.attachAudioTrack(offer.SDP); err != nil {
 		return "", err
@@ -335,6 +341,18 @@ func (s *Session) ExchangeOffer(offerStr string) (string, error) {
 		return "", err
 	}
 	preferDecodableAudioCodecs(s.peerConnection)
+
+	if codec == "" {
+		webrtcLogger.Warn().Msg("browser offer has no H.264 or H.265; session has no video")
+		for _, transceiver := range s.peerConnection.GetTransceivers() {
+			if transceiver.Kind() != webrtc.RTPCodecTypeVideo {
+				continue
+			}
+			if err := transceiver.Stop(); err != nil {
+				return "", err
+			}
+		}
+	}
 
 	// Create answer
 	answer, err := s.peerConnection.CreateAnswer(nil)
