@@ -84,15 +84,15 @@ type UsbGadget struct {
 	absMouseRelativeButtons uint8
 	// absMouseButtons and absMouseRelativeButtons are the buttons that the
 	// last input asked for, in report 1 and in report 3. A write that times
-	// out sets one of the two fields below, and the next report or release
-	// then sends the buttons again.
+	// out reaches no computer, so the two fields below record what the
+	// computer has, and the next report or release sends the difference.
 	//
 	// absMouseLeftUnsent: the computer did not take the report 1 that
 	// released the left button, so it can still have that button down.
 	absMouseLeftUnsent bool
-	// absMouseRelativeUnsent: the computer did not take the last report 3,
-	// so its buttons there can differ from absMouseRelativeButtons.
-	absMouseRelativeUnsent bool
+	// absMouseRelativeHost: the buttons of the last report 3 that the
+	// computer took, or absMouseRelativeUnknown.
+	absMouseRelativeHost   uint8
 	absMouseRelativeActive bool
 	absMouseX              int
 	absMouseY              int

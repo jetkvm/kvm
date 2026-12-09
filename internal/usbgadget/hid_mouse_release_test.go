@@ -473,6 +473,56 @@ func TestAbsoluteMouseReleasesInheritedButtonsThatAdoptionCouldNotRelease(t *tes
 	expectReports(t, absR, position(0, 5, 6), []byte{3, 0, 0, 0})
 }
 
+func TestAbsoluteInputAfterPointerLockWaitsForTheReleaseThatTheComputerDidNotTake(t *testing.T) {
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+	if err := u.RelMouseReport(1, 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, []byte{3, 2, 1, 1})
+
+	resume := stallAbsMouse(t, u, absR)
+	if err := u.AbsMouseReport(300, 400, 0); err != nil {
+		t.Fatal(err)
+	}
+	resume()
+	if err := u.AbsMouseReport(300, 400, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, []byte{3, 0, 0, 0}, position(0, 300, 400))
+}
+
+func TestAbsoluteInputSendsAPointerLockPressThatDidNotArriveAfterThePosition(t *testing.T) {
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+	if err := u.RelMouseReport(1, 1, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, []byte{3, 0, 1, 1})
+
+	resume := stallAbsMouse(t, u, absR)
+	if err := u.RelMouseReport(0, 0, 2); err != nil {
+		t.Fatal(err)
+	}
+	resume()
+	if err := u.AbsMouseReport(300, 400, 2); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, position(0, 300, 400), []byte{3, 2, 0, 0})
+}
+
+func TestAbsoluteInputReleasesBeforeItMovesWhenAdoptionCouldNotRelease(t *testing.T) {
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+
+	resume := stallAbsMouse(t, u, absR)
+	if err := u.releaseInheritedMouseButtons(hidHandover{}); err != nil {
+		t.Fatal(err)
+	}
+	resume()
+	if err := u.AbsMouseReport(300, 400, 2); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, []byte{3, 0, 0, 0}, position(0, 300, 400), []byte{3, 2, 0, 0})
+}
+
 func TestMoveMouseSendsAButtonReleaseThatWaitedForItsPosition(t *testing.T) {
 	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
 	if err := u.AbsMouseReport(10, 20, 2); err != nil {

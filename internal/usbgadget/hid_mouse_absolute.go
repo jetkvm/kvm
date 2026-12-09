@@ -156,6 +156,9 @@ const (
 	absMouseButtonMask       = 0x1f
 	absMouseLeftButton       = 0x01
 	absMouseInRange          = 0x02
+	// absMouseRelativeUnknown is no button of report 3. It says that the
+	// computer can have any button of report 3 down.
+	absMouseRelativeUnknown = 0x80
 )
 
 func absMouseMoved(position int, steps int8) int {
@@ -208,7 +211,6 @@ func (u *UsbGadget) AbsMouseReport(x int, y int, buttons uint8) error {
 	if err := u.absMouseReportLocked(x, y, buttons); err != nil {
 		return err
 	}
-	u.absMouseRelativeActive = false
 
 	u.resetUserInputTime()
 	return nil
@@ -244,15 +246,23 @@ func (u *UsbGadget) absMouseReportLocked(x int, y int, buttons uint8) error {
 	// Report 3 never holds the left button in absolute mode. After pointer
 	// lock, the position is far from the pointer, so the buttons that this
 	// input does not hold are released first, or the move would be a drag.
-	keep := u.absMouseRelativeButtons &^ absMouseLeftButton
-	if u.absMouseRelativeActive {
+	// The same applies when the buttons of the computer are not known.
+	keep := u.absMouseRelativeHost &^ absMouseLeftButton
+	if u.absMouseRelativeActive || u.absMouseRelativeHost == absMouseRelativeUnknown {
 		keep &= others
 	}
-	if keep != u.absMouseRelativeButtons {
+	if keep != u.absMouseRelativeHost {
 		if err := u.absMouseWriteRelativeLocked(keep, 0, 0); err != nil {
 			return err
 		}
+		if u.absMouseRelativeHost != keep {
+			// The computer did not take the release, so the position waits
+			// for the next input.
+			return nil
+		}
 	}
+	u.absMouseRelativeActive = false
+
 	sent, err := u.absMouseWritePositionLocked(x, y, buttons&absMouseLeftButton)
 	if err != nil {
 		return err
@@ -260,13 +270,10 @@ func (u *UsbGadget) absMouseReportLocked(x int, y int, buttons uint8) error {
 	if !sent {
 		// Without the position, a button of report 3 would act at the old
 		// place. The next position that arrives sends these buttons.
-		if others != u.absMouseRelativeButtons {
-			u.absMouseRelativeButtons = others
-			u.absMouseRelativeUnsent = true
-		}
+		u.absMouseRelativeButtons = others
 		return nil
 	}
-	if others != u.absMouseRelativeButtons || u.absMouseRelativeUnsent {
+	if others != u.absMouseRelativeHost {
 		return u.absMouseWriteRelativeLocked(others, 0, 0)
 	}
 	return nil
@@ -305,11 +312,13 @@ func (u *UsbGadget) absMouseWritePositionLocked(x int, y int, left uint8) (sent 
 
 func (u *UsbGadget) absMouseWriteRelativeLocked(buttons uint8, dx int8, dy int8) error {
 	sent, err := u.absMouseWrite([]byte{absMouseRelativeReportID, buttons, byte(dx), byte(dy)})
-	u.absMouseRelativeUnsent = !sent
 	if err != nil {
 		return err
 	}
 	u.absMouseRelativeButtons = buttons
+	if sent {
+		u.absMouseRelativeHost = buttons
+	}
 	return nil
 }
 
@@ -329,7 +338,7 @@ func (u *UsbGadget) releaseAbsMouseButtons() error {
 			return err
 		}
 	}
-	if u.absMouseRelativeButtons != 0 || u.absMouseRelativeUnsent {
+	if u.absMouseRelativeButtons != 0 || u.absMouseRelativeHost != 0 {
 		return u.absMouseWriteRelativeLocked(0, 0, 0)
 	}
 	return nil

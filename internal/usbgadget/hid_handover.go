@@ -70,7 +70,7 @@ func (u *UsbGadget) resetHidHandover() {
 	u.absMouseButtons = 0
 	u.absMouseLeftUnsent = false
 	u.absMouseRelativeButtons = 0
-	u.absMouseRelativeUnsent = false
+	u.absMouseRelativeHost = 0
 	u.absMouseRelativeActive = false
 	u.relMouseLock.Lock()
 	u.relMouseButtons = 0
@@ -112,6 +112,8 @@ func (u *UsbGadget) releaseInheritedMouseButtons(h hidHandover) error {
 	if u.enabledDevices.AbsoluteMouse {
 		u.absMouseLock.Lock()
 		u.absMouseRelativeActive = false
+		// The process before this one can have left any button down.
+		u.absMouseRelativeHost = absMouseRelativeUnknown
 		if err := u.absMouseWriteRelativeLocked(0, 0, 0); err != nil {
 			errs = append(errs, err)
 		}
