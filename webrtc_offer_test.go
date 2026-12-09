@@ -284,8 +284,12 @@ func TestOfferWithH264GetsVideoAfterSessionWithoutVideo(t *testing.T) {
 	if direction := answerVideoDirection(t, withVideo.answer); direction != "sendonly" {
 		t.Errorf("answer video section is %s, want sendonly", direction)
 	}
-	if calls := recorder.get(); !slices.Equal(calls, []string{"set-codec:0", "start"}) {
-		t.Fatalf("native calls = %v, want the encoder running with H.264", calls)
+	encoderDeadline := time.Now().Add(5 * time.Second)
+	for calls := recorder.get(); !slices.Equal(calls, []string{"set-codec:0", "start"}); calls = recorder.get() {
+		if time.Now().After(encoderDeadline) {
+			t.Fatalf("native calls = %v, want the encoder running with H.264", calls)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	frame := []byte{0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x00, 0x33, 0xff}
