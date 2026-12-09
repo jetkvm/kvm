@@ -726,7 +726,14 @@ func osServicesBrowserChanged(session *Session) {
 	if osServices == nil {
 		return
 	}
-	osServices.applySettingsFor(session)
+	osServices.browserChanged(session)
+}
+
+func (s *osServicesService) browserChanged(session *Session) {
+	if session.VideoTrack == nil {
+		return
+	}
+	s.applySettingsFor(session)
 }
 
 // osServicesKeyframeRequest: the browser lost video (PLI or FIR).
