@@ -1,10 +1,65 @@
 package kvm
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/guregu/null/v6"
+	"github.com/jetkvm/kvm/internal/network/types"
 )
+
+func TestRedactConfigForDiagnosticsLeavesOutSecrets(t *testing.T) {
+	proxy := "http://proxy-user:secret-proxy-password@proxy:3128"
+	original := &Config{
+		CloudToken:     "secret-cloud-token",
+		LocalAuthToken: "secret-local-auth-token",
+		HashedPassword: "secret-hashed-password",
+		GoogleIdentity: "secret-google-identity",
+		MqttConfig:     &MQTTConfig{Username: "mqtt-user", Password: "secret-mqtt-password"},
+		NetworkConfig:  &types.NetworkConfig{HTTPProxy: null.StringFrom(proxy)},
+		APIAccess: APIAccessConfig{Tokens: []APIToken{
+			{ID: "token-id", Name: "token-name", Role: APIRoleControl, Client: "token-client", Hash: "secret-token-hash"},
+		}},
+	}
+
+	redacted := redactConfigForDiagnostics(original)
+	data, err := json.Marshal(redacted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(data)
+	for _, secret := range []string{
+		"secret-cloud-token",
+		"secret-local-auth-token",
+		"secret-hashed-password",
+		"secret-google-identity",
+		"secret-mqtt-password",
+		"secret-proxy-password",
+		"secret-token-hash",
+	} {
+		if strings.Contains(out, secret) {
+			t.Errorf("diagnostics config contains %q: %s", secret, out)
+		}
+	}
+	for _, kept := range []string{"mqtt-user", "proxy-user", "token-id", "token-name", "token-client"} {
+		if !strings.Contains(out, kept) {
+			t.Errorf("diagnostics config lost %q: %s", kept, out)
+		}
+	}
+
+	if original.CloudToken != "secret-cloud-token" ||
+		original.LocalAuthToken != "secret-local-auth-token" ||
+		original.HashedPassword != "secret-hashed-password" ||
+		original.GoogleIdentity != "secret-google-identity" ||
+		original.MqttConfig.Password != "secret-mqtt-password" ||
+		original.NetworkConfig.HTTPProxy.String != proxy ||
+		original.APIAccess.Tokens[0].Hash != "secret-token-hash" {
+		t.Errorf("redacting changed the running config: %+v", original)
+	}
+}
 
 func TestSetKeyboardMacrosLimitsChangedStepsToOneKeyboardReport(t *testing.T) {
 	previousConfig, previousPath := config, configPath
