@@ -86,6 +86,7 @@ export default function Actionbar({
   const { send } = useJsonRpc();
   const hostMediaSharing = useHostMediaStore(s => !!s.camera || !!s.microphone);
   const speakerSound = useHostMediaStore(s => s.speakerSound);
+  const shareDevices = useHostMediaStore(s => s.shareDevices);
 
   useEffect(() => {
     send("getUsbDevices", {}, (resp: JsonRpcResponse) => {
@@ -320,7 +321,7 @@ export default function Actionbar({
               <Button
                 size="XS"
                 theme="light"
-                text={m.action_bar_host_media()}
+                text={shareDevices ? m.action_bar_host_media() : m.host_media_audio_title()}
                 data-testid="action-bar-host-media"
                 LeadingIcon={({ className }) => (
                   <HostMediaIcon

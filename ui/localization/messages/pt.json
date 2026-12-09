@@ -571,6 +571,8 @@
     "hardware_turn_off_display_after_description": "Período de inatividade antes da tela desligar automaticamente",
     "hardware_turn_off_display_after_title": "Desligar Tela Após",
     "hide": "Ocultar",
+    "host_media_audio_description": "Ouça o computador de destino.",
+    "host_media_audio_title": "Áudio",
     "host_media_camera": "Câmara",
     "host_media_camera_live": "Em direto · {width} × {height} · {fps} fps",
     "host_media_description": "Ouça o computador de destino e partilhe com ele o seu microfone e a sua câmara.",

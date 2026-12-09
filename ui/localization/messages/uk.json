@@ -613,6 +613,8 @@
     "hardware_turn_off_display_after_description": "Час бездіяльності, після якого дисплей автоматично вимикається",
     "hardware_turn_off_display_after_title": "Вимикати дисплей через",
     "hide": "Приховати",
+    "host_media_audio_description": "Слухайте цільовий комп'ютер.",
+    "host_media_audio_title": "Аудіо",
     "host_media_camera": "Камера",
     "host_media_camera_live": "Наживо · {width} × {height} · {fps} fps",
     "host_media_description": "Слухайте цільовий комп'ютер і надайте йому свій мікрофон і камеру.",

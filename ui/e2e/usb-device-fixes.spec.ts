@@ -77,28 +77,6 @@ test("the USB settings name the changes that make room for one more device", asy
     await expect(page.getByTestId("usb-device-fix-camera-off")).toHaveCount(0);
     expect((await devices(page)).camera).toBe(false);
 
-    await page.getByTestId("usb-device-fix-mass_storage-off").click();
-    await expect
-      .poll(() => devices(page), { timeout: 30_000 })
-      .toEqual({ ...set, camera: true, mass_storage: false });
-    await expect(fixes).toHaveCount(0);
-  });
-});
-
-test("the camera popover turns the USB camera on after the user picks a device to turn off", async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  const set = { ...ALL, audio: false, microphone: false, camera: false };
-  await withDevices(page, set, async () => {
-    await open(page, "/");
-    await page.getByTestId("action-bar-host-media").click();
-    await expect(page.getByTestId("host-media-camera-status")).toHaveText("Off");
-    await page.getByTestId("host-media-camera-turn-on").click();
-    const fixes = page.getByTestId("usb-device-fixes");
-    await expect(fixes).toBeVisible();
-    expect((await devices(page)).camera).toBe(false);
-
     const mouseFix = page.getByTestId("usb-device-fix-absolute_mouse-off");
     await expect(mouseFix).toHaveText("Turn off");
     await expect(fixes.getByRole("listitem").filter({ has: mouseFix })).toContainText("Mouse");
@@ -107,22 +85,38 @@ test("the camera popover turns the USB camera on after the user picks a device t
     const fix = page.getByTestId("usb-device-fix-mass_storage-off");
     await expect(fix).toHaveText("Turn off");
     await fix.click();
-    await expect(page.getByTestId("host-media-camera-share")).toBeVisible({ timeout: 30_000 });
-    expect(await devices(page)).toEqual({ ...set, camera: true, mass_storage: false });
+    await expect
+      .poll(() => devices(page), { timeout: 30_000 })
+      .toEqual({ ...set, camera: true, mass_storage: false });
+    await expect(fixes).toHaveCount(0);
   });
 });
 
-test("the microphone popover turns the USB microphone on at once when it fits", async ({
+test("the popover has a microphone and a camera row only while their USB devices are on", async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  await withDevices(page, { ...ALL, microphone: false }, async () => {
+  const set = { ...ALL, camera: false, microphone: false };
+  await withDevices(page, set, async () => {
     await open(page, "/");
-    await page.getByTestId("action-bar-host-media").click();
-    await page.getByTestId("host-media-microphone-turn-on").click();
-    await expect(page.getByTestId("host-media-microphone-share")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("usb-device-fixes")).toHaveCount(0);
-    expect(await devices(page)).toEqual(ALL);
+    const button = page.getByTestId("action-bar-host-media");
+    await expect(button).toHaveText("Audio");
+    await button.click();
+    await expect(page.getByTestId("host-media-speaker")).toBeVisible();
+    await expect(page.getByTestId("host-media-microphone")).toHaveCount(0);
+    await expect(page.getByTestId("host-media-camera")).toHaveCount(0);
+
+    await open(page, "/settings/hardware");
+    await page.getByTestId("usb-device-camera").check();
+    await page.getByTestId("usb-device-update").click();
+    await expect.poll(() => devices(page), { timeout: 30_000 }).toEqual({ ...set, camera: true });
+    await expect(button).toHaveText("Audio & Camera");
+
+    await open(page, "/");
+    await expect(button).toHaveText("Audio & Camera");
+    await button.click();
+    await expect(page.getByTestId("host-media-camera-share")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("host-media-microphone")).toHaveCount(0);
   });
 });
 

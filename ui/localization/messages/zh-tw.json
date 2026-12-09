@@ -571,6 +571,8 @@
     "hardware_turn_off_display_after_description": "閒置多久後自動關閉螢幕",
     "hardware_turn_off_display_after_title": "關閉螢幕延遲",
     "hide": "隱藏",
+    "host_media_audio_description": "聆聽目標電腦的聲音。",
+    "host_media_audio_title": "音訊",
     "host_media_camera": "攝影機",
     "host_media_camera_live": "即時 · {width} × {height} · {fps} fps",
     "host_media_description": "聆聽目標電腦的聲音，並與其分享您的麥克風和攝影機。",

@@ -571,6 +571,8 @@
     "hardware_turn_off_display_after_description": "Periodo di inattività prima che il display si spenga automaticamente",
     "hardware_turn_off_display_after_title": "Disattiva display dopo",
     "hide": "Nascondere",
+    "host_media_audio_description": "Ascolta il computer di destinazione.",
+    "host_media_audio_title": "Audio",
     "host_media_camera": "Fotocamera",
     "host_media_camera_live": "In diretta · {width} × {height} · {fps} fps",
     "host_media_description": "Ascolta il computer di destinazione e condividi con esso il microfono e la fotocamera.",

@@ -568,6 +568,8 @@
     "hardware_turn_off_display_after_description": "하드웨어 turn off 디스플레이 after에 대한 설명입니다.",
     "hardware_turn_off_display_after_title": "하드웨어 turn off 디스플레이 after",
     "hide": "숨기기",
+    "host_media_audio_description": "대상 컴퓨터의 소리를 듣습니다.",
+    "host_media_audio_title": "오디오",
     "host_media_camera": "카메라",
     "host_media_camera_live": "라이브 · {width} × {height} · {fps} fps",
     "host_media_description": "대상 컴퓨터의 소리를 듣고, 마이크와 카메라를 대상 컴퓨터와 공유합니다.",

@@ -9,7 +9,7 @@ import { Button } from "@components/Button";
 import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
 import Fieldset from "@components/Fieldset";
-import { UsbDeviceFixes, syncMouseMode, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
+import { UsbDeviceFixes, syncUsbDevices, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
 import notifications from "@/notifications";
 import { sleep } from "@/utils";
 
@@ -117,7 +117,7 @@ export function UsbDeviceSetting() {
         };
         setUsbDeviceConfig(usbConfigState);
         setSavedConfig(usbConfigState);
-        syncMouseMode(usbConfigState);
+        syncUsbDevices(usbConfigState);
         setUsbSerialConsoleEnabled(usbConfigState.serial_console);
 
         // Set the appropriate preset based on current config
@@ -283,6 +283,7 @@ export function UsbDeviceSetting() {
             </div>
             <div className="space-y-4">
               <SettingsItem
+                badge={m.experimental()}
                 title={m.usb_device_enable_camera_title()}
                 description={m.usb_device_enable_camera_description()}
               >
@@ -295,6 +296,7 @@ export function UsbDeviceSetting() {
             </div>
             <div className="space-y-4">
               <SettingsItem
+                badge={m.experimental()}
                 title={m.usb_device_enable_microphone_title()}
                 description={m.usb_device_enable_microphone_description()}
               >
