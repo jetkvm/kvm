@@ -178,9 +178,10 @@ func (u *UsbGadget) MoveMouse(dx int8, dy int8) error {
 	case u.enabledDevices.AbsoluteMouse:
 		u.absMouseLock.Lock()
 		if u.absMouseRelativeActive {
-			err = u.absMouseWriteRelativeLocked(u.absMouseRelativeButtons, dx, dy)
+			err = u.absMouseSyncRelativeLocked(dx, dy)
 		} else {
-			err = u.absMouseReportLocked(absMouseMoved(u.absMouseX, dx), absMouseMoved(u.absMouseY, dy), u.absMouseButtons|u.absMouseRelativeButtons)
+			u.absMouseX, u.absMouseY = absMouseMoved(u.absMouseX, dx), absMouseMoved(u.absMouseY, dy)
+			err = u.absMouseSyncLocked()
 		}
 		u.absMouseLock.Unlock()
 	case u.enabledDevices.RelativeMouse:
@@ -208,7 +209,12 @@ func (u *UsbGadget) AbsMouseReport(x int, y int, buttons uint8) error {
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
 
-	if err := u.absMouseReportLocked(x, y, buttons); err != nil {
+	buttons &= absMouseButtonMask
+	u.absMouseRelativeActive = false
+	u.absMouseX, u.absMouseY = x, y
+	u.absMouseButtons = buttons & absMouseLeftButton
+	u.absMouseRelativeButtons = buttons &^ absMouseLeftButton
+	if err := u.absMouseSyncLocked(); err != nil {
 		return err
 	}
 
@@ -216,6 +222,8 @@ func (u *UsbGadget) AbsMouseReport(x int, y int, buttons uint8) error {
 	return nil
 }
 
+// absMouseRelativeReport is the pointer lock input. Pointer lock has all its
+// buttons in report 3.
 func (u *UsbGadget) absMouseRelativeReport(mx int8, my int8, buttons uint8) error {
 	if !u.enabledDevices.AbsoluteMouse {
 		return nil
@@ -224,71 +232,80 @@ func (u *UsbGadget) absMouseRelativeReport(mx int8, my int8, buttons uint8) erro
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
 
-	if u.absMouseLeftHeldLocked() {
-		if _, err := u.absMouseWritePositionLocked(u.absMouseX, u.absMouseY, 0); err != nil {
-			return err
-		}
-	}
-	if err := u.absMouseWriteRelativeLocked(buttons&absMouseButtonMask, mx, my); err != nil {
+	u.absMouseRelativeActive = true
+	u.absMouseButtons, u.absMouseRelativeButtons = 0, buttons&absMouseButtonMask
+	if err := u.absMouseSyncRelativeLocked(mx, my); err != nil {
 		return err
 	}
-	u.absMouseRelativeActive = true
-	u.absMouseFar = true
 	u.resetUserInputTime()
 	return nil
 }
 
-// absMouseReportLocked sends the position with the left button in report 1.
-// Report 1 has no other button, so the other buttons go in report 3, without
-// movement and after the position, so that a press lands at the new place.
+// absMouseSyncRelativeLocked sends a movement in report 3 with the buttons
+// that the last pointer lock input asked for.
 //
-// A report that the computer does not take is no error. The input is then
-// recorded, and the next report sends what the computer does not have.
-func (u *UsbGadget) absMouseReportLocked(x int, y int, buttons uint8) error {
-	buttons &= absMouseButtonMask
-	left, others := buttons&absMouseLeftButton, buttons&^absMouseLeftButton
-	// Report 3 never holds the left button in absolute mode. After pointer
-	// lock, the position is far from the pointer, so the buttons that this
-	// input does not hold are released first, or the move would be a drag.
-	// The same applies when the buttons of the computer are not known.
+// A left button of report 1 that the computer still has down is released
+// first, at the position that the computer has, so that the release moves
+// nothing. When the pointer is far from that position, or the buttons of the
+// computer are not known, that report 1 moves the pointer, so the buttons
+// that the input does not hold are released before it. A report that the
+// computer does not take ends the sequence, as in absMouseSyncLocked.
+func (u *UsbGadget) absMouseSyncRelativeLocked(dx int8, dy int8) error {
+	buttons := u.absMouseRelativeButtons
+	if u.absMouseHostLeft != 0 {
+		keep := u.absMouseRelativeHost
+		if u.absMouseFar || keep == absMouseRelativeUnknown {
+			keep &= buttons
+		}
+		if keep != u.absMouseRelativeHost {
+			if sent, err := u.absMouseSendRelativeLocked(keep, 0, 0); err != nil || !sent {
+				return err
+			}
+		}
+		if sent, err := u.absMouseSendPositionLocked(u.absMouseHostX, u.absMouseHostY, 0); err != nil || !sent {
+			return err
+		}
+	}
+	_, err := u.absMouseSendRelativeLocked(buttons, dx, dy)
+	return err
+}
+
+// absMouseSyncLocked sends what the last absolute input asked for and the
+// computer does not have. The position and the left button are in report 1.
+// Report 1 has no other button, so the other buttons are in report 3, without
+// movement.
+//
+// The order keeps a button from acting at a wrong place. A press goes after
+// the position. After pointer lock, the position is far from the pointer, so
+// the buttons that the input does not hold are released before the position,
+// or the move would be a drag. The same applies when the buttons of the
+// computer are not known. A report that the computer does not take ends the
+// sequence without an error, and the next call starts it again.
+func (u *UsbGadget) absMouseSyncLocked() error {
+	others := u.absMouseRelativeButtons
+	// Report 3 never has the left button in absolute mode.
 	keep := u.absMouseRelativeHost &^ absMouseLeftButton
 	if u.absMouseFar || u.absMouseRelativeHost == absMouseRelativeUnknown {
 		keep &= others
 	}
 	if keep != u.absMouseRelativeHost {
-		if err := u.absMouseWriteRelativeLocked(keep, 0, 0); err != nil {
+		if sent, err := u.absMouseSendRelativeLocked(keep, 0, 0); err != nil || !sent {
 			return err
 		}
-		if u.absMouseRelativeHost != keep {
-			// The computer did not take the release, so the position waits.
-			u.absMouseRelativeActive = false
-			u.absMouseRecordPositionLocked(x, y, left, false)
-			u.absMouseRelativeButtons = others
-			return nil
-		}
 	}
-	u.absMouseRelativeActive = false
-	u.absMouseFar = false
-
-	sent, err := u.absMouseWritePositionLocked(x, y, left)
-	if err != nil {
+	if sent, err := u.absMouseSendPositionLocked(u.absMouseX, u.absMouseY, u.absMouseButtons); err != nil || !sent {
 		return err
 	}
-	u.absMouseRelativeButtons = others
-	// Without the position, a button of report 3 would act at the old place.
-	if sent && others != u.absMouseRelativeHost {
-		return u.absMouseWriteRelativeLocked(others, 0, 0)
+	if others != u.absMouseRelativeHost {
+		_, err := u.absMouseSendRelativeLocked(others, 0, 0)
+		return err
 	}
 	return nil
 }
 
-// absMouseLeftHeldLocked reports if the computer can have the left button
-// of report 1 down.
-func (u *UsbGadget) absMouseLeftHeldLocked() bool {
-	return u.absMouseButtons != 0 || u.absMouseLeftUnsent
-}
-
-func (u *UsbGadget) absMouseWritePositionLocked(x int, y int, left uint8) (sent bool, err error) {
+// absMouseSendPositionLocked writes report 1 and records what the computer
+// took. The record for adoption follows the left button of the computer.
+func (u *UsbGadget) absMouseSendPositionLocked(x int, y int, left uint8) (sent bool, err error) {
 	sent, err = u.absMouseWrite([]byte{
 		absMouseReportID,
 		left | absMouseInRange,
@@ -297,36 +314,55 @@ func (u *UsbGadget) absMouseWritePositionLocked(x int, y int, left uint8) (sent 
 		byte(y),
 		byte(y >> 8),
 	})
-	if err != nil {
+	if !sent {
 		return false, err
 	}
-	u.absMouseRecordPositionLocked(x, y, left, sent)
-	return sent, nil
-}
-
-// absMouseRecordPositionLocked records the position and the left button that
-// an input asked for. sent is false when the computer did not take them.
-func (u *UsbGadget) absMouseRecordPositionLocked(x int, y int, left uint8, sent bool) {
-	wasHeld := u.absMouseLeftHeldLocked()
-	u.absMouseX, u.absMouseY = x, y
-	u.absMouseButtons = left
-	u.absMouseLeftUnsent = !sent && wasHeld
-	// The record for adoption keeps the press until its release arrives.
-	if held := u.absMouseLeftHeldLocked(); held != wasHeld {
+	u.absMouseHostX, u.absMouseHostY = x, y
+	u.absMouseFar = false
+	if left != u.absMouseHostLeft {
+		u.absMouseHostLeft = left
+		pressed := left != 0
 		updateHidHandover(func(h *hidHandover) {
-			h.AbsPressed, h.AbsX, h.AbsY = held, x, y
+			h.AbsPressed, h.AbsX, h.AbsY = pressed, x, y
 		})
 	}
+	return true, nil
 }
 
-func (u *UsbGadget) absMouseWriteRelativeLocked(buttons uint8, dx int8, dy int8) error {
-	sent, err := u.absMouseWrite([]byte{absMouseRelativeReportID, buttons, byte(dx), byte(dy)})
-	if err != nil {
-		return err
+// absMouseSendRelativeLocked writes report 3 and records what the computer
+// took.
+func (u *UsbGadget) absMouseSendRelativeLocked(buttons uint8, dx int8, dy int8) (sent bool, err error) {
+	sent, err = u.absMouseWrite([]byte{absMouseRelativeReportID, buttons, byte(dx), byte(dy)})
+	if !sent {
+		return false, err
 	}
-	u.absMouseRelativeButtons = buttons
-	if sent {
-		u.absMouseRelativeHost = buttons
+	u.absMouseRelativeHost = buttons
+	if dx != 0 || dy != 0 {
+		u.absMouseFar = true
+	}
+	return true, nil
+}
+
+// absMouseReleaseLocked releases the buttons that the computer has down. The
+// left button is released at the position that the computer has. When the
+// pointer is far from that position, this report 1 moves the pointer, so
+// report 3 then goes first and the left button waits for it.
+func (u *UsbGadget) absMouseReleaseLocked() error {
+	u.absMouseButtons, u.absMouseRelativeButtons = 0, 0
+	othersFirst := u.absMouseFar || u.absMouseRelativeHost == absMouseRelativeUnknown
+	if othersFirst && u.absMouseRelativeHost != 0 {
+		if sent, err := u.absMouseSendRelativeLocked(0, 0, 0); err != nil || !sent {
+			return err
+		}
+	}
+	if u.absMouseHostLeft != 0 {
+		if _, err := u.absMouseSendPositionLocked(u.absMouseHostX, u.absMouseHostY, 0); err != nil {
+			return err
+		}
+	}
+	if u.absMouseRelativeHost != 0 {
+		_, err := u.absMouseSendRelativeLocked(0, 0, 0)
+		return err
 	}
 	return nil
 }
@@ -342,15 +378,7 @@ func (u *UsbGadget) releaseAbsMouseButtons() error {
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
 
-	if u.absMouseLeftHeldLocked() {
-		if _, err := u.absMouseWritePositionLocked(u.absMouseX, u.absMouseY, 0); err != nil {
-			return err
-		}
-	}
-	if u.absMouseRelativeButtons != 0 || u.absMouseRelativeHost != 0 {
-		return u.absMouseWriteRelativeLocked(0, 0, 0)
-	}
-	return nil
+	return u.absMouseReleaseLocked()
 }
 
 func (u *UsbGadget) AbsMouseWheelReport(wheelY int8, wheelX int8) error {

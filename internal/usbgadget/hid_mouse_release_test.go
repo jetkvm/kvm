@@ -470,7 +470,7 @@ func TestAbsoluteMouseReleasesInheritedButtonsThatAdoptionCouldNotRelease(t *tes
 	if err := u.ReleaseMouseButtons(); err != nil {
 		t.Fatal(err)
 	}
-	expectReports(t, absR, position(0, 5, 6), []byte{3, 0, 0, 0})
+	expectReports(t, absR, []byte{3, 0, 0, 0}, position(0, 5, 6))
 }
 
 func TestAbsoluteInputAfterPointerLockWaitsForTheReleaseThatTheComputerDidNotTake(t *testing.T) {
@@ -521,6 +521,97 @@ func TestAbsoluteInputReleasesBeforeItMovesWhenAdoptionCouldNotRelease(t *testin
 		t.Fatal(err)
 	}
 	expectReports(t, absR, []byte{3, 0, 0, 0}, position(0, 300, 400), []byte{3, 2, 0, 0})
+}
+
+func TestAbsoluteInputAfterPointerLockStaysFarUntilAPositionArrives(t *testing.T) {
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+	if err := u.RelMouseReport(1, 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, []byte{3, 2, 1, 1})
+
+	// The right button stays down, so no release goes before this position.
+	resume := stallAbsMouse(t, u, absR)
+	if err := u.AbsMouseReport(300, 400, 2); err != nil {
+		t.Fatal(err)
+	}
+	resume()
+	if err := u.AbsMouseReport(500, 600, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, []byte{3, 0, 0, 0}, position(0, 500, 600))
+}
+
+func TestAnAbsoluteInputThatWaitsDoesNotMoveThePointerInLaterReports(t *testing.T) {
+	waiting := func(t *testing.T) (*UsbGadget, *os.File) {
+		u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+		updateHidHandover(func(h *hidHandover) { *h = hidHandover{} })
+		if err := u.RelMouseReport(1, 1, 2); err != nil {
+			t.Fatal(err)
+		}
+		expectReports(t, absR, []byte{3, 2, 1, 1})
+
+		resume := stallAbsMouse(t, u, absR)
+		if err := u.AbsMouseReport(300, 400, 1); err != nil {
+			t.Fatal(err)
+		}
+		resume()
+		if h, _ := loadHidHandover(); h.AbsPressed {
+			t.Fatalf("handover = %+v, want no press that the computer did not take", h)
+		}
+		return u, absR
+	}
+	t.Run("release", func(t *testing.T) {
+		u, absR := waiting(t)
+		if err := u.ReleaseMouseButtons(); err != nil {
+			t.Fatal(err)
+		}
+		expectReports(t, absR, []byte{3, 0, 0, 0})
+	})
+	t.Run("pointer lock", func(t *testing.T) {
+		u, absR := waiting(t)
+		if err := u.RelMouseReport(2, 2, 2); err != nil {
+			t.Fatal(err)
+		}
+		expectReports(t, absR, []byte{3, 2, 2, 2})
+	})
+}
+
+func TestMoveMouseInPointerLockSendsTheLeftReleaseThatTheComputerDidNotTake(t *testing.T) {
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+	if err := u.AbsMouseReport(100, 200, 1); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, position(1, 100, 200))
+
+	resume := stallAbsMouse(t, u, absR)
+	if err := u.RelMouseReport(5, 6, 0); err != nil {
+		t.Fatal(err)
+	}
+	resume()
+	if err := u.MoveMouse(1, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, position(0, 100, 200), []byte{3, 0, 1, 0})
+
+	if err := u.MoveMouse(1, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, []byte{3, 0, 1, 0})
+}
+
+func TestPointerLockReleasesBeforeItMovesWhenAdoptionCouldNotRelease(t *testing.T) {
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+
+	resume := stallAbsMouse(t, u, absR)
+	if err := u.releaseInheritedMouseButtons(hidHandover{AbsPressed: true, AbsX: 5, AbsY: 6}); err != nil {
+		t.Fatal(err)
+	}
+	resume()
+	if err := u.RelMouseReport(1, 1, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, []byte{3, 0, 0, 0}, position(0, 5, 6), []byte{3, 0, 1, 1})
 }
 
 func TestMoveMouseSendsTheAbsoluteInputThatWaitedForARelease(t *testing.T) {
@@ -595,10 +686,12 @@ func TestAbsoluteMouseKeepsALeftReleaseThatTheComputerDidNotTake(t *testing.T) {
 		t.Fatalf("handover = %+v after a release that did not arrive, want the press kept", h)
 	}
 
+	// The release is at the position that the computer has, so that it
+	// moves nothing.
 	if err := u.ReleaseMouseButtons(); err != nil {
 		t.Fatal(err)
 	}
-	expectReports(t, absR, position(0, 30, 40))
+	expectReports(t, absR, position(0, 10, 20))
 	if h, _ := loadHidHandover(); h.AbsPressed {
 		t.Fatalf("handover = %+v after the release, want no press", h)
 	}

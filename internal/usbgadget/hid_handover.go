@@ -68,11 +68,11 @@ func (u *UsbGadget) resetHidHandover() {
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
 	u.absMouseButtons = 0
-	u.absMouseLeftUnsent = false
 	u.absMouseRelativeButtons = 0
+	u.absMouseHostLeft = 0
 	u.absMouseRelativeHost = 0
-	u.absMouseRelativeActive = false
 	u.absMouseFar = false
+	u.absMouseRelativeActive = false
 	u.relMouseLock.Lock()
 	u.relMouseButtons = 0
 	u.relMouseLock.Unlock()
@@ -113,16 +113,16 @@ func (u *UsbGadget) releaseInheritedMouseButtons(h hidHandover) error {
 	if u.enabledDevices.AbsoluteMouse {
 		u.absMouseLock.Lock()
 		u.absMouseRelativeActive = false
-		// The process before this one can have left any button down.
+		// The process before this one can have left any button of report 3
+		// down, and the record has its left button of report 1.
 		u.absMouseRelativeHost = absMouseRelativeUnknown
-		if err := u.absMouseWriteRelativeLocked(0, 0, 0); err != nil {
-			errs = append(errs, err)
-		}
 		if h.AbsPressed {
-			u.absMouseButtons = absMouseLeftButton
-			if _, err := u.absMouseWritePositionLocked(h.AbsX, h.AbsY, 0); err != nil {
-				errs = append(errs, err)
-			}
+			u.absMouseHostLeft = absMouseLeftButton
+			u.absMouseHostX, u.absMouseHostY = h.AbsX, h.AbsY
+			u.absMouseX, u.absMouseY = h.AbsX, h.AbsY
+		}
+		if err := u.absMouseReleaseLocked(); err != nil {
+			errs = append(errs, err)
 		}
 		u.absMouseLock.Unlock()
 	}

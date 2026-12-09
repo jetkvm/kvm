@@ -74,34 +74,34 @@ type UsbGadget struct {
 	// nil uses os.OpenFile; overridden by lifecycle tests without device access.
 	hidOpenFile func(string, int, os.FileMode) (*os.File, error)
 
-	keyboardHidFile         *os.File
-	keyboardLock            sync.Mutex
-	wakeHidFile             *os.File
-	wakeHidLock             sync.Mutex
-	absMouseHidFile         *os.File
-	absMouseLock            sync.Mutex
+	keyboardHidFile *os.File
+	keyboardLock    sync.Mutex
+	wakeHidFile     *os.File
+	wakeHidLock     sync.Mutex
+	absMouseHidFile *os.File
+	absMouseLock    sync.Mutex
+	// The absolute mouse has two records. The first is what the last input
+	// asked for: the position and the left button of report 1, and the
+	// buttons of report 3. The second is what the computer took. A write
+	// that times out reaches no computer, so the two can differ, and the
+	// next report or release sends the difference.
+	absMouseX               int
+	absMouseY               int
 	absMouseButtons         uint8
 	absMouseRelativeButtons uint8
-	// absMouseButtons and absMouseRelativeButtons are the buttons that the
-	// last input asked for, in report 1 and in report 3. A write that times
-	// out reaches no computer, so the two fields below record what the
-	// computer has, and the next report or release sends the difference.
-	//
-	// absMouseLeftUnsent: the computer did not take the report 1 that
-	// released the left button, so it can still have that button down.
-	absMouseLeftUnsent bool
-	// absMouseRelativeHost: the buttons of the last report 3 that the
-	// computer took, or absMouseRelativeUnknown.
-	absMouseRelativeHost   uint8
-	absMouseRelativeActive bool
-	// absMouseFar: pointer lock moved the pointer of the computer, so the
+	absMouseHostX           int
+	absMouseHostY           int
+	absMouseHostLeft        uint8
+	// absMouseRelativeHost can be absMouseRelativeUnknown.
+	absMouseRelativeHost uint8
+	// absMouseFar: a report 3 moved the pointer of the computer, so the
 	// next position is far from it.
-	absMouseFar     bool
-	absMouseX       int
-	absMouseY       int
-	relMouseHidFile *os.File
-	relMouseLock    sync.Mutex
-	relMouseButtons uint8
+	absMouseFar bool
+	// absMouseRelativeActive: the last pointer input was pointer lock.
+	absMouseRelativeActive bool
+	relMouseHidFile        *os.File
+	relMouseLock           sync.Mutex
+	relMouseButtons        uint8
 
 	keyboardState byte          // keyboard latched state (NumLock, CapsLock, ScrollLock, Compose, Kana)
 	keysDownState KeysDownState // keyboard dynamic state (modifier keys and pressed keys)
