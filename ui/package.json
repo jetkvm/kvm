@@ -25,6 +25,7 @@
     "i18n:find-unused": "python3 ./tools/find_unused_messages.py",
     "i18n:find-dupes": "python3 ./tools/find_duplicate_translations.py",
     "test:e2e": "playwright test",
+    "test:unit": "node tools/run-unit-tests.mjs",
     "prepare": "cd .. && husky ui/.husky"
   },
   "dependencies": {
