@@ -46,8 +46,9 @@ type KeyboardMacroStep struct {
 	Delay     int      `json:"delay"`
 }
 
-func (s *KeyboardMacroStep) Validate(storedKeys []string) error {
-	if len(s.Keys) > hidrpc.HidKeyBufferSize && !slices.Equal(s.Keys, storedKeys) {
+func (s *KeyboardMacroStep) Validate(stored []KeyboardMacroStep) error {
+	kept := slices.ContainsFunc(stored, func(old KeyboardMacroStep) bool { return slices.Equal(old.Keys, s.Keys) })
+	if len(s.Keys) > hidrpc.HidKeyBufferSize && !kept {
 		return fmt.Errorf("too many keys in step (max %d)", hidrpc.HidKeyBufferSize)
 	}
 
@@ -81,11 +82,7 @@ func (m *KeyboardMacro) Validate(stored []KeyboardMacroStep) error {
 	}
 
 	for i := range m.Steps {
-		var storedKeys []string
-		if i < len(stored) {
-			storedKeys = stored[i].Keys
-		}
-		if err := m.Steps[i].Validate(storedKeys); err != nil {
+		if err := m.Steps[i].Validate(stored); err != nil {
 			return fmt.Errorf("invalid step %d: %w", i+1, err)
 		}
 	}

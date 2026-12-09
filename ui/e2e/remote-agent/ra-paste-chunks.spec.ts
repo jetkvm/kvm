@@ -248,11 +248,11 @@ test("a stored macro with more than 6 keys in a step shows an error, types nothi
   };
   try {
     await expect(
-      callJsonRpc(page, "setKeyboardMacros", { params: { macros: [...saved, oversized] } }),
+      callJsonRpc(page, "setKeyboardMacros", { params: { macros: [oversized] } }),
     ).rejects.toThrow(/too many keys in step \(max 6\)/);
 
     const config = JSON.parse(await sshExec("cat /userdata/kvm_config.json"));
-    config.keyboard_macros = [...saved, oversized, otherOversized];
+    config.keyboard_macros = [oversized, otherOversized];
     const b64 = Buffer.from(JSON.stringify(config)).toString("base64");
     await sshExec(`echo ${b64} | base64 -d > /userdata/kvm_config.json && sync`);
     await restartAppViaSSH();
