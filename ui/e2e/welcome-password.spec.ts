@@ -94,7 +94,8 @@ test.describe("Welcome Password Flow Tests", { tag: "@destructive" }, () => {
 
     await callJsonRpc(page, "setSSHKeyState", { sshKey });
     await skipWithoutDeviceShell();
-    const marker = () => sshExec("cat /proc/sys/kernel/random/boot_id; pidof jetkvm_app");
+    const marker = () =>
+      sshExec("cat /proc/sys/kernel/random/boot_id; pidof jetkvm_app jetkvm_app_debug");
     const markerBefore = await marker();
     const settingsBefore = (await callJsonRpc(page, "getNetworkSettings")) as NetworkSettings;
 

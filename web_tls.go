@@ -105,6 +105,9 @@ func getTLSState() TLSState {
 }
 
 func setTLSState(s TLSState) error {
+	tlsStateLock.Lock()
+	defer tlsStateLock.Unlock()
+
 	var isChanged = false
 
 	switch s.Mode {
@@ -166,6 +169,7 @@ var (
 	startTLS       = make(chan chan struct{})
 	stopTLS        = make(chan struct{})
 	tlsServiceLock = sync.Mutex{}
+	tlsStateLock   = sync.Mutex{}
 	tlsStarted     = false
 )
 

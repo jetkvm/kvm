@@ -267,15 +267,10 @@ export default function SettingsNetworkRoute() {
             }),
           );
         } else {
-          // If the settings are saved successfully, fetch the latest network data and reset the form
-          // We do this so we get all the form state values, for stuff like is the form dirty, etc...
-
+          notifications.success(m.network_save_settings_success());
           try {
             const networkData = await fetchNetworkData();
-            if (!networkData) return;
-
-            reset(networkData.settings);
-            notifications.success(m.network_save_settings_success());
+            if (networkData) reset(networkData.settings);
           } catch (error) {
             console.error("Failed to fetch network data:", error);
           }
