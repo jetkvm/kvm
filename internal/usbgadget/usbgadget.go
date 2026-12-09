@@ -94,11 +94,14 @@ type UsbGadget struct {
 	// computer took, or absMouseRelativeUnknown.
 	absMouseRelativeHost   uint8
 	absMouseRelativeActive bool
-	absMouseX              int
-	absMouseY              int
-	relMouseHidFile        *os.File
-	relMouseLock           sync.Mutex
-	relMouseButtons        uint8
+	// absMouseFar: pointer lock moved the pointer of the computer, so the
+	// next position is far from it.
+	absMouseFar     bool
+	absMouseX       int
+	absMouseY       int
+	relMouseHidFile *os.File
+	relMouseLock    sync.Mutex
+	relMouseButtons uint8
 
 	keyboardState byte          // keyboard latched state (NumLock, CapsLock, ScrollLock, Compose, Kana)
 	keysDownState KeysDownState // keyboard dynamic state (modifier keys and pressed keys)
