@@ -55,7 +55,7 @@ test.describe("Remote Host Agent: TLS", () => {
     // sharedPage was never navigated during this test, so its WebRTC connection is still alive.
     try {
       await callJsonRpc(sharedPage, "setTLSState", {
-        state: { mode: "", certificate: "", privateKey: "" },
+        state: { mode: "disabled", certificate: "", privateKey: "" },
       });
     } catch {
       // WebRTC dropped; restore via UI and re-establish
