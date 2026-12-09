@@ -199,6 +199,7 @@ func (u *UsbGadget) dropAbsMouseButtons() error {
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
 
+	u.absMouseButtons = 0
 	if !u.absMousePressed {
 		return nil
 	}

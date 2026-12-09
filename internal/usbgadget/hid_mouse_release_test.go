@@ -292,6 +292,43 @@ func TestAnAdoptionReleaseOfTheRelativeMouseThatTheComputerDoesNotTakeIsSentAgai
 	expectReport(t, absR, []byte{1, 0, 100, 0, 200, 0})
 }
 
+func TestAMoveAfterTheReleaseOfAPressThatTheComputerDidNotTakeHoldsNoButton(t *testing.T) {
+	t.Run("absolute", func(t *testing.T) {
+		u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+		fillPipeBuffer(t, u.absMouseHidFile)
+		if err := u.AbsMouseReport(100, 200, 1); err != nil {
+			t.Fatal(err)
+		}
+		drainPipe(t, absR)
+
+		if err := u.ReleaseMouseButtons(); err != nil {
+			t.Fatal(err)
+		}
+		expectNoReport(t, absR)
+		if err := u.MoveMouse(1, 0); err != nil {
+			t.Fatal(err)
+		}
+		expectReport(t, absR, []byte{1, 0, 100 + absMouseMoveStep, 0, 200, 0})
+	})
+	t.Run("relative", func(t *testing.T) {
+		u, _, relR := mouseReleaseGadget(t, Devices{RelativeMouse: true})
+		fillPipeBuffer(t, u.relMouseHidFile)
+		if err := u.RelMouseReport(0, 0, 2); err != nil {
+			t.Fatal(err)
+		}
+		drainPipe(t, relR)
+
+		if err := u.ReleaseMouseButtons(); err != nil {
+			t.Fatal(err)
+		}
+		expectNoReport(t, relR)
+		if err := u.MoveMouse(1, 0); err != nil {
+			t.Fatal(err)
+		}
+		expectReport(t, relR, []byte{0, 1, 0, 0, 0})
+	})
+}
+
 func TestAMoveAfterAReleaseThatTheComputerDidNotTakeHoldsNoButton(t *testing.T) {
 	t.Run("absolute", func(t *testing.T) {
 		u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})

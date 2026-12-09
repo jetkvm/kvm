@@ -144,14 +144,11 @@ func (u *UsbGadget) dropRelMouseButtons() error {
 	u.relMouseLock.Lock()
 	defer u.relMouseLock.Unlock()
 
+	u.relMouseButtons = 0
 	if !u.relMousePressed {
 		return nil
 	}
-	if err := u.relMouseSendLocked([]byte{0, 0, 0, 0, 0}); err != nil {
-		return err
-	}
-	u.relMouseButtons = 0
-	return nil
+	return u.relMouseSendLocked([]byte{0, 0, 0, 0, 0})
 }
 
 func (u *UsbGadget) ReleaseMouseButtons() error {
