@@ -403,5 +403,6 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setPersonControl` | `held`: boolean |  |
 | `setSSHKeyState` | `sshKey`: string |  |
 | `setVideoStreamPaused` | `paused`: boolean, `hiddenTab`: boolean |  |
+| `startCloudAdoption` |  | string |
 
 <!-- methods:end -->

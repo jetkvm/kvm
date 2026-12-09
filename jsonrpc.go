@@ -1659,6 +1659,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"getCameraState":             {Func: rpcGetCameraState},
 	"getMicrophoneState":         {Func: rpcGetMicrophoneState},
 	"setCloudUrl":                {Func: rpcSetCloudUrl, Params: []string{"apiUrl", "appUrl"}},
+	"startCloudAdoption":         {Func: rpcStartCloudAdoption, Role: APIRoleWebUI},
 	"getKeyboardLayout":          {Func: rpcGetKeyboardLayout, Role: APIRoleView},
 	"setKeyboardLayout":          {Func: rpcSetKeyboardLayout, Params: []string{"layout"}},
 	"getKeyboardLayouts":         {Func: keyboard.Layouts, Role: APIRoleView},
