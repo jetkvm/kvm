@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"bytes"
 	"encoding/hex"
 	"strings"
 	"testing"
@@ -55,17 +56,49 @@ func TestEDIDPresets(t *testing.T) {
 				t.Errorf("preset %q block %d sums to 0x%02X, want 0", p.Name, start/128, sum)
 			}
 		}
-		if strings.HasPrefix(edidProductName(raw), "JetKVM") {
-			jetkvm++
-			if id := edidManufacturerID(raw); id != "TSB" {
-				t.Errorf("preset %q has manufacturer ID %q, want \"TSB\"", p.Name, id)
-			}
+		// The EDIDs that JetKVM wrote.
+		if p.EDID != native.DefaultEDID && p.EDID != vertical8x9EDID {
+			continue
+		}
+		jetkvm++
+		name := edidProductName(raw)
+		// OS Services on the host finds the KVM display by this prefix.
+		if !strings.HasPrefix(name, "JetKVM") {
+			t.Errorf("preset %q has product name %q, want one that starts with JetKVM", p.Name, name)
+		}
+		if id := edidManufacturerID(raw); id != "CID" {
+			t.Errorf("preset %q has manufacturer ID %q, want \"CID\"", p.Name, id)
+		}
+		info := edidProductInfo(raw)
+		if len(info) < 5 || !bytes.Equal(info[:5], []byte{0x21, 0x30, 0x52, 0x53, 0x00}) {
+			t.Errorf("preset %q has Product Information Data Block % X, want 21 30 52 53 00 and a name", p.Name, info)
+		} else if got := string(info[5:]); got != name {
+			t.Errorf("preset %q has %q in the Product Information Data Block, want the product name %q", p.Name, got, name)
 		}
 	}
-	// The default and the "Vertical 8:9" preset.
-	if jetkvm < 2 {
-		t.Errorf("%d presets with a JetKVM product name, want at least 2", jetkvm)
+	if jetkvm != 2 {
+		t.Errorf("%d presets are the default or the \"Vertical 8:9\" EDID, want 2", jetkvm)
 	}
+}
+
+// edidProductInfo returns the payload of the CTA-861 Product Information Data
+// Block (extended tag 0x21) in the first extension block, from the extended
+// tag on, or nil.
+func edidProductInfo(raw []byte) []byte {
+	if len(raw) < 256 || raw[128] != 0x02 {
+		return nil
+	}
+	cta := raw[128:256]
+	for offset := 4; offset < int(cta[2]); offset += 1 + int(cta[offset]&0x1F) {
+		tag, length := cta[offset]>>5, int(cta[offset]&0x1F)
+		if offset+1+length > int(cta[2]) {
+			return nil
+		}
+		if tag == 7 && length >= 1 && cta[offset+1] == 0x21 {
+			return cta[offset+1 : offset+1+length]
+		}
+	}
+	return nil
 }
 
 // edidManufacturerID decodes bytes 8-9 of an EDID: three 5-bit letters,

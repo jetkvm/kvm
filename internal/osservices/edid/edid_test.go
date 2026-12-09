@@ -184,15 +184,20 @@ func TestChecksumsVendorAndHeader(t *testing.T) {
 				if e[18] != 1 || e[19] != 3 || e[20]&0x80 == 0 {
 					t.Errorf("version %d.%d, input 0x%02X", e[18], e[19], e[20])
 				}
-				// Vendor 0x5262, big-endian, is "TSB" in 5-bit letters.
+				// Vendor 0x0D24, big-endian, is "CID" in 5-bit letters.
 				id := uint16(e[8])<<8 | uint16(e[9])
 				vendor := string([]byte{
 					byte('A' - 1 + (id>>10)&0x1F),
 					byte('A' - 1 + (id>>5)&0x1F),
 					byte('A' - 1 + id&0x1F),
 				})
-				if id != 0x5262 || vendor != "TSB" {
-					t.Errorf("vendor 0x%04X %q, want 0x5262 \"TSB\"", id, vendor)
+				if id != 0x0D24 || vendor != "CID" {
+					t.Errorf("vendor 0x%04X %q, want 0x0D24 \"CID\"", id, vendor)
+				}
+				// OS Services on the sender finds the KVM display by this
+				// monitor name prefix.
+				if name := monitorName(e); !strings.HasPrefix(name, "JetKVM") {
+					t.Errorf("monitor name %q does not start with JetKVM", name)
 				}
 			})
 		}
@@ -209,6 +214,17 @@ func findDescriptor(e []byte, tag byte) int {
 		}
 	}
 	return -1
+}
+
+// monitorName returns the text of the product name descriptor up to the line
+// feed, or "".
+func monitorName(e []byte) string {
+	offset := findDescriptor(e, 0xFC)
+	if offset < 0 {
+		return ""
+	}
+	name, _, _ := strings.Cut(string(e[offset+5:offset+18]), "\n")
+	return name
 }
 
 func TestSerialPlacement(t *testing.T) {
@@ -322,15 +338,17 @@ func TestPreferredTimingAndModeSet(t *testing.T) {
 			}
 
 			// Walk the CTA data blocks: one Video Data Block, one YCbCr 4:2:0
-			// Video Data Block with the 4:2:0-only modes, the HDMI VSDB,
-			// nothing else. A 4:2:0-only mode in the plain Video Data Block
-			// would claim RGB, which needs a 594 MHz link at 2160p60.
+			// Video Data Block with the 4:2:0-only modes, the HDMI VSDB, the
+			// Product Information Data Block, nothing else. A 4:2:0-only mode
+			// in the plain Video Data Block would claim RGB, which needs a
+			// 594 MHz link at 2160p60.
 			cta := e[block:]
 			seen := make([]bool, len(guestModes))
 			seen[mi] = true
 			native := 0
 			hdmi := false
 			ycbcr420 := false
+			productInfo := false
 			dtdStart := int(cta[2])
 			for offset := 4; offset < dtdStart; {
 				tag := cta[offset] >> 5
@@ -379,13 +397,23 @@ func TestPreferredTimingAndModeSet(t *testing.T) {
 						t.Errorf("HDMI VSDB % X", payload)
 					}
 					hdmi = true
+				case tag == 7 && length >= 1 && payload[0] == 0x21:
+					// BuildJet's OUI 30-52-53 for the vendor ID CID, version
+					// 0, then the monitor name.
+					if length < 5 || !bytes.Equal(payload[1:5], []byte{0x30, 0x52, 0x53, 0x00}) {
+						t.Errorf("Product Information Data Block % X", payload)
+					} else if name := string(payload[5:]); name != "JetKVM Guest" || name != monitorName(e) {
+						t.Errorf("product name %q, monitor name %q, want both \"JetKVM Guest\"", name, monitorName(e))
+					}
+					productInfo = true
 				default:
 					t.Errorf("unexpected CTA data block tag %d", tag)
 				}
 				offset += 1 + length
 			}
-			if !hdmi || !ycbcr420 {
-				t.Errorf("HDMI VSDB %t, YCbCr 4:2:0 Video Data Block %t", hdmi, ycbcr420)
+			if !hdmi || !ycbcr420 || !productInfo {
+				t.Errorf("HDMI VSDB %t, YCbCr 4:2:0 Video Data Block %t, Product Information Data Block %t",
+					hdmi, ycbcr420, productInfo)
 			}
 			wantNative := 0
 			if mode.vic != 0 && !mode.ycbcr420Only {

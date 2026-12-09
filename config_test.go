@@ -41,7 +41,7 @@ func TestLoadConfigKeepsOneMouse(t *testing.T) {
 	}
 }
 
-func TestLoadConfigMovesJetKVMEDIDsToTheTSBManufacturerID(t *testing.T) {
+func TestLoadConfigMovesJetKVMEDIDsFromJETToCID(t *testing.T) {
 	previousConfig, previousPath := config, configPath
 	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
 	// What earlier firmware stored: its default and its "Vertical 8:9" preset,
