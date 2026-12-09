@@ -184,15 +184,15 @@ func TestChecksumsVendorAndHeader(t *testing.T) {
 				if e[18] != 1 || e[19] != 3 || e[20]&0x80 == 0 {
 					t.Errorf("version %d.%d, input 0x%02X", e[18], e[19], e[20])
 				}
-				// Vendor 0x28B4, big-endian, is "JET" in 5-bit letters.
+				// Vendor 0x5262, big-endian, is "TSB" in 5-bit letters.
 				id := uint16(e[8])<<8 | uint16(e[9])
 				vendor := string([]byte{
 					byte('A' - 1 + (id>>10)&0x1F),
 					byte('A' - 1 + (id>>5)&0x1F),
 					byte('A' - 1 + id&0x1F),
 				})
-				if id != 0x28B4 || vendor != "JET" {
-					t.Errorf("vendor 0x%04X %q, want 0x28B4 \"JET\"", id, vendor)
+				if id != 0x5262 || vendor != "TSB" {
+					t.Errorf("vendor 0x%04X %q, want 0x5262 \"TSB\"", id, vendor)
 				}
 			})
 		}

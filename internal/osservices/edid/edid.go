@@ -58,9 +58,10 @@ const (
 )
 
 const (
-	// vendorID is "JET" as a packed three-letter PNP ID. The sender finds the
-	// KVM's display by these bytes on every OS.
-	vendorID = 0x28B4
+	// vendorID is "TSB" as a packed three-letter PNP ID, the same as in
+	// native.DefaultEDID. The sender finds the KVM's display by these bytes on
+	// every OS.
+	vendorID = 0x5262
 	// The display is manufactured in week 36 of 2026; the year counts from
 	// 1990.
 	manufactureWeek = 36
@@ -192,7 +193,7 @@ func timingIndex(width, height int) int {
 }
 
 // Build returns the guest display EDID, Size bytes, with width x height at
-// 60 Hz as the preferred timing. The vendor ID is 0x28B4 ("JET"), which the
+// 60 Hz as the preferred timing. The vendor ID is 0x5262 ("TSB"), which the
 // sender uses to find the KVM display. The serial number decides whether the
 // guest OS knows the display again (the same serial) or takes it for a new
 // monitor (a new serial). For a size that Supported rejects, Build returns an
