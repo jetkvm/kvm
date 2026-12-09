@@ -35,6 +35,8 @@ type CloudRegisterRequest struct {
 
 const cloudAdoptionCodeLifetime = 10 * time.Minute
 
+var googleOIDCIssuer = "https://accounts.google.com"
+
 type cloudAdoptionCode struct {
 	mu      sync.Mutex
 	code    string
@@ -309,7 +311,7 @@ func handleCloudRegister(c *gin.Context) {
 		return
 	}
 
-	provider, err := oidc.NewProvider(c, "https://accounts.google.com")
+	provider, err := oidc.NewProvider(c, googleOIDCIssuer)
 	if err != nil {
 		cloudLogger.Error().Err(err).Msg("failed to initialize OIDC provider")
 		c.JSON(500, gin.H{"error": "Failed to initialize OIDC provider"})
@@ -453,7 +455,7 @@ func runWebsocketClient() error {
 func authenticateSession(ctx context.Context, c *websocket.Conn, req WebRTCSessionRequest) error {
 	oidcCtx, cancelOIDC := context.WithTimeout(ctx, CloudOidcRequestTimeout)
 	defer cancelOIDC()
-	provider, err := oidc.NewProvider(oidcCtx, "https://accounts.google.com")
+	provider, err := oidc.NewProvider(oidcCtx, googleOIDCIssuer)
 	if err != nil {
 		_ = wsjson.Write(context.Background(), c, gin.H{
 			"error": fmt.Sprintf("failed to initialize OIDC provider: %v", err),

@@ -170,3 +170,33 @@ func TestCloudRegisterUsesTheStateOnce(t *testing.T) {
 		t.Fatalf("state used a second time: %d requests reached the cloud, want 1", calls)
 	}
 }
+
+func TestCloudRegisterKeepsTheRegistrationWhenTheIdentityCheckFails(t *testing.T) {
+	register, _ := setupCloudRegisterTest(t)
+
+	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"secretToken":"new-token"}`))
+	}))
+	t.Cleanup(cloud.Close)
+	config.CloudURL = cloud.URL
+
+	var issuer *httptest.Server
+	issuer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"issuer":"` + issuer.URL + `","authorization_endpoint":"` + issuer.URL + `/auth","token_endpoint":"` + issuer.URL + `/token","jwks_uri":"` + issuer.URL + `/keys","id_token_signing_alg_values_supported":["RS256"]}`))
+	}))
+	t.Cleanup(issuer.Close)
+	previousIssuer := googleOIDCIssuer
+	googleOIDCIssuer = issuer.URL
+	t.Cleanup(func() { googleOIDCIssuer = previousIssuer })
+
+	code, err := rpcStartCloudAdoption()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := register(`{"token":"temp","oidcGoogle":"not-a-token","clientId":"client","state":"` + code + `"}`)
+	expectStatus(t, rec, http.StatusBadRequest, "failed identity check")
+	expectRegistrationUnchanged(t, "failed identity check")
+}
