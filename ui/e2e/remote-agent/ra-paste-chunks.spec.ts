@@ -53,6 +53,13 @@ const CODE_LETTERS = Object.fromEntries(
 // 520 characters is one full piece and a partial one.
 const TEXT = LETTERS.repeat(52);
 
+const replacement = {
+  id: "e2e_test_replacement",
+  name: "E2E Replacement B",
+  sortOrder: 0,
+  steps: Array.from({ length: 10 }, () => ({ keys: ["KeyB"], modifiers: [], delay: 50 })),
+};
+
 async function typedText(): Promise<string> {
   const events = await agent!.getKeyboardEvents();
   return events
@@ -164,12 +171,6 @@ test("cancelling after reopening the paste popover stops and releases the keyboa
 test("a toolbar macro cannot be interrupted by a previous paste", async () => {
   test.setTimeout(60_000);
   const saved = (await callJsonRpc(page, "getKeyboardMacros")) as object[];
-  const replacement = {
-    id: "e2e_test_replacement",
-    name: "E2E Replacement B",
-    sortOrder: 0,
-    steps: Array.from({ length: 10 }, () => ({ keys: ["KeyB"], modifiers: [], delay: 50 })),
-  };
   try {
     await callJsonRpc(page, "setKeyboardMacros", { params: { macros: [...saved, replacement] } });
     await page.reload({ waitUntil: "networkidle" });
@@ -191,6 +192,32 @@ test("a toolbar macro cannot be interrupted by a previous paste", async () => {
     const keysDown = (await callJsonRpc(page, "getKeyDownState")) as { keys: number[] };
     expect(keysDown.keys.filter(k => k !== 0)).toEqual([]);
   } finally {
+    await callJsonRpc(page, "setKeyboardMacros", { params: { macros: saved } });
+  }
+});
+
+test("a macro that starts while phone keyboard text is typed lets the text finish", async () => {
+  test.setTimeout(60_000);
+  const saved = (await callJsonRpc(page, "getKeyboardMacros")) as object[];
+  const text = "a".repeat(100);
+  try {
+    await callJsonRpc(page, "setKeyboardMacros", { params: { macros: [...saved, replacement] } });
+    await page.reload({ waitUntil: "networkidle" });
+    await waitForWebRTCReady(page);
+    await ensureRpcReady(page);
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.getByTestId("virtual-keyboard-phone-open").click();
+    await expect(page.getByTestId("virtual-keyboard-phone-input")).toBeFocused();
+    await agent!.clearKeyboardEvents();
+    await page.keyboard.insertText(text);
+    await expect.poll(typedText, { timeout: 10_000, intervals: [100] }).toMatch(/^a{5,99}$/);
+    await page
+      .getByTestId("virtual-keyboard-phone")
+      .getByRole("button", { name: replacement.name, exact: true })
+      .click();
+    await expect.poll(typedText, { timeout: 20_000 }).toBe(text + "b".repeat(10));
+  } finally {
+    await page.setViewportSize({ width: 1280, height: 720 });
     await callJsonRpc(page, "setKeyboardMacros", { params: { macros: saved } });
   }
 });

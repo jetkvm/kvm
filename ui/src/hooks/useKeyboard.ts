@@ -189,12 +189,14 @@ export default function useKeyboard() {
         };
         startedRuns.delete(run);
         pasteRuns.delete(run);
+        const replaces = runs.size > 0;
         runs.set(run, finish);
         channel.addEventListener("close", closed);
+        if (replaces) cancelOngoingKeyboardMacroHidRpc();
         if (!send(run)) finish(false);
       });
     },
-    [rpcHidChannel, setPasteModeEnabled],
+    [rpcHidChannel, setPasteModeEnabled, cancelOngoingKeyboardMacroHidRpc],
   );
 
   const executeMacro = useCallback(
@@ -210,6 +212,7 @@ export default function useKeyboard() {
           macro.push({ ...MACRO_RESET_KEYBOARD_STATE, delay: step.delay || 100 });
         }
       }
+      if (macro.some(step => step.keys.length > hidKeyBufferSize)) return false;
       return runOnDevice(run => sendKeyboardMacroEventHidRpc(run, macro));
     },
     [runOnDevice, sendKeyboardMacroEventHidRpc],
