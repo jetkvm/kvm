@@ -8,8 +8,9 @@ import (
 )
 
 // hidHandoverPath lives on tmpfs. A reboot clears it, and a reboot
-// re-enumerates the gadget anyway, so nothing needs to survive one.
-const hidHandoverPath = "/tmp/jetkvm-hid-handover.json"
+// re-enumerates the gadget anyway, so nothing needs to survive one. It is a
+// variable so that the tests can use a different file.
+var hidHandoverPath = "/tmp/jetkvm-hid-handover.json"
 
 // hidHandover is what a restarted process needs when it adopts the previous
 // instance's gadget instead of re-enumerating it: the host's last LED report,
