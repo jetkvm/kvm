@@ -1266,6 +1266,52 @@
                       "previewValue": "169.254.169.254"
                     },
                     {
+                      "objID": "c5926179-d763-44af-85e2-c021ae0bc790",
+                      "type": "LVGLLabelWidget",
+                      "left": 0,
+                      "top": 0,
+                      "width": 98,
+                      "height": 17,
+                      "customInputs": [],
+                      "customOutputs": [],
+                      "style": {
+                        "objID": "df49d2b6-bc53-4b3a-8746-916a7fb24621",
+                        "useStyle": "default",
+                        "conditionalStyles": [],
+                        "childStyles": []
+                      },
+                      "timeline": [],
+                      "eventHandlers": [],
+                      "identifier": "HomeInfoHostname",
+                      "leftUnit": "%",
+                      "topUnit": "%",
+                      "widthUnit": "%",
+                      "heightUnit": "px",
+                      "children": [],
+                      "widgetFlags": "CLICK_FOCUSABLE|GESTURE_BUBBLE|PRESS_LOCK|SCROLLABLE|SCROLL_CHAIN_HOR|SCROLL_CHAIN_VER|SCROLL_ELASTIC|SCROLL_MOMENTUM|SCROLL_WITH_ARROW|SNAPPABLE",
+                      "hiddenFlagType": "literal",
+                      "clickableFlagType": "literal",
+                      "checkedStateType": "literal",
+                      "disabledStateType": "literal",
+                      "states": "",
+                      "useStyle": "LabelFont16",
+                      "localStyles": {
+                        "objID": "10693029-0e13-414b-a812-d76d6d12e916",
+                        "definition": {
+                          "MAIN": {
+                            "DEFAULT": {
+                              "text_align": "LEFT"
+                            }
+                          }
+                        }
+                      },
+                      "groupIndex": 0,
+                      "text": "jetkvm.local",
+                      "textType": "literal",
+                      "longMode": "SCROLL",
+                      "recolor": false
+                    },
+                    {
                       "objID": "8e702d60-3603-4391-91d8-2653ee1fa468",
                       "type": "LVGLLabelWidget",
                       "left": 0,
@@ -1365,7 +1411,14 @@
                   "states": "",
                   "useStyle": "FlexColumnStart",
                   "localStyles": {
-                    "objID": "f4a9243c-f1b1-4d29-bf78-ebacb1c86b60"
+                    "objID": "f4a9243c-f1b1-4d29-bf78-ebacb1c86b60",
+                    "definition": {
+                      "MAIN": {
+                        "DEFAULT": {
+                          "pad_row": 2
+                        }
+                      }
+                    }
                   },
                   "group": "",
                   "groupIndex": 0
