@@ -4,6 +4,7 @@ import { LuCopy, LuFileUp, LuPlus, LuTrash2 } from "react-icons/lu";
 import { Button } from "@components/Button";
 import { Checkbox } from "@components/Checkbox";
 import { ConfirmDialog } from "@components/ConfirmDialog";
+import { InfoRow } from "@components/InfoRow";
 import { InputFieldWithLabel } from "@components/InputField";
 import LoadingSpinner from "@components/LoadingSpinner";
 import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
@@ -179,7 +180,7 @@ function importWarningText(warning: ImportWarning) {
   }
 }
 
-export default function SettingsWireguardRoute() {
+export default function SettingsAccessWireguardRoute() {
   const { send } = useJsonRpc();
   const hasLocalLoopback = useCapability("local_loopback");
   const { copy } = useCopyToClipboard();
@@ -721,12 +722,11 @@ function PeerStatusRows({ status }: { status: WireguardPeerStatus }) {
   ]);
 
   return (
-    <div className="space-y-1">
+    <div className="space-y-2">
       {rows.map(([label, value]) => (
-        <div key={label} className="flex justify-between gap-x-2">
-          <span className="text-sm text-slate-600 dark:text-slate-400">{label}</span>
-          <span className="truncate font-mono text-[13px] font-medium">{value}</span>
-        </div>
+        <InfoRow key={label} label={label}>
+          {value}
+        </InfoRow>
       ))}
     </div>
   );
@@ -749,27 +749,32 @@ function Notice({
   return <div className={`rounded-sm border px-3 py-2 text-sm ${tones[tone]}`}>{children}</div>;
 }
 
-/* Same look as the MQTT page's connection badge. */
+/* Same look as the Tailscale page's status badge, its neighbour under Access. */
 function StatusBadge({ status }: { status: WireguardStatus }) {
   const connected = status.peers.some(
     peer =>
       peer.secondsSinceHandshake !== undefined && peer.secondsSinceHandshake < RECENT_HANDSHAKE_SEC,
   );
-  let state: { dotClass: string; label: string };
+  const tone = {
+    green: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
+    amber: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
+    red: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
+    slate: "bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-400",
+  };
+  let state: { className: string; label: string };
   if (status.error) {
-    state = { dotClass: "bg-red-500", label: m.wireguard_status_error() };
+    state = { className: tone.red, label: m.wireguard_status_error() };
   } else if (!status.enabled) {
-    state = { dotClass: "bg-slate-400", label: m.wireguard_status_off() };
+    state = { className: tone.slate, label: m.wireguard_status_off() };
   } else if (status.up && connected) {
-    state = { dotClass: "bg-green-500", label: m.wireguard_status_connected() };
+    state = { className: tone.green, label: m.wireguard_status_connected() };
   } else {
-    state = { dotClass: "bg-yellow-500 animate-pulse", label: m.wireguard_status_connecting() };
+    state = { className: tone.amber, label: m.wireguard_status_connecting() };
   }
 
   return (
-    <div className="flex items-center gap-x-1.5 rounded-full bg-slate-100 px-2.5 py-1 dark:bg-slate-700/50">
-      <span className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${state.dotClass}`} />
-      <span className="text-xs font-medium text-slate-600 dark:text-slate-300">{state.label}</span>
-    </div>
+    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${state.className}`}>
+      {state.label}
+    </span>
   );
 }
