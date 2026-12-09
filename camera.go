@@ -452,7 +452,7 @@ func handleCameraChannel(d *webrtc.DataChannel) {
 }
 
 func handleCameraSocket(c *gin.Context) {
-	ws, err := websocket.Accept(c.Writer, c.Request, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	ws, err := websocket.Accept(c.Writer, c.Request, nil)
 	if err != nil {
 		cameraLogger.Warn().Err(err).Msg("failed to accept the camera socket")
 		return

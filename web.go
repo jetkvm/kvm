@@ -10,10 +10,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/pprof"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -142,6 +144,8 @@ func setupRouter() *gin.Engine {
 		c.Next()
 	})
 
+	r.Use(sameOriginMiddleware())
+
 	// Add a custom middleware to set cache headers for images
 	// This is crucial for optimizing the initial welcome screen load time
 	// By enabling caching, we ensure that pre-loaded images are stored in the browser cache
@@ -174,13 +178,13 @@ func setupRouter() *gin.Engine {
 	})
 
 	// Public routes (no authentication required)
-	r.POST("/auth/login-local", handleLogin)
+	r.POST("/auth/login-local", jsonBodyMiddleware(), handleLogin)
 
 	// We use this to determine if the device is setup
 	r.GET("/device/status", handleDeviceStatus)
 
 	// We use this to setup the device in the welcome page
-	r.POST("/device/setup", handleSetup)
+	r.POST("/device/setup", jsonBodyMiddleware(), handleSetup)
 
 	// A Prometheus metrics endpoint.
 	// Requires auth (cookie or basic auth) when password mode is enabled,
@@ -219,14 +223,14 @@ func setupRouter() *gin.Engine {
 		protected.GET(localSignalingPath, handleLocalWebRTCSignal)
 		protected.GET("/webrtc/stats", handleWebRTCStats)
 		protected.GET(cameraSocketPath, handleCameraSocket)
-		protected.POST("/cloud/register", handleCloudRegister)
+		protected.POST("/cloud/register", jsonBodyMiddleware(), handleCloudRegister)
 		protected.GET("/cloud/state", handleCloudState)
 		protected.GET("/device", handleDevice)
 		protected.POST("/auth/logout", handleLogout)
 
-		protected.POST("/auth/password-local", handleCreatePassword)
-		protected.PUT("/auth/password-local", handleUpdatePassword)
-		protected.DELETE("/auth/local-password", handleDeletePassword)
+		protected.POST("/auth/password-local", jsonBodyMiddleware(), handleCreatePassword)
+		protected.PUT("/auth/password-local", jsonBodyMiddleware(), handleUpdatePassword)
+		protected.DELETE("/auth/local-password", jsonBodyMiddleware(), handleDeletePassword)
 		protected.POST("/storage/upload", handleUploadHttp)
 
 		protected.POST("/device/send-wol/:mac-addr", handleSendWOLMagicPacket)
@@ -269,9 +273,7 @@ func handleLocalWebRTCSignal(c *gin.Context) {
 
 	scopedLogger.Info().Msg("new websocket connection established")
 
-	// Create WebSocket options with InsecureSkipVerify to bypass origin check
 	wsOptions := &websocket.AcceptOptions{
-		InsecureSkipVerify: true, // Allow connections from any origin
 		OnPingReceived: func(ctx context.Context, payload []byte) bool {
 			scopedLogger.Debug().Bytes("payload", payload).Msg("ping frame received")
 
@@ -299,7 +301,7 @@ func handleLocalWebRTCSignal(c *gin.Context) {
 		return
 	}
 
-	localAuthToken, _ := c.Cookie("authToken")
+	localAuthToken, _ := c.Cookie(localAuthCookieName(c.Request))
 	externalIP := externalIPFromHost(c.Request.Host, ownIPAddrs())
 	err = handleWebRTCSignalWsMessages(wsCon, false, source, connectionID, localAuthToken, externalIP, &scopedLogger)
 	if err != nil {
@@ -554,7 +556,7 @@ func handleLogin(c *gin.Context) {
 	}
 
 	// Set the cookie
-	c.SetCookie("authToken", token, authTokenMaxAge, "/", "", false, true)
+	setLocalAuthCookie(c, token)
 
 	c.JSON(http.StatusOK, gin.H{"message": "Login successful"})
 }
@@ -567,7 +569,7 @@ func handleLogout(c *gin.Context) {
 	}
 
 	// Clear the auth cookie
-	c.SetCookie("authToken", "", -1, "/", "", false, true)
+	setLocalAuthCookie(c, "")
 	c.JSON(http.StatusOK, gin.H{"message": "Logout successful"})
 }
 
@@ -590,6 +592,55 @@ func protectedMiddleware() gin.HandlerFunc {
 
 		if c.FullPath() != localSignalingPath {
 			recordLocalAuthActivity()
+		}
+		c.Next()
+	}
+}
+
+func localAuthCookieName(r *http.Request) string {
+	if r.TLS != nil {
+		return "__Secure-authToken"
+	}
+	return "authToken"
+}
+
+func setLocalAuthCookie(c *gin.Context, token string) {
+	maxAge := authTokenMaxAge
+	if token == "" {
+		maxAge = -1
+	}
+	c.SetSameSite(http.SameSiteStrictMode)
+	c.SetCookie(localAuthCookieName(c.Request), token, maxAge, "/", "", c.Request.TLS != nil, true)
+}
+
+func sameOriginMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		switch c.Request.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+			if !originMatchesHost(c.Request) {
+				sendErrorJsonThenAbort(c, http.StatusForbidden, "Requests from another origin are not accepted")
+				return
+			}
+		}
+		c.Next()
+	}
+}
+
+func originMatchesHost(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	return err == nil && u.Host != "" && strings.EqualFold(u.Host, r.Host)
+}
+
+func jsonBodyMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		mediaType, _, err := mime.ParseMediaType(c.GetHeader("Content-Type"))
+		if err != nil || mediaType != gin.MIMEJSON {
+			sendErrorJsonThenAbort(c, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+			return
 		}
 		c.Next()
 	}
@@ -790,7 +841,7 @@ func handleCreatePassword(c *gin.Context) {
 	}
 
 	// Set the cookie
-	c.SetCookie("authToken", token, authTokenMaxAge, "/", "", false, true)
+	setLocalAuthCookie(c, token)
 
 	c.JSON(http.StatusCreated, gin.H{"message": "Password set successfully"})
 }
@@ -845,7 +896,7 @@ func handleUpdatePassword(c *gin.Context) {
 	}
 
 	// Set the cookie
-	c.SetCookie("authToken", token, authTokenMaxAge, "/", "", false, true)
+	setLocalAuthCookie(c, token)
 
 	c.JSON(http.StatusOK, gin.H{"message": "Password updated successfully"})
 }
@@ -881,7 +932,7 @@ func handleDeletePassword(c *gin.Context) {
 		return
 	}
 
-	c.SetCookie("authToken", "", -1, "/", "", false, true)
+	setLocalAuthCookie(c, "")
 
 	c.JSON(http.StatusOK, gin.H{"message": "Password disabled successfully"})
 }
@@ -980,7 +1031,7 @@ func handleSetup(c *gin.Context) {
 		setLocalAuthToken(token)
 
 		// Set the cookie
-		c.SetCookie("authToken", token, authTokenMaxAge, "/", "", false, true)
+		setLocalAuthCookie(c, token)
 	} else {
 		// For noPassword mode, ensure the password field is empty
 		config.HashedPassword = ""
