@@ -15,7 +15,15 @@ const TITLES: Record<UpdateView, () => string> = {
   failed: m.general_update_error_title,
 };
 
-export function DeviceUpdate({ checkOnOpen = false }: { checkOnOpen?: boolean }) {
+export function DeviceUpdate({
+  checkOnOpen = false,
+  preRelease,
+  channelPending = false,
+}: {
+  checkOnOpen?: boolean;
+  preRelease?: boolean;
+  channelPending?: boolean;
+}) {
   const {
     view,
     check,
@@ -29,7 +37,7 @@ export function DeviceUpdate({ checkOnOpen = false }: { checkOnOpen?: boolean })
     offered,
     parts,
     rebooting,
-  } = useDeviceUpdate(checkOnOpen);
+  } = useDeviceUpdate(checkOnOpen, preRelease);
   const version = (current: string | null, next: string | undefined) =>
     next ? `${current ?? ""} → ${next}` : (current ?? m.loading());
 
@@ -72,6 +80,7 @@ export function DeviceUpdate({ checkOnOpen = false }: { checkOnOpen?: boolean })
               size="SM"
               theme="primary"
               text={m.general_update_now_button()}
+              disabled={channelPending}
               onClick={start}
               data-testid="update-now-button"
             />

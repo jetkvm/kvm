@@ -468,11 +468,14 @@ export default function KvmIdRoute() {
 
     if (resp.method === "willReboot") {
       const action = resp.params as PostRebootAction | undefined;
+      const welcome =
+        location.pathname === "/welcome/update" &&
+        action?.redirectTo === "/settings/general/update";
       setRebootState({
         isRebooting: true,
         postRebootAction: {
           healthCheck: action?.healthCheck || "/device/status",
-          redirectTo: action?.redirectTo || "/",
+          redirectTo: welcome ? "/welcome/https" : action?.redirectTo || "/",
         },
       });
       navigateTo("/");

@@ -11,7 +11,12 @@ import { SiArchlinux, SiDebian, SiFedora, SiOpensuse, SiUbuntu } from "@componen
 import { ConfirmDialog } from "@components/ConfirmDialog";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SplitButtonCaret, SplitButtonGroup, SplitButtonPrimary } from "@components/SplitButton";
-import { RemoteVirtualMediaState, useCapability, useMountMediaStore } from "@hooks/stores";
+import {
+  RemoteVirtualMediaState,
+  useCapability,
+  useMountMediaStore,
+  useRTCStore,
+} from "@hooks/stores";
 import { JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useStorageUpload } from "@hooks/useStorageUpload";
 import { useVideoStreamPause } from "@hooks/useVideoStreamPause";
@@ -136,6 +141,19 @@ function fileNameFromUrl(url: URL | null): string {
   }
 }
 
+const encoder = new TextEncoder();
+const maxNameBytes = 255 - INCOMPLETE.length;
+const isImageName = (name: string) =>
+  /^[^./\\\p{Cc}][^/\\\p{Cc}]*\.(iso|img)$/iu.test(name) &&
+  encoder.encode(name).length <= maxNameBytes;
+
+function downloadFileName(name: string): string {
+  if (isImageName(name)) return name;
+  const base = Array.from(name.replace(/[/\\\p{Cc}]/gu, "").replace(/^\.+/, ""));
+  while (encoder.encode(`${base.join("")}.iso`).length > maxNameBytes) base.pop();
+  return `${base.join("") || "image"}.iso`;
+}
+
 const rowTitle = "truncate text-[13px] leading-5 font-medium text-ink";
 const rowDetail = "truncate text-[12.5px] leading-5 text-ink-muted tabular-nums";
 
@@ -191,8 +209,10 @@ function CardStatus({
   onFormatted: () => void;
 }) {
   const { send } = useJsonRpc();
+  const channel = useRTCStore(state => state.rpcDataChannel);
   const [confirming, setConfirming] = useState(false);
   const [formatting, setFormatting] = useState(false);
+  useEffect(() => setFormatting(false), [channel]);
   const canFormat =
     !failed && state?.initialized === true && state.cardPresent && !state.filesystemMounted;
   const status =
@@ -217,6 +237,8 @@ function CardStatus({
       }
       notifications.success(m.mount_tf_card_format_success());
       onFormatted();
+    }).then(sent => {
+      if (!sent) setFormatting(false);
     });
   };
 
@@ -254,6 +276,7 @@ function CardStatus({
 export default function MountPopover() {
   useVideoStreamPause();
   const { send } = useJsonRpc();
+  const channel = useRTCStore(state => state.rpcDataChannel);
   const { remoteVirtualMediaState: mounted, setRemoteVirtualMediaState } = useMountMediaStore();
   const removableStorage = useCapability("removable_storage");
   const storageDownload = useCapability("storage_download");
@@ -273,6 +296,8 @@ export default function MountPopover() {
   const fileInput = useRef<HTMLInputElement>(null);
   const resuming = useRef<string | null>(null);
 
+  useEffect(() => setBusy(null), [channel]);
+
   const syncMounted = useCallback(
     (done?: () => void) => {
       send("getVirtualMediaState", {}, (resp: JsonRpcResponse) => {
@@ -282,6 +307,8 @@ export default function MountPopover() {
           setRemoteVirtualMediaState(resp.result as RemoteVirtualMediaState | null);
         }
         done?.();
+      }).then(sent => {
+        if (!sent) done?.();
       });
     },
     [send, setRemoteVirtualMediaState],
@@ -329,6 +356,7 @@ export default function MountPopover() {
       }
       setFiles([]);
       setSpace(null);
+      setDeleting(null);
     });
   }, [loadFiles, removableStorage, send]);
 
@@ -406,6 +434,8 @@ export default function MountPopover() {
         return;
       }
       syncMounted(() => setBusy(null));
+    }).then(sent => {
+      if (!sent) setBusy(null);
     });
   };
 
@@ -419,6 +449,8 @@ export default function MountPopover() {
       }
       syncMounted(() => setBusy(null));
       syncStorage();
+    }).then(sent => {
+      if (!sent) setBusy(null);
     });
   };
 
@@ -452,12 +484,12 @@ export default function MountPopover() {
       return;
     }
     setError(null);
+    setDeleting(current => (current === file.name + INCOMPLETE ? null : current));
     uploader.start(file);
   };
 
   const parsedUrl = useMemo(() => parseHttpUrl(url), [url]);
   const urlFileName = fileNameFromUrl(parsedUrl);
-  const canDownload = storageDownload && /^[^/\\]+\.(iso|img)$/i.test(urlFileName);
   const suggestions = useMemo(() => {
     const query = url.trim().toLowerCase();
     return popularImages.filter(image => image.label.toLowerCase().includes(query));
@@ -468,7 +500,7 @@ export default function MountPopover() {
     setBusy("download");
     sendWithEvents(
       "startStorageDownload",
-      { url: url.trim(), filename: urlFileName },
+      { url: url.trim(), filename: downloadFileName(urlFileName) },
       (resp: JsonRpcResponse) => {
         setBusy(null);
         if ("error" in resp) {
@@ -478,7 +510,9 @@ export default function MountPopover() {
         setUrl("");
         applyDownload(resp.result as StorageDownload);
       },
-    );
+    ).then(sent => {
+      if (!sent) setBusy(null);
+    });
   };
 
   const storageReady = !removableStorage || isStorageReady(storageState);
@@ -588,6 +622,8 @@ export default function MountPopover() {
                     )}
                     {files.map(file => {
                       const incomplete = file.name.endsWith(INCOMPLETE);
+                      const uploading =
+                        uploader.upload !== null && file.name === uploader.upload.name + INCOMPLETE;
                       const mode = modeOf(file.name);
                       const other: Mode = mode === "Disk" ? "CDROM" : "Disk";
                       const mountAs = (as: Mode) =>
@@ -632,6 +668,7 @@ export default function MountPopover() {
                                   theme="blank"
                                   aria-label={m.delete()}
                                   LeadingIcon={TrashIcon}
+                                  disabled={uploading}
                                   onClick={() => setDeleting(file.name)}
                                 />
                               </div>
@@ -739,7 +776,7 @@ export default function MountPopover() {
                         ? [
                             {
                               label: m.mount_download_to_storage(),
-                              disabled: !canDownload || !storageReady || download !== null,
+                              disabled: !storageReady || download !== null,
                               onClick: startDownload,
                             },
                           ]

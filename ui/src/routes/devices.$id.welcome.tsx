@@ -166,6 +166,7 @@ export function WelcomeNameRoute() {
   const [invalid, setInvalid] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const pending = useRef<string | null>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -195,6 +196,20 @@ export function WelcomeNameRoute() {
     if (link === "open" && !settings) load();
   }, [link, settings, load]);
 
+  useEffect(() => {
+    if (link !== "open") {
+      setSaving(false);
+      return;
+    }
+    const wanted = pending.current;
+    if (wanted === null) return;
+    pending.current = null;
+    void send("getNetworkSettings", {}, resp => {
+      if (!("error" in resp) && (resp.result as NetworkSettings).hostname === wanted)
+        navigate("/welcome/remote");
+    });
+  }, [link, send, navigate]);
+
   const save = () => {
     const hostname = name.trim();
     if (hostname === current) {
@@ -207,15 +222,31 @@ export function WelcomeNameRoute() {
     }
     setSaving(true);
     setError(null);
-    void send("setNetworkSettings", { settings: { ...settings, hostname } }, resp => {
-      const failure = errorText(resp);
-      if (failure) {
-        setSaving(false);
-        setError(m.welcome_name_failed({ error: failure }));
+    const stop = (failure?: string | null) => {
+      pending.current = null;
+      setSaving(false);
+      if (failure) setError(m.welcome_name_failed({ error: failure }));
+    };
+    const sent = (ok: boolean) => {
+      if (!ok) stop();
+    };
+    void send("getNetworkSettings", {}, latest => {
+      if ("error" in latest) {
+        stop(errorText(latest));
         return;
       }
-      navigate("/welcome/remote");
-    });
+      pending.current = hostname;
+      const next = { ...(latest.result as NetworkSettings), hostname };
+      void send("setNetworkSettings", { settings: next }, resp => {
+        const failure = errorText(resp);
+        if (failure) {
+          stop(failure);
+          return;
+        }
+        pending.current = null;
+        navigate("/welcome/remote");
+      }).then(sent);
+    }).then(sent);
   };
 
   return (

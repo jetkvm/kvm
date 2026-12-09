@@ -44,6 +44,7 @@ export default function SettingsGeneralRoute({
   };
   const [autoUpdate, setAutoUpdate] = useState(true);
   const [devChannel, setDevChannel] = useState(false);
+  const [devChannelPending, setDevChannelPending] = useState(false);
   // Auto-update also updates OS Services on the connected computer.
   const osServices = useCapability("os_services");
   const removableStorage = useCapability("removable_storage");
@@ -73,7 +74,9 @@ export default function SettingsGeneralRoute({
   };
 
   const handleDevChannelChange = (enabled: boolean) => {
+    setDevChannelPending(true);
     send("setDevChannelState", { enabled }, (resp: JsonRpcResponse) => {
+      setDevChannelPending(false);
       if ("error" in resp) {
         notifications.error(
           m.advanced_error_set_dev_channel({ error: resp.error.data || m.unknown_error() }),
@@ -104,7 +107,11 @@ export default function SettingsGeneralRoute({
       />
 
       <SettingsSection>
-        <DeviceUpdate checkOnOpen={checkForUpdates} />
+        <DeviceUpdate
+          checkOnOpen={checkForUpdates}
+          preRelease={devChannel}
+          channelPending={devChannelPending}
+        />
         <SettingsItem
           title={m.general_auto_update_title()}
           description={

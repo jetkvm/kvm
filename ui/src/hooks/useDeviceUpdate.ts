@@ -66,7 +66,7 @@ function errorReason(error: unknown): string {
   return m.unknown_error();
 }
 
-export function useDeviceUpdate(checkOnOpen: boolean) {
+export function useDeviceUpdate(checkOnOpen: boolean, preRelease?: boolean) {
   const { send } = useJsonRpc();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -128,6 +128,13 @@ export function useDeviceUpdate(checkOnOpen: boolean) {
       attempts.current++;
     };
   }, []);
+
+  const checkedChannel = useRef(preRelease);
+  useEffect(() => {
+    if (checkedChannel.current === preRelease) return;
+    checkedChannel.current = preRelease;
+    if (view === "available" || view === "upToDate" || view === "checking") check();
+  }, [preRelease, view, check]);
 
   useEffect(() => {
     if (otaState.updating) setView("updating");

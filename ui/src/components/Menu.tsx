@@ -125,7 +125,11 @@ export function Menu({
   };
 
   return (
-    <>
+    <span
+      className="contents"
+      onKeyUp={e => e.stopPropagation()}
+      onKeyDown={e => e.stopPropagation()}
+    >
       {trigger({
         ref: setButton,
         onClick: () => change(!open),
@@ -190,6 +194,6 @@ export function Menu({
           </div>,
           document.body,
         )}
-    </>
+    </span>
   );
 }

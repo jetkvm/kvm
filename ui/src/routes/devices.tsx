@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Outlet, useLoaderData, useRevalidator, type LoaderFunction } from "react-router";
 import { DevicesIcon } from "@phosphor-icons/react/Devices";
 import { ArrowRightIcon } from "@phosphor-icons/react/ArrowRight";
@@ -21,7 +22,7 @@ export interface CloudDevice {
 }
 
 interface LoaderData {
-  devices: CloudDevice[];
+  devices: CloudDevice[] | null;
   user: User;
 }
 const loader: LoaderFunction = async () => {
@@ -34,16 +35,19 @@ const loader: LoaderFunction = async () => {
       mode: "cors",
     });
 
+    if (!res.ok) throw new Error(res.statusText);
     const { devices } = await res.json();
     return { devices, user };
   } catch (e) {
     console.error(e);
-    return { devices: [], user };
+    return { devices: null, user };
   }
 };
 
 export default function DevicesRoute() {
-  const { devices, user } = useLoaderData() as LoaderData;
+  const { devices: loaded, user } = useLoaderData() as LoaderData;
+  const [devices, setDevices] = useState<CloudDevice[]>(loaded ?? []);
+  if (loaded && loaded !== devices) setDevices(loaded);
   const revalidate = useRevalidator();
   useInterval(revalidate.revalidate, 4000);
   return (
