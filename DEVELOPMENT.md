@@ -16,7 +16,7 @@ Welcome to JetKVM development! This guide will help you get started quickly, whe
 ### Prerequisites
 
 - **A JetKVM device** (for full development)
-- **[Go 1.24.4+](https://go.dev/doc/install)** and **[Node.js 22.21.1](https://nodejs.org/en/download/)**
+- **[Go 1.26.6+](https://go.dev/doc/install)** and **[Node.js 22.21.1](https://nodejs.org/en/download/)**
 - **[Git](https://git-scm.com/downloads)** for version control
 - **[SSH access](https://jetkvm.com/docs/advanced-usage/developing#developer-mode)** to your JetKVM device
 
@@ -106,6 +106,7 @@ tail -f /userdata/jetkvm/last.log
 ├── internal/                 # Internal Go packages
 │   ├── confparser/           # Configuration file implementation
 │   ├── hidrpc/               # HIDRPC implementation for HID devices (keyboard, mouse, etc.)
+│   ├── keyboard/             # Keyboard layouts (layouts/*.json) and macro key codes
 │   ├── logging/              # Logging implementation
 │   ├── mdns/                 # mDNS implementation
 │   ├── native/               # CGO / Native code glue layer (on-device hardware)
@@ -122,7 +123,7 @@ tail -f /userdata/jetkvm/last.log
 ├── pkg/                      # External packages that have customizations
 │   ├── myip/                 # Get public IP information
 │   └── nmlite/               # Network link manager
-├── resource/                 # netboot iso and other resources
+├── resource/                 # Script that runs the Go tests on the device
 ├── scripts/                  # Bash shell scripts for building and deploying
 └── static/                   #  (react client build output)
 └── ui/                       # React frontend
@@ -134,7 +135,6 @@ tail -f /userdata/jetkvm/last.log
         ├── assets/           # UI in-page images
         ├── components/       # UI components
         ├── hooks/            # Hooks (stores, RPC handling, virtual devices)
-        ├── keyboardLayouts/  # Keyboard layout definitions
         ├── paraglide/        #  (localization compiled messages output)
         ├── providers/        # Feature flags
         └── routes/           # Pages (login, settings, etc.)
@@ -144,7 +144,7 @@ tail -f /userdata/jetkvm/last.log
 
 - `web.go` - Add new API endpoints here
 - `config.go` - Add new settings here
-- `tailscale.go` - Tailscale status and control-server logic
+- `tailscale.go` - Built-in Tailscale client lifecycle and RPC methods
 - `ui/src/routes/` - Add new pages here
 - `ui/src/components/` - Add new UI components here
 
@@ -251,21 +251,37 @@ curl -X POST http://<IP>/auth/password-local \
   -d '{"password": "test123"}'
 ```
 
-### Tailscale control server testing
+### Tailscale
 
-JetKVM exposes Tailscale control-server configuration through JSON-RPC so self-hosted control planes (for example Headscale) can be used.
+JetKVM embeds the Tailscale client (`tsnet`) in the app process. `internal/tailscale` creates the `tailscale0` TUN device, starts the client with its state in `/userdata/jetkvm/tailscale`, and gives the interface the addresses that the control server assigns. The web UI, WebRTC and SSH are then reachable on the tailnet address without other changes.
 
-- `getTailscaleStatus` returns current state and effective `controlURL`
-- `getTailscaleControlURL` returns the effective control server URL
+JSON-RPC methods:
+
+- `getTailscaleStatus` returns the state, the login URL, the tailnet addresses and the effective `controlURL`
+- `setTailscaleEnabled` starts or stops the built-in client and persists the choice
+- `loginTailscale` joins with an auth key; an empty key requests a new login URL
+- `logoutTailscale` removes the device from the tailnet
 - `setTailscaleControlURL` updates and persists the URL (empty value resets to default)
+
+The device sends a `tailscaleStatus` event on each state change.
 
 Notes:
 
-- URLs must be `http://` or `https://` and include a host.
-- Query strings, fragments, user info, and non-root paths are rejected.
-- Control server changes are applied with `tailscale set --login-server=...`.
-- When apply fails, the previous configured URL is restored and not persisted.
+- Control server URLs must be `http://` or `https://` and include a host. Query strings, fragments, user info, and non-root paths are rejected.
+- A control server change logs the built-in client out of the previous server.
+- A Tailscale installed with the install script (`/userdata/tailscale`) keeps working. The built-in client cannot be enabled while that installation exists; its control server changes are applied with `tailscale set --login-server=...`.
+- Log upload to Tailscale is off (`TS_NO_LOGS_NO_SUPPORT`).
 
+To test the join flow on a device, give the Playwright runner an auth key. The runner must be a member of the same tailnet:
+
+```sh
+JETKVM_URL=http://device-under-test \
+TAILSCALE_AUTHKEY=tskey-auth-... \
+TAILSCALE_CONTROL_URL=https://headscale.example.com \
+./node_modules/.bin/playwright test --project=ui tailscale.spec.ts
+```
+
+`TAILSCALE_CONTROL_URL` is optional. Without `TAILSCALE_AUTHKEY`, only the enable and login-link test runs.
 
 ### End to End Testing
 
@@ -643,6 +659,17 @@ If you enable the [Sherlock](https://inlang.com/m/r7kp499g/app-inlang-ideExtensi
    - **Note** you will get an error _DB has been closed_, ignore that message, we're not using a database.
    - **Note** you likely will get errors while running this command due to rate limits and such (it uses anonymous Google Translate).
    Just keep running the command over and over... it'll translate a bunch each time until it says _Machine translate complete_.
+
+### Adding a keyboard layout
+
+Keyboard layouts are JSON files in _internal/keyboard/layouts_. The device serves them to the UI, which uses them for paste, macros and the virtual keyboard. Do not edit the files by hand. Generate them from the Windows layout data on [kbdlayout.info](https://kbdlayout.info):
+
+1. Find the layout on kbdlayout.info and note its name in the URL (for example `kbdpl1` for Polish (Programmers)).
+2. Add a line to `sources` in _cmd/keyboard-layouts/main.go_: the layout id (for example `pl-PL`), the kbdlayout.info name, the key shape (`ansi`, `iso` or `jis`) and the name shown in the UI.
+3. Run `go run ./cmd/keyboard-layouts -only pl-PL` from the repository root. The tool downloads the KLC file and writes _internal/keyboard/layouts/pl-PL.json_.
+4. Run `go test ./internal/keyboard/`.
+
+When one character is on more than one key in the same layer, typing uses a letter key first, then the first key in row order. If Linux and Windows agree on a different key, set it in the `prefer` map of that source line.
 
 ### Other notes
 

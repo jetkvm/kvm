@@ -1,8 +1,8 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { ExclamationTriangleIcon } from "@heroicons/react/24/solid";
 import { motion, AnimatePresence } from "framer-motion";
-import { LuVolumeX } from "react-icons/lu";
-import { BsMouseFill } from "react-icons/bs";
+import type { IconType } from "react-icons";
+import { LuMousePointer2, LuVolumeX } from "react-icons/lu";
 
 import { m } from "@localizations/messages.js";
 import { Button } from "@components/Button";
@@ -95,6 +95,61 @@ export function VideoPausedOverlay({ show, title, description }: VideoPausedOver
   );
 }
 
+interface VideoBannersProps {
+  readonly children: React.ReactNode;
+}
+
+export function VideoBanners({ children }: VideoBannersProps) {
+  return (
+    <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex flex-col items-center gap-y-2">
+      {children}
+    </div>
+  );
+}
+
+interface VideoBannerProps {
+  readonly show: boolean;
+  readonly icon: IconType;
+  readonly text: string;
+  readonly action: string;
+  readonly testId: string;
+  readonly onAction: () => void;
+}
+
+function VideoBanner({ show, icon: Icon, text, action, testId, onAction }: VideoBannerProps) {
+  return (
+    <AnimatePresence>
+      {show && (
+        <motion.div
+          className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-md border border-slate-800/20 bg-white px-3 py-2 shadow-sm dark:border-slate-300/20 dark:bg-slate-800"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.15 }}
+          onKeyDown={event => event.stopPropagation()}
+          onKeyUp={event => event.stopPropagation()}
+        >
+          <span
+            role="status"
+            className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300"
+          >
+            <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+            {text}
+          </span>
+          <Button
+            type="button"
+            size="XS"
+            theme="light"
+            text={action}
+            data-testid={testId}
+            onClick={onAction}
+          />
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
 interface AudioPermissionBannerProps {
   readonly show: boolean;
   readonly onEnableAudio: () => void;
@@ -102,72 +157,32 @@ interface AudioPermissionBannerProps {
 
 export function AudioPermissionBanner({ show, onEnableAudio }: AudioPermissionBannerProps) {
   return (
-    <AnimatePresence>
-      {show && (
-        <motion.div
-          className="pointer-events-none absolute inset-x-2 top-2 z-10 flex justify-center"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.15 }}
-        >
-          <div
-            className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-md border border-slate-800/20 bg-white px-3 py-2 shadow-sm dark:border-slate-300/20 dark:bg-slate-800"
-            onKeyDown={event => event.stopPropagation()}
-            onKeyUp={event => event.stopPropagation()}
-          >
-            <span
-              role="status"
-              className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300"
-            >
-              <LuVolumeX aria-hidden="true" className="h-4 w-4 shrink-0" />
-              {m.video_audio_permission_required()}
-            </span>
-            <Button
-              type="button"
-              size="XS"
-              theme="light"
-              text={m.audio_enable_title()}
-              data-testid="enable-audio"
-              onClick={onEnableAudio}
-            />
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <VideoBanner
+      show={show}
+      icon={LuVolumeX}
+      text={m.video_audio_permission_required()}
+      action={m.audio_enable_title()}
+      testId="enable-audio"
+      onAction={onEnableAudio}
+    />
   );
 }
 
-interface PointerLockBarProps {
+interface PointerLockBannerProps {
   readonly show: boolean;
+  readonly onLock: () => void;
 }
 
-export function PointerLockBar({ show }: PointerLockBarProps) {
+export function PointerLockBanner({ show, onLock }: PointerLockBannerProps) {
   return (
-    <AnimatePresence mode="wait">
-      {show ? (
-        <motion.div
-          className="flex w-full items-center justify-between bg-transparent"
-          initial={{ opacity: 0, zIndex: 0 }}
-          animate={{ opacity: 1, zIndex: 20 }}
-          exit={{ opacity: 0, zIndex: 0 }}
-          transition={{ duration: 0.5, ease: "easeInOut", delay: 0.5 }}
-        >
-          <div>
-            <Card className="rounded-b-none shadow-none outline-0!">
-              <div className="flex items-center justify-between border border-slate-800/50 px-4 py-2 outline-0 backdrop-blur-xs dark:border-slate-300/20 dark:bg-slate-800">
-                <div className="flex items-center space-x-2">
-                  <BsMouseFill className="h-4 w-4 text-blue-700 dark:text-blue-500" />
-                  <span className="text-sm text-black dark:text-white">
-                    {m.video_overlay_pointerlock_click_to_enable()}
-                  </span>
-                </div>
-              </div>
-            </Card>
-          </div>
-        </motion.div>
-      ) : null}
-    </AnimatePresence>
+    <VideoBanner
+      show={show}
+      icon={LuMousePointer2}
+      text={m.video_pointer_lock_title()}
+      action={m.video_pointer_lock_action()}
+      testId="pointer-lock"
+      onAction={onLock}
+    />
   );
 }
 

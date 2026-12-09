@@ -5,7 +5,7 @@ type SettingsItemSize = "SM" | "MD";
 
 interface SettingsItemProps {
   readonly title: string;
-  readonly description: string | React.ReactNode;
+  readonly description?: string | React.ReactNode;
   readonly badge?: string;
   readonly badgeTheme?: keyof typeof badgeTheme;
   readonly className?: string;
@@ -62,9 +62,11 @@ export function SettingsItem(props: SettingsItemProps) {
           </div>
           {loading && <LoadingSpinner className="h-4 w-4 text-blue-500" />}
         </div>
-        <div className={cx("text-slate-700 dark:text-slate-300", isSM ? "text-xs" : "text-sm")}>
-          {description}
-        </div>
+        {description && (
+          <div className={cx("text-slate-700 dark:text-slate-300", isSM ? "text-xs" : "text-sm")}>
+            {description}
+          </div>
+        )}
       </div>
       {children ? <div>{children}</div> : null}
     </label>

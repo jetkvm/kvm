@@ -24,6 +24,9 @@ type OSServicesConfig struct {
 	DisplayMode      string `json:"display_mode"`
 	Adaptation       string `json:"adaptation,omitempty"`
 	ClipboardEnabled bool   `json:"clipboard_enabled"`
+	// AccessibilityEnabled: the sender describes the windows and controls on
+	// the screen, for the MCP results. Off by default.
+	AccessibilityEnabled bool `json:"accessibility_enabled"`
 	// LastSenderVersion and LastSenderAt (RFC 3339) are the sender that had
 	// the last approved session. The KVM writes them; a settings request
 	// cannot. They tell a KVM whose sender is away from a KVM that never
@@ -109,6 +112,7 @@ func mergeOSServicesConfig(base OSServicesConfig, request map[string]any) (OSSer
 		{"files_enabled", &merged.FilesEnabled},
 		{"video_enabled", &merged.VideoEnabled},
 		{"clipboard_enabled", &merged.ClipboardEnabled},
+		{"accessibility_enabled", &merged.AccessibilityEnabled},
 	}
 	for _, b := range bools {
 		if value, ok := field(b.name); ok {
@@ -169,15 +173,16 @@ func (c OSServicesConfig) sessionSettings(codec osservices.Codec) osservices.Set
 		r, _ = osServicesResolutionSize(osServicesDefaultResolution)
 	}
 	s := osservices.Settings{
-		ClipboardEnabled: c.ClipboardEnabled,
-		TerminalEnabled:  c.TerminalEnabled,
-		FilesEnabled:     c.FilesEnabled,
-		VideoEnabled:     c.VideoEnabled,
-		CaptureDisplay:   c.CaptureDisplay,
-		Width:            r.width,
-		Height:           r.height,
-		Layout:           osservices.LayoutExtend,
-		Codec:            codec,
+		ClipboardEnabled:     c.ClipboardEnabled,
+		TerminalEnabled:      c.TerminalEnabled,
+		FilesEnabled:         c.FilesEnabled,
+		VideoEnabled:         c.VideoEnabled,
+		AccessibilityEnabled: c.AccessibilityEnabled,
+		CaptureDisplay:       c.CaptureDisplay,
+		Width:                r.width,
+		Height:               r.height,
+		Layout:               osservices.LayoutExtend,
+		Codec:                codec,
 	}
 	if c.DisplayMode == "mirror" {
 		s.Layout = osservices.LayoutMirror

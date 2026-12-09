@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jetkvm/kvm/internal/confparser"
+	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/logging"
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/network/types"
@@ -92,6 +93,7 @@ type Config struct {
 	UpdateAPIURL         string               `json:"update_api_url"`
 	CloudAppURL          string               `json:"cloud_app_url"`
 	CloudToken           string               `json:"cloud_token"`
+	TailscaleEnabled     bool                 `json:"tailscale_enabled,omitempty"`
 	TailscaleControlURL  string               `json:"tailscale_control_url,omitempty"`
 	GoogleIdentity       string               `json:"google_identity"`
 	JigglerEnabled       bool                 `json:"jiggler_enabled"`
@@ -125,6 +127,7 @@ type Config struct {
 	MqttConfig           *MQTTConfig          `json:"mqtt_config"`
 	AudioEnabled         bool                 `json:"audio_enabled"`
 	OSServices           *OSServicesConfig    `json:"os_services"`
+	APIAccess            APIAccessConfig      `json:"api_access"`
 }
 
 // GetUpdateAPIURL returns the update API URL
@@ -177,7 +180,6 @@ var (
 	}
 	defaultUsbDevices = usbgadget.Devices{
 		AbsoluteMouse: true,
-		RelativeMouse: true,
 		Keyboard:      true,
 		MassStorage:   true,
 		Audio:         true,
@@ -291,6 +293,10 @@ func LoadConfig() {
 		loadedConfig.UsbDevices.Audio = defaultUsbDevices.Audio
 	}
 
+	if loadedConfig.UsbDevices.AbsoluteMouse {
+		loadedConfig.UsbDevices.RelativeMouse = false
+	}
+
 	if !loadedConfig.UsbDevices.Audio {
 		loadedConfig.AudioEnabled = false
 	}
@@ -311,8 +317,7 @@ func LoadConfig() {
 		loadedConfig.MqttConfig = getDefaultConfig().MqttConfig
 	}
 
-	// fixup old keyboard layout value
-	if loadedConfig.KeyboardLayout == "en_US" {
+	if _, err := keyboard.GetLayout(loadedConfig.KeyboardLayout); err != nil {
 		loadedConfig.KeyboardLayout = "en-US"
 	}
 
@@ -371,11 +376,6 @@ func saveConfig(path string) error {
 	defer configLock.Unlock()
 
 	logger.Trace().Str("path", path).Msg("Saving config")
-
-	// fixup old keyboard layout value
-	if config.KeyboardLayout == "en_US" {
-		config.KeyboardLayout = "en-US"
-	}
 
 	file, err := os.Create(path)
 	if err != nil {

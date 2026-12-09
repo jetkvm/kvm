@@ -147,7 +147,6 @@ func localSignalingTokenValid(token string) bool {
 }
 
 func sendSessionExpiredThenAbort(c *gin.Context) {
-	c.SetCookie("authToken", "", -1, "/", "", false, true)
 	c.JSON(http.StatusUnauthorized, gin.H{"error": "Session expired", "code": sessionExpiredCode})
 	c.Abort()
 }
@@ -169,6 +168,7 @@ func hidMessageCountsAsLocalAuthActivity(t hidrpc.MessageType) bool {
 		hidrpc.TypeMouseReport,
 		hidrpc.TypeWheelReport,
 		hidrpc.TypeKeyboardMacroReport,
+		hidrpc.TypeTypeText,
 		hidrpc.TypeCancelKeyboardMacroReport:
 		return true
 	}

@@ -40,6 +40,30 @@ func assertHIDSteps(t *testing.T, got, want []hidrpc.KeyboardMacroStep) {
 	}
 }
 
+func TestTextSteps(t *testing.T) {
+	layout, err := GetLayout("de-DE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ctrl, shift = 0x01, 0x02
+	release := hidStep(ctrl, 100)
+	assertHIDSteps(t, layout.TextSteps("Z漢é\b", ctrl, 0), []hidrpc.KeyboardMacroStep{
+		hidStep(ctrl|shift, 20, 0x1c), release,
+		hidStep(ctrl, 20, 0x2e), release,
+		hidStep(ctrl, 20, 0x08), release,
+		hidStep(ctrl, 20, 0x2a), release,
+	})
+	assertHIDSteps(t, layout.TextSteps("a", 0, 35), []hidrpc.KeyboardMacroStep{
+		hidStep(0, 20, 0x04), hidStep(0, 35),
+	})
+	assertHIDSteps(t, layout.TextSteps("e\u0301\r\n\r", 0, 0), []hidrpc.KeyboardMacroStep{
+		hidStep(0, 20, 0x2e), hidStep(0, 100),
+		hidStep(0, 20, 0x08), hidStep(0, 100),
+		hidStep(0, 20, 0x28), hidStep(0, 100),
+		hidStep(0, 20, 0x28), hidStep(0, 100),
+	})
+}
+
 func TestHIDSteps(t *testing.T) {
 	tests := []struct {
 		name  string

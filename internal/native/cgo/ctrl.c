@@ -375,6 +375,10 @@ void jetkvm_video_stop() {
     video_stop_streaming();
 }
 
+void jetkvm_video_request_keyframe() {
+    video_request_keyframe();
+}
+
 uint8_t jetkvm_video_get_streaming_status() {
     return video_get_streaming_status();
 }
@@ -427,6 +431,10 @@ jetkvm_video_state_t *jetkvm_video_get_status() {
 
 char *jetkvm_video_log_status() {
     return (char *)videoc_log_status();
+}
+
+int jetkvm_video_snapshot(const jetkvm_video_snapshot_request_t *request, jetkvm_video_snapshot_result_t *result) {
+    return video_snapshot(request, result);
 }
 
 int jetkvm_video_init(float factor) {

@@ -23,6 +23,8 @@ type Devices struct {
 	MassStorage   bool `json:"mass_storage"`
 	SerialConsole bool `json:"serial_console"`
 	Audio         bool `json:"audio"`
+	Camera        bool `json:"camera"`
+	Microphone    bool `json:"microphone"`
 }
 
 // Config is a struct that represents the customizations for a USB gadget.
@@ -41,7 +43,6 @@ type Config struct {
 
 var defaultUsbGadgetDevices = Devices{
 	AbsoluteMouse: true,
-	RelativeMouse: true,
 	Keyboard:      true,
 	MassStorage:   true,
 	Audio:         false,
@@ -73,19 +74,21 @@ type UsbGadget struct {
 	// nil uses os.OpenFile; overridden by lifecycle tests without device access.
 	hidOpenFile func(string, int, os.FileMode) (*os.File, error)
 
-	keyboardHidFile *os.File
-	keyboardLock    sync.Mutex
-	wakeHidFile     *os.File
-	wakeHidLock     sync.Mutex
-	absMouseHidFile *os.File
-	absMouseLock    sync.Mutex
-	absMousePressed bool
-	absMouseButtons uint8
-	absMouseX       int
-	absMouseY       int
-	relMouseHidFile *os.File
-	relMouseLock    sync.Mutex
-	relMouseButtons uint8
+	keyboardHidFile         *os.File
+	keyboardLock            sync.Mutex
+	wakeHidFile             *os.File
+	wakeHidLock             sync.Mutex
+	absMouseHidFile         *os.File
+	absMouseLock            sync.Mutex
+	absMousePressed         bool
+	absMouseButtons         uint8
+	absMouseRelativeButtons uint8
+	absMouseRelativeActive  bool
+	absMouseX               int
+	absMouseY               int
+	relMouseHidFile         *os.File
+	relMouseLock            sync.Mutex
+	relMouseButtons         uint8
 
 	keyboardState byte          // keyboard latched state (NumLock, CapsLock, ScrollLock, Compose, Kana)
 	keysDownState KeysDownState // keyboard dynamic state (modifier keys and pressed keys)
@@ -97,7 +100,9 @@ type UsbGadget struct {
 	keyboardStateCtx    context.Context
 	keyboardStateCancel context.CancelFunc
 
-	enabledDevices Devices
+	enabledDevices   Devices
+	effectiveDevices Devices
+	layout           endpointLayout
 
 	strictMode bool // only intended for testing for now
 
@@ -188,6 +193,8 @@ func newUsbGadget(name string, configMap map[string]gadgetConfigItem, enabledDev
 		logSuppressionCounter: make(map[string]int),
 
 		absMouseAccumulatedWheelY: 0,
+		absMouseX:                 absMouseMax / 2,
+		absMouseY:                 absMouseMax / 2,
 	}
 	if err := g.Init(); err != nil {
 		logger.Error().Err(err).Msg("failed to init USB gadget")

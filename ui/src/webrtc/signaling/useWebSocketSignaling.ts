@@ -10,6 +10,7 @@ import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { isLinuxDesktop } from "@/utils";
 import { useDiagnosisStore } from "@/diagnosis/store";
 
+import { leaveForDeviceVersion } from "./deviceVersion";
 import type { SignalingHook } from "./types";
 
 // React Router matches the route with a trailing slash and in any case.
@@ -80,6 +81,11 @@ export const useWebSocketSignaling: SignalingHook = ({
   // connection poll) must not reach the signaling socket or the store, which
   // now belong to its replacement.
   const activePeerRef = useRef<RTCPeerConnection | null>(null);
+  const deviceMetadataRef = useRef(0);
+  const endVersionCheck = useCallback(() => {
+    deviceMetadataRef.current++;
+  }, []);
+  const setupPeerConnectionRef = useRef<(() => void) | null>(null);
   const connectionPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const isCurrentPeer = useCallback(
     (pc: RTCPeerConnection) =>
@@ -266,6 +272,7 @@ export const useWebSocketSignaling: SignalingHook = ({
 
       onClose(event: WebSocketEventMap["close"]) {
         console.debug("[Websocket] onClose", event);
+        endVersionCheck();
         retirePeer(willReconnect(event) ? "connecting" : "closed");
         if (event.code === 4003) {
           window.location.assign(sessionExpiredLoginPath);
@@ -313,7 +320,24 @@ export const useWebSocketSignaling: SignalingHook = ({
           console.debug("[Websocket] Received device-metadata message");
           console.debug("[Websocket] Device version", deviceVersion);
 
-          setupPeerConnection();
+          const isRebooting = () => !!useUiStore.getState().rebootState?.isRebooting;
+          if (isRebooting()) {
+            setupPeerConnection();
+            return;
+          }
+          const metadata = ++deviceMetadataRef.current;
+          const peerBefore = activePeerRef.current;
+          const isCurrent = () =>
+            deviceMetadataRef.current === metadata && !sessionSupersededRef.current;
+          void leaveForDeviceVersion(deviceVersion, () => isCurrent() && !isRebooting()).then(
+            leaving => {
+              const peer = activePeerRef.current;
+              if (!leaving && isCurrent() && (!peer || peer === peerBefore)) {
+                setupPeerConnectionRef.current?.();
+              }
+            },
+          );
+          return;
         }
 
         const peerConnection = activePeerRef.current;
@@ -487,9 +511,14 @@ export const useWebSocketSignaling: SignalingHook = ({
     }
   }, [peerConnectionState, cleanupAndStopReconnecting]);
 
+  setupPeerConnectionRef.current = setupPeerConnection;
+
   useEffect(() => {
-    return retirePeer;
-  }, [retirePeer]);
+    return () => {
+      endVersionCheck();
+      retirePeer();
+    };
+  }, [endVersionCheck, retirePeer]);
 
   // Use Here: after a takeover on the signaling socket, reopening the socket
   // brings new device metadata, which sets up a fresh peer.

@@ -19,6 +19,7 @@ const (
 	TypeMouseReport               MessageType = 0x06
 	TypeKeyboardMacroReport       MessageType = 0x07
 	TypeCancelKeyboardMacroReport MessageType = 0x08
+	TypeTypeText                  MessageType = 0x0A
 	TypeKeyboardLedState          MessageType = 0x32
 	TypeKeydownState              MessageType = 0x33
 	TypeKeyboardMacroState        MessageType = 0x34
@@ -33,7 +34,7 @@ func GetQueueIndex(messageType MessageType) int {
 	switch messageType {
 	case TypeHandshake:
 		return 0
-	case TypeKeyboardReport, TypeKeypressReport, TypeKeyboardMacroReport, TypeKeyboardLedState, TypeKeydownState, TypeKeyboardMacroState:
+	case TypeKeyboardReport, TypeKeypressReport, TypeKeyboardMacroReport, TypeTypeText, TypeKeyboardLedState, TypeKeydownState, TypeKeyboardMacroState:
 		return 1
 	case TypePointerReport, TypeMouseReport, TypeWheelReport:
 		return 2
@@ -107,13 +108,10 @@ func NewKeydownStateMessage(state usbgadget.KeysDownState) *Message {
 }
 
 // NewKeyboardMacroStateMessage creates a new keyboard macro state message.
-func NewKeyboardMacroStateMessage(state bool, isPaste bool) *Message {
-	data := make([]byte, 2)
+func NewKeyboardMacroStateMessage(state bool, run byte) *Message {
+	data := []byte{0, run}
 	if state {
 		data[0] = 1
-	}
-	if isPaste {
-		data[1] = 1
 	}
 
 	return &Message{

@@ -6,6 +6,7 @@
 package native
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -174,6 +175,13 @@ func videoStop() {
 	C.jetkvm_video_stop()
 }
 
+func videoRequestKeyframe() {
+	cgoLock.Lock()
+	defer cgoLock.Unlock()
+
+	C.jetkvm_video_request_keyframe()
+}
+
 func videoGetStreamingStatus() VideoStreamingStatus {
 	cgoLock.Lock()
 	defer cgoLock.Unlock()
@@ -181,6 +189,43 @@ func videoGetStreamingStatus() VideoStreamingStatus {
 	isStreaming := C.jetkvm_video_get_streaming_status()
 
 	return VideoStreamingStatus(isStreaming)
+}
+
+func videoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
+	var request C.jetkvm_video_snapshot_request_t
+	request.crop_x = C.uint32_t(opts.CropX)
+	request.crop_y = C.uint32_t(opts.CropY)
+	request.crop_width = C.uint32_t(opts.CropWidth)
+	request.crop_height = C.uint32_t(opts.CropHeight)
+	request.fingerprint_only = C.bool(opts.FingerprintOnly)
+	request.timeout_ms = C.int(opts.Timeout.Milliseconds())
+	if !opts.FingerprintOnly {
+		request.out = (*C.uint8_t)(C.malloc(C.JETKVM_VIDEO_SNAPSHOT_MAX_BYTES))
+		defer C.free(unsafe.Pointer(request.out))
+	}
+
+	var result C.jetkvm_video_snapshot_result_t
+	switch C.jetkvm_video_snapshot(&request, &result) {
+	case C.JETKVM_VIDEO_SNAPSHOT_OK:
+	case C.JETKVM_VIDEO_SNAPSHOT_NO_FRAME:
+		return nil, ErrSnapshotNoFrame
+	case C.JETKVM_VIDEO_SNAPSHOT_BAD_REGION:
+		return nil, errors.New("the region is outside the screen")
+	default:
+		return nil, errors.New("the snapshot encoder failed")
+	}
+
+	snapshot := &Snapshot{
+		SourceWidth:  int(result.source_width),
+		SourceHeight: int(result.source_height),
+		Width:        int(result.width),
+		Height:       int(result.height),
+		Fingerprint:  uint64(result.fingerprint),
+	}
+	if !opts.FingerprintOnly {
+		snapshot.JPEG = C.GoBytes(unsafe.Pointer(request.out), C.int(result.len))
+	}
+	return snapshot, nil
 }
 
 func videoLogStatus() string {

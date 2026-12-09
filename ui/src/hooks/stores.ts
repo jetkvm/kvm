@@ -20,24 +20,6 @@ export type PostRebootAction = {
   redirectTo: string;
 } | null;
 
-// Utility function to append stats to a Map
-const appendStatToMap = <T extends { timestamp: number }>(
-  stat: T,
-  prevMap: Map<number, T>,
-  maxEntries = 130,
-): Map<number, T> => {
-  if (prevMap.size > maxEntries) {
-    const firstKey = prevMap.keys().next().value;
-    if (firstKey !== undefined) {
-      prevMap.delete(firstKey);
-    }
-  }
-
-  const date = Math.floor(stat.timestamp / 1000);
-  const newStat = { ...prevMap.get(date), ...stat };
-  return new Map(prevMap).set(date, newStat);
-};
-
 // Constants and types
 export type AvailableSidebarViews = "connection-stats" | "troubleshooting";
 export type AvailableTerminalTypes = "kvm" | "serial" | "cdcacm" | "guest" | "none";
@@ -140,9 +122,6 @@ export interface RTCState {
   setRpcDataChannel: (channel: RTCDataChannel | null) => void;
   rpcDataChannel: RTCDataChannel | null;
 
-  hidRpcDisabled: boolean;
-  setHidRpcDisabled: (disabled: boolean) => void;
-
   rpcHidProtocolVersion: number | null;
   setRpcHidProtocolVersion: (version: number | null) => void;
 
@@ -168,32 +147,6 @@ export interface RTCState {
   mediaStreamTrackVersion: number;
   bumpMediaStreamTrackVersion: () => void;
 
-  videoStreamStats: RTCInboundRtpStreamStats | null;
-  appendVideoStreamStats: (stats: RTCInboundRtpStreamStats) => void;
-  videoStreamStatsHistory: Map<number, RTCInboundRtpStreamStats>;
-
-  isTurnServerInUse: boolean;
-  setTurnServerInUse: (inUse: boolean) => void;
-
-  inboundRtpStats: Map<number, RTCInboundRtpStreamStats>;
-  appendInboundRtpStats: (stats: RTCInboundRtpStreamStats) => void;
-  clearInboundRtpStats: () => void;
-
-  candidatePairStats: Map<number, RTCIceCandidatePairStats>;
-  appendCandidatePairStats: (stats: RTCIceCandidatePairStats) => void;
-  clearCandidatePairStats: () => void;
-
-  // Remote ICE candidates stat type doesn't exist as of today
-  localCandidateStats: Map<number, RTCIceCandidateStats>;
-  appendLocalCandidateStats: (stats: RTCIceCandidateStats) => void;
-
-  remoteCandidateStats: Map<number, RTCIceCandidateStats>;
-  appendRemoteCandidateStats: (stats: RTCIceCandidateStats) => void;
-
-  // Disk data channel stats type doesn't exist as of today
-  diskDataChannelStats: Map<number, RTCDataChannelStats>;
-  appendDiskDataChannelStats: (stats: RTCDataChannelStats) => void;
-
   terminalChannel: RTCDataChannel | null;
   setTerminalChannel: (channel: RTCDataChannel | null) => void;
 }
@@ -204,9 +157,6 @@ export const useRTCStore = create<RTCState>(set => ({
 
   rpcDataChannel: null,
   setRpcDataChannel: channel => set({ rpcDataChannel: channel }),
-
-  hidRpcDisabled: false,
-  setHidRpcDisabled: disabled => set({ hidRpcDisabled: disabled }),
 
   rpcHidProtocolVersion: null,
   setRpcHidProtocolVersion: version => set({ rpcHidProtocolVersion: version }),
@@ -233,51 +183,6 @@ export const useRTCStore = create<RTCState>(set => ({
   bumpMediaStreamTrackVersion: () =>
     set(s => ({ mediaStreamTrackVersion: s.mediaStreamTrackVersion + 1 })),
 
-  videoStreamStats: null,
-  appendVideoStreamStats: stats => set({ videoStreamStats: stats }),
-  videoStreamStatsHistory: new Map(),
-
-  isTurnServerInUse: false,
-  setTurnServerInUse: inUse => set({ isTurnServerInUse: inUse }),
-
-  inboundRtpStats: new Map(),
-  appendInboundRtpStats: stats => {
-    set(prevState => ({
-      inboundRtpStats: appendStatToMap(stats, prevState.inboundRtpStats),
-    }));
-  },
-  clearInboundRtpStats: () => set({ inboundRtpStats: new Map() }),
-
-  candidatePairStats: new Map(),
-  appendCandidatePairStats: stats => {
-    set(prevState => ({
-      candidatePairStats: appendStatToMap(stats, prevState.candidatePairStats),
-    }));
-  },
-  clearCandidatePairStats: () => set({ candidatePairStats: new Map() }),
-
-  localCandidateStats: new Map(),
-  appendLocalCandidateStats: stats => {
-    set(prevState => ({
-      localCandidateStats: appendStatToMap(stats, prevState.localCandidateStats),
-    }));
-  },
-
-  remoteCandidateStats: new Map(),
-  appendRemoteCandidateStats: stats => {
-    set(prevState => ({
-      remoteCandidateStats: appendStatToMap(stats, prevState.remoteCandidateStats),
-    }));
-  },
-
-  diskDataChannelStats: new Map(),
-  appendDiskDataChannelStats: stats => {
-    set(prevState => ({
-      diskDataChannelStats: appendStatToMap(stats, prevState.diskDataChannelStats),
-    }));
-  },
-
-  // Add these new properties to the store implementation
   terminalChannel: null,
   setTerminalChannel: channel => set({ terminalChannel: channel }),
 }));
@@ -288,7 +193,11 @@ export interface MouseMove {
   buttons: number;
 }
 
+export type MouseMode = "absolute" | "relative";
+
 export interface MouseState {
+  mouseMode: MouseMode;
+  setMouseMode: (mode: MouseMode) => void;
   mouseX: number;
   mouseY: number;
   mouseMove?: MouseMove;
@@ -297,6 +206,8 @@ export interface MouseState {
 }
 
 export const useMouseStore = create<MouseState>(set => ({
+  mouseMode: "absolute",
+  setMouseMode: mode => set({ mouseMode: mode }),
   mouseX: 0,
   mouseY: 0,
   setMouseMove: move => set({ mouseMove: move }),
@@ -386,6 +297,7 @@ export interface OsServicesSettings {
   resolution: string;
   display_mode: "mirror" | "extend";
   clipboard_enabled: boolean;
+  accessibility_enabled: boolean;
 }
 
 export interface OsServicesSettingsEvent {
@@ -517,9 +429,6 @@ export interface SettingsState {
   isCursorHidden: boolean;
   setCursorVisibility: (enabled: boolean) => void;
 
-  mouseMode: string;
-  setMouseMode: (mode: string) => void;
-
   debugMode: boolean;
   setDebugMode: (enabled: boolean) => void;
 
@@ -532,9 +441,6 @@ export interface SettingsState {
 
   backlightSettings: BacklightSettings;
   setBacklightSettings: (settings: BacklightSettings) => void;
-
-  keyboardLayout: string;
-  setKeyboardLayout: (layout: string) => void;
 
   scrollThrottling: number;
   setScrollThrottling: (value: number) => void;
@@ -571,9 +477,6 @@ export const useSettingsStore = create(
       isCursorHidden: false,
       setCursorVisibility: (enabled: boolean) => set({ isCursorHidden: enabled }),
 
-      mouseMode: "absolute",
-      setMouseMode: (mode: string) => set({ mouseMode: mode }),
-
       debugMode: import.meta.env.DEV,
       setDebugMode: (enabled: boolean) => set({ debugMode: enabled }),
 
@@ -590,9 +493,6 @@ export const useSettingsStore = create(
         off_after: 50000,
       },
       setBacklightSettings: (settings: BacklightSettings) => set({ backlightSettings: settings }),
-
-      keyboardLayout: "en-US",
-      setKeyboardLayout: (layout: string) => set({ keyboardLayout: layout }),
 
       scrollThrottling: 0,
       setScrollThrottling: (value: number) => set({ scrollThrottling: value }),
@@ -708,7 +608,6 @@ export interface KeyboardLedState {
 }
 
 export const hidKeyBufferSize = 6;
-export const hidErrorRollOver = 0x01;
 
 export interface KeysDownState {
   modifier: number;
@@ -963,12 +862,14 @@ export const useTerminalStore = create<TerminalState>(set => ({
   setTerminator: (version: string) => set({ terminator: version }),
 }));
 
+export type RFC3339Time = string;
+
 export interface DhcpLease {
   ip?: string;
   netmask?: string;
   broadcast?: string;
-  ttl?: string;
-  mtu?: string;
+  ttl?: number;
+  mtu?: number;
   hostname?: string;
   domain?: string;
   bootp_next_server?: string;
@@ -976,7 +877,6 @@ export interface DhcpLease {
   bootp_file?: string;
   timezone?: string;
   routers?: string[];
-  dns?: string[];
   dns_servers?: string[];
   ntp_servers?: string[];
   lpr_servers?: string[];
@@ -986,13 +886,13 @@ export interface DhcpLease {
   _cookie_servers?: string[];
   _wins_servers?: string[];
   _swap_server?: string;
-  boot_size?: string;
+  bootsize?: number;
   root_path?: string;
   lease?: number; // Go time.Duration, in nanoseconds
-  lease_expiry?: Date;
+  lease_expiry?: RFC3339Time;
   dhcp_type?: string;
   server_id?: string;
-  message?: string;
+  reason?: string;
   tftp?: string;
   bootfile?: string;
   dhcp_client?: string;
@@ -1001,9 +901,9 @@ export interface DhcpLease {
 export interface IPv6Address {
   address: string;
   prefix: string;
-  valid_lifetime: string;
-  preferred_lifetime: string;
-  scope: string;
+  valid_lifetime: RFC3339Time | null;
+  preferred_lifetime: RFC3339Time | null;
+  scope: number;
   flags: number;
   flag_secondary?: boolean;
   flag_permanent?: boolean;
@@ -1030,20 +930,25 @@ export interface TailscalePeer {
 
 export interface TailscaleStatus {
   installed: boolean;
+  builtin?: boolean;
+  enabled?: boolean;
   running: boolean;
   backendState?: string;
   authURL?: string;
   controlURL?: string;
+  tailnet?: string;
   self?: TailscalePeer;
   health?: string[];
+  certDomains?: string[];
+  error?: string;
 }
 
 export interface NetworkState {
   interface_name?: string;
   mac_address?: string;
-  ipv4?: string;
+  ipv4_address?: string;
   ipv4_addresses?: string[];
-  ipv6?: string;
+  ipv6_address?: string;
   ipv6_addresses?: IPv6Address[];
   ipv6_link_local?: string;
   ipv6_gateway?: string;
@@ -1051,8 +956,6 @@ export interface NetworkState {
   hostname?: string;
 
   setNetworkState: (state: NetworkState) => void;
-  setDhcpLease: (lease: NetworkState["dhcp_lease"]) => void;
-  setDhcpLeaseExpiry: (expiry: Date) => void;
 }
 
 export type IPv6Mode =
@@ -1101,28 +1004,9 @@ export interface NetworkSettings {
   time_sync_http_urls?: string[];
 }
 
-export const useNetworkStateStore = create<NetworkState>((set, get) => ({
+export const useNetworkStateStore = create<NetworkState>(set => ({
   setNetworkState: (state: NetworkState) =>
-    set(
-      ({ setNetworkState, setDhcpLease, setDhcpLeaseExpiry }) => ({
-        ...state,
-        setNetworkState,
-        setDhcpLease,
-        setDhcpLeaseExpiry,
-      }),
-      true,
-    ),
-  setDhcpLease: (lease: NetworkState["dhcp_lease"]) => set({ dhcp_lease: lease }),
-  setDhcpLeaseExpiry: (expiry: Date) => {
-    const lease = get().dhcp_lease;
-    if (!lease) {
-      console.warn("No lease found");
-      return;
-    }
-
-    lease.lease_expiry = expiry;
-    set({ dhcp_lease: lease });
-  },
+    set(({ setNetworkState }) => ({ ...state, setNetworkState }), true),
 }));
 
 export interface KeySequenceStep {
@@ -1295,4 +1179,70 @@ export const useFailsafeModeStore = create<FailsafeModeState>(set => ({
   isFailsafeMode: false,
   reason: "",
   setFailsafeMode: (active, reason) => set({ isFailsafeMode: active, reason }),
+}));
+
+export interface AgentActivity {
+  token: string;
+  client: string;
+  action: string;
+  pointer?: { x: number; y: number };
+  click?: boolean;
+  dragFrom?: { x: number; y: number };
+}
+
+export interface AgentState {
+  activity: AgentActivity | null;
+  active: boolean;
+  pointer: {
+    x: number;
+    y: number;
+    clicks: number;
+    dragFrom?: { x: number; y: number };
+  } | null;
+  otherTokens: number;
+  personControl: boolean;
+  nudge: number;
+  applyActivity: (activity: AgentActivity) => void;
+  setPersonControl: (personControl: boolean) => void;
+  noteBlockedInput: () => void;
+}
+
+const agentIdleMs = 60_000;
+const agentLastSeen = new Map<string, number>();
+let agentIdleTimer: ReturnType<typeof setTimeout> | undefined;
+
+export const agentWatching = (state: AgentState) => state.active && !state.personControl;
+
+export const useAgentStore = create<AgentState>((set, get) => ({
+  activity: null,
+  active: false,
+  pointer: null,
+  otherTokens: 0,
+  personControl: false,
+  nudge: 0,
+  applyActivity: activity => {
+    const now = Date.now();
+    agentLastSeen.set(activity.token, now);
+    for (const [token, seen] of agentLastSeen) {
+      if (now - seen > agentIdleMs) agentLastSeen.delete(token);
+    }
+
+    const previous = get().pointer;
+    const pointer = activity.pointer
+      ? {
+          ...activity.pointer,
+          clicks: (previous?.clicks ?? 0) + (activity.click ? 1 : 0),
+          dragFrom: activity.dragFrom,
+        }
+      : previous;
+    set({ activity, active: true, pointer, otherTokens: agentLastSeen.size - 1 });
+
+    clearTimeout(agentIdleTimer);
+    agentIdleTimer = setTimeout(() => {
+      agentLastSeen.clear();
+      set({ active: false, pointer: null, otherTokens: 0 });
+    }, agentIdleMs);
+  },
+  setPersonControl: personControl => set({ personControl }),
+  noteBlockedInput: () => set(state => ({ nudge: state.nudge + 1 })),
 }));

@@ -125,6 +125,15 @@ func setupRouter() *gin.Engine {
 		staticFS.(fs.ReadDirFS),
 	))
 
+	r.Use(func(c *gin.Context) {
+		if target := tailscaleCert.httpsRedirect(c.Request); target != "" {
+			c.Redirect(http.StatusTemporaryRedirect, target)
+			c.Abort()
+			return
+		}
+		c.Next()
+	})
+
 	// Security headers middleware
 	r.Use(func(c *gin.Context) {
 		c.Header("X-Frame-Options", "DENY")
@@ -178,6 +187,10 @@ func setupRouter() *gin.Engine {
 	// open when localAuthMode is noPassword (consistent with other endpoints).
 	r.GET("/metrics", metricsAuthMiddleware(), gin.WrapH(promhttp.Handler()))
 
+	r.POST("/api/rpc", handleAPIRPC)
+	r.GET("/api/screenshot", handleAPIScreenshot)
+	r.POST("/api/mcp", handleAPIMCP)
+
 	// Developer mode protected routes
 	developerModeRouter := r.Group("/developer/")
 	developerModeRouter.Use(basicAuthProtectedMiddleware(true))
@@ -205,6 +218,7 @@ func setupRouter() *gin.Engine {
 	{
 		protected.GET(localSignalingPath, handleLocalWebRTCSignal)
 		protected.GET("/webrtc/stats", handleWebRTCStats)
+		protected.GET(cameraSocketPath, handleCameraSocket)
 		protected.POST("/cloud/register", handleCloudRegister)
 		protected.GET("/cloud/state", handleCloudState)
 		protected.GET("/device", handleDevice)
@@ -597,12 +611,9 @@ func metricsAuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
-		switch checkLocalAuthCookie(c) {
-		case localAuthCookieValid:
+		if checkLocalAuthCookie(c) == localAuthCookieValid {
 			c.Next()
 			return
-		case localAuthCookieExpired:
-			c.SetCookie("authToken", "", -1, "/", "", false, true)
 		}
 
 		// Fall back to basic auth (Prometheus scraper)

@@ -83,6 +83,8 @@ var (
 		"diagnostics": zerolog.InfoLevel,
 		"supervisor":  zerolog.InfoLevel,
 		"os_services": zerolog.InfoLevel,
+		"api":         zerolog.InfoLevel,
+		"usb":         zerolog.InfoLevel,
 	}
 )
 
