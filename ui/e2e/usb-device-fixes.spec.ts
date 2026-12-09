@@ -67,7 +67,7 @@ test("the USB settings name the changes that make room for one more device", asy
   test.setTimeout(120_000);
   const set = { ...ALL, audio: false, microphone: false, camera: false };
   await withDevices(page, set, async () => {
-    await open(page, "/settings/hardware");
+    await open(page, "/settings/usb");
     const fixes = page.getByTestId("usb-device-fixes");
     await expect(fixes).toHaveCount(0);
 
@@ -165,7 +165,7 @@ test("the USB settings turn the relative mouse on again after the mouse was off"
   test.setTimeout(120_000);
   const set = { ...ALL, absolute_mouse: false, relative_mouse: true };
   await withDevices(page, set, async () => {
-    await open(page, "/settings/hardware");
+    await open(page, "/settings/usb");
     const mouse = page.getByTestId("usb-device-mouse");
     const update = page.getByTestId("usb-device-update");
     await expect(async () => {
@@ -186,7 +186,7 @@ test("the mouse settings switch the USB device set to the mouse of the chosen mo
 }) => {
   test.setTimeout(120_000);
   await withDevices(page, ALL, async () => {
-    await open(page, "/settings/mouse");
+    await open(page, "/settings/input");
     const relative = page.getByTestId("mouse-mode-relative");
     const absolute = page.getByTestId("mouse-mode-absolute");
 
@@ -207,7 +207,7 @@ test("the USB settings keep the relative mouse when they restore the default dev
   test.setTimeout(120_000);
   const set = { ...ALL, absolute_mouse: false, relative_mouse: true };
   await withDevices(page, set, async () => {
-    await open(page, "/settings/hardware");
+    await open(page, "/settings/usb");
     await page.getByTestId("usb-device-restore-default").click();
     await expect
       .poll(() => devices(page), { timeout: 30_000 })

@@ -70,17 +70,18 @@ test.describe("Settings Local Auth Tests", () => {
     await openAccessSettings(page);
     await enablePasswordFromSettings(page, "short", "short", false);
 
-    const errorMessage = page.locator(".text-red-500").first();
-    await expect(errorMessage).toBeVisible({ timeout: 5000 });
-    const errorText = await errorMessage.textContent();
-    expect(errorText).toMatch(/at least 8 characters/i);
+    await expect(page.getByRole("alert").filter({ hasText: /at least 8 characters/i })).toBeVisible(
+      {
+        timeout: 5000,
+      },
+    );
   });
 
   test("create password from settings when in noPassword mode", async ({ page }) => {
     await openAccessSettings(page);
     await enablePasswordFromSettings(page, TEST_PASSWORD);
 
-    const disableButton = page.getByRole("button").filter({ hasText: /Disable Protection/i });
+    const disableButton = page.getByRole("button").filter({ hasText: /Remove password/i });
     await expect(disableButton).toBeVisible({ timeout: 5000 });
   });
 
@@ -88,10 +89,11 @@ test.describe("Settings Local Auth Tests", () => {
     await loginAndOpenSettings(page, TEST_PASSWORD);
     await changePasswordFromSettings(page, TEST_PASSWORD, "short", "short", false);
 
-    const errorMessage = page.locator(".text-red-500").first();
-    await expect(errorMessage).toBeVisible({ timeout: 5000 });
-    const errorText = await errorMessage.textContent();
-    expect(errorText).toMatch(/at least 8 characters/i);
+    await expect(page.getByRole("alert").filter({ hasText: /at least 8 characters/i })).toBeVisible(
+      {
+        timeout: 5000,
+      },
+    );
   });
 
   test("update password from settings", async ({ page }) => {
@@ -105,7 +107,7 @@ test.describe("Settings Local Auth Tests", () => {
     await loginAndOpenSettings(page, NEW_PASSWORD);
     await disablePasswordFromSettings(page, NEW_PASSWORD);
 
-    const enableButton = page.getByRole("button").filter({ hasText: /Enable Password/i });
+    const enableButton = page.getByRole("button").filter({ hasText: /Set password/i });
     await expect(enableButton).toBeVisible({ timeout: 5000 });
   });
 });

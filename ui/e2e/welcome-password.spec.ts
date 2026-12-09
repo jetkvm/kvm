@@ -2,12 +2,14 @@ import { test, expect } from "@playwright/test";
 
 import {
   resetDeviceToWelcome,
-  goToWelcomeMode,
-  selectWelcomeAuthMode,
+  startWelcome,
   submitWelcomePassword,
+  finishWelcome,
   loginLocal,
   logout,
   ensureLocalAuthMode,
+  ensureRpcReady,
+  callJsonRpc,
 } from "./helpers";
 
 import { registerResetCleanup } from "./helpers/reset";
@@ -15,6 +17,7 @@ import { registerResetCleanup } from "./helpers/reset";
 registerResetCleanup();
 
 const TEST_PASSWORD = "TestPassword123";
+const WELCOME_HOSTNAME = "jetkvm-e2e-welcome";
 
 test.describe("Welcome Password Flow Tests", { tag: "@destructive" }, () => {
   test.setTimeout(180000);
@@ -26,11 +29,10 @@ test.describe("Welcome Password Flow Tests", { tag: "@destructive" }, () => {
 
   test("password minimum length validation during welcome", async ({ page }) => {
     await resetDeviceToWelcome(page);
-    await goToWelcomeMode(page);
-    await selectWelcomeAuthMode(page, "password");
-    await submitWelcomePassword(page, "short", "short", false);
+    await startWelcome(page);
+    await submitWelcomePassword(page, "short", false);
 
-    const errorMessage = page.locator(".text-red-500, .text-red-600").first();
+    const errorMessage = page.locator(".text-danger-ink").first();
     await expect(errorMessage).toBeVisible({ timeout: 5000 });
     const errorText = await errorMessage.textContent();
     expect(errorText).toMatch(/at least 8 characters/i);
@@ -40,9 +42,14 @@ test.describe("Welcome Password Flow Tests", { tag: "@destructive" }, () => {
 
   test("welcome flow with password setup and login", async ({ page }) => {
     await resetDeviceToWelcome(page);
-    await goToWelcomeMode(page);
-    await selectWelcomeAuthMode(page, "password");
+    await startWelcome(page);
     await submitWelcomePassword(page, TEST_PASSWORD);
+    await finishWelcome(page, WELCOME_HOSTNAME);
+
+    await ensureRpcReady(page);
+    const network = (await callJsonRpc(page, "getNetworkSettings")) as { hostname: string };
+    expect(network.hostname).toBe(WELCOME_HOSTNAME);
+
     await logout(page);
 
     await page.goto("/");

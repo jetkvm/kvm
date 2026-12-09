@@ -55,7 +55,7 @@ const pointerLocked = (page: Page) =>
 const inFullscreen = (page: Page) => page.evaluate(() => document.fullscreenElement !== null);
 
 const fullscreenButton = (page: Page) =>
-  page.getByRole("button", { name: "Fullscreen", exact: true });
+  page.getByRole("button", { name: "Full screen", exact: true });
 
 async function lockPointer(page: Page) {
   await page.getByTestId("pointer-lock").click();

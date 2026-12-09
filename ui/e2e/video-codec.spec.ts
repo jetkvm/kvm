@@ -7,6 +7,8 @@ import {
   waitForVideoStream,
   wakeDisplay,
   callJsonRpc,
+  openSelect,
+  selectOption,
   skipWithoutVideoCodec,
 } from "./helpers";
 
@@ -202,12 +204,14 @@ test("codec settings use device capabilities and retain an unavailable saved pre
     await callJsonRpc(page, "setVideoCodecPreference", { codec: "h265" });
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("link", { name: "Video", exact: true }).click();
-    const select = page.locator("select").filter({ has: page.locator('option[value="auto"]') });
-    await expect(select).toHaveValue("h265");
-    await expect(select.locator('option[value="h265"]')).toHaveJSProperty("disabled", true);
-    await expect(select.locator('option[value="h264"]')).toHaveJSProperty("disabled", false);
+    const select = page.getByTestId("video-codec-select");
+    await expect(select).toHaveAttribute("data-value", "h265");
     await expect(select).toBeEnabled();
-    await Promise.all([page.waitForEvent("load"), select.selectOption("h264")]);
+    const list = await openSelect(select);
+    await expect(list.locator('[data-value="h265"]')).toHaveAttribute("aria-disabled", "true");
+    await expect(list.locator('[data-value="h264"]')).not.toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
+    await Promise.all([page.waitForEvent("load"), selectOption(select, "h264")]);
     await page.waitForLoadState("networkidle");
     await ensureRpcReady(page);
     expect(await callJsonRpc(page, "getVideoCodecPreference")).toBe("h264");
@@ -279,7 +283,7 @@ test("codec capability requests recover from errors, invalid replies and timeout
     await callJsonRpc(page, "setVideoCodecPreference", { codec: "auto" });
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page.getByRole("link", { name: "Video", exact: true }).click();
-    const select = page.locator("select").filter({ has: page.locator('option[value="auto"]') });
+    const select = page.getByTestId("video-codec-select");
     const retry = page.getByTestId("video-codec-retry");
     await expectRequests(1);
     await expect(select).toBeDisabled();
@@ -315,14 +319,16 @@ test("codec capability requests recover from errors, invalid replies and timeout
 
     await reply(3, { result: ["h264"] });
     await expect(select).toBeEnabled();
-    await expect(select).toHaveValue("auto");
+    await expect(select).toHaveAttribute("data-value", "auto");
+    const list = await openSelect(select);
     await expect
       .poll(() =>
-        select
-          .locator("option")
-          .evaluateAll(options => options.map(option => (option as HTMLOptionElement).value)),
+        list
+          .getByRole("option")
+          .evaluateAll(options => options.map(option => option.getAttribute("data-value"))),
       )
       .toEqual(["auto", "h264"]);
+    await page.keyboard.press("Escape");
     await expect(retry).toBeHidden();
     expect(pageErrors).toEqual([]);
   } finally {

@@ -1,5 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
-import { callJsonRpc, waitForWebRTCReady, getDeviceHost, skipWithoutRpc } from "../helpers";
+import {
+  callJsonRpc,
+  waitForWebRTCReady,
+  getDeviceHost,
+  selectOption,
+  skipWithoutRpc,
+} from "../helpers";
 import { registerSharedSession } from "./shared";
 
 test.describe.configure({ mode: "serial" });
@@ -55,11 +61,9 @@ test.describe("Remote Host Agent: TLS", () => {
       // WebRTC dropped; restore via UI and re-establish
       await sharedPage.goto("/settings/access");
       await sharedPage.waitForLoadState("networkidle");
-      const tlsDropdown = sharedPage.locator("select").filter({
-        has: sharedPage.locator('option[value="self-signed"]'),
-      });
+      const tlsDropdown = sharedPage.getByTestId("tls-mode-select");
       await expect(tlsDropdown).toBeVisible({ timeout: 5000 });
-      await tlsDropdown.selectOption("disabled");
+      await selectOption(tlsDropdown, "disabled");
       await sharedPage.waitForTimeout(500);
       await sharedPage.goto("/", { waitUntil: "networkidle" });
       await waitForWebRTCReady(sharedPage);
