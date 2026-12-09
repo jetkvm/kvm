@@ -1,4 +1,3 @@
-import "react-simple-keyboard/build/css/index.css";
 import { ChevronDownIcon, PauseCircleIcon, PlayCircleIcon } from "@heroicons/react/16/solid";
 import { MutableRefObject, useEffect, useMemo, useCallback, useRef, useState } from "react";
 import { useXTerm } from "react-xtermjs";
@@ -15,6 +14,8 @@ import { CommandInput } from "@/components/CommandInput";
 import { JsonRpcResponse, useJsonRpc } from "@/hooks/useJsonRpc";
 import notifications from "@/notifications";
 import { Button } from "@components/Button";
+import { KeyBar, PhoneKey } from "@components/VirtualKeyboardPhone";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 
 const isWebGl2Supported = !!document.createElement("canvas").getContext("webgl2");
 
@@ -22,6 +23,79 @@ const isWebGl2Supported = !!document.createElement("canvas").getContext("webgl2"
 // message exceeds what a data channel accepts.
 const guestInputEncoder = new TextEncoder();
 const guestInputChunk = 16 * 1024;
+
+const cursorKeys: Record<string, string> = {
+  ArrowUp: "A",
+  ArrowDown: "B",
+  ArrowRight: "C",
+  ArrowLeft: "D",
+  Home: "H",
+  End: "F",
+};
+
+interface Mods {
+  ctrl: boolean;
+  alt: boolean;
+}
+
+function withMods(data: string, { ctrl, alt }: Mods) {
+  if (data.length > 1 && data.startsWith("\x1b")) return data;
+  let out = data;
+  if (ctrl && data.length === 1) {
+    const code = data.toUpperCase().charCodeAt(0);
+    if (code >= 64 && code <= 95) out = String.fromCharCode(code - 64);
+    else if (data === "?") out = "\x7f";
+    else if (data === " ") out = "\x00";
+  }
+  return alt ? `\x1b${out}` : out;
+}
+
+function TerminalKeyBar({
+  instance,
+  mods,
+  setMods,
+}: {
+  instance: NonNullable<ReturnType<typeof useXTerm>["instance"]>;
+  mods: Mods;
+  setMods: (mods: Mods) => void;
+}) {
+  const modifier = 1 + (mods.alt ? 2 : 0) + (mods.ctrl ? 4 : 0);
+  const cursor = (name: string) =>
+    instance.input(
+      modifier > 1
+        ? `\x1b[1;${modifier}${cursorKeys[name]}`
+        : `\x1b${instance.modes.applicationCursorKeysMode ? "O" : "["}${cursorKeys[name]}`,
+    );
+  const tilde = (code: number) =>
+    instance.input(modifier > 1 ? `\x1b[${code};${modifier}~` : `\x1b[${code}~`);
+  const barKeys: [string, () => void, boolean?][] = [
+    ["Esc", () => instance.input("\x1b")],
+    ["Tab", () => instance.input("\t")],
+    ["Ctrl", () => setMods({ ...mods, ctrl: !mods.ctrl }), mods.ctrl],
+    ["Alt", () => setMods({ ...mods, alt: !mods.alt }), mods.alt],
+    ["Home", () => cursor("Home")],
+    ["End", () => cursor("End")],
+    ["PgUp", () => tilde(5)],
+    ["PgDn", () => tilde(6)],
+    ["Del", () => tilde(3)],
+  ];
+  return (
+    <KeyBar
+      className="h-10 bg-slate-200 px-0.5 py-0.5 dark:bg-slate-900"
+      onArrow={code => cursor(code)}
+    >
+      {barKeys.map(([label, onPress, down]) => (
+        <PhoneKey
+          key={label}
+          label={label}
+          className="min-w-11 shrink-0"
+          down={down}
+          onPress={onPress}
+        />
+      ))}
+    </KeyBar>
+  );
+}
 
 // Terminal theme configuration
 const SOLARIZED_THEME = {
@@ -83,6 +157,13 @@ function Terminal({
   const { instance, ref } = useXTerm({ options: TERMINAL_CONFIG });
   const fitAddonRef = useRef<FitAddon | null>(null);
   const [terminalPaused, setTerminalPaused] = useState(false);
+  const isPhone = usePhoneLayout();
+  const modsRef = useRef<Mods>({ ctrl: false, alt: false });
+  const [mods, setModsState] = useState(modsRef.current);
+  const setMods = useCallback((next: Mods) => {
+    modsRef.current = next;
+    setModsState(next);
+  }, []);
 
   const isTerminalTypeEnabled = useMemo(() => {
     console.log("Terminal type:", terminalType, "Checking against:", type);
@@ -90,11 +171,10 @@ function Terminal({
   }, [terminalType, type]);
 
   useEffect(() => {
-    setTimeout(() => {
-      setDisableVideoFocusTrap(isTerminalTypeEnabled);
-    }, 500);
-
+    if (!isTerminalTypeEnabled) return;
+    const timer = setTimeout(() => setDisableVideoFocusTrap(true), 500);
     return () => {
+      clearTimeout(timer);
       setDisableVideoFocusTrap(false);
     };
   }, [setDisableVideoFocusTrap, isTerminalTypeEnabled]);
@@ -156,7 +236,9 @@ function Terminal({
       backlog.current.splice(0).forEach(deliver);
     }
 
-    const onDataHandler = instance.onData(data => {
+    const onDataHandler = instance.onData(typed => {
+      const data = withMods(typed, modsRef.current);
+      if (modsRef.current.ctrl || modsRef.current.alt) setMods({ ctrl: false, alt: false });
       if (type === "guest") {
         // The guest terminal takes keystrokes as binary, so its text
         // messages can only ever be the size below and pasted JSON is never
@@ -228,6 +310,7 @@ function Terminal({
     instance,
     readyState,
     setDisableVideoFocusTrap,
+    setMods,
     setTerminalType,
     terminator,
     type,
@@ -264,8 +347,12 @@ function Terminal({
   // The guest terminal fills its panel from the moment it appears, not only
   // after a window resize, since the guest's shell is sized to it.
   useEffect(() => {
-    if (type === "guest" && isTerminalTypeEnabled) fitAddonRef.current?.fit();
-  }, [instance, isTerminalTypeEnabled, type]);
+    if ((type === "guest" || isPhone) && isTerminalTypeEnabled) fitAddonRef.current?.fit();
+  }, [instance, isPhone, isTerminalTypeEnabled, type]);
+
+  useEffect(() => {
+    if (!isPhone || !isTerminalTypeEnabled) setMods({ ctrl: false, alt: false });
+  }, [isPhone, isTerminalTypeEnabled, setMods]);
 
   const sendLine = useCallback(
     (line: string) => {
@@ -282,7 +369,7 @@ function Terminal({
           className={cx(
             [
               // Base styles
-              "fixed bottom-0 w-full transform transition duration-500 ease-in-out",
+              "fixed bottom-0 z-30 w-full transform transition duration-500 ease-in-out",
               "translate-y-0",
             ],
             {
@@ -293,7 +380,7 @@ function Terminal({
             },
           )}
         >
-          <div className="h-[500px] w-full bg-[#0f172a]">
+          <div className="flex h-[500px] w-full flex-col bg-[#0f172a]">
             <div className="flex items-center justify-center border-y border-y-slate-800/30 bg-white px-2 py-4 dark:border-y-slate-300/20 dark:bg-slate-800">
               <h2 className="self-center font-sans text-sm leading-none font-medium text-slate-700 select-none dark:text-slate-300">
                 {title}
@@ -322,7 +409,10 @@ function Terminal({
               </div>
             </div>
 
-            <div className="h-[calc(100%-36px)] p-3">
+            {isPhone && isTerminalTypeEnabled && instance && (
+              <TerminalKeyBar instance={instance} mods={mods} setMods={setMods} />
+            )}
+            <div className="min-h-0 flex-1 p-3">
               <div
                 key="serial"
                 ref={ref}

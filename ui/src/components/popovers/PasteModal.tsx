@@ -6,10 +6,10 @@ import { LuCornerDownLeft, LuEye, LuEyeOff } from "react-icons/lu";
 import { cx } from "@/cva.config";
 import { m } from "@localizations/messages.js";
 import { useHidStore, useSettingsStore, useUiStore } from "@hooks/stores";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import useGuestClipboard, { clipboardShortcut } from "@hooks/useGuestClipboard";
-import useKeyboard, { type MacroStep } from "@hooks/useKeyboard";
+import useKeyboard from "@hooks/useKeyboard";
 import useKeyboardLayout from "@hooks/useKeyboardLayout";
+import { missingChars } from "@/keyboardLayouts";
 import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import { GridCard } from "@components/Card";
@@ -17,8 +17,6 @@ import { InputFieldWithLabel } from "@components/InputField";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { TextAreaWithLabel } from "@components/TextArea";
 
-// uint32 max value / 4
-const pasteMaxLength = 1073741824;
 const defaultDelay = 20;
 
 export default function PasteModal() {
@@ -28,11 +26,9 @@ export default function PasteModal() {
   const [hideText, setHideText] = useState(false);
   const { setDisableVideoFocusTrap, pendingPasteText, setPendingPasteText } = useUiStore();
 
-  const { send } = useJsonRpc();
-  const { executeMacro, cancelExecuteMacro } = useKeyboard();
+  const { pasteText, cancelExecuteMacro } = useKeyboard();
   const { osServices, guestClipboard, pasteViaGuest } = useGuestClipboard();
 
-  const [invalidChars, setInvalidChars] = useState<string[]>([]);
   const [delayValue, setDelayValue] = useState(defaultDelay);
   const delay = useMemo(() => {
     if (delayValue < 0 || delayValue > 65534) {
@@ -45,101 +41,37 @@ export default function PasteModal() {
   const debugMode = useSettingsStore(state => state.debugMode);
   const delayClassName = useMemo(() => (debugMode ? "" : "hidden"), [debugMode]);
 
-  const { setKeyboardLayout } = useSettingsStore();
-  const { selectedKeyboard } = useKeyboardLayout();
-
-  useEffect(() => {
-    void send("getKeyboardLayout", {}, (resp: JsonRpcResponse) => {
-      if ("error" in resp) return;
-      setKeyboardLayout(resp.result as string);
-    });
-  }, [send, setKeyboardLayout]);
+  const selectedKeyboard = useKeyboardLayout();
+  const invalidChars = useMemo(
+    () => (selectedKeyboard ? missingChars(selectedKeyboard, textValue) : []),
+    [selectedKeyboard, textValue],
+  );
 
   const onCancelPasteMode = useCallback(() => {
     void cancelExecuteMacro();
     setDisableVideoFocusTrap(false);
-    setInvalidChars([]);
   }, [setDisableVideoFocusTrap, cancelExecuteMacro]);
-
-  const updateInvalidChars = useCallback(
-    (value: string) => {
-      const chars = [
-        ...new Set(
-          [...(new Intl.Segmenter().segment(value) ?? [])]
-            .map(x => x.segment.normalize("NFC"))
-            .filter(char => !selectedKeyboard?.chars[char]),
-        ),
-      ];
-      setInvalidChars(chars);
-    },
-    [selectedKeyboard],
-  );
 
   // A clipboard chord on the video with no OS Services clipboard hands its
   // text here, so the layout check is visible before anything is typed.
   useEffect(() => {
     if (pendingPasteText === null) return;
     setTextValue(pendingPasteText);
-    updateInvalidChars(pendingPasteText);
     setPendingPasteText(null);
-  }, [pendingPasteText, setPendingPasteText, updateInvalidChars]);
+  }, [pendingPasteText, setPendingPasteText]);
 
   const onConfirmPaste = useCallback(async () => {
-    if (!selectedKeyboard) return;
-
     const text = textValue;
 
     try {
       // An OS Services clipboard pastes the text whole; without one it is typed.
       if ((await pasteViaGuest(text)) !== "unavailable") return;
-
-      const macroSteps: MacroStep[] = [];
-
-      for (const char of text) {
-        const normalizedChar = char.normalize("NFC");
-        const keyprops = selectedKeyboard.chars[normalizedChar];
-        if (!keyprops) continue;
-
-        const { key, shift, altRight, deadKey, accentKey } = keyprops;
-        if (!key) continue;
-
-        // if this is an accented character, we need to send that accent FIRST
-        if (accentKey) {
-          const accentModifiers: string[] = [];
-          if (accentKey.shift) accentModifiers.push("ShiftLeft");
-          if (accentKey.altRight) accentModifiers.push("AltRight");
-
-          macroSteps.push({
-            keys: [String(accentKey.key)],
-            modifiers: accentModifiers.length > 0 ? accentModifiers : null,
-            delay,
-          });
-        }
-
-        // now send the actual key
-        const modifiers: string[] = [];
-        if (shift) modifiers.push("ShiftLeft");
-        if (altRight) modifiers.push("AltRight");
-
-        macroSteps.push({
-          keys: [String(key)],
-          modifiers: modifiers.length > 0 ? modifiers : null,
-          delay,
-        });
-
-        // if what was requested was a dead key, we need to send an unmodified space to emit
-        // just the accent character
-        if (deadKey) macroSteps.push({ keys: ["Space"], modifiers: null, delay });
-      }
-
-      if (macroSteps.length > 0) {
-        await executeMacro(macroSteps);
-      }
+      await pasteText(text, delay);
     } catch (error) {
       console.error("Failed to paste text:", error);
       notifications.error(m.paste_modal_failed_paste({ error: String(error) }));
     }
-  }, [selectedKeyboard, executeMacro, delay, textValue, pasteViaGuest]);
+  }, [pasteText, delay, textValue, pasteViaGuest]);
 
   useEffect(() => {
     TextAreaRef.current?.focus();
@@ -199,7 +131,6 @@ export default function PasteModal() {
                         value={textValue}
                         style={hideText ? { WebkitTextSecurity: "disc" } : undefined}
                         onKeyUp={e => e.stopPropagation()}
-                        maxLength={pasteMaxLength}
                         onKeyDown={e => {
                           e.stopPropagation();
                           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -211,9 +142,7 @@ export default function PasteModal() {
                           }
                         }}
                         onChange={e => {
-                          const value = e.target.value;
-                          setTextValue(value);
-                          updateInvalidChars(value);
+                          setTextValue(e.target.value);
                         }}
                       />
                     </div>
@@ -256,8 +185,8 @@ export default function PasteModal() {
                   {!guestClipboard?.write && (
                     <p className="text-xs text-slate-600 dark:text-slate-400">
                       {m.paste_modal_sending_using_layout({
-                        iso: selectedKeyboard.isoCode,
-                        name: selectedKeyboard.name,
+                        iso: selectedKeyboard?.id ?? "",
+                        name: selectedKeyboard?.name ?? "",
                       })}
                     </p>
                   )}

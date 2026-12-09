@@ -8,6 +8,7 @@ import {
   skipWithoutDeviceShell,
   skipWithoutCapability,
 } from "../helpers";
+import { waitForDecodedFrames } from "../helpers/video";
 import { connectedDisplayConnectors, waitForKeyboardReady } from "./remote-agent";
 import { agent, registerSharedSession, remoteHostSetDPMS } from "./shared";
 
@@ -163,7 +164,7 @@ test.describe("Remote Host Agent: display", () => {
 
       await sharedPage.goto("/", { waitUntil: "networkidle" });
       await ensureRpcReady(sharedPage);
-      await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 15000);
+      await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 15000);
     }
     // Verify keyboard works after EDID changes
     const kbEvents = await waitForKeyboardReady(agent!, sharedPage);
@@ -267,6 +268,33 @@ test.describe("Remote Host Agent: display", () => {
   // ═══════════════════════════════════════════
   // PANEL VISIBILITY: HIDE HEADER BAR / STATUS BAR
   // ═══════════════════════════════════════════
+
+  test("video: a session that takes over shows the picture in less than 1.5 seconds", async () => {
+    test.setTimeout(90_000);
+    await sharedPage.goto("/", { waitUntil: "networkidle" });
+    await waitForWebRTCReady(sharedPage);
+    await waitForDecodedFrames(sharedPage);
+
+    for (let takeover = 1; takeover <= 3; takeover++) {
+      await sharedPage.waitForTimeout(1000 + takeover * 700);
+      await sharedPage.goto("/", { waitUntil: "domcontentloaded" });
+      const firstFrameMs = await sharedPage.evaluate(async () => {
+        const until = async (ready: () => unknown) => {
+          while (!(await ready())) await new Promise(resolve => setTimeout(resolve, 20));
+        };
+        await until(() => window.__kvmTestHooks?.isWebRTCConnected());
+        const connected = performance.now();
+        await until(
+          async () =>
+            ((await window.__kvmTestHooks!.getInboundVideoStats())?.framesDecoded ?? 0) > 0,
+        );
+        return performance.now() - connected;
+      });
+      expect(firstFrameMs, `takeover ${takeover}`).toBeLessThan(1500);
+      await sharedPage.waitForLoadState("networkidle");
+    }
+    await ensureRpcReady(sharedPage);
+  });
 
   test("panel-visibility: hide and show header and status bars via appearance settings", async () => {
     const checkboxFor = (label: string) => sharedPage.getByRole("checkbox", { name: label });

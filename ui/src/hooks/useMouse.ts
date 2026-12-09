@@ -1,8 +1,9 @@
 import { useCallback, useRef, useState } from "react";
 
-import { useJsonRpc } from "./useJsonRpc";
 import { useHidRpc } from "./useHidRpc";
 import { useMouseStore, useSettingsStore } from "./stores";
+
+export type PointerSample = Pick<MouseEvent, "offsetX" | "offsetY" | "buttons">;
 
 export interface AbsMouseMoveHandlerProps {
   videoClientWidth: number;
@@ -13,46 +14,50 @@ export interface AbsMouseMoveHandlerProps {
 
 export default function useMouse() {
   // states
-  const { setMousePosition, setMouseMove } = useMouseStore();
+  const { setMousePosition, setMouseMove, mouseMode } = useMouseStore();
   const [blockWheelEvent, setBlockWheelEvent] = useState(false);
 
-  const { mouseMode, scrollThrottling, invertScroll } = useSettingsStore();
+  const { scrollThrottling, invertScroll } = useSettingsStore();
 
   // Track last absolute mouse position for resetMousePosition
   const lastAbsPos = useRef({ x: 0, y: 0 });
 
   // RPC hooks
-  const { send } = useJsonRpc();
-  const { reportAbsMouseEvent, reportRelMouseEvent, reportWheelEvent, rpcHidReady } = useHidRpc();
+  const { reportAbsMouseEvent, reportRelMouseEvent, reportWheelEvent } = useHidRpc();
   // Mouse-related
 
   const sendRelMouseMovement = useCallback(
     (x: number, y: number, buttons: number) => {
-      if (mouseMode !== "relative") return;
       // if we ignore the event, double-click will not work
       // if (x === 0 && y === 0 && buttons === 0) return;
       // Keep L/R/M/X1/X2; drop pen-eraser and any future high bits.
       const b = buttons & 0x1f;
-      if (rpcHidReady) {
-        reportRelMouseEvent(x, y, b);
-      } else {
-        // kept for backward compatibility
-        send("relMouseReport", { dx: x, dy: y, buttons: b });
-      }
+      let dx = Math.trunc(x);
+      let dy = Math.trunc(y);
+      do {
+        const stepX = Math.max(-127, Math.min(127, dx));
+        const stepY = Math.max(-127, Math.min(127, dy));
+        reportRelMouseEvent(stepX, stepY, b);
+        dx -= stepX;
+        dy -= stepY;
+      } while (dx !== 0 || dy !== 0);
       setMouseMove({ x, y, buttons: b });
     },
-    [send, reportRelMouseEvent, setMouseMove, mouseMode, rpcHidReady],
+    [reportRelMouseEvent, setMouseMove],
+  );
+
+  const releaseRelMouseButtons = useCallback(
+    () => sendRelMouseMovement(0, 0, 0),
+    [sendRelMouseMovement],
   );
 
   const getRelMouseMoveHandler = useCallback(
     () => (e: MouseEvent) => {
-      if (mouseMode !== "relative") return;
-
       // Send mouse movement
       const { buttons } = e;
       sendRelMouseMovement(e.movementX, e.movementY, buttons);
     },
-    [sendRelMouseMovement, mouseMode],
+    [sendRelMouseMovement],
   );
 
   const sendAbsMouseMovement = useCallback(
@@ -60,22 +65,17 @@ export default function useMouse() {
       if (mouseMode !== "absolute") return;
       // Keep L/R/M/X1/X2; drop pen-eraser and any future high bits.
       const b = buttons & 0x1f;
-      if (rpcHidReady) {
-        reportAbsMouseEvent(x, y, b);
-      } else {
-        // kept for backward compatibility
-        send("absMouseReport", { x, y, buttons: b });
-      }
+      reportAbsMouseEvent(x, y, b);
       // We set that for the debug info bar
       setMousePosition(x, y);
       lastAbsPos.current = { x, y };
     },
-    [send, reportAbsMouseEvent, setMousePosition, mouseMode, rpcHidReady],
+    [reportAbsMouseEvent, setMousePosition, mouseMode],
   );
 
   const getAbsMouseMoveHandler = useCallback(
     ({ videoClientWidth, videoClientHeight, videoWidth, videoHeight }: AbsMouseMoveHandlerProps) =>
-      (e: MouseEvent) => {
+      (e: PointerSample) => {
         if (!videoClientWidth || !videoClientHeight) return;
         if (mouseMode !== "absolute") return;
 
@@ -158,5 +158,6 @@ export default function useMouse() {
     getAbsMouseMoveHandler,
     getMouseWheelHandler,
     resetMousePosition,
+    releaseRelMouseButtons,
   };
 }

@@ -15,7 +15,7 @@ func TestHidMacroCancelCannotReachReplacement(t *testing.T) {
 	session.initQueues()
 	log := zerolog.Nop()
 	handle := getOnHidMessageHandler(session, &log, "hidrpc")
-	old := registerKeyboardMacro()
+	old := registerKeyboardMacro(nil, 0, keyboardAdmission.Load())
 
 	// Hold the control queue idle while the ordered channel delivers cancel.
 	// The old macro can finish naturally before that queue gets CPU time.
@@ -23,7 +23,7 @@ func TestHidMacroCancelCannotReachReplacement(t *testing.T) {
 	if old.ctx.Err() != context.Canceled {
 		t.Fatal("the running macro was not canceled before admitting its replacement")
 	}
-	replacement := registerKeyboardMacro()
+	replacement := registerKeyboardMacro(nil, 0, keyboardAdmission.Load())
 	for len(session.hidQueue[3]) > 0 {
 		onHidMessage(<-session.hidQueue[3], session)
 	}
@@ -38,7 +38,7 @@ func TestClosedHidSessionCannotCancelMacro(t *testing.T) {
 	session.initQueues()
 	session.close()
 	log := zerolog.Nop()
-	run := registerKeyboardMacro()
+	run := registerKeyboardMacro(nil, 0, keyboardAdmission.Load())
 	getOnHidMessageHandler(session, &log, "hidrpc")(
 		webrtc.DataChannelMessage{Data: []byte{byte(hidrpc.TypeCancelKeyboardMacroReport)}},
 	)

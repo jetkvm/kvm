@@ -37,6 +37,16 @@ var (
 		4240, 2584, 1200, 0,
 	}
 	g722QM2 = [4]int{-7408, -1616, 7408, 1616}
+	g722QM6 = [64]int{
+		-136, -136, -136, -136, -24808, -21904, -19008, -16704,
+		-14984, -13512, -12280, -11192, -10232, -9360, -8576, -7856,
+		-7192, -6576, -6000, -5456, -4944, -4464, -4008, -3576,
+		-3168, -2776, -2400, -2032, -1688, -1360, -1040, -728,
+		24808, 21904, 19008, 16704, 14984, 13512, 12280, 11192,
+		10232, 9360, 8576, 7856, 7192, 6576, 6000, 5456,
+		4944, 4464, 4008, 3576, 3168, 2776, 2400, 2032,
+		1688, 1360, 1040, 728, 432, 136, -432, -136,
+	}
 	g722QMF = [12]int{3, -11, 12, 32, -210, 951, 3876, -805, 362, -156, 53, -11}
 	g722IHN = [3]int{0, 1, 0}
 	g722IHP = [3]int{0, 3, 2}
@@ -129,7 +139,7 @@ func (e *G722Encoder) Encode(dst []byte, samples []int16) int {
 			wd3 >>= wd2
 		}
 		e.band[0].det = wd3 << 2
-		e.block4(0, dlow)
+		e.band[0].block4(dlow)
 
 		eh := g722Saturate(xhigh - e.band[1].s)
 		wd = eh
@@ -166,7 +176,7 @@ func (e *G722Encoder) Encode(dst []byte, samples []int16) int {
 			wd3 >>= wd2
 		}
 		e.band[1].det = wd3 << 2
-		e.block4(1, dhigh)
+		e.band[1].block4(dhigh)
 
 		dst[out] = byte((ihigh << 6) | ilow)
 		out++
@@ -174,9 +184,7 @@ func (e *G722Encoder) Encode(dst []byte, samples []int16) int {
 	return out
 }
 
-func (e *G722Encoder) block4(bandIndex int, d int) {
-	b := &e.band[bandIndex]
-
+func (b *g722Band) block4(d int) {
 	b.d[0] = d
 	b.r[0] = g722Saturate(b.s + d)
 	b.p[0] = g722Saturate(b.sz + d)
@@ -269,4 +277,81 @@ func g722Saturate(v int) int {
 		return -32768
 	}
 	return v
+}
+
+type G722Decoder struct {
+	x    [24]int
+	band [2]g722Band
+}
+
+func NewG722Decoder() *G722Decoder {
+	d := &G722Decoder{}
+	d.band[0].det = 32
+	d.band[1].det = 8
+	return d
+}
+
+func (d *G722Decoder) Decode(dst []int16, code []byte) int {
+	out := 0
+	for _, c := range code {
+		if out+1 >= len(dst) {
+			break
+		}
+		ilow := int(c & 0x3f)
+		ihigh := int(c>>6) & 0x03
+
+		lo := &d.band[0]
+		rlow := g722Limit(lo.s + (lo.det*g722QM6[ilow])>>15)
+		ril := ilow >> 2
+		dlow := (lo.det * g722QM4[ril]) >> 15
+		lo.nb = g722Clamp((lo.nb*127)>>7+g722WL[g722RL42[ril]], 0, 18432)
+		lo.det = g722Scale(lo.nb, 8)
+		lo.block4(dlow)
+
+		hi := &d.band[1]
+		dhigh := (hi.det * g722QM2[ihigh]) >> 15
+		rhigh := g722Limit(dhigh + hi.s)
+		hi.nb = g722Clamp((hi.nb*127)>>7+g722WH[g722RH2[ihigh]], 0, 22528)
+		hi.det = g722Scale(hi.nb, 10)
+		hi.block4(dhigh)
+
+		copy(d.x[0:22], d.x[2:24])
+		d.x[22] = rlow + rhigh
+		d.x[23] = rlow - rhigh
+		xout1, xout2 := 0, 0
+		for i := 0; i < 12; i++ {
+			xout2 += d.x[2*i] * g722QMF[i]
+			xout1 += d.x[2*i+1] * g722QMF[11-i]
+		}
+		dst[out] = int16(g722Saturate(xout1 >> 11))
+		dst[out+1] = int16(g722Saturate(xout2 >> 11))
+		out += 2
+	}
+	return out
+}
+
+func g722Limit(v int) int {
+	return g722Clamp(v, -16384, 16383)
+}
+
+func g722Clamp(v, lo, hi int) int {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+func g722Scale(nb int, shift int) int {
+	wd1 := (nb >> 6) & 31
+	wd2 := shift - (nb >> 11)
+	wd3 := g722ILB[wd1]
+	if wd2 < 0 {
+		wd3 <<= -wd2
+	} else {
+		wd3 >>= wd2
+	}
+	return wd3 << 2
 }

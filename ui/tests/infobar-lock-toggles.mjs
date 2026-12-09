@@ -87,7 +87,7 @@ const leds = {
 };
 const sessions = {
   hidRpc: { hidReady: true, channel: "open", usbState: "configured" },
-  jsonRpcOnly: { hidReady: false, channel: "open", usbState: "configured" },
+  noHidRpc: { hidReady: false, channel: "open", usbState: "configured" },
   noSession: { hidReady: false, channel: null, usbState: "configured" },
   usbOff: { hidReady: true, channel: "open", usbState: "not attached" },
 };
@@ -171,20 +171,7 @@ try {
     "release is sent after the info bar unmounts",
   );
 
-  await setup("jsonRpcOnly");
-  await page.getByRole("button", { name: "Num Lock" }).click();
-  await page.clock.runFor(500);
-  assert.deepEqual(
-    (await page.evaluate(() => window.sent)).map(([, params]) => params),
-    [
-      { keys: [0x53, 0, 0, 0, 0, 0], modifier: 0 },
-      { keys: [0, 0, 0, 0, 0, 0], modifier: 0 },
-    ],
-    "JSON-RPC fallback sends one press and one release",
-  );
-  await page.evaluate(() => window.unmount());
-
-  for (const session of ["noSession", "usbOff"]) {
+  for (const session of ["noHidRpc", "noSession", "usbOff"]) {
     await setup(session);
     for (const [name] of locks) {
       const toggle = page.getByRole("button", { name });
@@ -197,7 +184,7 @@ try {
   }
 
   console.log(
-    "Info bar lock toggles: press and release, unmount, fallback, no session, USB off: OK",
+    "Info bar lock toggles: press and release, unmount, no HID RPC, no session, USB off: OK",
   );
 } finally {
   await browser.close();

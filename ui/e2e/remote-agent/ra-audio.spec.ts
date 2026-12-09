@@ -82,58 +82,60 @@ test("USB audio device remains attached when streaming audio is toggled @audio",
   }
 });
 
-test("audio works end-to-end @audio", async ({ page }) => {
-  test.setTimeout(60_000);
+test("the speaker switch starts and stops the sound in one session @audio", async ({ page }) => {
+  test.setTimeout(90_000);
 
   await page.goto("/", { waitUntil: "networkidle" });
   await waitForWebRTCReady(page);
   await skipWithoutRpc(page, "getAudioConfig", "audio");
+  await waitForJetKvmAudioDevice("before the speaker is on");
+  let loads = 0;
+  page.on("load", () => loads++);
 
-  await waitForJetKvmAudioDevice("before enabling streaming");
-
-  // Audio streaming is opt-in via device config (Settings -> Audio -> Enable
-  // Audio). The USB audio device class is controlled separately by Settings ->
-  // Hardware, so enabling streaming should not force host USB re-enumeration.
-  // Connect with audio off, flip the setting via RPC, then reload so the new
-  // SDP exchange picks up the freshly-enabled track.
-  await callJsonRpc(page, "setAudioConfig", { params: { enabled: true } });
-
-  try {
-    await page.reload({ waitUntil: "networkidle" });
-    await waitForWebRTCReady(page);
-    await waitForAudioStream(page);
-
-    const before = (await page.evaluate(() => window.__kvmTestHooks?.getInboundAudioStats())) ?? {
-      bytesReceived: 0,
+  const stats = async () =>
+    (await page.evaluate(() => window.__kvmTestHooks?.getInboundAudioStats())) ?? {
       packetsReceived: 0,
       totalAudioEnergy: 0,
     };
+  const heard = async () => {
+    const before = await stats();
+    await expect
+      .poll(
+        async () => {
+          const now = await stats();
+          return (
+            now.packetsReceived - before.packetsReceived > 10 &&
+            now.totalAudioEnergy - before.totalAudioEnergy > 0.0001
+          );
+        },
+        { message: "the tone did not reach the browser", timeout: 12_000, intervals: [500, 1000] },
+      )
+      .toBe(true);
+  };
+  const status = page.getByTestId("host-media-speaker-status");
 
+  try {
+    await page.getByTestId("action-bar-host-media").click();
+    await page.getByTestId("host-media-speaker-turn-on").click();
+    await expect(status).toHaveText("On");
     const tone = await agent!.startAudioTone();
     expect(tone.is_jetkvm, `selected non-JetKVM playback device: ${JSON.stringify(tone)}`).toBe(
       true,
     );
+    await heard();
 
-    await expect
-      .poll(
-        async () => {
-          const stats = await page.evaluate(() => window.__kvmTestHooks?.getInboundAudioStats());
-          if (!stats) return false;
-          return (
-            stats.bytesReceived - before.bytesReceived > 800 &&
-            stats.packetsReceived - before.packetsReceived > 10 &&
-            stats.totalAudioEnergy - before.totalAudioEnergy > 0.0001
-          );
-        },
-        {
-          message: "USB audio energy never reached browser",
-          timeout: 12_000,
-          intervals: [500, 1000],
-        },
-      )
-      .toBe(true);
+    await page.getByTestId("host-media-speaker-turn-off").click();
+    await expect(status).toHaveText("Off");
+    await page.waitForTimeout(1000);
+    const silent = await stats();
+    await page.waitForTimeout(2000);
+    expect((await stats()).packetsReceived).toBe(silent.packetsReceived);
+
+    await page.getByTestId("host-media-speaker-turn-on").click();
+    await expect(status).toHaveText("On");
+    await heard();
+    expect(loads).toBe(0);
   } finally {
-    // Restore the default (disabled) so other specs aren't affected.
     await callJsonRpc(page, "setAudioConfig", { params: { enabled: false } }).catch(
       () => undefined,
     );

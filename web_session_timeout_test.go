@@ -3,8 +3,11 @@ package kvm
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,16 +94,6 @@ func expectSessionExpired(t *testing.T, rec *httptest.ResponseRecorder, what str
 	}
 }
 
-func expectCookieCleared(t *testing.T, rec *httptest.ResponseRecorder, what string) {
-	t.Helper()
-	for _, c := range rec.Result().Cookies() {
-		if c.Name == "authToken" && c.Value == "" && c.MaxAge < 0 {
-			return
-		}
-	}
-	t.Fatalf("%s: response does not clear the authToken cookie", what)
-}
-
 func savedLocalAuthToken(t *testing.T) string {
 	t.Helper()
 	data, err := os.ReadFile(configPath)
@@ -166,7 +159,6 @@ func TestSessionTimeoutExpiresIdleLogin(t *testing.T) {
 	st.advance(15 * time.Minute)
 	rec := st.expectDevice(http.StatusUnauthorized, "request after the timeout")
 	expectSessionExpired(t, rec, "request after the timeout")
-	expectCookieCleared(t, rec, "request after the timeout")
 	if got := savedLocalAuthToken(t); got != "" {
 		t.Fatalf("saved config still holds the expired token %q", got)
 	}
@@ -201,7 +193,7 @@ func TestSessionTimeoutClosesIdleWebRTCSession(t *testing.T) {
 		st.advance(5 * time.Minute)
 		sendHid(session, hidrpc.TypeKeypressKeepAliveReport)
 		sendRPC(session, "getLocalAuthSessionTimeout", "{}")
-		sendRPC(session, "ping", "{}")
+		sendRPC(session, "getDeviceID", "{}")
 	}
 
 	if !expireIdleLocalAuth() {
@@ -443,5 +435,141 @@ func TestSessionTimeoutSignalingSocketIsBoundToItsLogin(t *testing.T) {
 				t.Fatalf("offer on a socket of the new login: %v", err)
 			}
 		})
+	}
+}
+
+type browser struct {
+	t      *testing.T
+	server *httptest.Server
+	client *http.Client
+}
+
+type authAnswer struct {
+	status int
+	code   string
+}
+
+func (st *sessionTimeoutTest) browser(server *httptest.Server) *browser {
+	st.t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		st.t.Fatal(err)
+	}
+	serverURL, err := url.Parse(server.URL)
+	if err != nil {
+		st.t.Fatal(err)
+	}
+	jar.SetCookies(serverURL, []*http.Cookie{{Name: "authToken", Value: st.token, Path: "/"}})
+	return &browser{t: st.t, server: server, client: &http.Client{Jar: jar}}
+}
+
+func readAuthAnswer(t *testing.T, resp *http.Response) authAnswer {
+	t.Helper()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed struct{ Code string }
+	_ = json.Unmarshal(body, &parsed)
+	return authAnswer{status: resp.StatusCode, code: parsed.Code}
+}
+
+func (b *browser) send(method, path, body string) authAnswer {
+	b.t.Helper()
+	req, err := http.NewRequest(method, b.server.URL+path, strings.NewReader(body))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := b.client.Do(req)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	return readAuthAnswer(b.t, resp)
+}
+
+func (b *browser) get(path string) authAnswer {
+	b.t.Helper()
+	return b.send(http.MethodGet, path, "")
+}
+
+func (b *browser) signaling() authAnswer {
+	b.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(b.server.URL, "http")+localSignalingPath,
+		&websocket.DialOptions{HTTPClient: b.client})
+	if err != nil {
+		if resp == nil {
+			b.t.Fatal(err)
+		}
+		return readAuthAnswer(b.t, resp)
+	}
+	defer func() { _ = conn.CloseNow() }()
+	if _, _, err := conn.Read(ctx); err != nil {
+		b.t.Fatalf("reading device metadata: %v", err)
+	}
+	return authAnswer{status: resp.StatusCode}
+}
+
+func TestSessionTimeoutReasonSurvivesTheFirstRequest(t *testing.T) {
+	endings := map[string]func(st *sessionTimeoutTest){
+		"restart":      func(st *sessionTimeoutTest) { localAuthLastActivity.Store(0) },
+		"idle timeout": func(st *sessionTimeoutTest) { st.advance(16 * time.Minute) },
+	}
+	requests := map[string]func(b *browser) authAnswer{
+		"signaling reconnect": func(b *browser) authAnswer { return b.signaling() },
+		"page load":           func(b *browser) authAnswer { return b.get("/device") },
+		"stats poll":          func(b *browser) authAnswer { return b.get("/webrtc/stats") },
+		"metrics":             func(b *browser) authAnswer { return b.get("/metrics") },
+	}
+	orders := map[string][]string{
+		"signaling reconnect":                 {"signaling reconnect"},
+		"page load":                           {"page load"},
+		"stats poll":                          {"stats poll"},
+		"metrics":                             {"metrics"},
+		"two tabs, signaling reconnect first": {"signaling reconnect", "page load"},
+		"two tabs, page load first":           {"page load", "signaling reconnect"},
+		"two tabs, both signaling reconnects": {"signaling reconnect", "signaling reconnect"},
+	}
+	for endingName, end := range endings {
+		for orderName, order := range orders {
+			t.Run(endingName+"/"+orderName, func(t *testing.T) {
+				st := setupSessionTimeoutTest(t, "password", 15)
+				server := st.signalingServer()
+				b := st.browser(server)
+				end(st)
+
+				for _, name := range order {
+					if got := requests[name](b); got.status != http.StatusUnauthorized {
+						t.Fatalf("%s with the ended login: got status %d, want %d", name, got.status, http.StatusUnauthorized)
+					}
+				}
+				if got := b.get("/device"); got.status != http.StatusUnauthorized || got.code != sessionExpiredCode {
+					t.Fatalf("login page check after %v: got status %d code %q, want status %d code %q",
+						order, got.status, got.code, http.StatusUnauthorized, sessionExpiredCode)
+				}
+
+				st.advance(time.Hour)
+				if got := b.signaling(); got.status != http.StatusUnauthorized {
+					t.Fatalf("signaling with the ended login an hour later: got status %d, want %d", got.status, http.StatusUnauthorized)
+				}
+				if got := b.get("/device"); got.code != sessionExpiredCode {
+					t.Fatalf("page load with the ended login an hour later: got status %d code %q, want code %q", got.status, got.code, sessionExpiredCode)
+				}
+
+				login := b.send(http.MethodPost, "/auth/login-local", `{"password":"`+metricsTestPassword+`"}`)
+				if login.status != http.StatusOK {
+					t.Fatalf("new login: got status %d, want %d", login.status, http.StatusOK)
+				}
+				if got := b.get("/device"); got.status != http.StatusOK {
+					t.Fatalf("page load after the new login: got status %d, want %d", got.status, http.StatusOK)
+				}
+				if got := b.signaling(); got.status != http.StatusSwitchingProtocols {
+					t.Fatalf("signaling after the new login: got status %d, want %d", got.status, http.StatusSwitchingProtocols)
+				}
+			})
+		}
 	}
 }

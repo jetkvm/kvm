@@ -9,6 +9,7 @@
  */
 
 import { KeyboardLedState, KeysDownState } from "@/hooks/stores";
+import { type CameraSendStats, useHostMediaStore } from "@/hooks/useHostMedia";
 
 /** Internal handlers set by React components (prefixed with _ to indicate internal use) */
 interface TestHooksInternal {
@@ -86,6 +87,7 @@ export interface KvmTestHooks extends TestHooksInternal {
     totalSamplesDuration: number;
     codecMimeType: string;
   } | null>;
+  getCameraSendStats: () => CameraSendStats | null;
 }
 
 declare global {
@@ -387,6 +389,11 @@ export function initTestHooks(): void {
         }
       }
       return result;
+    },
+
+    getCameraSendStats: () => {
+      const stats = useHostMediaStore.getState().camera?.stats;
+      return stats ? { ...stats } : null;
     },
   };
 

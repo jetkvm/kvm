@@ -270,7 +270,7 @@ var modifierMasks = map[string]byte{
 }
 
 // Timing for converted macro steps, mirroring the web UI's macro execution
-// (executeMacroRemote in ui/src/hooks/useKeyboard.ts): each press is held for
+// (executeMacro in ui/src/hooks/useKeyboard.ts): each press is held for
 // 20ms, and a release step with no delay of its own falls back to 100ms.
 const (
 	pressDelayMs   = 20
@@ -279,7 +279,7 @@ const (
 
 // HIDSteps converts authored macro steps into the wire-level steps consumed
 // by rpcExecuteKeyboardMacro, following the web UI's macro execution
-// (executeMacroRemote in ui/src/hooks/useKeyboard.ts): every step becomes a
+// (executeMacro in ui/src/hooks/useKeyboard.ts): every step becomes a
 // press report held for pressDelayMs followed by an all-zero release report
 // carrying the step's delay. The explicit release matters —
 // rpcDoExecuteKeyboardMacro plays reports as-is, so without it keys and
@@ -320,18 +320,37 @@ func HIDSteps(steps []MacroStep) ([]hidrpc.KeyboardMacroStep, error) {
 			}
 		}
 
-		delay := step.Delay
-		if delay <= 0 {
-			delay = defaultDelayMs
-		} else if delay > 65535 {
-			delay = 65535
-		}
-
 		hidSteps = append(hidSteps,
 			hidrpc.KeyboardMacroStep{Modifier: modifier, Keys: keys, Delay: pressDelayMs},
-			hidrpc.KeyboardMacroStep{Keys: make([]byte, hidrpc.HidKeyBufferSize), Delay: uint16(delay)},
+			hidrpc.KeyboardMacroStep{Keys: make([]byte, hidrpc.HidKeyBufferSize), Delay: releaseDelay(step.Delay)},
 		)
 	}
 
 	return hidSteps, nil
+}
+
+func (l *Layout) TextSteps(text string, held byte, delay int) []hidrpc.KeyboardMacroStep {
+	var steps []hidrpc.KeyboardMacroStep
+	for _, char := range normalizeText(text) {
+		for _, stroke := range l.Chars[string(char)] {
+			modifier := held
+			for _, name := range stroke.Modifiers {
+				modifier |= modifierMasks[name]
+			}
+			keys := make([]byte, hidrpc.HidKeyBufferSize)
+			keys[0] = keyCodes[stroke.Key]
+			steps = append(steps,
+				hidrpc.KeyboardMacroStep{Modifier: modifier, Keys: keys, Delay: pressDelayMs},
+				hidrpc.KeyboardMacroStep{Modifier: held, Keys: make([]byte, hidrpc.HidKeyBufferSize), Delay: releaseDelay(delay)},
+			)
+		}
+	}
+	return steps
+}
+
+func releaseDelay(delay int) uint16 {
+	if delay <= 0 {
+		return defaultDelayMs
+	}
+	return uint16(min(delay, 65535))
 }

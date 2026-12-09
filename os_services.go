@@ -67,6 +67,11 @@ type osServicesService struct {
 	clipboardWaits map[uint32]chan clipboardResult
 	terminals      map[uint32]*guestTerminal
 	drops          map[uint32]*guestDrop
+	snapshotWaits  map[uint32]chan osservices.SnapshotImage
+	treeWaits      map[uint32]chan osservices.AccessibilityTree
+
+	// The session keeps one snapshot open; callers wait here for their turn.
+	snapshotMu sync.Mutex
 
 	video guestVideo
 }
@@ -91,6 +96,8 @@ func initOSServices() {
 		clipboardWaits: map[uint32]chan clipboardResult{},
 		terminals:      map[uint32]*guestTerminal{},
 		drops:          map[uint32]*guestDrop{},
+		snapshotWaits:  map[uint32]chan osservices.SnapshotImage{},
+		treeWaits:      map[uint32]chan osservices.AccessibilityTree{},
 	}
 	s.video.init(s)
 	udc := ""
@@ -469,16 +476,11 @@ func rpcSetOsServicesSettings(settings map[string]any) (OSServicesConfig, error)
 	if merged == current {
 		return current, nil
 	}
-	store := func(settings OSServicesConfig) {
-		configLock.Lock()
-		config.OSServices = &settings
-		configLock.Unlock()
-	}
 	// While the gadget changes, the config holds the new switch, and a save
 	// from another call can write it. So a change that is taken back is
 	// saved too.
 	takeBack := func() {
-		store(current)
+		storeOSServicesConfig(current)
 		if err := SaveConfig(); err != nil {
 			osServicesLogger.Warn().Err(err).Msg("cannot save the OS Services settings that were taken back")
 		}
@@ -488,12 +490,14 @@ func rpcSetOsServicesSettings(settings map[string]any) (OSServicesConfig, error)
 	// gadget that refuses the change leaves the settings as they were.
 	updateGadget := func() error {
 		osServicesNoteKVMRestart()
-		setUSBRecoveryTimer(time.Now())
-		err := gadget.UpdateGadgetConfig()
-		setUSBRecoveryTimer(time.Now())
-		return err
+		return updateUsbGadgetOnly()
 	}
-	store(merged)
+	if merged.Enabled != current.Enabled {
+		if err := gadget.CheckExternalFunction(merged.Enabled); err != nil {
+			return current, err
+		}
+	}
+	storeOSServicesConfig(merged)
 	if merged.Enabled != current.Enabled {
 		if err := updateGadget(); err != nil {
 			takeBack()
@@ -515,6 +519,39 @@ func rpcSetOsServicesSettings(settings map[string]any) (OSServicesConfig, error)
 	s.applySettings()
 	s.announceSettings(merged)
 	return merged, nil
+}
+
+func storeOSServicesConfig(settings OSServicesConfig) {
+	configLock.Lock()
+	config.OSServices = &settings
+	configLock.Unlock()
+}
+
+func osServicesEnabled() bool {
+	return osServices != nil && osServices.config().Enabled
+}
+
+func (s *osServicesService) switchWithUsbDevices(enabled bool, devices usbgadget.Devices) error {
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	if err := gadget.CheckDeviceSet(devices, enabled); err != nil {
+		return err
+	}
+	current := s.config()
+	previousDevices := *config.UsbDevices
+	merged := current
+	merged.Enabled = enabled
+	storeOSServicesConfig(merged)
+	if err := applyUsbDevices(devices); err != nil {
+		storeOSServicesConfig(current)
+		if again := applyUsbDevices(previousDevices); again != nil {
+			osServicesLogger.Warn().Err(again).Msg("cannot put the gadget back after a refused change of the USB devices and OS Services")
+		}
+		return err
+	}
+	s.applySettings()
+	s.announceSettings(merged)
+	return nil
 }
 
 // announceSettings tells the browser the settings; the caller holds
@@ -554,11 +591,20 @@ func (s *osServicesService) noteSender(version string) {
 	s.announceSettings(current)
 }
 
-const (
-	clipboardUnavailable = "no OS Services clipboard is connected"
-	clipboardDisabled    = "clipboard sharing is turned off in the OS Services settings"
-	clipboardNoAnswer    = "the target computer's clipboard did not answer in time"
+var (
+	errClipboardUnavailable = errors.New("no OS Services clipboard is connected")
+	errClipboardDisabled    = errors.New("clipboard sharing is turned off in the OS Services settings")
+	errClipboardNoAnswer    = errors.New("the target computer's clipboard did not answer in time")
 )
+
+func osServicesClipboardOS() osservices.TargetOS {
+	if osServices == nil {
+		return osservices.OSUnknown
+	}
+	target := osservices.OSUnknown
+	osServices.do(func(session *osservices.Session) { target = session.State().ClipboardOS })
+	return target
+}
 
 func (s *osServicesService) clipboardCall(text []byte, set bool) (clipboardResult, error) {
 	wait := make(chan clipboardResult, 1)
@@ -569,9 +615,9 @@ func (s *osServicesService) clipboardCall(text []byte, set bool) (clipboardResul
 		case id != 0:
 			s.clipboardWaits[id] = wait
 		case !session.Settings().ClipboardEnabled:
-			startErr = errors.New(clipboardDisabled)
+			startErr = errClipboardDisabled
 		case status == osservices.ClipboardUnsupported:
-			startErr = errors.New(clipboardUnavailable)
+			startErr = errClipboardUnavailable
 		default:
 			startErr = errors.New("the clipboard request could not be sent")
 		}
@@ -585,13 +631,13 @@ func (s *osServicesService) clipboardCall(text []byte, set bool) (clipboardResul
 			open := false
 			s.do(func(session *osservices.Session) { open = session.Open() })
 			if open {
-				return result, errors.New(clipboardNoAnswer)
+				return result, errClipboardNoAnswer
 			}
-			return result, errors.New(clipboardUnavailable)
+			return result, errClipboardUnavailable
 		}
 		return result, nil
 	case <-time.After(osServicesClipboardWait):
-		return clipboardResult{}, errors.New(clipboardNoAnswer)
+		return clipboardResult{}, errClipboardNoAnswer
 	}
 }
 
@@ -604,7 +650,7 @@ type guestClipboardGetResult struct {
 func rpcGuestClipboardGet() (guestClipboardGetResult, error) {
 	s, err := requireOSServices()
 	if err != nil {
-		return guestClipboardGetResult{}, errors.New(clipboardUnavailable)
+		return guestClipboardGetResult{}, errClipboardUnavailable
 	}
 	result, err := s.clipboardCall(nil, false)
 	if err != nil {
@@ -624,7 +670,7 @@ type guestClipboardSetResult struct {
 func rpcGuestClipboardSet(text string) (guestClipboardSetResult, error) {
 	s, err := requireOSServices()
 	if err != nil {
-		return guestClipboardSetResult{}, errors.New(clipboardUnavailable)
+		return guestClipboardSetResult{}, errClipboardUnavailable
 	}
 	if len(text) > osservices.ClipboardMaxText {
 		return guestClipboardSetResult{}, fmt.Errorf("clipboard text exceeds %d bytes", osservices.ClipboardMaxText)
@@ -675,7 +721,7 @@ func osServicesPrefersH264() bool {
 }
 
 // osServicesBrowserChanged: a browser session connected; it needs the codec
-// it negotiated and a keyframe. currentSession may not point at it yet.
+// it negotiated. currentSession may not point at it yet.
 func osServicesBrowserChanged(session *Session) {
 	if osServices == nil {
 		return
@@ -688,7 +734,6 @@ func (s *osServicesService) browserChanged(session *Session) {
 		return
 	}
 	s.applySettingsFor(session)
-	s.video.wantKeyframe()
 }
 
 // osServicesKeyframeRequest: the browser lost video (PLI or FIR).

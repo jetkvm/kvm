@@ -56,6 +56,9 @@ func TestHIDRebindBlocksDescriptorAdmissions(t *testing.T) {
 	for name, operation := range operations {
 		t.Run(name, func(t *testing.T) {
 			u := newTestGadgetWithKeyboard(t, nil)
+			if strings.HasPrefix(name, "relative") {
+				u.enabledDevices = withRelativeMouse(u.enabledDevices)
+			}
 			file := hidTestSocket(t)
 			u.hidOpenFile = func(string, int, os.FileMode) (*os.File, error) { return file, nil }
 			t.Cleanup(u.ResetHIDFiles)
@@ -357,6 +360,9 @@ func TestMouseOpenTimeoutReleasesLifecycleAndTracksLateDescriptor(t *testing.T) 
 	} {
 		t.Run(name, func(t *testing.T) {
 			u := newTestGadgetWithKeyboard(t, nil)
+			if name == "relative" {
+				u.enabledDevices = withRelativeMouse(u.enabledDevices)
+			}
 			file := hidTestSocket(t)
 			resume := make(chan struct{})
 			var once sync.Once

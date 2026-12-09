@@ -23,6 +23,8 @@ const noOptionalClasses = {
   mass_storage: false,
   serial_console: false,
   audio: false,
+  camera: false,
+  microphone: false,
 };
 type Devices = typeof noOptionalClasses;
 const keyboardOnly = { ...noOptionalClasses, keyboard: true };

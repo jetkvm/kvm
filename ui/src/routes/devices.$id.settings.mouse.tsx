@@ -5,7 +5,8 @@ import { cx } from "@/cva.config";
 import MouseIcon from "@assets/mouse-icon.svg";
 import PointingFinger from "@assets/pointing-finger.svg";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { useSettingsStore } from "@hooks/stores";
+import { type MouseMode, useMouseStore, useSettingsStore } from "@hooks/stores";
+import { UsbDeviceFixes, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
 import { GridCard } from "@components/Card";
 import { Checkbox } from "@components/Checkbox";
 import { SelectMenuBasic } from "@components/SelectMenuBasic";
@@ -66,13 +67,16 @@ export default function SettingsMouseRoute() {
   const {
     isCursorHidden,
     setCursorVisibility,
-    mouseMode,
-    setMouseMode,
     scrollThrottling,
     setScrollThrottling,
     invertScroll,
     setInvertScroll,
   } = useSettingsStore();
+
+  const mouseMode = useMouseStore(s => s.mouseMode);
+  const usb = useUsbDeviceSwitch();
+  const chooseMouseMode = (mode: MouseMode) =>
+    usb.request({ absolute_mouse: mode === "absolute", relative_mouse: mode === "relative" });
 
   const [selectedJigglerOption, setSelectedJigglerOption] = useState<JigglerValues | null>(null);
   const [currentJigglerConfig, setCurrentJigglerConfig] = useState<JigglerConfig | null>(null);
@@ -244,13 +248,13 @@ export default function SettingsMouseRoute() {
           </SettingsNestedSection>
         )}
         <div className="space-y-4">
-          <SettingsItem title={m.mouse_modes_title()} description={m.mouse_modes_description()} />
+          <SettingsItem title={m.mouse_modes_title()} description={m.mouse_modes_reconnect()} />
           <div className="flex items-center gap-4">
             <button
-              className="group block grow"
-              onClick={() => {
-                setMouseMode("absolute");
-              }}
+              className="group block grow disabled:opacity-50"
+              data-testid="mouse-mode-absolute"
+              disabled={usb.busy}
+              onClick={() => chooseMouseMode("absolute")}
             >
               <GridCard>
                 <div className="group flex w-full items-center gap-x-4 px-4 py-3">
@@ -279,10 +283,10 @@ export default function SettingsMouseRoute() {
               </GridCard>
             </button>
             <button
-              className="group block grow"
-              onClick={() => {
-                setMouseMode("relative");
-              }}
+              className="group block grow disabled:opacity-50"
+              data-testid="mouse-mode-relative"
+              disabled={usb.busy}
+              onClick={() => chooseMouseMode("relative")}
             >
               <GridCard>
                 <div className="flex w-full items-center gap-x-4 px-4 py-3">
@@ -311,6 +315,7 @@ export default function SettingsMouseRoute() {
               </GridCard>
             </button>
           </div>
+          <UsbDeviceFixes usb={usb} />
         </div>
       </div>
     </div>

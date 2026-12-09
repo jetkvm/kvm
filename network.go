@@ -363,16 +363,3 @@ func rpcGetPublicIPAddresses(refresh bool) ([]myip.PublicIP, error) {
 
 	return publicIPState.GetAddresses(), nil
 }
-
-func rpcCheckPublicIPAddresses() error {
-	if publicIPState == nil {
-		return fmt.Errorf("public IP state not initialized")
-	}
-
-	// Only check public IPs when cloud is adopted.
-	if config.CloudToken == "" || config.CloudURL == "" {
-		return fmt.Errorf("cloud is not enabled")
-	}
-
-	return publicIPState.ForceUpdate()
-}

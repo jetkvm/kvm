@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/gin-gonic/gin"
+	"github.com/pion/dtls/v3"
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
 	"github.com/pion/rtcp"
@@ -54,6 +55,8 @@ type Session struct {
 	inputMu      sync.RWMutex
 	inputRetired bool
 
+	paste *pasteRun
+
 	codecMimeType string
 
 	local     bool
@@ -82,6 +85,9 @@ func (s *Session) writeVideoFrame(source videoClockSource, frame []byte, pts tim
 	step := s.videoClock.Advance(pts)
 	if source != s.videoSource {
 		s.videoSource = source
+		if source == videoClockHardware {
+			hardwareKeyframes.request()
+		}
 		if step > 0 {
 			step = rtpclock.RestartStep
 		}
@@ -168,7 +174,9 @@ func (s *Session) resetKeepAliveTime() {
 
 type hidQueueMessage struct {
 	webrtc.DataChannelMessage
-	channel string
+	channel   string
+	admission uint64
+	paste     *pasteRun
 }
 
 type SessionConfig struct {
@@ -193,14 +201,10 @@ func negotiateAudioCodec(offerSDP string) string {
 	return ""
 }
 
-// attachAudioTrack adds an outgoing audio track when audio is enabled, the USB
-// gadget allows audio, and the browser advertised a codec we support. No-op
-// otherwise; the SDP answer just leaves the audio m-line inactive.
+// attachAudioTrack adds an outgoing audio track when the browser advertised a
+// codec we support. No-op otherwise; the SDP answer just leaves the audio
+// m-line inactive. The track carries samples only while audio is enabled.
 func (s *Session) attachAudioTrack(offerSDP string) error {
-	if !effectiveAudioEnabled() {
-		webrtcLogger.Debug().Msg("audio disabled by device config")
-		return nil
-	}
 	audioMime := negotiateAudioCodec(offerSDP)
 	if audioMime == "" {
 		webrtcLogger.Warn().Msg("browser offer has no supported audio codec; audio disabled")
@@ -216,9 +220,36 @@ func (s *Session) attachAudioTrack(offerSDP string) error {
 		return err
 	}
 	s.AudioTrack = track
-	webrtcLogger.Info().Str("codec", audioMime).Msg("audio track enabled")
+	webrtcLogger.Info().Str("codec", audioMime).Msg("audio track added")
 	go drainRTCP(sender)
 	return nil
+}
+
+var dtlsCipherSuites = []dtls.CipherSuiteID{
+	dtls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+	dtls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
+	dtls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+	dtls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+	dtls.TLS_ECDHE_ECDSA_WITH_AES_256_CBC_SHA,
+	dtls.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA,
+	dtls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+	dtls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+}
+
+var decodableAudioCodecs = []webrtc.RTPCodecParameters{
+	{RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeG722, ClockRate: 8000}, PayloadType: 9},
+	{RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypePCMU, ClockRate: 8000}, PayloadType: 0},
+}
+
+func preferDecodableAudioCodecs(pc *webrtc.PeerConnection) {
+	for _, t := range pc.GetTransceivers() {
+		if t.Kind() != webrtc.RTPCodecTypeAudio {
+			continue
+		}
+		if err := t.SetCodecPreferences(decodableAudioCodecs); err != nil {
+			webrtcLogger.Warn().Err(err).Msg("failed to limit the audio codecs to the ones the device decodes")
+		}
+	}
 }
 
 // drainRTCP reads and discards RTCP packets from a sender. Required for NACK
@@ -230,13 +261,11 @@ func drainRTCP(sender *webrtc.RTPSender) {
 		if err != nil {
 			return
 		}
-		// The hardware encoder sends a keyframe every half second; service
-		// video sends one only on request.
 		if packets, err := rtcp.Unmarshal(buf[:n]); err == nil {
 			for _, packet := range packets {
 				switch packet.(type) {
 				case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
-					osServicesKeyframeRequest()
+					requestVideoKeyframe()
 				}
 			}
 		}
@@ -311,6 +340,7 @@ func (s *Session) ExchangeOffer(offerStr string) (string, error) {
 	if err = s.peerConnection.SetRemoteDescription(offer); err != nil {
 		return "", err
 	}
+	preferDecodableAudioCodecs(s.peerConnection)
 
 	if codec == "" {
 		webrtcLogger.Warn().Msg("browser offer has no H.264 or H.265; session has no video")
@@ -497,6 +527,11 @@ func getOnHidMessageHandler(session *Session, scopedLogger *zerolog.Logger, chan
 			return
 		}
 
+		if hidrpc.MessageType(msg.Data[0]) == hidrpc.TypeTypeText && len(msg.Data) > 1 && msg.Data[1]&hidrpc.TypeTextPaste != 0 {
+			receivePastePiece(session, msg.Data)
+			return
+		}
+
 		// Enqueue to ensure ordered processing
 		queueIndex := hidrpc.GetQueueIndex(hidrpc.MessageType(msg.Data[0]))
 		if queueIndex >= len(session.hidQueue) || queueIndex < 0 {
@@ -507,6 +542,7 @@ func getOnHidMessageHandler(session *Session, scopedLogger *zerolog.Logger, chan
 		if ok := session.enqueueHidMessage(queueIndex, hidQueueMessage{
 			DataChannelMessage: msg,
 			channel:            channel,
+			admission:          keyboardAdmission.Load(),
 		}); !ok {
 			l.Warn().Int("queueIndex", queueIndex).Msg("received data in HID RPC message handler, but queue is nil")
 			return
@@ -518,6 +554,7 @@ func newSession(config SessionConfig) (*Session, error) {
 	webrtcSettingEngine := webrtc.SettingEngine{
 		LoggerFactory: logging.GetPionDefaultLoggerFactory(),
 	}
+	webrtcSettingEngine.SetDTLSCipherSuites(dtlsCipherSuites...)
 
 	if config.MDNSMode != "" && config.MDNSMode != "disabled" {
 		webrtcSettingEngine.SetICEMulticastDNSMode(ice.MulticastDNSModeQueryOnly)
@@ -683,12 +720,20 @@ func newSession(config SessionConfig) (*Session, error) {
 			handleCDCACMChannel(d)
 		case osservices.TerminalChannelLabel:
 			handleGuestTerminalChannel(d)
+		case cameraChannelLabel:
+			handleCameraChannel(d)
 		default:
 			if strings.HasPrefix(d.Label(), uploadIdPrefix) {
 				go handleUploadChannel(d)
 			} else if strings.HasPrefix(d.Label(), osservices.FileChannelPrefix) {
 				handleGuestFileChannel(d)
 			}
+		}
+	})
+
+	peerConnection.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+		if track.Kind() == webrtc.RTPCodecTypeAudio {
+			go receiveMicrophone(track)
 		}
 	})
 
@@ -701,6 +746,12 @@ func newSession(config SessionConfig) (*Session, error) {
 			if err != nil {
 				scopedLogger.Warn().Err(err).Msg("failed to write new-ice-candidate to WebRTC signaling channel")
 			}
+		}
+	})
+
+	peerConnection.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+		if state == webrtc.PeerConnectionStateConnected {
+			requestVideoKeyframe()
 		}
 	})
 
@@ -823,7 +874,7 @@ func onFirstSessionConnected(session *Session) {
 func onSessionConnected(session *Session) {
 	notifyFailsafeMode(session)
 	go osServicesBrowserChanged(session)
-	if session.AudioTrack != nil {
+	if session.AudioTrack != nil && effectiveAudioEnabled() {
 		startAudio(session.AudioTrack)
 	}
 }

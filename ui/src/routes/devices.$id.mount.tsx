@@ -394,9 +394,9 @@ function UrlView({
     },
     {
       name: "netboot.xyz",
-      url: "https://boot.netboot.xyz/ipxe/netboot.xyz.iso",
+      url: "https://boot.netboot.xyz/ipxe/netboot.xyz-legacy.iso",
       icon: NetBootIcon,
-      description: "Boot and install various operating systems over network",
+      description: "Boot and install various operating systems over network (UEFI and BIOS)",
     },
   ];
 

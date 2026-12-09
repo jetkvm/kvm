@@ -39,7 +39,7 @@ func TestVideoPauseRetainsSessionOwnership(t *testing.T) {
 	nativeInstance, currentSession, videoPausedBy = n, b, nil
 	t.Cleanup(func() { nativeInstance, currentSession, videoPausedBy = oldNative, oldCurrent, oldPause })
 	pause := func(s *Session, value string) {
-		onRPCMessage(webrtc.DataChannelMessage{Data: []byte(`{"jsonrpc":"2.0","method":"setVideoStreamPaused","params":{"paused":` + value + `},"id":1}`)}, s)
+		onRPCMessage(webrtc.DataChannelMessage{Data: []byte(`{"jsonrpc":"2.0","method":"setVideoStreamPaused","params":{"hiddenTab":false,"paused":` + value + `},"id":1}`)}, s)
 	}
 	pause(a, "true")
 	pause(b, "false")
@@ -78,7 +78,7 @@ func TestAdmittedVideoPauseCannotOutliveClosedCaller(t *testing.T) {
 				Func: func(caller *Session, value bool) error {
 					close(admitted)
 					<-cleanupDone
-					return rpcSetVideoStreamPaused(caller, value)
+					return rpcSetVideoStreamPaused(caller, value, false)
 				}, Params: []string{"paused"},
 			}
 			value := "false"
@@ -87,7 +87,7 @@ func TestAdmittedVideoPauseCannotOutliveClosedCaller(t *testing.T) {
 			}
 			go func() {
 				defer close(finished)
-				onRPCMessage(webrtc.DataChannelMessage{Data: []byte(`{"jsonrpc":"2.0","method":"setVideoStreamPaused","params":{"paused":` + value + `},"id":1}`)}, a)
+				onRPCMessage(webrtc.DataChannelMessage{Data: []byte(`{"jsonrpc":"2.0","method":"setVideoStreamPaused","params":{"hiddenTab":false,"paused":` + value + `},"id":1}`)}, a)
 			}()
 			select {
 			case <-admitted:
@@ -103,7 +103,7 @@ func TestAdmittedVideoPauseCannotOutliveClosedCaller(t *testing.T) {
 			if videoPausedBy != nil || len(n.calls) != 0 {
 				t.Fatalf("late closed caller mutated video: owner=%p calls=%v", videoPausedBy, n.calls)
 			}
-			if err := rpcSetVideoStreamPaused(b, false); err != nil || !reflect.DeepEqual(n.calls, []string{"h265", "start"}) {
+			if err := rpcSetVideoStreamPaused(b, false, false); err != nil || !reflect.DeepEqual(n.calls, []string{"h265", "start"}) {
 				t.Fatalf("replacement could not resume: err=%v calls=%v", err, n.calls)
 			}
 		})
@@ -120,7 +120,7 @@ func TestNilOrClosedVideoPauseHasNoSideEffects(t *testing.T) {
 	t.Cleanup(func() { nativeInstance, currentSession, videoPausedBy = oldNative, oldCurrent, oldPause })
 	for _, caller := range []*Session{nil, closed} {
 		for _, paused := range []bool{true, false} {
-			if err := rpcSetVideoStreamPaused(caller, paused); !errors.Is(err, context.Canceled) {
+			if err := rpcSetVideoStreamPaused(caller, paused, false); !errors.Is(err, context.Canceled) {
 				t.Errorf("invalid caller error: caller=%p paused=%v err=%v", caller, paused, err)
 			}
 			if videoPausedBy != nil || len(n.calls) != 0 {

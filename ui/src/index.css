@@ -40,6 +40,9 @@
   --animate-fadeIn: fadeIn 1s ease-out forwards;
   --animate-slideUpFade: slideUpFade 1s ease-out forwards;
   --animate-spinnerBar: spinnerBar 1.2s linear infinite;
+  --animate-agentClick: agentClick 0.7s ease-out forwards;
+  --animate-agentTrail: agentTrail 2.5s ease-out forwards;
+  --animate-agentFade: agentFade 1.5s ease-out forwards;
 
   --container-8xl: 88rem;
   --container-9xl: 96rem;
@@ -114,6 +117,46 @@
     100% {
       opacity: 1;
       transform: translateY(0);
+    }
+  }
+
+  @keyframes agentClick {
+    0% {
+      opacity: 1;
+      transform: scale(0.2);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes agentTrail {
+    0% {
+      opacity: 1;
+      stroke-dashoffset: 1;
+    }
+    8% {
+      opacity: 1;
+      stroke-dashoffset: 0;
+    }
+    70% {
+      opacity: 1;
+      stroke-dashoffset: 0;
+    }
+    100% {
+      opacity: 0;
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes agentFade {
+    0%,
+    60% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
     }
   }
 
@@ -210,162 +253,6 @@ body {
 
 video::-webkit-media-controls {
   display: none !important;
-}
-
-.hg-theme-default {
-  @apply font-display! font-normal;
-}
-
-.hg-theme-default .hg-button {
-  @apply border border-b! border-slate-800/25 border-b-slate-800/25! shadow-xs!;
-}
-
-.hg-theme-default .hg-button span {
-  @apply truncate;
-}
-
-.keyboardContainer {
-  display: flex;
-  background-color: rgba(0, 0, 0, 0.1);
-  justify-content: center;
-  width: 1024px;
-  margin: 0 auto;
-  border-radius: 5px;
-}
-
-.simple-keyboard.hg-theme-default {
-  display: inline-block;
-}
-
-.simple-keyboard-main.simple-keyboard {
-  @apply w-full md:w-[80%];
-  background: none;
-}
-
-.simple-keyboard-main.simple-keyboard .hg-row:first-child {
-  @apply mb-[10px];
-}
-
-.simple-keyboard-arrows.simple-keyboard {
-  @apply self-end;
-  background: none;
-}
-
-.simple-keyboard .hg-button.selectedButton {
-  background: rgba(5, 25, 70, 0.53);
-  @apply text-white;
-}
-
-.simple-keyboard .hg-button.emptySpace {
-  @apply pointer-events-none;
-  background: none;
-  border: none;
-  box-shadow: none;
-}
-
-.simple-keyboard-arrows .hg-row {
-  justify-content: center;
-}
-
-.simple-keyboard-arrows .hg-button {
-  @apply flex w-[50px] items-center justify-center;
-}
-
-.controlArrows {
-  @apply flex w-full items-center justify-between md:w-1/5;
-  flex-flow: column;
-}
-
-.simple-keyboard-control.simple-keyboard {
-  background: none;
-}
-
-.simple-keyboard-control.simple-keyboard .hg-row:first-child {
-  margin-bottom: 10px;
-}
-
-.controlArrows .simple-keyboard-control.simple-keyboard .hg-row:first-child {
-  @apply mb-[4px] md:mb-[10px];
-}
-
-.hg-button {
-  @apply dark:bg-slate-800! dark:text-white;
-}
-
-.simple-keyboard-control .hg-button {
-  @apply flex w-[50px] items-center justify-center;
-}
-
-.numPad {
-  @apply flex items-end;
-}
-
-.simple-keyboard-numpad.simple-keyboard {
-  background: none;
-}
-
-.simple-keyboard-numpad.simple-keyboard {
-  @apply w-[160px];
-}
-
-.simple-keyboard-numpad.simple-keyboard .hg-button {
-  @apply flex w-[50px] items-center justify-center;
-}
-
-.simple-keyboard-numpadEnd.simple-keyboard {
-  @apply w-[50px];
-  background: none;
-  margin: 0;
-  padding: 5px 5px 5px 0;
-}
-
-.simple-keyboard-numpadEnd.simple-keyboard .hg-button {
-  @apply flex items-center justify-center;
-}
-
-.simple-keyboard-numpadEnd .hg-button.hg-standardBtn.hg-button-plus {
-  @apply h-[85px];
-}
-
-.simple-keyboard-numpadEnd.simple-keyboard .hg-button.hg-button-enter {
-  @apply h-[85px];
-}
-
-.simple-keyboard.hg-theme-default .hg-button.hg-selectedButton {
-  background: rgba(5, 25, 70, 0.53);
-  @apply text-white;
-}
-
-.hg-button.hg-standardBtn[data-skbtn="Space"] {
-  @apply md:w-[350px]!;
-}
-
-.hg-theme-default .hg-row .combination-key {
-  @apply inline-flex h-auto! w-auto! grow-0 py-1 text-xs;
-}
-
-.hg-theme-default .hg-row .down-key {
-  background: rgb(28, 28, 28);
-  @apply font-bold! text-white!;
-}
-
-.hg-theme-default .hg-row .hg-button-container,
-.hg-theme-default .hg-row .hg-button:not(:last-child) {
-  @apply mr-[2px]! md:mr-[5px]!;
-}
-
-/* Reduce font size for selected keys when keyboard is detached */
-.keyboard-detached .simple-keyboard-main.simple-keyboard {
-  min-width: calc(14 * 7ch);
-}
-
-.keyboard-detached .simple-keyboard.hg-theme-default div.hg-button {
-  text-wrap: auto;
-  text-align: center;
-  min-width: 6ch;
-}
-.keyboard-detached .simple-keyboard.hg-theme-default .hg-button span {
-  font-size: 50%;
 }
 
 /* Hide the scrollbar by setting the scrollbar color to the background color */
