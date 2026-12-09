@@ -196,8 +196,8 @@ export interface MouseMove {
 export type MouseMode = "absolute" | "relative";
 
 export interface MouseState {
-  mouseMode: MouseMode;
-  setMouseMode: (mode: MouseMode) => void;
+  mice: Record<MouseMode, boolean>;
+  setMice: (mice: Record<MouseMode, boolean>) => void;
   mouseX: number;
   mouseY: number;
   mouseMove?: MouseMove;
@@ -206,8 +206,8 @@ export interface MouseState {
 }
 
 export const useMouseStore = create<MouseState>(set => ({
-  mouseMode: "absolute",
-  setMouseMode: mode => set({ mouseMode: mode }),
+  mice: { absolute: true, relative: true },
+  setMice: mice => set({ mice }),
   mouseX: 0,
   mouseY: 0,
   setMouseMove: move => set({ mouseMove: move }),
@@ -429,6 +429,9 @@ export interface SettingsState {
   isCursorHidden: boolean;
   setCursorVisibility: (enabled: boolean) => void;
 
+  mouseMode: MouseMode;
+  setMouseMode: (mode: MouseMode) => void;
+
   debugMode: boolean;
   setDebugMode: (enabled: boolean) => void;
 
@@ -476,6 +479,9 @@ export const useSettingsStore = create(
     set => ({
       isCursorHidden: false,
       setCursorVisibility: (enabled: boolean) => set({ isCursorHidden: enabled }),
+
+      mouseMode: "absolute",
+      setMouseMode: (mode: MouseMode) => set({ mouseMode: mode }),
 
       debugMode: import.meta.env.DEV,
       setDebugMode: (enabled: boolean) => set({ debugMode: enabled }),
@@ -528,6 +534,13 @@ export const useSettingsStore = create(
     },
   ),
 );
+
+export function useMouseMode(): MouseMode {
+  const chosen = useSettingsStore(state => state.mouseMode);
+  const mice = useMouseStore(state => state.mice);
+  const other = chosen === "absolute" ? "relative" : "absolute";
+  return !mice[chosen] && mice[other] ? other : chosen;
+}
 
 export interface RemoteVirtualMediaState {
   source: "HTTP" | "Storage" | "Builtin" | null;

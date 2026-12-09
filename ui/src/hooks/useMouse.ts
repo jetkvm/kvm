@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import { useHidRpc } from "./useHidRpc";
-import { useMouseStore, useSettingsStore } from "./stores";
+import { useMouseMode, useMouseStore, useSettingsStore } from "./stores";
 
 export type PointerSample = Pick<MouseEvent, "offsetX" | "offsetY" | "buttons">;
 
@@ -14,7 +14,8 @@ export interface AbsMouseMoveHandlerProps {
 
 export default function useMouse() {
   // states
-  const { setMousePosition, setMouseMove, mouseMode } = useMouseStore();
+  const { setMousePosition, setMouseMove } = useMouseStore();
+  const mouseMode = useMouseMode();
   const [blockWheelEvent, setBlockWheelEvent] = useState(false);
 
   const { scrollThrottling, invertScroll } = useSettingsStore();

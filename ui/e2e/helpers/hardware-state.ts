@@ -86,7 +86,7 @@ export async function configureTestUSB(
       ...state.devices,
       keyboard: true,
       absolute_mouse: true,
-      relative_mouse: false,
+      relative_mouse: true,
       mass_storage: true,
       ...(state.audio ? { audio } : {}),
     },
