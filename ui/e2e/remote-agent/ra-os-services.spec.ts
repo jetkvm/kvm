@@ -19,6 +19,7 @@ interface HostGadget {
   devnum: number;
   interfaces: string[];
   drives: string[];
+  complete: boolean;
 }
 
 const OS_SERVICES_INTERFACE = "ff/4a/01";
@@ -68,8 +69,12 @@ for d in Path('/sys/bus/usb/devices').glob('*-*'):
             interfaces.append('/'.join((i / n).read_text().strip() for n in ('bInterfaceClass', 'bInterfaceSubClass', 'bInterfaceProtocol')))
         except OSError:
             pass
+    try:
+        complete = len(interfaces) == int((d / 'bNumInterfaces').read_text())
+    except (OSError, ValueError):
+        complete = False
     drives = sorted(b.name for b in d.glob(d.name + ':*/host*/target*/*/block/sr*'))
-    gadgets.append({'path': str(d), 'devnum': devnum, 'interfaces': interfaces, 'drives': drives})
+    gadgets.append({'path': str(d), 'devnum': devnum, 'interfaces': interfaces, 'drives': drives, 'complete': complete})
 print(json.dumps(gadgets))
 PY`),
   ) as HostGadget[];
@@ -77,7 +82,7 @@ PY`),
 
 function hostGadget(): HostGadget | null {
   const gadgets = hostGadgets();
-  return gadgets.length === 1 ? gadgets[0] : null;
+  return gadgets.length === 1 && gadgets[0].complete ? gadgets[0] : null;
 }
 
 async function setEnabled(enabled: boolean) {
@@ -85,13 +90,17 @@ async function setEnabled(enabled: boolean) {
 }
 
 async function waitForInterface(present: boolean): Promise<HostGadget> {
+  let gadget = null as HostGadget | null;
   await expect
-    .poll(() => hostGadget()?.interfaces.includes(OS_SERVICES_INTERFACE) ?? null, {
-      timeout: 30_000,
-      intervals: [1000],
-    })
+    .poll(
+      () => {
+        gadget = hostGadget();
+        return gadget?.interfaces.includes(OS_SERVICES_INTERFACE) ?? null;
+      },
+      { timeout: 30_000, intervals: [1000] },
+    )
     .toBe(present);
-  return hostGadget()!;
+  return gadget!;
 }
 
 test.beforeAll(async () => {
