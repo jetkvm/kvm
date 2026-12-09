@@ -218,7 +218,10 @@ export default function LabShell() {
           </button>
           <button
             onClick={() =>
-              window.open(entry.url(themes[0]), `lab:${themes[0]}:${entry.scenario}:${Date.now()}`)
+              window.open(
+                entry.url(themes[0]),
+                `lab:${themes[0]}:${entry.scenario}:${Date.now()}:${JSON.stringify(entry.state ?? null)}`,
+              )
             }
             className="rounded-sm border border-slate-800/20 px-2.5 py-1.5 text-xs hover:bg-blue-50 md:px-2 md:py-1 dark:border-slate-300/20 dark:hover:bg-slate-800"
           >

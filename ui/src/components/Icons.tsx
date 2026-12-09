@@ -79,7 +79,7 @@ export const GoogleIcon = ({ className }: { className?: string }) => (
 
 export const SiClaude = GenIcon({
   tag: "svg",
-  attr: { role: "img", viewBox: "0 0 24 24" },
+  attr: { "aria-hidden": "true", viewBox: "0 0 24 24" },
   child: [
     {
       tag: "path",
@@ -93,7 +93,7 @@ export const SiClaude = GenIcon({
 
 export const SiOpenai = GenIcon({
   tag: "svg",
-  attr: { role: "img", viewBox: "0 0 24 24" },
+  attr: { "aria-hidden": "true", viewBox: "0 0 24 24" },
   child: [
     {
       tag: "path",
@@ -107,7 +107,7 @@ export const SiOpenai = GenIcon({
 
 export const SiTailscale = GenIcon({
   tag: "svg",
-  attr: { role: "img", viewBox: "0 0 24 24" },
+  attr: { "aria-hidden": "true", viewBox: "0 0 24 24" },
   child: [
     {
       tag: "path",
@@ -121,7 +121,7 @@ export const SiTailscale = GenIcon({
 
 export const SiHomeassistant = GenIcon({
   tag: "svg",
-  attr: { role: "img", viewBox: "0 0 24 24" },
+  attr: { "aria-hidden": "true", viewBox: "0 0 24 24" },
   child: [
     {
       tag: "path",
@@ -135,7 +135,7 @@ export const SiHomeassistant = GenIcon({
 
 export const SiUbuntu = GenIcon({
   tag: "svg",
-  attr: { role: "img", viewBox: "0 0 24 24" },
+  attr: { "aria-hidden": "true", viewBox: "0 0 24 24" },
   child: [
     {
       tag: "path",
@@ -149,7 +149,7 @@ export const SiUbuntu = GenIcon({
 
 export const SiDebian = GenIcon({
   tag: "svg",
-  attr: { role: "img", viewBox: "0 0 24 24" },
+  attr: { "aria-hidden": "true", viewBox: "0 0 24 24" },
   child: [
     {
       tag: "path",
@@ -163,7 +163,7 @@ export const SiDebian = GenIcon({
 
 export const SiFedora = GenIcon({
   tag: "svg",
-  attr: { role: "img", viewBox: "0 0 24 24" },
+  attr: { "aria-hidden": "true", viewBox: "0 0 24 24" },
   child: [
     {
       tag: "path",
@@ -177,7 +177,7 @@ export const SiFedora = GenIcon({
 
 export const SiOpensuse = GenIcon({
   tag: "svg",
-  attr: { role: "img", viewBox: "0 0 24 24" },
+  attr: { "aria-hidden": "true", viewBox: "0 0 24 24" },
   child: [
     {
       tag: "path",
@@ -191,7 +191,7 @@ export const SiOpensuse = GenIcon({
 
 export const SiArchlinux = GenIcon({
   tag: "svg",
-  attr: { role: "img", viewBox: "0 0 24 24" },
+  attr: { "aria-hidden": "true", viewBox: "0 0 24 24" },
   child: [
     {
       tag: "path",

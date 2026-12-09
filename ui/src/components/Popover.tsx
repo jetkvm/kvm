@@ -42,7 +42,11 @@ export function Popover({
   const panelRef = useRef<HTMLDivElement>(null);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
-  const close = useCallback(() => onOpenChangeRef.current(false), []);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const close = useCallback(() => {
+    if (openRef.current) onOpenChangeRef.current(false);
+  }, []);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -90,6 +94,7 @@ export function Popover({
       if (event.key !== "Escape") return;
       if (document.querySelector(`#headlessui-portal-root :is(${layers})`)) return;
       if (panel?.querySelector('[role="listbox"]')) return;
+      triggerRef.current?.focus();
       close();
     };
     document.addEventListener("pointerdown", onPointerDown, true);

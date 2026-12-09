@@ -2,11 +2,13 @@ import { lazy, Suspense, useEffect, useMemo, useSyncExternalStore } from "react"
 
 import {
   type OtaState,
+  type RpcVideoState,
   type USBStates,
   useDeviceStore,
   useHidStore,
   useRTCStore,
   useUpdateStore,
+  useVideoStore,
 } from "@hooks/stores";
 
 import { CaseContext } from "./caseContext";
@@ -26,6 +28,7 @@ const readHash = () => decodeURIComponent(window.location.hash.slice(1));
 const deviceEvents: Record<string, (params: never) => void> = {
   usbState: (state: USBStates) => useHidStore.getState().setUsbState(state),
   otaState: (state: OtaState) => useUpdateStore.getState().setOtaState(state),
+  videoInputState: (state: RpcVideoState) => useVideoStore.getState().applyVideoState(state),
   deviceCapabilities: (capabilities: string[]) =>
     useDeviceStore.getState().setCapabilities(capabilities),
   localVersion: (version: { appVersion: string; systemVersion: string }) => {

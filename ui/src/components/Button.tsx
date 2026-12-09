@@ -36,7 +36,7 @@ function ButtonContent(props: ButtonContentPropsType) {
           "flex w-full min-w-0 items-center gap-x-1.5 text-center",
           textAlign === "left" ? "text-left!" : "",
           textAlign === "center" ? "text-center!" : "",
-          loading && "invisible",
+          loading && "opacity-0",
         )}
       >
         {LeadingIcon && <LeadingIcon className={cx(iconClassName, "shrink-0 justify-start")} />}
@@ -90,7 +90,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonPropsType>(
         ref={ref}
         formNoValidate={formNoValidate}
         className={classes}
-        type={type}
+        type={type ?? "button"}
         disabled={disabled || busy}
         aria-busy={busy || undefined}
         onClick={onClick}

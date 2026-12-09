@@ -4,7 +4,7 @@ import { useCapability } from "@hooks/stores";
 import { useJsonRpc } from "@hooks/useJsonRpc";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
-import { SettingsPanels } from "@components/SettingsPanels";
+import { SettingsPanels, useSelectSettingsPanel } from "@components/SettingsPanels";
 import { SettingsItem } from "@components/SettingsItem";
 import { Select } from "@components/Select";
 import InputField from "@components/InputField";
@@ -145,14 +145,16 @@ export default function SettingsMqttRoute() {
     return () => clearInterval(interval);
   }, [send, settings.enabled]);
 
+  const selectPanel = useSelectSettingsPanel();
   const validate = useCallback((): boolean => {
     const errs: Record<string, string> = {};
     if (settings.enabled && !settings.broker.trim()) {
       errs.broker = m.mqtt_error_broker_required();
+      selectPanel("connection");
     }
     setFieldErrors(errs);
     return Object.keys(errs).length === 0;
-  }, [settings]);
+  }, [settings, selectPanel]);
 
   const handleSave = useCallback(() => {
     if (!validate()) return;

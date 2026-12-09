@@ -307,7 +307,10 @@ export default function SettingsAccessTailscaleRoute() {
               loading={busy === "loginTailscale"}
               disabled={isBusy || authKey.trim() === ""}
               onClick={() =>
-                runAction("loginTailscale", { authKey: authKey.trim() }, () => setAuthKey(""))
+                runAction("loginTailscale", { authKey: authKey.trim() }, () => {
+                  setAuthKey("");
+                  setAuthKeyOpen(false);
+                })
               }
             />
             <Button

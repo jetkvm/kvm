@@ -137,8 +137,9 @@ export function useDeviceUpdate(checkOnOpen: boolean, preRelease?: boolean) {
   }, [preRelease, view, check]);
 
   useEffect(() => {
-    if (otaState.updating) setView("updating");
-    else if (otaState.error) setView("failed");
+    if (!otaState.updating && !otaState.error) return;
+    attempt.current++;
+    setView(otaState.updating ? "updating" : "failed");
   }, [otaState.updating, otaState.error]);
 
   const start = () => {

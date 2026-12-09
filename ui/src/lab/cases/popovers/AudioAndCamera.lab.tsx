@@ -7,7 +7,7 @@ import { useHostMediaStore } from "@hooks/useHostMedia";
 import { m } from "@localizations/messages.js";
 
 import { Case, Flow, type Play } from "../../Case";
-import { click, holdRpc, pause } from "../../play";
+import { click, holdRpc, pause, undo } from "../../play";
 
 type Answer = "allow" | "blocked" | "missing" | "busy" | "wait";
 
@@ -44,6 +44,7 @@ function picture() {
   canvas.width = 640;
   canvas.height = 360;
   const context = canvas.getContext("2d")!;
+  let frame = 0;
   const draw = (now: number) => {
     const sway = Math.sin(now / 900) * 12;
     context.fillStyle = "#334155";
@@ -55,9 +56,10 @@ function picture() {
     context.beginPath();
     context.arc(320 + sway, 170, 70, 0, 2 * Math.PI);
     context.fill();
-    requestAnimationFrame(draw);
+    frame = requestAnimationFrame(draw);
   };
-  requestAnimationFrame(draw);
+  frame = requestAnimationFrame(draw);
+  undo.push(() => cancelAnimationFrame(frame));
   return canvas.captureStream(15);
 }
 
@@ -76,7 +78,12 @@ function tone() {
   pitch.connect(volume).connect(output);
   pitch.start();
   swell.start();
-  document.addEventListener("click", () => void context.resume(), true);
+  const resume = () => void context.resume();
+  document.addEventListener("click", resume, true);
+  undo.push(() => {
+    document.removeEventListener("click", resume, true);
+    void context.close();
+  });
   return output.stream;
 }
 
@@ -108,9 +115,11 @@ function prepare({
       enumerateDevices: async () => [...cameras, ...microphones],
     }),
   });
+  undo.push(() => Reflect.deleteProperty(navigator, "mediaDevices"));
   useRTCStore.setState({ mediaStream: tone() });
   if (!session) return;
   const peer = new RTCPeerConnection();
+  undo.push(() => peer.close());
   useRTCStore.setState({ peerConnection: peer });
   useHostMediaStore.setState({ audioSender: peer.addTransceiver("audio").sender });
 }

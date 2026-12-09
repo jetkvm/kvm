@@ -1,6 +1,7 @@
 import * as stores from "@hooks/stores";
 import { useRTCStore, useSettingsStore } from "@hooks/stores";
 import { useHostMediaStore } from "@hooks/useHostMedia";
+import { loadKeyboardLayout } from "@hooks/useKeyboardLayout";
 
 const POLL_MS = 50;
 const LIMIT_MS = 4000;
@@ -16,15 +17,19 @@ const isStore = (value: unknown): value is Store =>
   typeof value === "function" && "getInitialState" in value && "setState" in value;
 
 const frameStorage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
-const undo: (() => void)[] = [];
+useSettingsStore.persist.setOptions({ storage: frameStorage });
+
+export const undo: (() => void)[] = [];
 
 export async function startState(scenario: string) {
   for (const restore of undo.splice(0)) restore();
-  useSettingsStore.persist.setOptions({ storage: frameStorage });
   for (const store of [...Object.values(stores), useHostMediaStore]) {
     if (isStore(store)) store.setState(store.getInitialState(), true);
   }
-  (await window.labDevice)?.load(scenario);
+  const device = await window.labDevice;
+  if (!device) return;
+  device.load(scenario);
+  loadKeyboardLayout().catch(error => console.error("[lab]", error));
 }
 
 export async function find<T extends HTMLElement = HTMLElement>(

@@ -2,13 +2,13 @@ import { MacroForm } from "@components/MacroForm";
 
 import { Case } from "../../Case";
 
-const lockScreen = {
+const lockScreen = () => ({
   name: "Lock screen",
   steps: [
     { keys: ["KeyL"], modifiers: ["MetaLeft"], delay: 200 },
     { keys: ["Enter"], modifiers: [], delay: 500 },
   ],
-};
+});
 
 export default function MacroFormLab() {
   return (
@@ -23,7 +23,7 @@ export default function MacroFormLab() {
 
       <Case title="Existing macro" className="max-w-2xl">
         <MacroForm
-          initialData={lockScreen}
+          initialData={lockScreen()}
           onSubmit={async () => undefined}
           onCancel={() => undefined}
         />
@@ -31,7 +31,7 @@ export default function MacroFormLab() {
 
       <Case title="Submitting" className="max-w-2xl">
         <MacroForm
-          initialData={lockScreen}
+          initialData={lockScreen()}
           onSubmit={async () => undefined}
           onCancel={() => undefined}
           isSubmitting

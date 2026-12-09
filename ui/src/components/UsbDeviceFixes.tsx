@@ -141,17 +141,18 @@ export function UsbDeviceFixes({
   const { choice, busy, choose, dismiss } = usb;
   if (!choice) return null;
 
-  const wanted = [
-    ...new Set(choice.wanted.filter(key => choice.set[key]).map(key => deviceName(key))),
-  ].join(", ");
+  const names = (keys: (keyof UsbDeviceSet)[]) => [...new Set(keys.map(deviceName))].join(", ");
+  const enabled = choice.wanted.filter(key => choice.set[key]);
+  const title =
+    enabled.length > 0
+      ? m.usb_fix_title({ device: names(enabled) })
+      : m.usb_fix_title_off({ device: names(choice.wanted) });
 
   return (
     <div className="rounded-lg bg-amber-500/10" data-testid="usb-device-fixes">
       <div className="flex items-start gap-x-3 px-3 py-2.5">
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] leading-5 font-medium text-ink">
-            {m.usb_fix_title({ device: wanted })}
-          </div>
+          <div className="text-[13px] leading-5 font-medium text-ink">{title}</div>
           <div className="text-xs leading-5 text-ink-muted">
             {choice.fixes.length > 0 ? m.usb_fix_description() : m.usb_fix_none()}
           </div>

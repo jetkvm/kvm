@@ -61,7 +61,7 @@ function TailscaleGlyph({ className }: { className?: string }) {
 
 export default function SettingsRoute() {
   const location = useLocation();
-  const isWide = useMediaQuery("(min-width: 768px)");
+  const isWide = useMediaQuery("(min-width: 48rem)");
   const { setDisableVideoFocusTrap } = useUiStore();
   const { isFailsafeMode, reason: failsafeReason } = useFailsafeModeStore();
   const isNativeDisabled = isFailsafeMode && failsafeReason === "native";

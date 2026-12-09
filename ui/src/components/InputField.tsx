@@ -1,4 +1,4 @@
-import React, { forwardRef, JSX, type Ref } from "react";
+import React, { forwardRef, JSX, type Ref, useId } from "react";
 import clsx from "clsx";
 
 import FieldLabel from "@components/FieldLabel";
@@ -73,10 +73,14 @@ InputField.displayName = "InputField";
 
 const InputFieldWithLabel = forwardRef<HTMLInputElement, InputFieldWithLabelProps>(
   function InputFieldWithLabel({ label, description, id, ...props }, ref: Ref<HTMLInputElement>) {
+    const ownId = useId();
+    const fieldId = id ?? ownId;
     return (
       <div className="w-full space-y-1">
-        {(label || description) && <FieldLabel label={label} id={id} description={description} />}
-        <InputField ref={ref as never} id={id} {...props} />
+        {(label || description) && (
+          <FieldLabel label={label} id={fieldId} description={description} />
+        )}
+        <InputField ref={ref as never} id={fieldId} {...props} />
       </div>
     );
   },

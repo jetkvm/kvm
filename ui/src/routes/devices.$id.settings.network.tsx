@@ -16,6 +16,7 @@ import {
   useRTCStore,
 } from "@hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { useTailscaleStatus } from "@hooks/useTailscaleStatus";
 import { Button } from "@components/Button";
 import { ConfirmDialog } from "@components/ConfirmDialog";
 import CustomTimeSyncCard from "@components/CustomTimeSyncCard";
@@ -119,6 +120,7 @@ function FormSelect({
 
 export default function SettingsNetworkRoute() {
   const { send } = useJsonRpc();
+  const { status: tailscaleStatus } = useTailscaleStatus();
 
   const networkState = useNetworkStateStore(state => state);
   // A device hides the settings it cannot change by not reporting them.
@@ -475,6 +477,13 @@ export default function SettingsNetworkRoute() {
                             {...register("hostname")}
                             error={formState.errors.hostname?.message}
                           />
+                          {formState.dirtyFields.hostname &&
+                            tailscaleStatus?.builtin &&
+                            tailscaleStatus.backendState === "Running" && (
+                              <p className="mt-[6px] text-[13px] leading-normal text-ink-muted">
+                                {m.network_hostname_tailscale_hint()}
+                              </p>
+                            )}
                         </div>
                       </SettingsItem>
 

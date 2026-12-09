@@ -4,6 +4,7 @@ import { CopyIcon } from "@phosphor-icons/react/Copy";
 import { Button } from "@components/Button";
 import { useCopyToClipboard } from "@components/useCopyToClipBoard";
 import { m } from "@localizations/messages.js";
+import notifications from "@/notifications";
 
 export function CopyField({ value, testId }: { value: string; testId?: string }) {
   const { copy, isCopied } = useCopyToClipboard(1500);
@@ -21,7 +22,10 @@ export function CopyField({ value, testId }: { value: string; testId?: string })
         LeadingIcon={isCopied ? CheckIcon : CopyIcon}
         aria-label={isCopied ? m.copied() : m.copy()}
         data-testid={testId}
-        onClick={() => void copy(value)}
+        disabled={!value}
+        onClick={async () => {
+          if (!(await copy(value))) notifications.error(m.clipboard_copy_blocked());
+        }}
       />
     </div>
   );

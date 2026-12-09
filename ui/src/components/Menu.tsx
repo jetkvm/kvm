@@ -55,6 +55,15 @@ export function Menu({
   const [active, setActive] = useState(-1);
   const notify = useRef(onOpenChange);
   notify.current = onOpenChange;
+  const shown = useRef(open);
+  shown.current = open;
+
+  useEffect(
+    () => () => {
+      if (shown.current) notify.current?.(false);
+    },
+    [],
+  );
 
   const change = (next: boolean) => {
     setOpen(next);
@@ -77,6 +86,7 @@ export function Menu({
       const left = align === "end" ? anchor.right - menu.offsetWidth : anchor.left;
       menu.style.left = `${Math.max(GAP, Math.min(left, room))}px`;
       menu.style.top = `${anchor.bottom + GAP}px`;
+      menu.style.maxHeight = `${window.innerHeight - anchor.bottom - GAP * 2}px`;
     };
     place();
     window.addEventListener("resize", place);
@@ -111,6 +121,13 @@ export function Menu({
     rows.current[next]?.focus();
   };
 
+  const point = (index: number) => {
+    if (index === active) return;
+    setActive(index);
+    const row = index < 0 || items[index].disabled ? panel.current : rows.current[index];
+    row?.focus({ preventScroll: true });
+  };
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "ArrowDown") focusRow(active + 1, 1);
     else if (event.key === "ArrowUp") focusRow(active < 0 ? -1 : active - 1, -1);
@@ -143,9 +160,9 @@ export function Menu({
             role="menu"
             aria-label={label}
             tabIndex={-1}
-            className="fixed top-0 left-0 z-20 min-w-48 animate-appear rounded-xl bg-column p-1 shadow-panel outline-none motion-reduce:animate-none"
+            className="fixed top-0 left-0 z-20 min-w-48 animate-appear overflow-y-auto rounded-xl bg-column p-1 shadow-panel outline-none motion-reduce:animate-none"
             onKeyDown={onKeyDown}
-            onPointerLeave={() => setActive(-1)}
+            onPointerLeave={() => point(-1)}
           >
             <div className="relative">
               <FluidHighlight className="inset-x-0" />
@@ -169,7 +186,7 @@ export function Menu({
                       disabled={item.disabled}
                       data-focus={active === index && !item.disabled ? "" : undefined}
                       className="relative flex w-full cursor-default items-center gap-x-2 rounded-md px-2 py-1.5 text-left text-[13px] leading-5 font-medium whitespace-nowrap text-ink outline-none select-none disabled:opacity-50"
-                      onPointerMove={() => setActive(index)}
+                      onPointerMove={() => point(index)}
                       onClick={() => {
                         change(false);
                         item.onSelect();

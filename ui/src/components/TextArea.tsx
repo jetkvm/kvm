@@ -1,4 +1,4 @@
-import React, { JSX } from "react";
+import React, { JSX, useId } from "react";
 import clsx from "clsx";
 
 import FieldLabel from "@components/FieldLabel";
@@ -39,10 +39,12 @@ type TextAreaWithLabelProps = {
 
 export const TextAreaWithLabel = React.forwardRef<HTMLTextAreaElement, TextAreaWithLabelProps>(
   function TextAreaWithLabel({ label, error, id, description, ...props }, ref) {
+    const ownId = useId();
+    const fieldId = id ?? ownId;
     return (
       <div className="space-y-1">
-        <FieldLabel label={label} id={id} description={description} />
-        <TextArea ref={ref} id={id} {...props} />
+        <FieldLabel label={label} id={fieldId} description={description} />
+        <TextArea ref={ref} id={fieldId} {...props} />
         {error && <FieldError error={error} />}
       </div>
     );

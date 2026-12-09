@@ -472,10 +472,16 @@ export function WelcomeHttpsRoute() {
 
   const read = useCallback(() => {
     void send("getTLSState", {}, resp => {
-      if (!("error" in resp)) setTls(resp.result as TLSState);
+      if ("error" in resp) setError(errorText(resp));
+      else setTls(resp.result as TLSState);
       setSaving(null);
     });
   }, [send]);
+
+  const retry = () => {
+    setError(null);
+    read();
+  };
 
   useEffect(read, [read]);
 
@@ -593,7 +599,7 @@ export function WelcomeHttpsRoute() {
         </>
       ) : (
         <>
-          {error && <InlineError text={error} />}
+          {error && <InlineError text={error} onRetry={tls === null ? retry : undefined} />}
           <div className="flex flex-col items-center gap-2">
             <Button
               size="LG"
@@ -629,7 +635,7 @@ export function WelcomeHttpsRoute() {
 }
 
 async function openTrusted(name: string, navigate: (to: string) => void | Promise<void>) {
-  if (window.location.hostname === name) {
+  if (window.location.protocol === "https:" && window.location.hostname === name) {
     void navigate("/");
     return;
   }
@@ -651,16 +657,20 @@ export function WelcomeCertificateRoute() {
   const navigate = useNavigate();
   const [tls, setTls] = useState<TLSState | null>(null);
   const [waited, setWaited] = useState(false);
+  const events = useRef(0);
   const { send } = useJsonRpc(
     useCallback((event: JsonRpcRequest) => {
-      if (event.method === "tlsState") setTls(event.params as TLSState);
+      if (event.method !== "tlsState") return;
+      events.current += 1;
+      setTls(event.params as TLSState);
     }, []),
   );
 
   useEffect(() => {
     if (link !== "open") return;
+    const seen = events.current;
     void send("getTLSState", {}, resp => {
-      if (!("error" in resp)) setTls(resp.result as TLSState);
+      if (!("error" in resp) && events.current === seen) setTls(resp.result as TLSState);
     });
   }, [send, link]);
 

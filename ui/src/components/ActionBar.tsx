@@ -299,7 +299,7 @@ export default function Actionbar({
     },
     menu: shown => {
       if (shown) setOpenId(null);
-      setDisableVideoFocusTrap(shown);
+      setDisableVideoFocusTrap(shown || openId !== null);
     },
   };
 

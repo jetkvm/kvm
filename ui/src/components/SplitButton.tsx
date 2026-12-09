@@ -5,6 +5,7 @@ import { CaretDownIcon } from "@phosphor-icons/react/CaretDown";
 import { cx } from "@/cva.config";
 import { btnVariants, iconVariants } from "@components/buttonVariants";
 import LoadingSpinner from "@components/LoadingSpinner";
+import { m } from "@localizations/messages.js";
 
 export interface SplitButtonMenuItem {
   label: string;
@@ -75,7 +76,12 @@ export function SplitButtonCaret({
 }) {
   return (
     <Menu as="div" className="relative">
-      <MenuButton disabled={disabled} data-testid={testId} className={half}>
+      <MenuButton
+        disabled={disabled}
+        data-testid={testId}
+        aria-label={m.action_bar_more()}
+        className={half}
+      >
         <span
           className={cx(
             btnVariants({ size, theme }),

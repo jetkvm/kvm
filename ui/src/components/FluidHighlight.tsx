@@ -44,8 +44,11 @@ export function FluidHighlight({
       childList: true,
       subtree: true,
     });
+    const resizer = new ResizeObserver(sync);
+    resizer.observe(list);
     return () => {
       observer.disconnect();
+      resizer.disconnect();
       window.clearTimeout(hide);
     };
   }, [attribute]);

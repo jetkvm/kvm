@@ -13,7 +13,14 @@ import { ScreenHeading } from "@components/VideoScreen";
 import { useCopyToClipboard } from "@components/useCopyToClipBoard";
 import notifications from "@/notifications";
 import { cx } from "@/cva.config";
-import { assess, type Point, questionNames, reportText, type Verdict } from "@/connection/quality";
+import {
+  assess,
+  measure,
+  type Point,
+  questionNames,
+  reportText,
+  type Verdict,
+} from "@/connection/quality";
 import { useConnectionStatsStore } from "@/connection/store";
 
 function Row({ label, value, state }: { label: string; value: string; state?: CheckState }) {
@@ -33,21 +40,17 @@ function Row({ label, value, state }: { label: string; value: string; state?: Ch
 const measured = (value: number | null | undefined, unit: string, digits = 0) =>
   value == null ? "" : `${value.toFixed(digits)}${unit}`;
 
-function droppedPercent(point: Point | undefined) {
-  if (!point || point.decoded + point.dropped === 0) return null;
-  return (point.dropped / (point.decoded + point.dropped)) * 100;
-}
-
-function VerdictSummary({ verdict, latest }: { verdict: Verdict; latest: Point | undefined }) {
+function VerdictSummary({ verdict, points }: { verdict: Verdict; points: Point[] }) {
   const names = questionNames();
   const stoppedAt = verdict.status === "problem" ? verdict.question : Infinity;
   const ms = m.connection_stats_unit_milliseconds();
   const percent = m.connection_stats_unit_percent();
+  const used = points.length > 0 ? measure(points) : null;
   const values = [
-    measured(latest?.rttMs, ms),
-    measured(latest?.lossPercent, percent, 1),
-    measured(latest?.jitterMs, ms),
-    measured(droppedPercent(latest), percent),
+    measured(used?.rtt, ms),
+    measured(used?.loss, percent, 1),
+    measured(used?.jitter, ms),
+    measured(used?.dropped, percent),
   ];
 
   return (
@@ -152,7 +155,7 @@ export default function ConnectionStatsSidebar() {
       />
       <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 pt-2 pb-8 md:pt-5">
         <div className="space-y-4">
-          <VerdictSummary verdict={verdict} latest={latest} />
+          <VerdictSummary verdict={verdict} points={points} />
           <SettingsSection className="*:py-2.5 md:*:py-2.5">
             <Row
               label={m.connection_stats_path()}

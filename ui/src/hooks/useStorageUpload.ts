@@ -43,7 +43,8 @@ export function useStorageUpload(onDone: () => void) {
     attempt.current?.abort();
     attempt.current = null;
     setUpload(null);
-  }, []);
+    onDone();
+  }, [onDone]);
 
   useEffect(() => () => attempt.current?.abort(), []);
 
@@ -102,6 +103,7 @@ export function useStorageUpload(onDone: () => void) {
           channel.onerror = null;
           channel.onmessage = null;
           channel.onbufferedamountlow = null;
+          channel.onclose = null;
           channel.close();
         });
         channel.bufferedAmountLowThreshold = LOW_WATER_MARK;
@@ -125,11 +127,12 @@ export function useStorageUpload(onDone: () => void) {
         channel.onopen = () => {
           let paused = false;
           let offset = alreadyUploaded;
+          channel.onclose = () =>
+            offset >= file.size ? finish() : fail(m.mount_upload_failed_rtc({ error: "closed" }));
           const sendNext = () => {
             if (signal.aborted || paused) return;
             if (offset >= file.size) {
-              channel.close();
-              finish();
+              if (offset === alreadyUploaded) channel.close();
               return;
             }
             void file

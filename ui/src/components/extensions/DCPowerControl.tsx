@@ -25,15 +25,17 @@ const errorText = (resp: { error: { data?: string; message: string } }) =>
 export function DCPowerControl() {
   const { send } = useJsonRpc();
   const [powerState, setPowerState] = useState<DCPowerState | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const error = actionError ?? readError;
 
   const getDCPowerState = useCallback(() => {
     send("getDCPowerState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
-        setError(m.dc_power_control_get_state_error({ error: errorText(resp) }));
+        setReadError(m.dc_power_control_get_state_error({ error: errorText(resp) }));
         return;
       }
-      setError(null);
+      setReadError(null);
       setPowerState(resp.result as DCPowerState);
     });
   }, [send]);
@@ -41,18 +43,24 @@ export function DCPowerControl() {
   const handlePowerToggle = (enabled: boolean) => {
     send("setDCPowerState", { enabled }, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
-        setError(m.dc_power_control_set_power_state_error({ enabled, error: errorText(resp) }));
+        setActionError(
+          m.dc_power_control_set_power_state_error({ enabled, error: errorText(resp) }),
+        );
         return;
       }
+      setActionError(null);
       getDCPowerState();
     });
   };
   const handleRestoreChange = (state: number) => {
     send("setDCRestoreState", { state }, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
-        setError(m.dc_power_control_set_restore_state_error({ state, error: errorText(resp) }));
+        setActionError(
+          m.dc_power_control_set_restore_state_error({ state, error: errorText(resp) }),
+        );
         return;
       }
+      setActionError(null);
       getDCPowerState();
     });
   };

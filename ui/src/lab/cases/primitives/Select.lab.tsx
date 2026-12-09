@@ -134,17 +134,18 @@ export default function SelectLab() {
 
       <Case title="Combobox" className="max-w-sm space-y-3">
         {(["XS", "SM", "MD"] as const).map(size => (
-          <Combobox
-            key={size}
-            size={size}
-            value={key}
-            onChange={value => setKey(value as ComboboxOption | null)}
-            onInputChange={setQuery}
-            displayValue={option => option?.label ?? ""}
-            options={() =>
-              keys.filter(option => option.label.toLowerCase().includes(query.toLowerCase()))
-            }
-          />
+          <div key={size} className="relative">
+            <Combobox
+              size={size}
+              value={key}
+              onChange={value => setKey(value as ComboboxOption | null)}
+              onInputChange={setQuery}
+              displayValue={option => option?.label ?? ""}
+              options={() =>
+                keys.filter(option => option.label.toLowerCase().includes(query.toLowerCase()))
+              }
+            />
+          </div>
         ))}
         <Combobox
           value={key}

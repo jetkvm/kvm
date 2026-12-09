@@ -219,17 +219,24 @@ export default function InfoBar({ deviceName }: { deviceName?: string | null }) 
       status: state.tone === "ok" ? undefined : state.status,
     });
     const details = debugMode || isPasteInProgress || displayKeys || isTurnServerInUse;
+    const deviceShown = device && quiet(device);
+    const usbShown = usb && (usbState === "suspended" ? usb : quiet(usb));
     return (
       <div className={cx(bar, "pl-2")}>
-        <div className="flex h-8 min-w-0 flex-1 flex-wrap items-center gap-x-3 overflow-hidden *:h-8 *:shrink-0">
+        <div
+          className={cx(
+            "flex h-8 min-w-0 flex-wrap items-center gap-x-3 overflow-hidden *:h-8 *:shrink-0",
+            deviceShown?.status || usbShown?.status ? "grow" : "flex-1",
+          )}
+        >
           <span aria-hidden className="-mr-3 w-0" />
-          {device && <Status label="JetKVM" {...quiet(device)} />}
-          {usb && <Status label={m.usb()} {...quiet(usb)} />}
+          {deviceShown && <Status label="JetKVM" {...deviceShown} />}
+          {usbShown && <Status label={m.usb()} {...usbShown} />}
           {showOsServices && (
             <Status label={m.info_os_services()} tone={osServices.connected ? "ok" : "idle"} />
           )}
         </div>
-        <div className="flex shrink-0 items-center">{locks}</div>
+        <div className="ml-auto flex shrink-0 items-center">{locks}</div>
         {details && (
           <div className="flex basis-full flex-wrap items-center gap-x-4 pr-2 pb-1.5">
             {stats}

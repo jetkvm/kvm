@@ -6,10 +6,13 @@ declare global {
   }
 }
 
-const [marker, theme, scenario = "default"] = window.name.split(":");
+const [marker, theme, scenario = "default", , ...entryState] = window.name.split(":");
 
 if (marker === "lab") {
   document.documentElement.classList.toggle("dark", theme === "dark");
+
+  const usr: unknown = entryState.length ? JSON.parse(entryState.join(":")) : null;
+  if (usr && !window.history.state) window.history.replaceState({ usr, key: "lab", idx: 0 }, "");
 
   const device = import("./device").then(module => module.createLabDevice(scenario));
   window.labDevice = device;

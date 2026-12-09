@@ -57,6 +57,7 @@ export function createLabDevice(scenario: string) {
   let rebootTimer = 0;
   let loginTimer = 0;
   let tlsTimer = 0;
+  let tokenCount = 0;
 
   const isDown = () => Date.now() < downUntil;
 
@@ -150,7 +151,7 @@ export function createLabDevice(scenario: string) {
     },
     createApiToken: ({ name, role, client, expiresInDays }) => {
       const access = values.getApiAccess as { tokens: Params[] };
-      const id = String(access.tokens.length + 1).padStart(16, "0");
+      const id = String(++tokenCount).padStart(16, "0");
       const expiresAt = expiresInDays
         ? new Date(Date.now() + Number(expiresInDays) * 86400000).toISOString()
         : null;
@@ -165,7 +166,7 @@ export function createLabDevice(scenario: string) {
     },
     setCloudUrl: ({ apiUrl, appUrl }) => merge("getCloudState", { url: apiUrl, appUrl }),
     getKeyboardLayoutData: () => keyboardLayout(values.getKeyboardLayout as string),
-    checkUsbDevices: () => values.checkUsbDevices ?? { fixes: [] },
+    checkUsbDevices: () => values.checkUsbDevices ?? { fits: true, fixes: [] },
     setUsbDevices: ({ devices }) => {
       const usb = devices as Record<string, boolean>;
       values.getUsbDevices = usb;

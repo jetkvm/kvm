@@ -67,7 +67,7 @@ export default function DeviceList({
                 </div>
               ) : (
                 <div className="flex shrink-0 items-center gap-x-1.5">
-                  <div className="opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
+                  <div className="opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
                     <Button
                       size="XS"
                       theme="blank"

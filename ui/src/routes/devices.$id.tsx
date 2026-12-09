@@ -764,6 +764,15 @@ export default function KvmIdRoute() {
     failsafeReason,
   ]);
 
+  const account = (
+    <NavbarUser
+      isLoggedIn={authMode === "password" || !!user}
+      userEmail={user?.email}
+      picture={user?.picture}
+      links={isOnDevice ? [] : [{ title: "Cloud devices", to: "/devices" }]}
+    />
+  );
+
   if (location.pathname.startsWith("/welcome/")) {
     return (
       <>
@@ -808,21 +817,17 @@ export default function KvmIdRoute() {
         <div className="grid h-full select-none">
           <div className="relative flex h-full w-full overflow-hidden">
             {isFailsafeMode && failsafeReason === "native" ? (
-              <FailSafeModeOverlay reason={failsafeReason} />
+              <>
+                <FailSafeModeOverlay reason={failsafeReason} />
+                <div className="absolute top-3 right-3">{account}</div>
+              </>
             ) : (
               <WebRTCVideo
                 screen={videoScreen}
                 onRetryConnection={setupPeerConnection}
                 deviceName={deviceName ?? displayHostname}
                 barLead={<NavbarBrand />}
-                barTrail={
-                  <NavbarUser
-                    isLoggedIn={authMode === "password" || !!user}
-                    userEmail={user?.email}
-                    picture={user?.picture}
-                    links={isOnDevice ? [] : [{ title: "Cloud devices", to: "/devices" }]}
-                  />
-                }
+                barTrail={account}
               />
             )}
             <SidebarContainer open={connectionStatsOpen} />

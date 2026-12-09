@@ -516,6 +516,7 @@ export default function MountPopover() {
   };
 
   const storageReady = !removableStorage || isStorageReady(storageState);
+  const transferring = uploader.upload !== null || download !== null;
   const total = space ? space.bytesUsed + space.bytesFree : 0;
   const source =
     mounted?.source === "HTTP"
@@ -662,7 +663,7 @@ export default function MountPopover() {
                             </div>
                           ) : (
                             <div className="flex shrink-0 items-center gap-x-1.5">
-                              <div className="opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
+                              <div className="opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
                                 <Button
                                   size="XS"
                                   theme="blank"
@@ -685,11 +686,11 @@ export default function MountPopover() {
                                   <SplitButtonPrimary
                                     label={m.mount_button_mount()}
                                     loading={busy === file.name}
-                                    disabled={busy !== null}
+                                    disabled={busy !== null || transferring}
                                     onClick={() => mountAs(mode)}
                                   />
                                   <SplitButtonCaret
-                                    disabled={busy !== null}
+                                    disabled={busy !== null || transferring}
                                     menuItems={[
                                       {
                                         label: m.mount_as({ mode: modeLabel(other) }),
@@ -755,7 +756,7 @@ export default function MountPopover() {
                     size="SM"
                     label={m.mount_button_mount()}
                     loading={busy === "url"}
-                    disabled={!parsedUrl || busy !== null}
+                    disabled={!parsedUrl || busy !== null || transferring}
                     onClick={() =>
                       mount("url", "url", "mountWithHTTP", {
                         url: url.trim(),
@@ -769,6 +770,7 @@ export default function MountPopover() {
                     menuItems={[
                       ...(["CDROM", "Disk"] as const).map(as => ({
                         label: m.mount_as({ mode: modeLabel(as) }),
+                        disabled: transferring,
                         onClick: () =>
                           mount("url", "url", "mountWithHTTP", { url: url.trim(), mode: as }),
                       })),

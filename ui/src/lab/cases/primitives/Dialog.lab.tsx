@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DialogTitle } from "@headlessui/react";
 
 import { Button } from "@components/Button";
 import Card from "@components/Card";
@@ -53,9 +54,11 @@ export default function DialogLab() {
       <Case title="Modal">
         <Button size="MD" theme="light" text="Open modal" onClick={() => setOpen("modal")} />
         <Modal open={open === "modal"} onClose={close}>
-          <Card className="mx-auto max-w-md">
+          <Card className="pointer-events-auto mx-auto max-w-md">
             <div className="space-y-4 p-6 text-left">
-              <div className="text-lg font-semibold text-black dark:text-white">Modal</div>
+              <DialogTitle className="text-lg font-semibold text-black dark:text-white">
+                Modal
+              </DialogTitle>
               <p className="text-sm text-slate-700 dark:text-slate-300">
                 The modal gives the backdrop and the position. The content is free.
               </p>

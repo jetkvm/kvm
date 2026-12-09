@@ -377,6 +377,7 @@ function Terminal({
   return (
     <div onKeyDown={e => e.stopPropagation()} onKeyUp={e => e.stopPropagation()}>
       <div
+        inert={!isTerminalTypeEnabled}
         className={cx(
           "fixed bottom-0 z-30 w-full transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
           isTerminalTypeEnabled ? "translate-y-0" : "pointer-events-none translate-y-full",

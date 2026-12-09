@@ -286,7 +286,7 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 		writeJSONRPCEvent("willReboot", postRebootAction, currentSession)
 	}
 
-	previousHostname := networkManager.Hostname()
+	previousHostname := config.NetworkConfig.Hostname.String
 	_ = setHostname(networkManager, netConfig.Hostname.String, netConfig.Domain.String)
 
 	s := networkManager.SetInterfaceConfig(NetIfName, netConfig)
@@ -320,7 +320,7 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 		if err := hwReboot(true, postRebootAction, 0); err != nil {
 			return nil, err
 		}
-	} else if hostname := networkManager.Hostname(); hostname != previousHostname {
+	} else if hostname := newConfig.Hostname.String; hostname != previousHostname {
 		l.Info().Str("from", previousHostname).Str("to", hostname).Msg("hostname changed, applying it without a reboot")
 		go applyHostname()
 	}
