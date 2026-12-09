@@ -50,7 +50,7 @@ func TestHidCancelStopsMacroWaitingToRun(t *testing.T) {
 	}()
 
 	done := make(chan error, 1)
-	go func() { done <- rpcExecuteKeyboardMacro(nil, slowMacro()) }()
+	go func() { done <- rpcExecuteKeyboardMacro(nil, 0, slowMacro(), keyboardAdmission.Load()) }()
 	waitForRegisteredMacro(t)
 
 	handle(webrtc.DataChannelMessage{Data: []byte{byte(hidrpc.TypeCancelKeyboardMacroReport)}})
@@ -69,9 +69,9 @@ func TestHidCancelStopsMacroWaitingToRun(t *testing.T) {
 
 func TestLateCleanupOfCanceledMacroKeepsReplacementCancelable(t *testing.T) {
 	defer cancelKeyboardMacro()
-	a := registerKeyboardMacro()
+	a := registerKeyboardMacro(nil, 0, keyboardAdmission.Load())
 	cancelKeyboardMacro()
-	b := registerKeyboardMacro()
+	b := registerKeyboardMacro(nil, 0, keyboardAdmission.Load())
 
 	a.finish()
 	cancelKeyboardMacro()

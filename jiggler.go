@@ -245,7 +245,7 @@ func runJiggler(ctx context.Context) {
 			if rand.Intn(2) == 0 {
 				dy = -dy
 			}
-			err := rpcRelMouseReport(dx, dy, 0)
+			err := moveMouse(dx, dy)
 			if err != nil {
 				logger.Warn().Msgf("Failed to jiggle mouse: %v", err)
 			}

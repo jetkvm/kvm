@@ -1,8 +1,10 @@
 import { test, expect, type Page } from "@playwright/test";
 import {
+  closePasteModal,
   ensureNoPasswordViaAPI,
   rawJsonRpc,
   sendAbsMouseMove,
+  startPaste,
   tapKey,
   waitForDecodedFrames,
   waitForWebRTCReady,
@@ -60,11 +62,7 @@ async function verifyInput(page: Page): Promise<void> {
 
 async function paste(page: Page): Promise<void> {
   await agent!.clearKeyboardEvents();
-  const toggle = page.getByRole("button", { name: "Paste text" });
-  await toggle.click();
-  await page.locator('textarea[rows="4"]').fill(PASTE);
-  const confirm = page.getByRole("button", { name: "Confirm Paste" });
-  await confirm.click();
+  const confirm = await startPaste(page, PASTE);
   await expect
     .poll(
       async () =>
@@ -73,7 +71,7 @@ async function paste(page: Page): Promise<void> {
     )
     .toEqual(PASTE_KEYS);
   await expect(confirm).toBeEnabled({ timeout: 3_000 });
-  await toggle.click();
+  await closePasteModal(page);
 }
 
 interface MemorySample {

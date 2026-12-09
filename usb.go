@@ -16,7 +16,30 @@ func effectiveUsbDevices() *usbgadget.Devices {
 	}
 
 	devices := *config.UsbDevices
+	if camera.faulted() {
+		devices.Camera = false
+	}
 	return &devices
+}
+
+func syncUsbMediaServices() {
+	if gadget == nil {
+		return
+	}
+	d := gadget.EffectiveDevices()
+	camera.sync(d.Camera)
+	microphone.sync(d.Microphone)
+}
+
+func updateUsbGadgetOnly() error {
+	camera.sync(false)
+	setUSBRecoveryTimer(time.Now())
+	err := gadget.UpdateGadgetConfig()
+	// Reset recovery timer so auto-recovery doesn't interfere during
+	// the host's USB re-enumeration window after a deliberate config change.
+	setUSBRecoveryTimer(time.Now())
+	syncUsbMediaServices()
+	return err
 }
 
 func serialConsoleEnabled() bool {
@@ -70,6 +93,8 @@ func initUsbGadget() {
 	if err := gadget.OpenKeyboardHidFile(); err != nil {
 		usbLogger.Error().Err(err).Msg("failed to open keyboard hid file")
 	}
+
+	syncUsbMediaServices()
 }
 
 // rpcHidReport wraps a HID gadget call with the common guard (skip if USB not
@@ -98,6 +123,10 @@ func rpcAbsMouseReport(x int, y int, buttons uint8) error {
 
 func rpcRelMouseReport(dx int8, dy int8, buttons uint8) error {
 	return rpcHidReport(func() error { return gadget.RelMouseReport(dx, dy, buttons) })
+}
+
+func moveMouse(dx int8, dy int8) error {
+	return rpcHidReport(func() error { return gadget.MoveMouse(dx, dy) })
 }
 
 func rpcWheelReport(wheelY int8, wheelX int8) error {
@@ -161,10 +190,6 @@ func usbReadyForHidReports() bool {
 	state := usbState
 	usbStateLock.Unlock()
 	return usbgadget.IsUSBStateAttached(state)
-}
-
-func rpcGetUSBState() (state string) {
-	return gadget.GetUsbState()
 }
 
 func setUSBEmulationDesired(enabled bool) {
@@ -358,7 +383,7 @@ func attemptHidWriteRecovery(state string) string {
 func triggerUSBStateUpdate() {
 	go func() {
 		if currentSession == nil {
-			usbLogger.Info().Msg("No active RPC session, skipping USB state update")
+			usbLogger.Debug().Msg("No active RPC session, skipping USB state update")
 			return
 		}
 		writeJSONRPCEvent("usbState", usbState, currentSession)

@@ -77,6 +77,15 @@ const (
 	videoPressureIntervals   = 3
 	videoPressureSentPercent = 85
 	videoErrorMax            = 96
+
+	// SnapshotTimeoutMS: the KVM abandons a video.snapshot this long after
+	// the end of its settle_ms.
+	SnapshotTimeoutMS = 5000
+	// The largest image the KVM takes from video.image; a larger one fails
+	// the request.
+	snapshotImageMax = 4 * 1024 * 1024
+	// The KVM abandons an accessibility.get after this long.
+	accessibilityTimeoutMS = 10000
 )
 
 // What the browser's terminal shows when its session ends.
@@ -118,6 +127,8 @@ type Settings struct {
 	TerminalEnabled  bool
 	FilesEnabled     bool
 	VideoEnabled     bool
+	// The sender may describe the screen (Accessibility service).
+	AccessibilityEnabled bool
 	// Empty lets the sender select.
 	CaptureDisplay string
 	Width          uint32
@@ -207,6 +218,22 @@ type FilePlatform interface {
 	// sender's final path for OK. last is set on the drop's final
 	// transfer.
 	FileDone(dropID, transferID uint32, status FileStatus, path string, last bool)
+}
+
+// SnapshotPlatform takes still images of service video.
+type SnapshotPlatform interface {
+	// SnapshotDone: a video.snapshot finished: the sender answered, the
+	// request timed out, or the session or the video service went away. The
+	// image is the platform's.
+	SnapshotDone(requestID uint32, image SnapshotImage)
+}
+
+// AccessibilityPlatform reads what the target's display shows.
+type AccessibilityPlatform interface {
+	// AccessibilityDone: an accessibility.get finished: the sender answered,
+	// the request timed out, or the session, the service or its setting went
+	// away. The tree is the platform's. A cancelled request gets no call.
+	AccessibilityDone(requestID uint32, tree AccessibilityTree)
 }
 
 // VideoFrame is one access unit of service video, handed to FrameCommit.
@@ -418,13 +445,15 @@ type videoRecovery struct {
 
 // Session is the KVM side of one OS Services USB function.
 type Session struct {
-	p        Platform
-	terminal TerminalPlatform
-	files    FilePlatform
-	video    VideoPlatform
-	gap      VideoGapPlatform
-	keyframe KeyframePlatform
-	network  VideoNetworkPlatform
+	p         Platform
+	terminal  TerminalPlatform
+	files     FilePlatform
+	video     VideoPlatform
+	gap       VideoGapPlatform
+	keyframe  KeyframePlatform
+	network   VideoNetworkPlatform
+	snapshots SnapshotPlatform
+	reader    AccessibilityPlatform
 
 	settings Settings
 
@@ -481,6 +510,15 @@ type Session struct {
 	updatePackage string
 	update        Update
 	nextUpdateID  uint32
+
+	// Accessibility service.
+	accessibilityRegistered bool
+	accessibility           treeRequest
+	nextAccessibilityID     uint32
+
+	// The open video.snapshot.
+	snapshot       snapshotRequest
+	nextSnapshotID uint32
 
 	// Video service: the sender's registration.
 	videoRegistered    bool
@@ -560,7 +598,8 @@ type Session struct {
 
 // New makes a session with no USB session in progress. The platform may also
 // implement TerminalPlatform, FilePlatform, VideoPlatform, VideoGapPlatform,
-// KeyframePlatform and VideoNetworkPlatform.
+// KeyframePlatform, VideoNetworkPlatform, SnapshotPlatform and
+// AccessibilityPlatform.
 func New(p Platform, settings Settings) *Session {
 	s := &Session{
 		p:                    p,
@@ -579,6 +618,8 @@ func New(p Platform, settings Settings) *Session {
 	s.gap, _ = p.(VideoGapPlatform)
 	s.keyframe, _ = p.(KeyframePlatform)
 	s.network, _ = p.(VideoNetworkPlatform)
+	s.snapshots, _ = p.(SnapshotPlatform)
+	s.reader, _ = p.(AccessibilityPlatform)
 	// A STATUS before the first RESET has a token too.
 	s.fillToken(s.token[:])
 	return s
@@ -625,6 +666,7 @@ func (s *Session) clearRegistrations() {
 	s.fileReceive = false
 	s.updateInstall = false
 	s.updatePackage = ""
+	s.accessibilityRegistered = false
 	s.clearVideo()
 	s.serviceFaulted = [serviceCount]bool{}
 }
@@ -648,6 +690,8 @@ func (s *Session) endSession(reason string) {
 	s.endTerminals(terminalDisconnected, false)
 	s.endTransfers(FileFailed, false)
 	s.endUpdate(UpdateFailed, "the OS Services session ended", false)
+	s.failSnapshot()
+	s.failAccessibility()
 	s.clearRegistrations()
 	s.senderInfoValid = false
 	s.senderVersion = ""
@@ -694,8 +738,13 @@ func (s *Session) sendSessionConfig() bool {
 		DisplayModeBySender bool `json:"display_mode_by_sender"`
 		// This KVM takes the primary-selection flag in
 		// clipboard.capabilities (ClipboardFlagPrimary).
-		ClipboardPrimary bool `json:"clipboard_primary"`
-	}{s.settings.TerminalEnabled, s.settings.FilesEnabled, s.settings.CaptureDisplay, true, true})
+		ClipboardPrimary     bool `json:"clipboard_primary"`
+		AccessibilityEnabled bool `json:"accessibility_enabled"`
+		// This KVM takes the snapshot flag in video.capabilities
+		// (videoFlagSnapshot).
+		VideoSnapshot bool `json:"video_snapshot"`
+	}{s.settings.TerminalEnabled, s.settings.FilesEnabled, s.settings.CaptureDisplay, true, true,
+		s.settings.AccessibilityEnabled, true})
 	if err != nil {
 		s.endSession("session.config: " + err.Error())
 		return false
@@ -740,7 +789,11 @@ func (s *Session) faultService(service uint16, reason string) {
 		s.updateInstall = false
 		s.updatePackage = ""
 		s.endUpdate(UpdateFailed, reason, true)
+	case ServiceAccessibility:
+		s.accessibilityRegistered = false
+		s.failAccessibility()
 	case ServiceVideo:
+		s.failSnapshot()
 		// Back to hardware capture first: a failed write ends the session.
 		registered := s.videoRegistered
 		s.videoRegistered = false
@@ -911,6 +964,8 @@ func (s *Session) dispatch(payload []byte) {
 		s.handleFile(payload)
 	case ServiceUpdate:
 		s.handleUpdate(payload)
+	case ServiceAccessibility:
+		s.handleAccessibility(payload)
 	default:
 		s.Counters.MessagesSkipped++
 	}
@@ -923,7 +978,8 @@ func keepsPayload(service, kind uint16) bool {
 	case ServiceSession:
 		return kind >= sessionHello && kind <= sessionInfo
 	case ServiceVideo:
-		return kind == videoCapabilities || kind == videoStatus || kind == videoConfig || kind == videoRequestKeyframe
+		return kind == videoCapabilities || kind == videoStatus || kind == videoConfig || kind == videoRequestKeyframe ||
+			kind == videoSnapshot || kind == videoImage
 	case ServiceClipboard:
 		return (kind >= clipboardCapabilities && kind <= clipboardStatus) || kind == clipboardConfig
 	case ServiceTerminal:
@@ -932,6 +988,8 @@ func keepsPayload(service, kind uint16) bool {
 		return kind >= fileCapabilities && kind <= fileCancel
 	case ServiceUpdate:
 		return kind >= updateCapabilities && kind <= updateCancel
+	case ServiceAccessibility:
+		return kind >= accessibilityCapabilities && kind <= accessibilityTree
 	}
 	return false
 }
@@ -1241,6 +1299,12 @@ func (s *Session) Tick() {
 			s.p.ClipboardDone(r.requestID, ClipboardFailed, false, nil, false)
 		}
 	}
+	if s.snapshot.id != 0 && now >= s.snapshot.deadlineMS {
+		s.failSnapshot()
+	}
+	if s.accessibility.id != 0 && now >= s.accessibility.deadlineMS {
+		s.failAccessibility()
+	}
 	// An answer that never came may still have started a shell, so the
 	// timeout closes it on the sender too.
 	for i := range s.terminals {
@@ -1285,6 +1349,9 @@ func (s *Session) ApplySettings(settings Settings) {
 	if previous.TerminalEnabled && !settings.TerminalEnabled {
 		s.endTerminals(terminalDisabled, false)
 	}
+	if !settings.AccessibilityEnabled {
+		s.failAccessibility()
+	}
 	if previous.FilesEnabled && !settings.FilesEnabled {
 		s.endTransfers(FileFailed, true)
 		if s.link != linkOpen {
@@ -1293,6 +1360,7 @@ func (s *Session) ApplySettings(settings Settings) {
 	}
 	if previous.TerminalEnabled != settings.TerminalEnabled ||
 		previous.FilesEnabled != settings.FilesEnabled ||
+		previous.AccessibilityEnabled != settings.AccessibilityEnabled ||
 		previous.CaptureDisplay != settings.CaptureDisplay {
 		if !s.sendSessionConfig() {
 			return

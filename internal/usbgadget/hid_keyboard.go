@@ -26,8 +26,8 @@ var keyboardConfig = gadgetConfigItem{
 		"no_out_endpoint": "0",
 		"wakeup_on_write": "0",
 	},
-	reportDesc:  keyboardReportDesc,
-	inEndpoints: 1,
+	reportDesc: keyboardReportDesc,
+	in:         []endpointUse{endpointData},
 }
 
 var wakeHIDConfig = gadgetConfigItem{
@@ -42,8 +42,8 @@ var wakeHIDConfig = gadgetConfigItem{
 		"no_out_endpoint": "1",
 		"wakeup_on_write": "1",
 	},
-	reportDesc:  wakeReportDesc,
-	inEndpoints: 1,
+	reportDesc: wakeReportDesc,
+	in:         []endpointUse{endpointData},
 }
 
 var wakeReportDesc = []byte{

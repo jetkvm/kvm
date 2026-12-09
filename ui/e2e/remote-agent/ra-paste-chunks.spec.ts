@@ -7,17 +7,21 @@ import {
 import { test, expect, type Page } from "@playwright/test";
 import {
   callJsonRpc,
+  closePasteModal,
   ensureNoPasswordViaAPI,
   ensureRpcReady,
+  openPasteModal,
+  pasteField,
+  startPaste,
   waitForWebRTCReady,
 } from "../helpers";
 import { KEY, createRemoteAgent, skipWithoutRemoteHost } from "./remote-agent";
 
-// A paste is sent to the device as keyboard macro reports of at most 128 wire
-// steps each, and the next report only goes out once the device reports the
-// previous one finished. These tests pin what that buys: every character lands
-// on the host in order across chunk boundaries, no single data channel message
-// grows with the text, and a cancel stops within one chunk.
+// A paste is sent to the device at once as text pieces of at most 512
+// characters, and the device buffers them. These tests pin what that buys:
+// every character lands on the host in order across piece boundaries, no
+// single data channel message grows with the text, and a cancel empties the
+// device's buffer.
 
 const agent = createRemoteAgent();
 
@@ -26,8 +30,8 @@ test.describe.configure({ mode: "serial" });
 let page: Page;
 let originalHardware: HardwareState | undefined;
 
-// 128 wire steps at 9 bytes each plus the 6 byte header.
-const MAX_MACRO_MESSAGE_BYTES = 128 * 9 + 6;
+// 512 ASCII characters plus the 5 byte header.
+const MAX_TEXT_MESSAGE_BYTES = 512 + 5;
 
 const LETTERS = "abcdefghij";
 const LETTER_CODES: Record<string, number> = {
@@ -46,8 +50,8 @@ const CODE_LETTERS = Object.fromEntries(
   Object.entries(LETTER_CODES).map(([letter, code]) => [code, letter]),
 );
 
-// 200 characters is three full chunks and a partial one.
-const TEXT = LETTERS.repeat(20);
+// 520 characters is one full piece and a partial one.
+const TEXT = LETTERS.repeat(52);
 
 async function typedText(): Promise<string> {
   const events = await agent!.getKeyboardEvents();
@@ -55,11 +59,6 @@ async function typedText(): Promise<string> {
     .filter(e => e.type === "key_press")
     .map(e => CODE_LETTERS[e.code] ?? "?")
     .join("");
-}
-
-async function openPasteModal(): Promise<void> {
-  await page.getByRole("button", { name: "Paste text" }).click();
-  await expect(page.locator('textarea[rows="4"]')).toBeVisible();
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -102,14 +101,11 @@ test.afterAll(async () => {
   }
 });
 
-test("a paste longer than one chunk lands on the host in full and in order", async () => {
+test("a paste longer than one piece lands on the host in full and in order", async () => {
   test.setTimeout(90_000);
   await agent!.clearKeyboardEvents();
 
-  await openPasteModal();
-  await page.locator('textarea[rows="4"]').fill(TEXT, { timeout: 5_000 });
-  const confirm = page.getByRole("button", { name: "Confirm Paste" });
-  await confirm.click();
+  const confirm = await startPaste(page, TEXT);
 
   await expect
     .poll(async () => (await typedText()).length, {
@@ -121,43 +117,38 @@ test("a paste longer than one chunk lands on the host in full and in order", asy
 
   expect(await typedText()).toBe(TEXT);
 
-  // The paste is reported finished once the last chunk is done.
+  // The paste is reported finished once the last piece is done.
   await expect(confirm).toBeEnabled({ timeout: 5_000 });
 
   const maxMessage = await page.evaluate(
     () => (window as unknown as { __maxHidRpcMessage: number }).__maxHidRpcMessage,
   );
-  expect(maxMessage, "no hidrpc message should carry more than one chunk").toBeLessThanOrEqual(
-    MAX_MACRO_MESSAGE_BYTES,
+  expect(maxMessage, "no hidrpc message should carry more than one piece").toBeLessThanOrEqual(
+    MAX_TEXT_MESSAGE_BYTES,
   );
 
-  await page.getByRole("button", { name: "Paste text" }).click();
-  await expect(page.locator('textarea[rows="4"]')).toHaveCount(0);
+  await closePasteModal(page);
 });
 
 test("cancelling after reopening the paste popover stops and releases the keyboard", async () => {
   test.setTimeout(60_000);
   await agent!.clearKeyboardEvents();
 
-  await openPasteModal();
-  await page.locator('textarea[rows="4"]').fill(TEXT, { timeout: 5_000 });
-  await page.getByRole("button", { name: "Confirm Paste" }).click();
+  await startPaste(page, TEXT);
 
   await expect
     .poll(async () => (await typedText()).length, { timeout: 15_000, intervals: [200] })
     .toBeGreaterThanOrEqual(20);
 
-  await page.getByRole("button", { name: "Paste text" }).click();
-  await expect(page.locator('textarea[rows="4"]')).toHaveCount(0);
-  await openPasteModal();
+  await closePasteModal(page);
+  await openPasteModal(page);
 
   await page
     .getByRole("button", { name: /^cancel$/i })
     .last()
     .click();
 
-  // Whatever the device had queued in the current chunk may still land, but
-  // nothing beyond it, and nothing keeps arriving afterwards.
+  // Nothing keeps arriving after the cancel.
   await page.waitForTimeout(1_000);
   const afterCancel = await typedText();
   await page.waitForTimeout(3_000);
@@ -167,10 +158,10 @@ test("cancelling after reopening the paste popover stops and releases the keyboa
 
   const keysDown = (await callJsonRpc(page, "getKeyDownState")) as { keys: number[] };
   expect(keysDown.keys.filter(k => k !== 0)).toEqual([]);
-  await expect(page.locator('textarea[rows="4"]')).toHaveCount(0);
+  await expect(pasteField(page)).toHaveCount(0);
 });
 
-test("a toolbar macro cannot be interrupted by chunks from a previous paste", async () => {
+test("a toolbar macro cannot be interrupted by a previous paste", async () => {
   test.setTimeout(60_000);
   const saved = (await callJsonRpc(page, "getKeyboardMacros")) as object[];
   const replacement = {
@@ -186,15 +177,12 @@ test("a toolbar macro cannot be interrupted by chunks from a previous paste", as
     await ensureRpcReady(page);
     await page.waitForTimeout(1_000);
     await agent!.clearKeyboardEvents();
-    await openPasteModal();
-    await page.locator('textarea[rows="4"]').fill("a".repeat(200));
-    await page.getByRole("button", { name: "Confirm Paste" }).click();
+    await startPaste(page, "a".repeat(200));
     await expect.poll(typedText, { timeout: 10_000 }).toMatch(/^a{10,199}$/);
 
     // Closing the popover leaves the paste running. A different hook instance
     // in the toolbar must cancel it before starting the replacement macro.
-    await page.getByRole("button", { name: "Paste text" }).click();
-    await expect(page.locator('textarea[rows="4"]')).toHaveCount(0);
+    await closePasteModal(page);
     await page.getByRole("button", { name: replacement.name, exact: true }).click();
     await expect.poll(typedText, { timeout: 15_000 }).toMatch(/^a{10,199}b{10}$/);
     const completed = await typedText();

@@ -36,18 +36,15 @@ import {
   RpcVideoState,
   VideoState,
   useFailsafeModeStore,
+  useAgentStore,
+  AgentActivity,
   useSettingsStore,
   useCapability,
   useDeviceStore,
 } from "@hooks/stores";
-import {
-  holdRpcEvents,
-  JsonRpcRequest,
-  JsonRpcResponse,
-  RpcMethodNotFound,
-  useJsonRpc,
-} from "@hooks/useJsonRpc";
+import { holdRpcEvents, JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 import type { VersionInfo as LocalVersion } from "@hooks/useVersion";
 import { useHiddenVideoStreamPause } from "@hooks/useHiddenVideoStreamPause";
 import WebRTCVideo from "@components/WebRTCVideo";
@@ -62,9 +59,14 @@ import { FailSafeModeOverlay } from "@components/FailSafeModeOverlay";
 import { RebootingOverlay } from "@components/VideoOverlay";
 import TroubleshootingSidebar from "@components/sidebar/troubleshooting";
 import { useDiagnosisEngine } from "@/diagnosis/useDiagnosisEngine";
+import { useConnectionStats } from "@/connection/useConnectionStats";
+import { useConnectionStatsStore } from "@/connection/store";
+import { pathUsage, type PathBaselines } from "@/connection/quality";
 import { m } from "@localizations/messages.js";
 import notifications from "@/notifications";
 import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
+import { useHostMediaStore } from "@hooks/useHostMedia";
+import { syncMouseMode } from "@components/UsbDeviceFixes";
 import useKeyboard from "@hooks/useKeyboard";
 import { registerTestHandlers, cleanupTestHooks } from "@/test/testHooks";
 import { useSignaling } from "@/webrtc/signaling";
@@ -155,17 +157,15 @@ export default function KvmIdRoute() {
   const settingsHideHeaderBar = useSettingsStore(state => state.hideHeaderBar);
   const settingsHideStatusBar = useSettingsStore(state => state.hideStatusBar);
   const hideHeaderBar = isEmbedMode || settingsHideHeaderBar;
+  const isPhone = usePhoneLayout();
   const hideStatusBar = isEmbedMode || settingsHideStatusBar;
 
   const {
     peerConnection,
     setPeerConnection,
-    peerConnectionState,
     setMediaStream,
     bumpMediaStreamTrackVersion,
     setRpcDataChannel,
-    isTurnServerInUse,
-    setTurnServerInUse,
     rpcDataChannel,
     setTransceiver,
     setRpcHidChannel,
@@ -207,7 +207,9 @@ export default function KvmIdRoute() {
       setTransceiver(pc.addTransceiver("video", { direction: "recvonly" }));
       // Always offer audio; the backend gates it on device config and leaves
       // the m-line inactive when disabled.
-      pc.addTransceiver("audio", { direction: "recvonly" });
+      const hostMedia = useHostMediaStore.getState();
+      hostMedia.stopAll();
+      hostMedia.setAudioSender(pc.addTransceiver("audio", { direction: "sendrecv" }).sender);
 
       const rpcDataChannel = pc.createDataChannel("rpc");
       holdRpcEvents(rpcDataChannel);
@@ -275,6 +277,17 @@ export default function KvmIdRoute() {
     ],
   );
 
+  useEffect(() => {
+    if (!peerConnection) return;
+    const { audioSender } = useHostMediaStore.getState();
+    return () => {
+      const current = useHostMediaStore.getState();
+      if (current.audioSender !== audioSender) return;
+      current.setAudioSender(null);
+      current.stopAll();
+    };
+  }, [peerConnection]);
+
   // We only use STUN or TURN servers if we're in the cloud
   const iceServers = useMemo(
     () => (isInCloud && iceConfig?.iceServers ? [iceConfig.iceServers] : undefined),
@@ -287,20 +300,16 @@ export default function KvmIdRoute() {
     onPeerConnection: attachPeerConnection,
   });
 
+  useConnectionStats();
   useDiagnosisEngine({
     deviceId: params.id,
     socketOpen,
     paused: location.pathname.includes("other-session"),
   });
 
-  // Cleanup effect
-  const { clearInboundRtpStats, clearCandidatePairStats } = useRTCStore();
-
   // For some reason, we have to have this unmount separate from the cleanup effect above
   useEffect(() => {
     return () => {
-      clearInboundRtpStats();
-      clearCandidatePairStats();
       setSidebarView(null);
       setPeerConnection(null);
       setRpcDataChannel(null);
@@ -312,8 +321,6 @@ export default function KvmIdRoute() {
       setCapabilities(null);
     };
   }, [
-    clearCandidatePairStats,
-    clearInboundRtpStats,
     setPeerConnection,
     setSidebarView,
     setRpcDataChannel,
@@ -325,57 +332,21 @@ export default function KvmIdRoute() {
     setCapabilities,
   ]);
 
-  // TURN server usage detection
-  useEffect(() => {
-    if (peerConnectionState !== "connected") return;
-    const { localCandidateStats, remoteCandidateStats } = useRTCStore.getState();
-
-    const lastLocalStat = Array.from(localCandidateStats).pop();
-    if (!lastLocalStat?.length) return;
-    const localCandidateIsUsingTurn = lastLocalStat[1].candidateType === "relay"; // [0] is the timestamp, which we don't care about here
-
-    const lastRemoteStat = Array.from(remoteCandidateStats).pop();
-    if (!lastRemoteStat?.length) return;
-    const remoteCandidateIsUsingTurn = lastRemoteStat[1].candidateType === "relay"; // [0] is the timestamp, which we don't care about here
-
-    setTurnServerInUse(localCandidateIsUsingTurn || remoteCandidateIsUsingTurn);
-  }, [peerConnectionState, setTurnServerInUse]);
-
-  // TURN server usage reporting
-  const lastBytesReceived = useRef<number>(0);
-  const lastBytesSent = useRef<number>(0);
+  const relayReportPeer = useRef<RTCPeerConnection | null>(null);
+  const relayBaselines = useRef<PathBaselines>(new Map());
 
   useInterval(() => {
-    // Don't report usage if we're not using the turn server
-    if (!isTurnServerInUse) return;
-    const { candidatePairStats } = useRTCStore.getState();
+    const { last, peerConnection: statsPeer } = useConnectionStatsStore.getState();
+    if (!last?.relayed) return;
 
-    const lastCandidatePair = Array.from(candidatePairStats).pop();
-    const report = lastCandidatePair?.[1];
-    if (!report) return;
-
-    let bytesReceivedDelta = 0;
-    let bytesSentDelta = 0;
-
-    if (report.bytesReceived) {
-      bytesReceivedDelta = report.bytesReceived - lastBytesReceived.current;
-      lastBytesReceived.current = report.bytesReceived;
+    if (relayReportPeer.current !== statsPeer) {
+      relayReportPeer.current = statsPeer;
+      relayBaselines.current = new Map();
     }
 
-    if (report.bytesSent) {
-      bytesSentDelta = report.bytesSent - lastBytesSent.current;
-      lastBytesSent.current = report.bytesSent;
-    }
-
-    // Fire and forget
     api
-      .POST(`${CLOUD_API}/webrtc/turn_activity`, {
-        bytesReceived: bytesReceivedDelta,
-        bytesSent: bytesSentDelta,
-      })
-      .catch(() => {
-        // we don't care about errors here, but we don't want unhandled promise rejections
-      });
+      .POST(`${CLOUD_API}/webrtc/turn_activity`, pathUsage(relayBaselines.current, last))
+      .catch(() => {});
   }, 10000);
 
   const { setNetworkState } = useNetworkStateStore();
@@ -408,14 +379,15 @@ export default function KvmIdRoute() {
   }, [browserCodecNotOffered]);
   const { keyboardLedState, setKeyboardLedState, keysDownState, setKeysDownState, setUsbState } =
     useHidStore();
-  const setHidRpcDisabled = useRTCStore(state => state.setHidRpcDisabled);
   const { setFailsafeMode } = useFailsafeModeStore();
+  const applyAgentActivity = useAgentStore(state => state.applyActivity);
+  const setPersonControl = useAgentStore(state => state.setPersonControl);
 
   // Keyboard handler for E2E tests
   const { handleKeyPress, pauseKeepAlive } = useKeyboard();
 
   // Mouse handler for E2E tests
-  const { reportAbsMouseEvent, reportWheelEvent, rpcHidReady } = useHidRpc();
+  const { reportAbsMouseEvent, reportWheelEvent } = useHidRpc();
 
   const [hasUpdated, setHasUpdated] = useState(false);
   const { navigateTo } = useDeviceUiNavigation();
@@ -433,6 +405,15 @@ export default function KvmIdRoute() {
 
     if (resp.method === "videoInputState") {
       applyVideoState(resp.params as unknown as RpcVideoState);
+    }
+
+    if (resp.method === "apiActivity") {
+      applyAgentActivity(resp.params as unknown as AgentActivity);
+    }
+
+    if (resp.method === "apiAccessState") {
+      const access = resp.params as unknown as { enabled: boolean; personControl: boolean };
+      setPersonControl(access.enabled && access.personControl);
     }
 
     if (resp.method === "osServicesSettings") {
@@ -534,18 +515,6 @@ export default function KvmIdRoute() {
     if (rpcDataChannel?.readyState !== "open") setCapabilities(null);
   }, [rpcDataChannel?.readyState, setCapabilities]);
 
-  // Mouse movement handler for E2E tests (needs send from useJsonRpc)
-  const handleAbsMouseMove = useCallback(
-    (x: number, y: number, buttons: number) => {
-      if (rpcHidReady) {
-        reportAbsMouseEvent(x, y, buttons);
-      } else {
-        send("absMouseReport", { x, y, buttons });
-      }
-    },
-    [reportAbsMouseEvent, rpcHidReady, send],
-  );
-
   useEffect(() => {
     if (rpcDataChannel?.readyState !== "open") return;
     // A new connection may be a restarted device whose OS Services settings
@@ -555,6 +524,17 @@ export default function KvmIdRoute() {
     send("getVideoState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) return;
       applyVideoState(resp.result as RpcVideoState);
+    });
+
+    send("getApiAccess", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp) return;
+      const access = resp.result as { enabled: boolean; personControl: boolean };
+      setPersonControl(access.enabled && access.personControl);
+    });
+
+    send("getUsbDevices", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp) return;
+      syncMouseMode(resp.result as { absolute_mouse: boolean; relative_mouse: boolean });
     });
 
     console.log("Requesting network settings");
@@ -567,7 +547,13 @@ export default function KvmIdRoute() {
         setDisplayHostname(null);
       }
     });
-  }, [rpcDataChannel?.readyState, send, applyVideoState, resetOsServicesSettings]);
+  }, [
+    rpcDataChannel?.readyState,
+    send,
+    applyVideoState,
+    resetOsServicesSettings,
+    setPersonControl,
+  ]);
 
   // A download the firmware started before this session holds video off;
   // the overlay says why. Only a device with removable storage downloads to
@@ -612,14 +598,7 @@ export default function KvmIdRoute() {
 
     send("getKeyDownState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
-        // -32601 means the method is not supported
-        if (resp.error.code === RpcMethodNotFound) {
-          // if we don't support key down state, we know key press is also not available
-          console.warn("Failed to get key down state, switching to old-school", resp.error);
-          setHidRpcDisabled(true);
-        } else {
-          console.error("Failed to get key down state", resp.error);
-        }
+        console.error("Failed to get key down state", resp.error);
       } else {
         const downState = resp.result as KeysDownState;
         console.debug("Keyboard key down state", downState);
@@ -627,14 +606,7 @@ export default function KvmIdRoute() {
       }
       setNeedKeyDownState(false);
     });
-  }, [
-    keysDownState,
-    needKeyDownState,
-    rpcDataChannel?.readyState,
-    send,
-    setKeysDownState,
-    setHidRpcDisabled,
-  ]);
+  }, [keysDownState, needKeyDownState, rpcDataChannel?.readyState, send, setKeysDownState]);
 
   // When the update is successful, we need to refresh the client javascript and show a success modal
   useEffect(() => {
@@ -734,7 +706,7 @@ export default function KvmIdRoute() {
     registerTestHandlers({
       handleKeyPress,
       pauseKeepAlive,
-      handleAbsMouseMove,
+      handleAbsMouseMove: reportAbsMouseEvent,
       handleWheel: reportWheelEvent,
       getKeyboardLedState: () => useHidStore.getState().keyboardLedState,
       getKeysDownState: () => useHidStore.getState().keysDownState,
@@ -748,7 +720,7 @@ export default function KvmIdRoute() {
       getPeerConnection: () => useRTCStore.getState().peerConnection,
     });
     return cleanupTestHooks;
-  }, [handleKeyPress, pauseKeepAlive, handleAbsMouseMove, reportWheelEvent]);
+  }, [handleKeyPress, pauseKeepAlive, reportAbsMouseEvent, reportWheelEvent]);
 
   const outlet = useOutlet();
   const onModalClose = useCallback(() => {
@@ -814,7 +786,7 @@ export default function KvmIdRoute() {
       <div className="relative h-full">
         {!hideHeaderBar && (
           <FocusTrap
-            paused={disableVideoFocusTrap}
+            paused={disableVideoFocusTrap || isPhone}
             focusTrapOptions={{
               allowOutsideClick: true,
               escapeDeactivates: false,

@@ -16,7 +16,6 @@ import (
 
 	"github.com/jetkvm/kvm/internal/imagedownload"
 	"github.com/jetkvm/kvm/internal/sync"
-	"github.com/jetkvm/kvm/resource"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -100,22 +99,6 @@ func ejectMassStorageImage() error {
 	return nil
 }
 
-func mountImage(imagePath string) error {
-	err := ejectMassStorageImage()
-	if err != nil {
-		return fmt.Errorf("remove mass storage image error: %w", err)
-	}
-	err = gadget.SetMassStorageImage(imagePath)
-	if err != nil {
-		return fmt.Errorf("set mass storage image error: %w", err)
-	}
-	err = gadget.SetMassStorageImage(imagePath)
-	if err != nil {
-		return fmt.Errorf("set Mass Storage Image Error: %w", err)
-	}
-	return nil
-}
-
 var nbdDevice *NBDDevice
 
 const imagesFolder = "/userdata/jetkvm/images"
@@ -126,48 +109,6 @@ func initImagesFolder() error {
 		return fmt.Errorf("failed to create images folder: %w", err)
 	}
 	return nil
-}
-
-func rpcMountBuiltInImage(filename string) error {
-	logger.Info().Str("filename", filename).Msg("Mount Built-In Image")
-	if err := initImagesFolder(); err != nil {
-		return err
-	}
-
-	filename, err := sanitizeFilename(filename)
-	if err != nil {
-		return fmt.Errorf("invalid filename: %w", err)
-	}
-
-	imagePath := filepath.Join(imagesFolder, filename)
-
-	// Check if the file exists in the imagesFolder
-	if _, err := os.Stat(imagePath); err == nil {
-		return mountImage(imagePath)
-	}
-
-	// If not, try to find it in ResourceFS
-	file, err := resource.ResourceFS.Open(filename)
-	if err != nil {
-		return fmt.Errorf("image %s not found in built-in resources: %w", filename, err)
-	}
-	defer file.Close()
-
-	// Create the file in imagesFolder
-	outFile, err := os.Create(imagePath)
-	if err != nil {
-		return fmt.Errorf("failed to create image file: %w", err)
-	}
-	defer outFile.Close()
-
-	// Copy the content
-	_, err = io.Copy(outFile, file)
-	if err != nil {
-		return fmt.Errorf("failed to write image file: %w", err)
-	}
-
-	// Mount the newly created image
-	return mountImage(imagePath)
 }
 
 func getMassStorageCDROMEnabled() (bool, error) {

@@ -15,10 +15,10 @@ import { skipWithoutRemoteHost, waitForKeyboardReady } from "./remote-agent";
 // host's mouse while no browser session is connected, and the macro bar types
 // the saved macro. The host side is observed through the remote agent.
 
-// Linux input codes: KEY_F24, REL_X, REL_Y.
+// Linux input codes: KEY_F24, ABS_X, ABS_Y.
 const KEY_F24 = 194;
-const REL_X = 0;
-const REL_Y = 1;
+const ABS_X = 0;
+const ABS_Y = 1;
 
 interface JigglerConfig {
   inactivity_limit_seconds: number;
@@ -221,7 +221,8 @@ test("the saved macro and jiggler schedule survive a reboot", async () => {
   );
 });
 
-// With no session, only the jiggler can move the host's relative mouse.
+// With no session, only the jiggler can move the host's absolute mouse, the
+// one mouse of the shared session's device set.
 test("the jiggler moves the host mouse while no session is connected", async ({ request }) => {
   test.setTimeout(60_000);
   await page.goto("about:blank");
@@ -233,11 +234,11 @@ test("the jiggler moves the host mouse while no session is connected", async ({ 
     .poll(
       async () => {
         for (const event of await agent!.getMouseEvents()) {
-          if (event.type === "mouse_move_rel" && event.value !== 0) axes.add(event.code);
+          if (event.type === "mouse_move_abs") axes.add(event.code);
         }
-        return axes.has(REL_X) && axes.has(REL_Y);
+        return axes.has(ABS_X) && axes.has(ABS_Y);
       },
-      { message: "relative X and Y movement on the host", timeout: 15_000, intervals: [250] },
+      { message: "absolute X and Y movement on the host", timeout: 15_000, intervals: [250] },
     )
     .toBe(true);
 });

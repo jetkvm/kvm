@@ -24,7 +24,7 @@ test.describe("Remote Host Agent: virtual media", () => {
     const stateBefore = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as null | object;
     expect(stateBefore).toBeNull();
 
-    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz.iso";
+    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz-legacy.iso";
     await callJsonRpc(sharedPage, "mountWithHTTP", { url: NETBOOT_XYZ_URL, mode: "CDROM" });
 
     const stateAfter = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as {
@@ -119,7 +119,7 @@ test.describe("Remote Host Agent: virtual media", () => {
     expect(preEvents.length, "keyboard should work before disk mount").toBeGreaterThan(0);
 
     // Mount as Disk mode — this triggers USB rebind (unlike CDROM which skips it)
-    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz.iso";
+    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz-legacy.iso";
     await callJsonRpc(sharedPage, "mountWithHTTP", { url: NETBOOT_XYZ_URL, mode: "Disk" });
 
     const stateAfter = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as {
@@ -130,7 +130,7 @@ test.describe("Remote Host Agent: virtual media", () => {
     expect(stateAfter!.mode).toBe("Disk");
 
     // Wait for HID devices to re-enumerate after USB rebind
-    await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 15000);
+    await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 15000);
 
     // Verify keyboard works after disk mount (this would fail without the ResetHIDFiles fix)
     const postMountEvents = await waitForKeyboardReady(agent!, sharedPage);
@@ -143,7 +143,7 @@ test.describe("Remote Host Agent: virtual media", () => {
     expect(stateEnd).toBeNull();
 
     // Wait for HID devices after unmount (unmount also triggers rebind back to CDROM default)
-    await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 15000);
+    await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 15000);
 
     // Verify keyboard works after unmount too
     const postUnmountEvents = await waitForKeyboardReady(agent!, sharedPage);
@@ -169,7 +169,7 @@ test.describe("Remote Host Agent: virtual media", () => {
     expect(preEvents.length, "keyboard should work before EBUSY test").toBeGreaterThan(0);
 
     // Mount ISO as CDROM
-    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz.iso";
+    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz-legacy.iso";
     await callJsonRpc(sharedPage, "mountWithHTTP", { url: NETBOOT_XYZ_URL, mode: "CDROM" });
 
     const vmState = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as {
@@ -229,7 +229,7 @@ test.describe("Remote Host Agent: virtual media", () => {
       expect(stateEnd, "Virtual media should be unmounted after EBUSY fallback").toBeNull();
 
       // Wait for HID devices to re-enumerate after the USB rebind
-      await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 15000);
+      await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 15000);
 
       // Verify keyboard still works after the rebind
       const postEvents = await waitForKeyboardReady(agent!, sharedPage);

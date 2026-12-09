@@ -5,8 +5,20 @@ import (
 	"testing"
 )
 
-func TestRelativeWheelPreservesButtons(t *testing.T) {
+func withRelativeMouse(d Devices) Devices {
+	d.AbsoluteMouse, d.RelativeMouse = false, true
+	return d
+}
+
+func relativeMouseTestGadget(t *testing.T) *UsbGadget {
+	t.Helper()
 	u := wheelTestGadget(t)
+	u.enabledDevices = withRelativeMouse(u.enabledDevices)
+	return u
+}
+
+func TestRelativeWheelPreservesButtons(t *testing.T) {
+	u := relativeMouseTestGadget(t)
 	r, w := wheelReportPipe(t)
 	u.relMouseHidFile = w
 	for _, a := range []struct {
@@ -27,7 +39,7 @@ func TestRelativeWheelPreservesButtons(t *testing.T) {
 	}
 }
 func TestRelativeFailedWritePreservesButtons(t *testing.T) {
-	u := wheelTestGadget(t)
+	u := relativeMouseTestGadget(t)
 	r, w := wheelReportPipe(t)
 	u.relMouseHidFile = w
 	if e := u.RelMouseReport(0, 0, 1); e != nil {
@@ -48,7 +60,7 @@ func TestRelativeFailedWritePreservesButtons(t *testing.T) {
 func TestRelativeRebindAndAdoptionClearButtons(t *testing.T) {
 	for _, adopt := range []bool{false, true} {
 		t.Run(map[bool]string{false: "rebind", true: "adoption"}[adopt], func(t *testing.T) {
-			u := wheelTestGadget(t)
+			u := relativeMouseTestGadget(t)
 			r, w := wheelReportPipe(t)
 			u.relMouseHidFile = w
 			u.enabledDevices.Keyboard = false

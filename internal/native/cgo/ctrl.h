@@ -57,6 +57,7 @@ int jetkvm_video_init(float quality_factor);
 void jetkvm_video_shutdown();
 void jetkvm_video_start();
 void jetkvm_video_stop();
+void jetkvm_video_request_keyframe();
 uint8_t jetkvm_video_get_streaming_status();
 int jetkvm_video_set_quality_factor(float quality_factor);
 float jetkvm_video_get_quality_factor();
@@ -65,6 +66,32 @@ int jetkvm_video_get_codec_type();
 int jetkvm_video_set_edid(const char *edid_hex);
 char *jetkvm_video_get_edid_hex();
 char *jetkvm_video_log_status();
+#define JETKVM_VIDEO_SNAPSHOT_OK 0
+#define JETKVM_VIDEO_SNAPSHOT_NO_FRAME -1
+#define JETKVM_VIDEO_SNAPSHOT_BAD_REGION -2
+#define JETKVM_VIDEO_SNAPSHOT_FAILED -3
+
+#define JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH 1280
+#define JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT 720
+#define JETKVM_VIDEO_SNAPSHOT_MAX_BYTES (JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH * JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT)
+
+typedef struct
+{
+    uint32_t crop_x, crop_y, crop_width, crop_height;
+    bool fingerprint_only;
+    int timeout_ms;
+    uint8_t *out;
+} jetkvm_video_snapshot_request_t;
+
+typedef struct
+{
+    uint32_t len;
+    uint32_t source_width, source_height;
+    uint32_t width, height;
+    uint64_t fingerprint;
+} jetkvm_video_snapshot_result_t;
+
+int jetkvm_video_snapshot(const jetkvm_video_snapshot_request_t *request, jetkvm_video_snapshot_result_t *result);
 jetkvm_video_state_t *jetkvm_video_get_status();
 
 void video_report_format(bool ready, const char *error, u_int16_t width, u_int16_t height, double frame_per_second);

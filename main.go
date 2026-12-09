@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 
@@ -27,8 +28,15 @@ func setProcTitle(status string) {
 	gspt.SetProcTitle(title)
 }
 
+const (
+	gcPercent   = 400
+	memoryLimit = 96 << 20
+)
+
 func Main() {
 	setProcTitle("starting")
+	debug.SetGCPercent(gcPercent)
+	debug.SetMemoryLimit(memoryLimit)
 
 	logger.Log().Msg("JetKVM Starting Up")
 
@@ -116,6 +124,8 @@ func Main() {
 	}
 	initJiggler()
 
+	initTailscale()
+
 	// Initialize MQTT
 	initMQTT()
 	defer func() {
@@ -171,6 +181,7 @@ func Main() {
 	go RunWebServer()
 
 	go RunWebSecureServer()
+	go runTailscaleCertRenewal()
 	// Web secure server is started only if TLS mode is enabled
 	if config.TLSMode != "" {
 		startWebSecureServer()

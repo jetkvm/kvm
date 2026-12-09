@@ -166,7 +166,9 @@ export default function useGuestClipboard() {
           }
           // The chord that triggered this left Ctrl/Shift held on the guest.
           await resetKeyboardState();
-          await executeMacro([{ ...pasteShortcut(guestClipboard), delay: shortcutDelay }]);
+          if (!(await executeMacro([{ ...pasteShortcut(guestClipboard), delay: shortcutDelay }]))) {
+            throw new Error("the paste shortcut did not reach the target computer");
+          }
           return "pasted";
         } catch (error) {
           notifications.error(m.clipboard_guest_error({ error: String(error) }));
@@ -197,7 +199,9 @@ export default function useGuestClipboard() {
       try {
         // The chord that triggered this left modifiers held on the guest.
         await resetKeyboardState();
-        await executeMacro([{ ...copyShortcut(guestClipboard), delay: shortcutDelay }]);
+        if (!(await executeMacro([{ ...copyShortcut(guestClipboard), delay: shortcutDelay }]))) {
+          throw new Error("the copy shortcut did not reach the target computer");
+        }
         await sleep(guestCopySettleMs);
         const content = await guestRpc<GuestClipboardContent>("guestClipboardGet", {});
         if (content.status === "unsupported") {

@@ -1,86 +1,73 @@
 package usbgadget
 
-import "testing"
-
-// controllerINEndpoints is the number of IN endpoints of the RV1106 USB
-// controller, besides the control endpoint.
-const controllerINEndpoints = 9
+import (
+	"slices"
+	"testing"
+)
 
 func externalTestGadget(devices Devices) (*UsbGadget, *ExternalFunction) {
 	f := &ExternalFunction{Key: "external", Instance: "external", Order: 5000}
-	configMap := map[string]gadgetConfigItem{f.Key: f.configItem()}
-	for key, item := range defaultGadgetConfig {
-		configMap[key] = item
-	}
-	return &UsbGadget{enabledDevices: devices, configMap: configMap}, f
+	u := layoutTestGadget(devices)
+	u.configMap[f.Key] = f.configItem()
+	return u, f
 }
 
-// The endpoint counts of the functions match the device: with the default
-// devices a function after them gets IN endpoint 6 (0x86 in lsusb on the
-// host), and with the serial console also, IN endpoint 8.
-func TestINEndpointsBeforeExternalFunction(t *testing.T) {
-	u, f := externalTestGadget(defaultUsbGadgetDevices)
-	if got := u.inEndpointsBefore(f.Order) + 1; got != 6 {
-		t.Fatalf("default devices: first IN endpoint %d, want 6", got)
-	}
-	devices := defaultUsbGadgetDevices
-	devices.SerialConsole = true
-	u, f = externalTestGadget(devices)
-	if got := u.inEndpointsBefore(f.Order) + 1; got != 8 {
-		t.Fatalf("with the serial console: first IN endpoint %d, want 8", got)
-	}
-}
-
-// For each set of enabled devices, the external function's own IN endpoint
-// (after the spare one, if any) is an endpoint that works, and the
-// controller has it.
-func TestExternalFunctionINEndpointIsReliable(t *testing.T) {
-	for set := 0; set < 1<<6; set++ {
-		devices := Devices{
-			AbsoluteMouse: set&1 != 0,
-			RelativeMouse: set&2 != 0,
-			Keyboard:      set&4 != 0,
-			MassStorage:   set&8 != 0,
-			SerialConsole: set&16 != 0,
-			Audio:         set&32 != 0,
-		}
-		u, f := externalTestGadget(devices)
-		endpoint := u.inEndpointsBefore(f.Order) + 1
-		if u.externalNeedsSpareIN(f) {
-			endpoint++
-		}
-		if unreliableINEndpoint(endpoint) || endpoint > controllerINEndpoints {
-			t.Errorf("%+v: the external function's IN endpoint is %d", devices, endpoint)
-		}
-	}
-}
-
-// A function that is switched off is not prepared and not linked, so the
-// gadget has the functions it has without an external function.
-func TestExternalFunctionSwitchedOff(t *testing.T) {
+func withExternalFunction(t *testing.T, f *ExternalFunction) {
 	previous := registeredExternalFunction()
+	externalFunctionLock.Lock()
+	externalFunction = f
+	externalFunctionLock.Unlock()
 	t.Cleanup(func() {
 		externalFunctionLock.Lock()
 		externalFunction = previous
 		externalFunctionLock.Unlock()
 	})
+}
 
+func TestExternalFunctionINEndpoint(t *testing.T) {
+	cases := []struct {
+		name    string
+		devices Devices
+		want    []int
+		spare   bool
+	}{
+		{"default devices", defaultUsbGadgetDevices, []int{5}, false},
+		{"with the microphone", withDevices(func(d *Devices) { d.Microphone = true }), []int{7}, true},
+		{"with the serial console and the microphone", withDevices(func(d *Devices) { d.SerialConsole, d.Microphone = true, true }), []int{9}, true},
+	}
+	for _, c := range cases {
+		u, f := externalTestGadget(c.devices)
+		withExternalFunction(t, f)
+		u.externalReady = true
+		u.applyEndpointLayout()
+		got, spare, ok := u.assignEndpoints(u.layoutFunctions(u.effectiveDevices, true, u.layout), true)
+		if !ok || spare != c.spare || !slices.Equal(got[f.Key], c.want) {
+			t.Errorf("%s: endpoints %v spare %v ok %v, want %v spare %v", c.name, got[f.Key], spare, ok, c.want, c.spare)
+		}
+		if u.externalNeedsSpareIN() != c.spare {
+			t.Errorf("%s: externalNeedsSpareIN %v, want %v", c.name, !c.spare, c.spare)
+		}
+	}
+}
+
+func TestExternalFunctionSwitchedOff(t *testing.T) {
 	enabled := false
 	prepared := 0
-	RegisterExternalFunction(ExternalFunction{
+	withExternalFunction(t, &ExternalFunction{
 		Key:      "external",
 		Instance: "external",
 		Order:    5000,
 		Prepare:  func(bool) error { prepared++; return nil },
 		Enabled:  func() bool { return enabled },
 	})
-	u, f := externalTestGadget(defaultUsbGadgetDevices)
+	u := layoutTestGadget(defaultUsbGadgetDevices)
+	u.configMap["external"] = registeredExternalFunction().configItem()
 
 	u.externalReady = u.prepareExternalFunction()
 	if u.externalReady || prepared != 0 {
 		t.Fatalf("switched off: ready %v after %d Prepare calls", u.externalReady, prepared)
 	}
-	if u.isGadgetConfigItemEnabled(f.Key) {
+	if u.isGadgetConfigItemEnabled("external") {
 		t.Fatalf("switched off: the function is in the gadget configuration")
 	}
 }

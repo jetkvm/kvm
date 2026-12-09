@@ -50,6 +50,7 @@ export interface InputDeviceInfo {
   handler: string;
   path: string;
   type: "keyboard" | "absolute_mouse" | "relative_mouse" | "unknown";
+  phys: string;
   is_jetkvm: boolean;
 }
 
@@ -75,6 +76,49 @@ export interface AudioDeviceInfo {
   description?: string;
   usb_id?: string;
   is_jetkvm: boolean;
+}
+
+export interface CameraCaptureRequest {
+  width: number;
+  height: number;
+  fps: number;
+  seconds: number;
+  timeline?: boolean;
+}
+
+export interface CameraFrameSample {
+  time_ms: number;
+  bytes: number;
+  center: { r: number; g: number; b: number };
+}
+
+export interface CameraCaptureResult {
+  device: string;
+  frames: number;
+  fps: number;
+  first_frame_ms: number;
+  max_gap_ms: number;
+  avg_bytes: number;
+  invalid: number;
+  wrong_size: number;
+  mean: { r: number; g: number; b: number };
+  timeline?: CameraFrameSample[];
+}
+
+export interface MicrophoneRecordRequest {
+  seconds: number;
+  tone_hz: number;
+}
+
+export interface MicrophoneRecordResult {
+  pcm: string;
+  rate: number;
+  samples: number;
+  rms_db: number;
+  peak: number;
+  tone_ratio: number;
+  silent_gaps: number;
+  tone_start_ms: number;
 }
 
 // Linux evdev key codes (matching input-event-codes.h)
@@ -115,6 +159,8 @@ export const KEY = {
   L: 38,
   SEMICOLON: 39,
   APOSTROPHE: 40,
+  GRAVE: 41,
+  BACKSLASH: 43,
   Z: 44,
   X: 45,
   C: 46,
@@ -125,6 +171,7 @@ export const KEY = {
   COMMA: 51,
   DOT: 52,
   SLASH: 53,
+  KEY_102ND: 86,
   ENTER: 28,
   SPACE: 57,
   BACKSPACE: 14,
@@ -405,6 +452,39 @@ export class RemoteAgent {
     await this.get("/audio/stop-tone");
   }
 
+  async clockOffsetMs(): Promise<number> {
+    let best = { roundTrip: Infinity, offset: 0 };
+    for (let i = 0; i < 10; i++) {
+      const before = Date.now();
+      const { unix_ms } = await this.get<{ unix_ms: number }>("/time");
+      const after = Date.now();
+      if (after - before < best.roundTrip) {
+        best = { roundTrip: after - before, offset: unix_ms - (before + after) / 2 };
+      }
+    }
+    return best.offset;
+  }
+
+  captureCamera(request: CameraCaptureRequest): Promise<CameraCaptureResult> {
+    return this.post<CameraCaptureResult>(
+      "/camera/capture",
+      request,
+      request.seconds * 1000 + 15_000,
+    );
+  }
+
+  async setMicrophoneMixer(muted: boolean, volumeDb: number): Promise<void> {
+    await this.post("/microphone/mixer", { muted, volume_db: volumeDb });
+  }
+
+  recordMicrophone(request: MicrophoneRecordRequest): Promise<MicrophoneRecordResult> {
+    return this.post<MicrophoneRecordResult>(
+      "/microphone/record",
+      request,
+      request.seconds * 1000 + 15_000,
+    );
+  }
+
   // ── High-level verification helpers ──
 
   /**
@@ -487,11 +567,12 @@ export class RemoteAgent {
   }
 
   /**
-   * Get JetKVM input devices currently registered on the host.
+   * Get JetKVM input devices currently registered on the host, one for each USB interface.
    */
   async getJetKVMInputDevices(): Promise<InputDeviceInfo[]> {
-    const devices = await this.getInputDevices();
-    return devices.filter(d => d.is_jetkvm);
+    const devices = (await this.getInputDevices()).filter(d => d.is_jetkvm);
+    const absolute = new Set(devices.filter(d => d.type === "absolute_mouse").map(d => d.phys));
+    return devices.filter(d => d.type !== "relative_mouse" || !absolute.has(d.phys));
   }
 
   /**

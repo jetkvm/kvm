@@ -80,7 +80,7 @@ test.beforeAll(async ({ browser }) => {
   page = await browser.newPage();
   await page.goto("/", { waitUntil: "networkidle" });
   await ensureRpcReady(page);
-  await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 30_000);
+  await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 30_000);
 });
 
 test.afterAll(async () => {

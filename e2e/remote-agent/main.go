@@ -407,6 +407,7 @@ type InputDeviceInfo struct {
 	Handler  string `json:"handler"`
 	Path     string `json:"path"`
 	Type     string `json:"type"` // "keyboard", "absolute_mouse", "relative_mouse", "unknown"
+	Phys     string `json:"phys"`
 	IsJetKVM bool   `json:"is_jetkvm"`
 }
 
@@ -439,11 +440,14 @@ func listInputDevices() []InputDeviceInfo {
 	}
 
 	for _, block := range strings.Split(string(data), "\n\n") {
-		var name, handler string
+		var name, handler, phys string
 		var hasKbd, hasMouse, hasAbs, hasRel bool
 		for _, line := range strings.Split(block, "\n") {
 			if strings.HasPrefix(line, "N: Name=") {
 				name = strings.Trim(strings.TrimPrefix(line, "N: Name="), "\"")
+			}
+			if strings.HasPrefix(line, "P: Phys=") {
+				phys = strings.TrimPrefix(line, "P: Phys=")
 			}
 			if strings.HasPrefix(line, "H: Handlers=") {
 				parts := strings.Fields(strings.TrimPrefix(line, "H: Handlers="))
@@ -484,6 +488,7 @@ func listInputDevices() []InputDeviceInfo {
 			Handler:  handler,
 			Path:     filepath.Join("/dev/input", handler),
 			Type:     devType,
+			Phys:     phys,
 			IsJetKVM: strings.Contains(name, "JetKVM"),
 		})
 	}
@@ -884,6 +889,57 @@ func main() {
 			return
 		}
 		json.NewEncoder(w).Encode(device)
+	})
+
+	mux.HandleFunc("GET /time", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]float64{"unix_ms": float64(time.Now().UnixMicro()) / 1000})
+	})
+
+	mux.HandleFunc("POST /camera/capture", func(w http.ResponseWriter, r *http.Request) {
+		var req CameraCaptureRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		res, err := captureCamera(req)
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			json.NewEncoder(w).Encode(map[string]any{"error": err.Error(), "result": res})
+			return
+		}
+		json.NewEncoder(w).Encode(res)
+	})
+
+	mux.HandleFunc("POST /microphone/record", func(w http.ResponseWriter, r *http.Request) {
+		var req MicrophoneRecordRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		res, err := recordMicrophone(req)
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			json.NewEncoder(w).Encode(map[string]any{"error": err.Error(), "result": res})
+			return
+		}
+		json.NewEncoder(w).Encode(res)
+	})
+
+	mux.HandleFunc("POST /microphone/mixer", func(w http.ResponseWriter, r *http.Request) {
+		var req MicrophoneMixerRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := setMicrophoneMixer(req); err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(req)
 	})
 
 	mux.HandleFunc("/audio/stop-tone", func(w http.ResponseWriter, r *http.Request) {

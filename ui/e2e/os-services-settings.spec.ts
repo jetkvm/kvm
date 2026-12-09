@@ -39,6 +39,15 @@ async function start(page: Page) {
   await ensureLocalAuthMode(page, { mode: "noPassword" });
   await waitForWebRTCReady(page);
   await skipWithoutCapability(page, "os_services");
+  const devices = (await callJsonRpc(page, "getUsbDevices")) as Record<string, boolean>;
+  const original = { ...devices, os_services: (await settings(page)).enabled };
+  const roomy = { ...devices, camera: false, microphone: false, serial_console: false };
+  await callJsonRpc(page, "setUsbDevices", { devices: { ...roomy, os_services: false } }, 30_000);
+  return original;
+}
+
+async function restore(page: Page, original: Record<string, boolean>) {
+  await callJsonRpc(page, "setUsbDevices", { devices: original }, 30_000);
 }
 
 async function settings(page: Page) {
@@ -52,8 +61,7 @@ async function setEnabled(page: Page, enabled: boolean) {
 test("the OS Services switch adds and removes its USB function @ssh", async ({ page }) => {
   test.setTimeout(120_000);
   await skipWithoutDeviceShell();
-  await start(page);
-  const original = await settings(page);
+  const original = await start(page);
 
   try {
     await setEnabled(page, false);
@@ -78,14 +86,13 @@ test("the OS Services switch adds and removes its USB function @ssh", async ({ p
       .not.toContain(USB_FUNCTION);
     await expect(installer).toHaveCount(0);
   } finally {
-    await setEnabled(page, original.enabled);
+    await restore(page, original);
   }
 });
 
 test("the OS Services settings page mounts the installer disc as a CD-ROM", async ({ page }) => {
   test.setTimeout(120_000);
-  await start(page);
-  const original = await settings(page);
+  const original = await start(page);
 
   try {
     await callJsonRpc(page, "unmountImage");
@@ -108,6 +115,6 @@ test("the OS Services settings page mounts the installer disc as a CD-ROM", asyn
     expect(mounted.size).toBeGreaterThanOrEqual(SMALLEST_CDROM);
   } finally {
     await callJsonRpc(page, "unmountImage");
-    await setEnabled(page, original.enabled);
+    await restore(page, original);
   }
 });

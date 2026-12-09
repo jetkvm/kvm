@@ -54,7 +54,7 @@ deps["@hooks/stores"] = deps["@/hooks/stores"] = {
 };
 deps["@/utils"] = { isMac: () => false, sleep: () => new Promise(setImmediate) };
 deps["@hooks/useKeyboard"] = {
-  default: () => ({ executeMacro: async () => {}, resetKeyboardState: async () => {} }),
+  default: () => ({ executeMacro: async () => true, resetKeyboardState: async () => {} }),
 };
 deps["@components/useCopyToClipBoard"] = { useCopyToClipboard: () => ({ copy: async () => true }) };
 deps["@/notifications"] = {
