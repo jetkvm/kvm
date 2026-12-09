@@ -272,12 +272,12 @@ dev_release: git_check_dev check_r2
 	$(MAKE) build_dev VERSION_DEV=$(VERSION_DEV) SKIP_UI_BUILD=1 SKIP_NATIVE_IF_EXISTS=1
 	@echo "Running dev release validation..."
 	cd ui && npx playwright install --with-deps chromium
-	@cd ui && if $(call OTA_ENV,$(VERSION_DEV)) \
+	@cd ui && set -f && if $(call OTA_ENV,$(VERSION_DEV)) \
 		JETKVM_REMOTE_HOST=$(JETKVM_REMOTE_HOST) \
-		npx playwright test --project=ui --project=remote-agent --project=ota-prerelease-unsigned --project=ota-prerelease-rejected --project=ota-specific-version --project=ota-upgrade-from-stable --project=ota-upgrade-to-signed $(E2E_ARGS); then \
+		npx playwright test --project=ui --project=remote-agent --project=ota-prerelease-unsigned --project=ota-prerelease-rejected --project=ota-specific-version --project=ota-upgrade-from-stable --project=ota-upgrade-to-signed $$E2E_ARGS; then \
 		echo "───────────────────────────────────────────────────────"; \
-		if [ -n "$(E2E_ARGS)" ]; then \
-			echo "  The tests passed with E2E_ARGS=$(E2E_ARGS), so not all tests ran."; \
+		if [ -n "$$E2E_ARGS" ]; then \
+			echo "  The tests passed with E2E_ARGS=$$E2E_ARGS, so not all tests ran."; \
 		else \
 			echo "  All tests completed. Everything is tested and ready for release."; \
 		fi; \
