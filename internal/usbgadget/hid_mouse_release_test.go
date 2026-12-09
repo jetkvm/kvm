@@ -442,12 +442,61 @@ func TestAbsoluteMouseReleasesInheritedButtonsThatAdoptionCouldNotRelease(t *tes
 	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
 
 	resume := stallAbsMouse(t, u, absR)
-	if err := u.releaseInheritedMouseButtons(hidHandover{}); err != nil {
+	if err := u.releaseInheritedMouseButtons(hidHandover{AbsPressed: true, AbsX: 5, AbsY: 6}); err != nil {
 		t.Fatal(err)
 	}
 	resume()
+	if err := u.ReleaseMouseButtons(); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, position(0, 5, 6), []byte{3, 0, 0, 0})
+}
+
+func TestMoveMouseSendsAButtonReleaseThatWaitedForItsPosition(t *testing.T) {
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+	if err := u.AbsMouseReport(10, 20, 2); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, position(0, 10, 20), []byte{3, 2, 0, 0})
+
+	resume := stallAbsMouse(t, u, absR)
 	if err := u.AbsMouseReport(10, 20, 0); err != nil {
 		t.Fatal(err)
 	}
-	expectReports(t, absR, position(0, 10, 20), []byte{3, 0, 0, 0})
+	resume()
+	if err := u.MoveMouse(1, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, position(0, 10+absMouseMoveStep, 20), []byte{3, 0, 0, 0})
+}
+
+func TestAbsoluteMouseKeepsALeftReleaseThatTheComputerDidNotTake(t *testing.T) {
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+	updateHidHandover(func(h *hidHandover) { *h = hidHandover{} })
+	if err := u.AbsMouseReport(10, 20, 1); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, position(1, 10, 20))
+
+	resume := stallAbsMouse(t, u, absR)
+	if err := u.AbsMouseReport(30, 40, 0); err != nil {
+		t.Fatal(err)
+	}
+	resume()
+	if h, _ := loadHidHandover(); !h.AbsPressed {
+		t.Fatalf("handover = %+v after a release that did not arrive, want the press kept", h)
+	}
+
+	if err := u.ReleaseMouseButtons(); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, position(0, 30, 40))
+	if h, _ := loadHidHandover(); h.AbsPressed {
+		t.Fatalf("handover = %+v after the release, want no press", h)
+	}
+
+	if err := u.ReleaseMouseButtons(); err != nil {
+		t.Fatal(err)
+	}
+	expectNoReport(t, absR)
 }

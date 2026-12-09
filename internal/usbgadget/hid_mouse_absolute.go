@@ -222,7 +222,7 @@ func (u *UsbGadget) absMouseRelativeReport(mx int8, my int8, buttons uint8) erro
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
 
-	if u.absMouseButtons != 0 {
+	if u.absMouseLeftHeldLocked() {
 		if _, err := u.absMouseWritePositionLocked(u.absMouseX, u.absMouseY, 0); err != nil {
 			return err
 		}
@@ -245,16 +245,30 @@ func (u *UsbGadget) absMouseReportLocked(x int, y int, buttons uint8) error {
 			return err
 		}
 	}
+	others := buttons &^ absMouseLeftButton
 	sent, err := u.absMouseWritePositionLocked(x, y, buttons&absMouseLeftButton)
-	if err != nil || !sent {
-		// Without the position, a button of report 3 would act at the old
-		// place. The next report sends that button again.
+	if err != nil {
 		return err
 	}
-	if others := buttons &^ absMouseLeftButton; others != u.absMouseRelativeButtons || u.absMouseRelativeUnsent {
+	if !sent {
+		// Without the position, a button of report 3 would act at the old
+		// place. The next position that arrives sends these buttons.
+		if others != u.absMouseRelativeButtons {
+			u.absMouseRelativeButtons = others
+			u.absMouseRelativeUnsent = true
+		}
+		return nil
+	}
+	if others != u.absMouseRelativeButtons || u.absMouseRelativeUnsent {
 		return u.absMouseWriteRelativeLocked(others, 0, 0)
 	}
 	return nil
+}
+
+// absMouseLeftHeldLocked reports if the computer can have the left button
+// of report 1 down.
+func (u *UsbGadget) absMouseLeftHeldLocked() bool {
+	return u.absMouseButtons != 0 || u.absMouseLeftUnsent
 }
 
 func (u *UsbGadget) absMouseWritePositionLocked(x int, y int, left uint8) (sent bool, err error) {
@@ -269,12 +283,14 @@ func (u *UsbGadget) absMouseWritePositionLocked(x int, y int, left uint8) (sent 
 	if err != nil {
 		return false, err
 	}
+	wasHeld := u.absMouseLeftHeldLocked()
 	u.absMouseX, u.absMouseY = x, y
-	if left != u.absMouseButtons {
-		u.absMouseButtons = left
-		pressed := left != 0
+	u.absMouseButtons = left
+	u.absMouseLeftUnsent = !sent && wasHeld
+	// The record for adoption keeps the press until its release arrives.
+	if held := u.absMouseLeftHeldLocked(); held != wasHeld {
 		updateHidHandover(func(h *hidHandover) {
-			h.AbsPressed, h.AbsX, h.AbsY = pressed, x, y
+			h.AbsPressed, h.AbsX, h.AbsY = held, x, y
 		})
 	}
 	return sent, nil
@@ -301,7 +317,7 @@ func (u *UsbGadget) releaseAbsMouseButtons() error {
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
 
-	if u.absMouseButtons != 0 {
+	if u.absMouseLeftHeldLocked() {
 		if _, err := u.absMouseWritePositionLocked(u.absMouseX, u.absMouseY, 0); err != nil {
 			return err
 		}

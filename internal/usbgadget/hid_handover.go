@@ -68,6 +68,7 @@ func (u *UsbGadget) resetHidHandover() {
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
 	u.absMouseButtons = 0
+	u.absMouseLeftUnsent = false
 	u.absMouseRelativeButtons = 0
 	u.absMouseRelativeUnsent = false
 	u.absMouseRelativeActive = false
