@@ -19,8 +19,9 @@ import (
 
 type sessionVideoNative struct {
 	native.EmptyNativeInterface
-	mu    sync.Mutex
-	calls []string
+	mu         sync.Mutex
+	calls      []string
+	keyframeAt time.Time
 }
 
 func (n *sessionVideoNative) record(call string) {
@@ -44,6 +45,37 @@ func (n *sessionVideoNative) VideoStop() error {
 	return nil
 }
 
+func (n *sessionVideoNative) VideoRequestKeyframe() error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.keyframeAt = time.Now()
+	return nil
+}
+
+func (n *sessionVideoNative) sentKeyframeSince(since time.Time) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return !n.keyframeAt.Before(since)
+}
+
+func waitForKeyframeRequests(t *testing.T, recorder *sessionVideoNative, before time.Time) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		hardwareKeyframes.mu.Lock()
+		pending, last := hardwareKeyframes.pending, hardwareKeyframes.last
+		hardwareKeyframes.mu.Unlock()
+		if !pending && (last.Equal(before) || recorder.sentKeyframeSince(last)) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Error("a keyframe request did not finish")
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func (n *sessionVideoNative) get() []string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -56,6 +88,9 @@ func useSessionTestGlobals(t *testing.T) *sessionVideoNative {
 		t.Fatalf("a previous test left %d sessions", active)
 	}
 	recorder := &sessionVideoNative{}
+	hardwareKeyframes.mu.Lock()
+	keyframeBefore := hardwareKeyframes.last
+	hardwareKeyframes.mu.Unlock()
 	originalNative, originalConfig := nativeInstance, config
 	nativeInstance = recorder
 	config = &Config{VideoSleepAfterSec: -1}
@@ -68,6 +103,7 @@ func useSessionTestGlobals(t *testing.T) *sessionVideoNative {
 	usbState = usbgadget.USBStateNotAttached
 	usbStateLock.Unlock()
 	t.Cleanup(func() {
+		waitForKeyframeRequests(t, recorder, keyframeBefore)
 		usbStateLock.Lock()
 		usbState = originalUSBState
 		usbStateLock.Unlock()
