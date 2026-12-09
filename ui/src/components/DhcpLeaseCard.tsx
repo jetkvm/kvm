@@ -59,7 +59,7 @@ export default function DhcpLeaseCard({
       {lease.server_id && <InfoRow label={m.dhcp_server()}>{lease.server_id}</InfoRow>}
       {lease.lease_expiry && (
         <InfoRow label={m.dhcp_lease_lease_expires()}>
-          <LifeTimeLabel lifetime={`${lease.lease_expiry}`} />
+          <LifeTimeLabel lifetime={lease.lease_expiry} />
         </InfoRow>
       )}
       {lease.domain && <InfoRow label={m.dhcp_lease_domain()}>{lease.domain}</InfoRow>}

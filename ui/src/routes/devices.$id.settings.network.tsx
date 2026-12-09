@@ -10,6 +10,7 @@ import PublicIPCard from "@components/PublicIPCard";
 import {
   NetworkSettings,
   NetworkState,
+  RFC3339Time,
   useCapability,
   useNetworkStateStore,
   useRTCStore,
@@ -59,7 +60,7 @@ const resolveOnRtcReady = () => {
   });
 };
 
-export function LifeTimeLabel({ lifetime }: Readonly<{ lifetime: string }>) {
+export function LifeTimeLabel({ lifetime }: Readonly<{ lifetime: RFC3339Time }>) {
   const [remaining, setRemaining] = useState<string | null>(null);
 
   // rrecalculate remaining time every 30 seconds
@@ -71,10 +72,6 @@ export function LifeTimeLabel({ lifetime }: Readonly<{ lifetime: string }>) {
     }, 1000 * 30);
     return () => clearInterval(interval);
   }, [lifetime]);
-
-  if (lifetime == "") {
-    return <strong>{m.not_applicable()}</strong>;
-  }
 
   return (
     <>
