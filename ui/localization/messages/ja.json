@@ -748,6 +748,7 @@
     "macro_step_modifiers_label": "修飾キー",
     "macro_step_no_matching_keys_found": "一致するキーが見つかりません",
     "macro_step_search_for_key": "キーを検索…",
+    "macro_step_too_many_keys": "ステップのキーが {max} 個を超えているため、マクロを実行しませんでした。マクロを編集してキーを減らしてください。",
     "macro_steps_description": "各ステップ間に遅延を入れて順番に実行されるキー/修飾キー。",
     "macro_steps_label": "ステップ",
     "macros_add_description": "新しいキーボードマクロを作成します",

@@ -745,6 +745,7 @@
     "macro_step_modifiers_label": "Modifikátory",
     "macro_step_no_matching_keys_found": "Nenašli sa žiadne zodpovedajúce klávesy",
     "macro_step_search_for_key": "Hľadať kláves…",
+    "macro_step_too_many_keys": "Makro sa nespustilo, pretože krok má viac ako {max} klávesov. Upravte makro a odstráňte klávesy.",
     "macro_steps_description": "Klávesy/modifikátory vykonávané v poradí s oneskorením medzi krokmi.",
     "macro_steps_label": "Kroky",
     "macros_add_description": "Vytvoriť nové klávesnicové makro",

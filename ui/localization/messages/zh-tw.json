@@ -748,6 +748,7 @@
     "macro_step_modifiers_label": "修飾鍵",
     "macro_step_no_matching_keys_found": "找不到相符的按鍵",
     "macro_step_search_for_key": "搜尋按鍵…",
+    "macro_step_too_many_keys": "巨集未執行，因為有一個步驟超過 {max} 個按鍵。請編輯巨集並移除按鍵。",
     "macro_steps_description": "依序執行的按鍵/修飾鍵，每個步驟間有延遲。",
     "macro_steps_label": "步驟",
     "macros_add_description": "建立新的鍵盤巨集",

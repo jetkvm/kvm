@@ -18,6 +18,7 @@ const bundle = await rolldown({
         if (source === "@hooks/useHidRpc" || source === "@/hooks/useHidRpc") return "\0hidrpc";
         if (source === "@/hooks/useJsonRpc") return "\0jsonrpc";
         if (source === "@localizations/messages.js") return "\0messages";
+        if (source === "@/notifications") return "\0notifications";
         if (source === "@hooks/useKeyboard") return `${src}hooks/useKeyboard.ts`;
         if (source.startsWith("@/")) {
           const path = `${src}${source.slice(2)}`;
@@ -38,6 +39,7 @@ const bundle = await rolldown({
         export const hidKeyBufferSize = 6;
         export const hidErrorRollOver = 1;
       `;
+        if (id === "\0notifications") return "export default {};";
         if (id === "\0utils")
           return "export const sleep = ms => new Promise(r => setTimeout(r, ms));";
         if (id === "\0hidrpc")

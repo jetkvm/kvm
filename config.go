@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/jetkvm/kvm/internal/confparser"
+	"github.com/jetkvm/kvm/internal/hidrpc"
 	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/logging"
 	"github.com/jetkvm/kvm/internal/native"
@@ -34,7 +36,6 @@ type WakeOnLanDevice struct {
 const (
 	MaxMacrosPerDevice = 25
 	MaxStepsPerMacro   = 10
-	MaxKeysPerStep     = 10
 	MinStepDelay       = 50
 	MaxStepDelay       = 2000
 )
@@ -46,10 +47,6 @@ type KeyboardMacroStep struct {
 }
 
 func (s *KeyboardMacroStep) Validate() error {
-	if len(s.Keys) > MaxKeysPerStep {
-		return fmt.Errorf("too many keys in step (max %d)", MaxKeysPerStep)
-	}
-
 	if s.Delay < MinStepDelay {
 		s.Delay = MinStepDelay
 	} else if s.Delay > MaxStepDelay {
@@ -66,7 +63,7 @@ type KeyboardMacro struct {
 	SortOrder int                 `json:"sortOrder,omitempty"`
 }
 
-func (m *KeyboardMacro) Validate() error {
+func (m *KeyboardMacro) Validate(stored []KeyboardMacroStep) error {
 	if m.Name == "" {
 		return fmt.Errorf("macro name cannot be empty")
 	}
@@ -79,7 +76,16 @@ func (m *KeyboardMacro) Validate() error {
 		return fmt.Errorf("too many steps in macro (max %d)", MaxStepsPerMacro)
 	}
 
+	unused := slices.Clone(stored)
 	for i := range m.Steps {
+		keys := m.Steps[i].Keys
+		if len(keys) > hidrpc.HidKeyBufferSize {
+			j := slices.IndexFunc(unused, func(old KeyboardMacroStep) bool { return slices.Equal(old.Keys, keys) })
+			if j < 0 {
+				return fmt.Errorf("invalid step %d: too many keys in step (max %d)", i+1, hidrpc.HidKeyBufferSize)
+			}
+			unused = slices.Delete(unused, j, j+1)
+		}
 		if err := m.Steps[i].Validate(); err != nil {
 			return fmt.Errorf("invalid step %d: %w", i+1, err)
 		}

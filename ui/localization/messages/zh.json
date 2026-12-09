@@ -748,6 +748,7 @@
     "macro_step_modifiers_label": "修饰键",
     "macro_step_no_matching_keys_found": "未找到匹配的按键。",
     "macro_step_search_for_key": "搜索按键...",
+    "macro_step_too_many_keys": "宏未运行，因为有一个步骤超过 {max} 个按键。请编辑宏并删除按键。",
     "macro_steps_description": "按顺序执行的按键/修饰键序列，每个步骤之间有延迟。",
     "macro_steps_label": "步骤",
     "macros_add_description": "创建一个新的键盘宏。",
