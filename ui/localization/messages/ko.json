@@ -745,6 +745,7 @@
     "macro_step_modifiers_label": "매크로 step modifiers",
     "macro_step_no_matching_keys_found": "일치하는 키가 없습니다",
     "macro_step_search_for_key": "키 검색…",
+    "macro_step_too_many_keys": "한 단계의 키가 {max}개를 넘어서 매크로를 실행하지 않았습니다. 매크로를 편집해 키를 줄이세요.",
     "macro_steps_description": "매크로 steps에 대한 설명입니다.",
     "macro_steps_label": "매크로 steps",
     "macros_add_description": "매크로 add에 대한 설명입니다.",

@@ -748,6 +748,7 @@
     "macro_step_modifiers_label": "Модификаторы",
     "macro_step_no_matching_keys_found": "Соответствующие клавиши не найдены",
     "macro_step_search_for_key": "Поиск клавиши…",
+    "macro_step_too_many_keys": "Макрос не выполнен: в одном шаге больше {max} клавиш. Отредактируйте макрос и удалите лишние клавиши.",
     "macro_steps_description": "Клавиши/модификаторы выполняются последовательно с задержкой между каждым шагом.",
     "macro_steps_label": "Шаги",
     "macros_add_description": "Создайте новый макрос клавиатуры",

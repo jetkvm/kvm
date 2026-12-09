@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jetkvm/kvm/internal/confparser"
+	"github.com/jetkvm/kvm/internal/hidrpc"
 	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/logging"
 	"github.com/jetkvm/kvm/internal/native"
@@ -34,7 +35,6 @@ type WakeOnLanDevice struct {
 const (
 	MaxMacrosPerDevice = 25
 	MaxStepsPerMacro   = 10
-	MaxKeysPerStep     = 10
 	MinStepDelay       = 50
 	MaxStepDelay       = 2000
 )
@@ -46,8 +46,8 @@ type KeyboardMacroStep struct {
 }
 
 func (s *KeyboardMacroStep) Validate() error {
-	if len(s.Keys) > MaxKeysPerStep {
-		return fmt.Errorf("too many keys in step (max %d)", MaxKeysPerStep)
+	if len(s.Keys) > hidrpc.HidKeyBufferSize {
+		return fmt.Errorf("too many keys in step (max %d)", hidrpc.HidKeyBufferSize)
 	}
 
 	if s.Delay < MinStepDelay {

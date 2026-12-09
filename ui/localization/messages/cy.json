@@ -743,6 +743,7 @@
     "macro_step_modifiers_label": "Addasyddion",
     "macro_step_no_matching_keys_found": "Ni chanfuwyd bysellau cyfatebol",
     "macro_step_search_for_key": "Chwilio am fysell…",
+    "macro_step_too_many_keys": "Ni redodd y macro oherwydd bod gan gam fwy na {max} bysell. Golygwch y macro i dynnu bysellau.",
     "macro_steps_description": "Bysellau/addasyddion a weithredir mewn trefn gydag oedi rhwng pob cam.",
     "macro_steps_label": "Camau",
     "macros_add_description": "Creu macro bysellfwrdd newydd",

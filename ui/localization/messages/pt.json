@@ -748,6 +748,7 @@
     "macro_step_modifiers_label": "Modificadores",
     "macro_step_no_matching_keys_found": "Nenhuma tecla correspondente encontrada",
     "macro_step_search_for_key": "Pesquisar tecla…",
+    "macro_step_too_many_keys": "A macro não foi executada porque uma etapa tem mais de {max} teclas. Edite a macro para remover teclas.",
     "macro_steps_description": "Teclas/modificadores executados em sequência com atraso entre cada etapa.",
     "macro_steps_label": "Etapas",
     "macros_add_description": "Criar um novo macro de teclado",

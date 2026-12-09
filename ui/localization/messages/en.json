@@ -793,6 +793,7 @@
     "macro_step_modifiers_label": "Modifiers",
     "macro_step_no_matching_keys_found": "No matching keys found",
     "macro_step_search_for_key": "Search for key…",
+    "macro_step_too_many_keys": "The macro did not run because a step has more than {max} keys. Edit the macro to remove keys.",
     "macro_steps_description": "Keys/modifiers executed in sequence with a delay between each step.",
     "macro_steps_label": "Steps",
     "macros_add_description": "Create a new keyboard macro",

@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { LuPlus } from "react-icons/lu";
 
-import { KeySequence } from "@hooks/stores";
+import { hidKeyBufferSize, KeySequence } from "@hooks/stores";
 import useKeyboardLayout from "@hooks/useKeyboardLayout";
 import { Button } from "@components/Button";
 import FieldLabel from "@components/FieldLabel";
 import Fieldset from "@components/Fieldset";
 import { InputFieldWithLabel, FieldError } from "@components/InputField";
 import { MacroStepCard } from "@components/MacroStepCard";
-import { DEFAULT_DELAY, MAX_STEPS_PER_MACRO, MAX_KEYS_PER_STEP } from "@/constants/macros";
+import { DEFAULT_DELAY, MAX_STEPS_PER_MACRO } from "@/constants/macros";
 import { m } from "@localizations/messages.js";
 
 interface ValidationErrors {
@@ -112,8 +112,8 @@ export function MacroForm({
         newSteps[stepIndex].keys = [];
       }
       const keysArray = newSteps[stepIndex].keys;
-      if (keysArray.length >= MAX_KEYS_PER_STEP) {
-        showTemporaryError(m.macro_max_steps_error({ max: MAX_KEYS_PER_STEP }));
+      if (keysArray.length >= hidKeyBufferSize) {
+        showTemporaryError(m.macro_step_keys_description({ max: hidKeyBufferSize }));
         return;
       }
       newSteps[stepIndex].keys = [...keysArray, option.value];

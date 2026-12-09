@@ -17,6 +17,8 @@ const bundle = await rolldown({
         if (source === "@/hooks/useJsonRpc") return "\0jsonrpc";
         if (source === "@/keyboardMappings") return "\0mappings";
         if (source === "@/utils") return "\0utils";
+        if (source === "@/notifications") return "\0notifications";
+        if (source === "@localizations/messages.js") return "\0messages";
         if (source === "@/hooks/hidRpc")
           return fileURLToPath(new URL("../src/hooks/hidRpc.ts", import.meta.url));
       },
@@ -32,7 +34,11 @@ const bundle = await rolldown({
       `;
         if (id === "\0jsonrpc") return "export const useJsonRpc = () => ({send() {}});";
         if (id === "\0mappings")
-          return "export const keys = {KeyA:4,KeyB:5}, modifiers = {}, hidKeyToModifierMask = {};";
+          return "export const keys = {KeyA:4,KeyB:5,KeyC:6,KeyD:7,KeyE:8,KeyF:9,KeyG:10}, modifiers = {}, hidKeyToModifierMask = {};";
+        if (id === "\0notifications")
+          return "export default { error: message => window.errors.push(message) };";
+        if (id === "\0messages")
+          return "export const m = { macro_step_too_many_keys: ({ max }) => `more than ${max} keys` };";
         if (id === "\0utils")
           return "export const sleep = ms => new Promise(r => setTimeout(r, ms));";
         if (id === "\0hid-transport")
@@ -91,6 +97,7 @@ try {
     window.sent = [];
     window.cancels = 0;
     window.pasteModes = [];
+    window.errors = [];
     window.store = { rpcHidChannel: new Channel() };
     window.renderHooks(0);
     const tick = () => new Promise(r => setTimeout(r, 0));
@@ -107,6 +114,11 @@ try {
       return () => outcome;
     };
     const keyB = [{ keys: ["KeyB"], modifiers: [], delay: 1 }];
+
+    const sevenKeys = await window.apis[1].executeMacro([
+      { keys: ["KeyA", "KeyB", "KeyC", "KeyD", "KeyE", "KeyF", "KeyG"], modifiers: [], delay: 1 },
+    ]);
+    const errorsAfterSevenKeys = [...window.errors];
 
     const paste = watch(window.apis[0].pasteText("a".repeat(1030), 1));
     const cancelsAfterPasteStart = window.cancels;
@@ -138,6 +150,8 @@ try {
     window.store.rpcHidChannel.close();
     await tick();
     return {
+      sevenKeys,
+      errorsAfterSevenKeys,
       sent: window.sent,
       afterPasteStop,
       afterMacroStop,
@@ -152,6 +166,8 @@ try {
     };
   });
   assert.deepEqual(result, {
+    sevenKeys: false,
+    errorsAfterSevenKeys: ["more than 6 keys"],
     sent: [
       ["text", 1, 3, 512],
       ["text", 1, 1, 512],
@@ -173,7 +189,7 @@ try {
     pasteModes: [true, true, false, false, false, false, false, false],
   });
   console.log(
-    "Keyboard runs: all pieces at once, each run waits for its own stop, a stop without a start fails, only a paste sets paste mode, a start cancels only while a run is active, remount, cancel, close: OK",
+    "Keyboard runs: a step with more keys than one report fails with a message and sends nothing, all pieces at once, each run waits for its own stop, a stop without a start fails, only a paste sets paste mode, a start cancels only while a run is active, remount, cancel, close: OK",
   );
 } finally {
   await browser.close();

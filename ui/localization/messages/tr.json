@@ -748,6 +748,7 @@
     "macro_step_modifiers_label": "Değiştiriciler",
     "macro_step_no_matching_keys_found": "Eşleşen tuş bulunamadı",
     "macro_step_search_for_key": "Tuş ara…",
+    "macro_step_too_many_keys": "Bir adımda {max} tuştan fazla olduğu için makro çalıştırılmadı. Makroyu düzenleyip tuşları kaldırın.",
     "macro_steps_description": "Her adım arasında bir gecikmeyle sırayla yürütülen tuşlar/değiştiriciler.",
     "macro_steps_label": "Adımlar",
     "macros_add_description": "Yeni bir klavye makrosu oluştur",
