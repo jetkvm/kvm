@@ -64,7 +64,8 @@ import { m } from "@localizations/messages.js";
 import notifications from "@/notifications";
 import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
 import { useHostMediaStore } from "@hooks/useHostMedia";
-import { syncMouseMode } from "@components/UsbDeviceFixes";
+import { syncUsbDevices } from "@components/UsbDeviceFixes";
+import type { UsbDeviceConfig } from "@components/UsbDeviceSetting";
 import useKeyboard from "@hooks/useKeyboard";
 import { registerTestHandlers, cleanupTestHooks } from "@/test/testHooks";
 import { useSignaling } from "@/webrtc/signaling";
@@ -527,12 +528,8 @@ export default function KvmIdRoute() {
 
     send("getUsbDevices", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) return;
-      const devices = resp.result as {
-        absolute_mouse: boolean;
-        relative_mouse: boolean;
-        serial_console?: boolean;
-      };
-      syncMouseMode(devices);
+      const devices = resp.result as UsbDeviceConfig;
+      syncUsbDevices(devices);
       setUsbSerialConsoleEnabled(devices.serial_console === true);
     });
 

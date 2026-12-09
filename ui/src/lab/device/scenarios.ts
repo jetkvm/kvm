@@ -18,10 +18,10 @@ const mediaInUse = (state: DeviceState) => {
   merge(state, "getMicrophoneState", { hostListening: true });
 };
 
-const cameraNoRoom = (state: DeviceState, fixes: { device: string; enabled: boolean }[][]) => {
+const speakerNoRoom = (state: DeviceState, fixes: { device: string; enabled: boolean }[][]) => {
   media(state, true);
-  merge(state, "getUsbDevices", { camera: false });
-  merge(state, "getCameraState", { enabled: false, active: false });
+  merge(state, "getUsbDevices", { audio: false });
+  merge(state, "getAudioConfig", { enabled: false });
   state.values.checkUsbDevices = { fits: false, fixes };
 };
 
@@ -178,13 +178,13 @@ export const scenarios: Record<string, (state: DeviceState) => void> = {
     merge(state, "getCameraState", { active: false });
     merge(state, "getMicrophoneState", { active: false });
   },
-  "camera-no-room": state =>
-    cameraNoRoom(state, [
+  "speaker-no-room": state =>
+    speakerNoRoom(state, [
       [{ device: "mass_storage", enabled: false }],
-      [{ device: "audio", enabled: false }],
+      [{ device: "camera", enabled: false }],
       [{ device: "microphone", enabled: false }],
     ]),
-  "camera-no-fix": state => cameraNoRoom(state, []),
+  "speaker-no-fix": state => speakerNoRoom(state, []),
   "atx-power": state => extension(state, "atx-power"),
   "atx-power-on": state => extension(state, "atx-power", "getATXState", { power: true }),
   "atx-disk-activity": state =>

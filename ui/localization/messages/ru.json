@@ -584,6 +584,8 @@
     "hardware_time_never": "Никогда",
     "hardware_turn_off_display_after_title": "Выключать через",
     "hide": "Скрыть",
+    "host_media_audio_description": "Слушайте целевой компьютер.",
+    "host_media_audio_title": "Аудио",
     "host_media_camera": "Камера",
     "host_media_camera_live": "В эфире · {width} × {height} · {fps} fps",
     "host_media_description": "Слушайте целевой компьютер и предоставьте ему свой микрофон и камеру.",

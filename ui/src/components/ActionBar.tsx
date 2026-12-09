@@ -287,6 +287,7 @@ export default function Actionbar({
   const guestTerminal = useVideoStore(state => state.guestTerminal) && osServices;
   const hostMediaSharing = useHostMediaStore(s => !!s.camera || !!s.microphone);
   const speakerSound = useHostMediaStore(s => s.speakerSound);
+  const shareDevices = useHostMediaStore(s => s.shareDevices);
 
   const strip = useRef<HTMLDivElement>(null);
   const ruler = useRef<HTMLDivElement>(null);
@@ -365,7 +366,7 @@ export default function Actionbar({
     },
     {
       id: "host-media",
-      label: m.action_bar_host_media(),
+      label: shareDevices ? m.action_bar_host_media() : m.host_media_audio_title(),
       icon: speakerSound === false ? VolumeCrossIcon : VolumeLoudIcon,
       group: "media",
       priority: 4,

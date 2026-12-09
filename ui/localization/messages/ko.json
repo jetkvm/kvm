@@ -584,6 +584,8 @@
     "hardware_time_never": "사용 안 함",
     "hardware_turn_off_display_after_title": "끄기까지",
     "hide": "숨기기",
+    "host_media_audio_description": "대상 컴퓨터의 소리를 듣습니다.",
+    "host_media_audio_title": "오디오",
     "host_media_camera": "카메라",
     "host_media_camera_live": "라이브 · {width} × {height} · {fps} fps",
     "host_media_description": "대상 컴퓨터의 소리를 듣고, 마이크와 카메라를 대상 컴퓨터와 공유합니다.",

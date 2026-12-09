@@ -584,6 +584,8 @@
     "hardware_time_never": "Nunca",
     "hardware_turn_off_display_after_title": "Desligar após",
     "hide": "Ocultar",
+    "host_media_audio_description": "Ouça o computador de destino.",
+    "host_media_audio_title": "Áudio",
     "host_media_camera": "Câmara",
     "host_media_camera_live": "Em direto · {width} × {height} · {fps} fps",
     "host_media_description": "Ouça o computador de destino e partilhe com ele o seu microfone e a sua câmara.",

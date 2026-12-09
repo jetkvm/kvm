@@ -584,6 +584,8 @@
     "hardware_time_never": "Asla",
     "hardware_turn_off_display_after_title": "Kapanma süresi",
     "hide": "Gizle",
+    "host_media_audio_description": "Hedef bilgisayarı dinleyin.",
+    "host_media_audio_title": "Ses",
     "host_media_camera": "Kamera",
     "host_media_camera_live": "Canlı · {width} × {height} · {fps} fps",
     "host_media_description": "Hedef bilgisayarı dinleyin, mikrofonunuzu ve kameranızı onunla paylaşın.",

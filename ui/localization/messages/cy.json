@@ -584,6 +584,8 @@
     "hardware_time_never": "Byth",
     "hardware_turn_off_display_after_title": "Diffodd ar ôl",
     "hide": "Cuddio",
+    "host_media_audio_description": "Gwrandewch ar y cyfrifiadur targed.",
+    "host_media_audio_title": "Sain",
     "host_media_camera": "Camera",
     "host_media_camera_live": "Byw · {width} × {height} · {fps} fps",
     "host_media_description": "Gwrandewch ar y cyfrifiadur targed, a rhannwch eich meicroffon a'ch camera ag ef.",

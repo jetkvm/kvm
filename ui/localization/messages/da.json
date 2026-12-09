@@ -584,6 +584,8 @@
     "hardware_time_never": "Aldrig",
     "hardware_turn_off_display_after_title": "Sluk efter",
     "hide": "Skjul",
+    "host_media_audio_description": "Hør målcomputeren.",
+    "host_media_audio_title": "Lyd",
     "host_media_camera": "Kamera",
     "host_media_camera_live": "Live · {width} × {height} · {fps} fps",
     "host_media_description": "Hør målcomputeren, og del din mikrofon og dit kamera med den.",

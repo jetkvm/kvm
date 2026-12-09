@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@components/Button";
 import HostMediaPopover, { HostMediaIcon } from "@components/popovers/HostMediaPopover";
+import { syncUsbDevices } from "@components/UsbDeviceFixes";
+import type { UsbDeviceConfig } from "@components/UsbDeviceSetting";
 import { useRTCStore } from "@hooks/stores";
 import { useHostMediaStore } from "@hooks/useHostMedia";
+import { useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 import { Case, Flow, type Play } from "../../Case";
@@ -126,6 +129,12 @@ function prepare({
 
 function MediaPopover(browser: Browser) {
   useState(() => prepare(browser));
+  const { send } = useJsonRpc();
+  useEffect(() => {
+    void send("getUsbDevices", {}, resp => {
+      if (!("error" in resp)) syncUsbDevices(resp.result as UsbDeviceConfig);
+    });
+  }, [send]);
   return <HostMediaPopover />;
 }
 
@@ -140,10 +149,8 @@ const share =
   root =>
     click(root, m.host_media_share(), `[data-testid="host-media-${row}-share"]:not(:disabled)`);
 
-const turnOn =
-  (row: "camera" | "microphone"): Play =>
-  root =>
-    click(root, m.usb_device_turn_on(), `[data-testid="host-media-${row}-turn-on"]:not(:disabled)`);
+const turnOnSpeaker: Play = root =>
+  click(root, m.usb_device_turn_on(), '[data-testid="host-media-speaker-turn-on"]:not(:disabled)');
 
 const hold =
   (method: string): Play =>
@@ -164,12 +171,20 @@ const cameraFrames: Play = async () => {
 
 const shareBoth = steps(share("microphone"), share("camera"), cameraFrames);
 
-function ActionBarButton({ sound, sharing }: { sound: boolean; sharing: boolean }) {
+function ActionBarButton({
+  sound,
+  sharing,
+  share = true,
+}: {
+  sound: boolean;
+  sharing: boolean;
+  share?: boolean;
+}) {
   return (
     <Button
       size="XS"
       theme="light"
-      text={m.action_bar_host_media()}
+      text={share ? m.action_bar_host_media() : m.host_media_audio_title()}
       LeadingIcon={({ className }) => (
         <HostMediaIcon className={className} sound={sound} sharing={sharing} />
       )}
@@ -185,21 +200,21 @@ export default function AudioAndCameraLab() {
       </Case>
 
       <Case
-        title="Turning on the camera"
+        title="Turning on the speaker"
         scenario="media-off"
-        play={steps(hold("setUsbDevices"), turnOn("camera"))}
+        play={steps(hold("setUsbDevices"), turnOnSpeaker)}
       >
         <MediaPopover />
       </Case>
 
-      <Case title="USB devices do not fit" scenario="camera-no-room" play={turnOn("camera")}>
+      <Case title="USB devices do not fit" scenario="speaker-no-room" play={turnOnSpeaker}>
         <MediaPopover />
       </Case>
 
       <Case
         title="USB devices do not fit, no small fix"
-        scenario="camera-no-fix"
-        play={turnOn("camera")}
+        scenario="speaker-no-fix"
+        play={turnOnSpeaker}
       >
         <MediaPopover />
       </Case>
@@ -279,6 +294,7 @@ export default function AudioAndCameraLab() {
       </Case>
 
       <Case title="Action bar button">
+        <ActionBarButton sound sharing={false} share={false} />
         <ActionBarButton sound sharing={false} />
         <ActionBarButton sound={false} sharing={false} />
         <ActionBarButton sound sharing />

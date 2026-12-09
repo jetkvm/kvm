@@ -584,6 +584,8 @@
     "hardware_time_never": "Aldrig",
     "hardware_turn_off_display_after_title": "Stäng av efter",
     "hide": "Dölja",
+    "host_media_audio_description": "Lyssna på måldatorn.",
+    "host_media_audio_title": "Ljud",
     "host_media_camera": "Kamera",
     "host_media_camera_live": "Live · {width} × {height} · {fps} fps",
     "host_media_description": "Lyssna på måldatorn och dela din mikrofon och kamera med den.",

@@ -584,6 +584,8 @@
     "hardware_time_never": "Niemals",
     "hardware_turn_off_display_after_title": "Ausschalten nach",
     "hide": "Ausblenden",
+    "host_media_audio_description": "Hören Sie den Zielcomputer.",
+    "host_media_audio_title": "Audio",
     "host_media_camera": "Kamera",
     "host_media_camera_live": "Live · {width} × {height} · {fps} fps",
     "host_media_description": "Hören Sie den Zielcomputer und geben Sie Ihr Mikrofon und Ihre Kamera für ihn frei.",

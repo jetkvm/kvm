@@ -584,6 +584,8 @@
     "hardware_time_never": "Nikdy",
     "hardware_turn_off_display_after_title": "Vypnúť po",
     "hide": "Skryť",
+    "host_media_audio_description": "Počúvajte cieľový počítač.",
+    "host_media_audio_title": "Audio",
     "host_media_camera": "Kamera",
     "host_media_camera_live": "Naživo · {width} × {height} · {fps} fps",
     "host_media_description": "Počúvajte cieľový počítač a zdieľajte s ním svoj mikrofón a kameru.",

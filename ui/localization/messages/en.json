@@ -584,6 +584,8 @@
     "hardware_time_never": "Never",
     "hardware_turn_off_display_after_title": "Turn off after",
     "hide": "Hide",
+    "host_media_audio_description": "Hear the target computer.",
+    "host_media_audio_title": "Audio",
     "host_media_camera": "Camera",
     "host_media_camera_live": "Live · {width} × {height} · {fps} fps",
     "host_media_description": "Hear the target computer, and share your microphone and camera with it.",

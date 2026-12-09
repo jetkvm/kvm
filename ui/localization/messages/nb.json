@@ -584,6 +584,8 @@
     "hardware_time_never": "Aldri",
     "hardware_turn_off_display_after_title": "Slå av etter",
     "hide": "Gjemme",
+    "host_media_audio_description": "Hør måldatamaskinen.",
+    "host_media_audio_title": "Lyd",
     "host_media_camera": "Kamera",
     "host_media_camera_live": "Live · {width} × {height} · {fps} fps",
     "host_media_description": "Hør måldatamaskinen, og del mikrofonen og kameraet ditt med den.",
