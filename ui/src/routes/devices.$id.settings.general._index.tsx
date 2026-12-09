@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import { useCapability, useFailsafeModeStore } from "@hooks/stores";
+import { useCapability, useFailsafeModeStore, useRTCStore } from "@hooks/stores";
 import { Button } from "@components/Button";
 import { ConfirmDialog, DialogList } from "@components/ConfirmDialog";
 import { DeviceUpdate } from "@components/DeviceUpdate";
@@ -45,6 +45,8 @@ export default function SettingsGeneralRoute({
   const [autoUpdate, setAutoUpdate] = useState(true);
   const [devChannel, setDevChannel] = useState(false);
   const [devChannelPending, setDevChannelPending] = useState(false);
+  const channel = useRTCStore(state => state.rpcDataChannel);
+  useEffect(() => setDevChannelPending(false), [channel]);
   // Auto-update also updates OS Services on the connected computer.
   const osServices = useCapability("os_services");
   const removableStorage = useCapability("removable_storage");
@@ -75,7 +77,7 @@ export default function SettingsGeneralRoute({
 
   const handleDevChannelChange = (enabled: boolean) => {
     setDevChannelPending(true);
-    send("setDevChannelState", { enabled }, (resp: JsonRpcResponse) => {
+    void send("setDevChannelState", { enabled }, (resp: JsonRpcResponse) => {
       setDevChannelPending(false);
       if ("error" in resp) {
         notifications.error(
@@ -84,6 +86,8 @@ export default function SettingsGeneralRoute({
         return;
       }
       setDevChannel(enabled);
+    }).then(sent => {
+      if (!sent) setDevChannelPending(false);
     });
   };
 

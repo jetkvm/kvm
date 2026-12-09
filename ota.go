@@ -123,8 +123,10 @@ func rpcGetDevChannelState() (bool, error) {
 }
 
 func rpcSetDevChannelState(enabled bool) error {
+	previous := config.IncludePreRelease
 	config.IncludePreRelease = enabled
 	if err := SaveConfig(); err != nil {
+		config.IncludePreRelease = previous
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 	return nil

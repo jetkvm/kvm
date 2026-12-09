@@ -57,6 +57,7 @@ export function Menu({
   notify.current = onOpenChange;
   const shown = useRef(open);
   shown.current = open;
+  const pressed = useRef(new Set<string>());
 
   useEffect(
     () => () => {
@@ -144,8 +145,13 @@ export function Menu({
   return (
     <span
       className="contents"
-      onKeyUp={e => e.stopPropagation()}
-      onKeyDown={e => e.stopPropagation()}
+      onKeyUp={e => {
+        if (pressed.current.delete(e.code)) e.stopPropagation();
+      }}
+      onKeyDown={e => {
+        pressed.current.add(e.code);
+        e.stopPropagation();
+      }}
     >
       {trigger({
         ref: setButton,

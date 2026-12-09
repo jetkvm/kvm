@@ -149,7 +149,10 @@ const isImageName = (name: string) =>
 
 function downloadFileName(name: string): string {
   if (isImageName(name)) return name;
-  const base = Array.from(name.replace(/[/\\\p{Cc}]/gu, "").replace(/^\.+/, ""));
+  const base = Array.from(name.replace(/[/\\\p{Cc}]/gu, "").replace(/^\.+/, "")).slice(
+    0,
+    maxNameBytes,
+  );
   while (encoder.encode(`${base.join("")}.iso`).length > maxNameBytes) base.pop();
   return `${base.join("") || "image"}.iso`;
 }
