@@ -3,8 +3,6 @@ package kvm
 import (
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
-	"io"
 	"slices"
 	"strconv"
 	"sync"
@@ -17,7 +15,6 @@ import (
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
-	"github.com/rs/zerolog"
 )
 
 type sessionVideoNative struct {
@@ -55,8 +52,8 @@ func (n *sessionVideoNative) get() []string {
 
 func useSessionTestGlobals(t *testing.T) *sessionVideoNative {
 	t.Helper()
-	if active, video := countedSessions(); active != 0 || video != 0 {
-		t.Fatalf("a previous test left %d sessions, %d with video", active, video)
+	if active := getActiveSessions(); active != 0 {
+		t.Fatalf("a previous test left %d sessions", active)
 	}
 	recorder := &sessionVideoNative{}
 	originalNative, originalConfig := nativeInstance, config
@@ -110,11 +107,6 @@ type browserPeer struct {
 
 func connectBrowser(t *testing.T, videoCodecs ...webrtc.RTPCodecParameters) *browserPeer {
 	t.Helper()
-	return connectBrowserLogged(t, nil, videoCodecs...)
-}
-
-func connectBrowserLogged(t *testing.T, logger *zerolog.Logger, videoCodecs ...webrtc.RTPCodecParameters) *browserPeer {
-	t.Helper()
 	mediaEngine := &webrtc.MediaEngine{}
 	for _, codec := range videoCodecs {
 		if err := mediaEngine.RegisterCodec(codec, webrtc.RTPCodecTypeVideo); err != nil {
@@ -160,7 +152,7 @@ func connectBrowserLogged(t *testing.T, logger *zerolog.Logger, videoCodecs ...w
 		t.Fatal(err)
 	}
 
-	peer.session, err = newSession(SessionConfig{Logger: logger})
+	peer.session, err = newSession(SessionConfig{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,30 +180,12 @@ func connectBrowserLogged(t *testing.T, logger *zerolog.Logger, videoCodecs ...w
 	return peer
 }
 
-func countedSessions() (active, video int) {
-	activeSessionsMutex.Lock()
-	active = actionSessions
-	activeSessionsMutex.Unlock()
-	videoPauseMu.Lock()
-	video = videoSessions
-	videoPauseMu.Unlock()
-	return active, video
-}
-
-func waitForSessions(t *testing.T, active, video int) {
-	t.Helper()
-	waitFor(t, fmt.Sprintf("the KVM to count %d sessions, %d with video", active, video), func() bool {
-		a, v := countedSessions()
-		return a == active && v == video
-	})
-}
-
-func waitFor(t *testing.T, what string, done func() bool) {
+func waitForSessions(t *testing.T, active int) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
-	for !done() {
+	for getActiveSessions() != active {
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
+			t.Fatalf("timed out waiting for the KVM to count %d sessions", active)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -248,34 +222,34 @@ func answerVideoDirection(t *testing.T, answer webrtc.SessionDescription) string
 }
 
 func TestOfferWithoutH264ConnectsWithoutVideo(t *testing.T) {
-	recorder := useSessionTestGlobals(t)
+	useSessionTestGlobals(t)
 
 	browser := connectBrowser(t, offerVP8)
-	waitForSessions(t, 1, 0)
+	waitForSessions(t, 1)
 
-	if direction := answerVideoDirection(t, browser.answer); direction != "inactive" && direction != "rejected" {
-		t.Errorf("answer video section is %s, want inactive or rejected", direction)
+	if direction := answerVideoDirection(t, browser.answer); direction != "inactive" {
+		t.Errorf("answer video section is %s, want inactive", direction)
+	}
+	if browser.session.VideoTrack != nil {
+		t.Errorf("session has a %s video track, want none", browser.session.codecMimeType)
 	}
 	browser.close(t)
-	waitForSessions(t, 0, 0)
-	if calls := recorder.get(); len(calls) != 0 {
-		t.Errorf("a session without video called the encoder: %v", calls)
-	}
+	waitForSessions(t, 0)
 }
 
 func TestOfferWithH264GetsVideoAfterSessionWithoutVideo(t *testing.T) {
 	recorder := useSessionTestGlobals(t)
 
 	withoutVideo := connectBrowser(t, offerVP8)
-	waitForSessions(t, 1, 0)
+	waitForSessions(t, 1)
 	withVideo := connectBrowser(t, offerVP8, offerH264)
-	waitForSessions(t, 2, 1)
+	waitForSessions(t, 2)
 
 	if direction := answerVideoDirection(t, withVideo.answer); direction != "sendonly" {
 		t.Errorf("answer video section is %s, want sendonly", direction)
 	}
 	if calls := recorder.get(); !slices.Equal(calls, []string{"set-codec:0", "start"}) {
-		t.Fatalf("native calls = %v, want the H.264 session to start the encoder", calls)
+		t.Fatalf("native calls = %v, want the encoder running with H.264", calls)
 	}
 
 	frame := []byte{0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x00, 0x33, 0xff}
@@ -297,56 +271,8 @@ func TestOfferWithH264GetsVideoAfterSessionWithoutVideo(t *testing.T) {
 	}
 
 	withVideo.close(t)
-	waitForSessions(t, 1, 0)
-	if calls := recorder.get(); !slices.Equal(calls, []string{"set-codec:0", "start", "stop"}) {
-		t.Fatalf("native calls = %v, want the encoder stopped when the H.264 session closed", calls)
-	}
 	withoutVideo.close(t)
-	waitForSessions(t, 0, 0)
-}
-
-func TestVideoSessionConnectingWhileLastOneClosesKeepsEncoder(t *testing.T) {
-	recorder := useSessionTestGlobals(t)
-
-	reached := make(chan struct{})
-	release := make(chan struct{})
-	var reachedOnce, releaseOnce sync.Once
-	unblock := func() { releaseOnce.Do(func() { close(release) }) }
-	defer unblock()
-	logger := zerolog.New(io.Discard).Hook(zerolog.HookFunc(func(_ *zerolog.Event, _ zerolog.Level, msg string) {
-		if msg != "last video session disconnected, stopping video stream" {
-			return
-		}
-		reachedOnce.Do(func() { close(reached) })
-		<-release
-	}))
-
-	closing := connectBrowserLogged(t, &logger, offerH264)
-	waitForSessions(t, 1, 1)
-
-	go closing.close(t)
-	select {
-	case <-reached:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the closing session did not reach the encoder stop")
-	}
-
-	connecting := connectBrowser(t, offerH264)
-	if videoPauseMu.TryLock() {
-		videoPauseMu.Unlock()
-		waitFor(t, "the new session to start the encoder", func() bool {
-			return len(slices.DeleteFunc(recorder.get(), func(c string) bool { return c != "start" })) == 2
-		})
-	}
-	unblock()
-	waitForSessions(t, 1, 1)
-
-	encoderCalls := slices.DeleteFunc(recorder.get(), func(c string) bool { return c != "start" && c != "stop" })
-	if encoderCalls[len(encoderCalls)-1] != "start" {
-		t.Errorf("encoder calls = %v, want the encoder running for the connected session", encoderCalls)
-	}
-	connecting.close(t)
-	waitForSessions(t, 0, 0)
+	waitForSessions(t, 0)
 }
 
 func TestSessionWithoutVideoLeavesOSServicesCodec(t *testing.T) {

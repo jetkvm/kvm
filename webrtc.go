@@ -711,10 +711,7 @@ func newSession(config SessionConfig) (*Session, error) {
 				isConnected = true
 				onActiveSessionsChanged()
 				if incrActiveSessions() == 1 {
-					onFirstSessionConnected()
-				}
-				if session.codecMimeType != "" {
-					videoSessionConnected(session)
+					onFirstSessionConnected(session)
 				}
 				onSessionConnected(session)
 				if mqttManager != nil {
@@ -746,11 +743,8 @@ func newSession(config SessionConfig) (*Session, error) {
 			if isConnected {
 				isConnected = false
 				onActiveSessionsChanged()
-				if session.codecMimeType != "" {
-					videoSessionClosed(scopedLogger)
-				}
 				if decrActiveSessions() == 0 {
-					scopedLogger.Info().Msg("last session disconnected")
+					scopedLogger.Info().Msg("last session disconnected, stopping video stream")
 					onLastSessionDisconnected()
 				}
 				if mqttManager != nil {
@@ -767,33 +761,15 @@ func onActiveSessionsChanged() {
 	requestDisplayUpdate(false, "active_sessions_changed")
 }
 
+// onFirstSessionConnected runs once on the 0→1 active-session edge. Video
+// capture is a shared pipeline; starting it again on a handoff connect (count
+// 1→2) would issue redundant native start calls and re-run the sleep-mode
+// re-lock wait while video is already streaming.
 func sessionVideoCodecType(session *Session) int {
 	if session.codecMimeType == webrtc.MimeTypeH265 {
 		return 1
 	}
 	return 0
-}
-
-var videoSessions int
-
-func videoSessionConnected(session *Session) {
-	videoPauseMu.Lock()
-	defer videoPauseMu.Unlock()
-	videoSessions++
-	if videoSessions == 1 {
-		startNativeVideoLocked(session)
-	}
-}
-
-func videoSessionClosed(logger *zerolog.Logger) {
-	videoPauseMu.Lock()
-	defer videoPauseMu.Unlock()
-	videoSessions--
-	if videoSessions > 0 {
-		return
-	}
-	logger.Info().Msg("last video session disconnected, stopping video stream")
-	_ = nativeInstance.VideoStop()
 }
 
 func startNativeVideoForSession(session *Session) {
@@ -805,7 +781,7 @@ func startNativeVideoForSession(session *Session) {
 // startNativeVideoLocked starts the pipeline unless a pause is held. The
 // caller holds videoPauseMu.
 func startNativeVideoLocked(session *Session) {
-	if videoPausedBy != nil || osServicesOwnsVideo() || session.codecMimeType == "" {
+	if videoPausedBy != nil || osServicesOwnsVideo() {
 		return
 	}
 	_ = nativeInstance.VideoSetCodecType(sessionVideoCodecType(session))
@@ -834,9 +810,10 @@ func releaseVideoPause(session *Session) {
 	}
 }
 
-func onFirstSessionConnected() {
+func onFirstSessionConnected(session *Session) {
 	stopVideoSleepModeTicker()
 	_ = setHostDisplayAdvertised(true, "first_session_connected", false)
+	startNativeVideoForSession(session)
 }
 
 // onSessionConnected runs per session when ICE reaches Connected. Uses the
@@ -856,6 +833,7 @@ func onLastSessionDisconnected() {
 	_ = rpcKeyboardReport(0, keyboardClearStateKeys)
 	// The closing session already released its own audio capture. A replacement
 	// may have connected since the zero-session decision, so do not stop its audio.
+	stopNativeVideo()
 	_ = applyHostDisplayAdvertisement("last_session_disconnected")
 	startVideoSleepModeTicker()
 }
