@@ -123,7 +123,7 @@ func (u *UsbGadget) MoveMouse(dx int8, dy int8) error {
 	switch {
 	case u.enabledDevices.RelativeMouse:
 		u.relMouseLock.Lock()
-		_, err = u.relMouseWriteHidFile([]byte{u.relMouseButtons, byte(dx), byte(dy), 0, 0})
+		err = u.relMouseSendLocked([]byte{u.relMouseButtons, byte(dx), byte(dy), 0, 0})
 		u.relMouseLock.Unlock()
 	case u.enabledDevices.AbsoluteMouse:
 		u.absMouseLock.Lock()
@@ -170,12 +170,12 @@ func (u *UsbGadget) absMouseReportLocked(x int, y int, buttons uint8) error {
 		byte(y),      // Y Low Byte
 		byte(y >> 8), // Y High Byte
 	})
-	if err != nil || !sent {
+	if err != nil {
 		return err
 	}
 
 	u.absMouseButtons, u.absMouseX, u.absMouseY = buttons, x, y
-	if pressed := buttons != 0; pressed != u.absMousePressed {
+	if pressed := buttons != 0; sent && pressed != u.absMousePressed {
 		u.absMousePressed = pressed
 		updateHidHandover(func(h *hidHandover) {
 			h.AbsPressed, h.AbsX, h.AbsY = pressed, x, y

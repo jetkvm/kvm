@@ -91,6 +91,14 @@ func (u *UsbGadget) relMouseWriteHidFile(data []byte) (sent bool, err error) {
 	return n == len(data), nil
 }
 
+func (u *UsbGadget) relMouseSendLocked(report []byte) error {
+	sent, err := u.relMouseWriteHidFile(report)
+	if sent {
+		u.relMousePressed = report[0] != 0
+	}
+	return err
+}
+
 func (u *UsbGadget) RelMouseReport(mx int8, my int8, buttons uint8) error {
 	u.hidLifecycle.RLock()
 	defer u.hidLifecycle.RUnlock()
@@ -105,14 +113,14 @@ func (u *UsbGadget) RelMouseReport(mx int8, my int8, buttons uint8) error {
 	u.relMouseLock.Lock()
 	defer u.relMouseLock.Unlock()
 
-	sent, err := u.relMouseWriteHidFile([]byte{
+	err := u.relMouseSendLocked([]byte{
 		buttons,  // Buttons
 		byte(mx), // X
 		byte(my), // Y
 		0,        // Wheel
 		0,        // AC Pan (Horizontal Scroll)
 	})
-	if err != nil || !sent {
+	if err != nil {
 		return err
 	}
 
@@ -136,10 +144,10 @@ func (u *UsbGadget) dropRelMouseButtons() error {
 	u.relMouseLock.Lock()
 	defer u.relMouseLock.Unlock()
 
-	if u.relMouseButtons == 0 {
+	if !u.relMousePressed {
 		return nil
 	}
-	if sent, err := u.relMouseWriteHidFile([]byte{0, 0, 0, 0, 0}); err != nil || !sent {
+	if err := u.relMouseSendLocked([]byte{0, 0, 0, 0, 0}); err != nil {
 		return err
 	}
 	u.relMouseButtons = 0
@@ -165,7 +173,7 @@ func (u *UsbGadget) RelMouseWheelReport(wheelY int8, wheelX int8) error {
 		return nil
 	}
 
-	_, err := u.relMouseWriteHidFile([]byte{
+	err := u.relMouseSendLocked([]byte{
 		u.relMouseButtons, // Preserve held buttons while scrolling
 		0,                 // X
 		0,                 // Y

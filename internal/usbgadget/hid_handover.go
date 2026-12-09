@@ -70,6 +70,7 @@ func (u *UsbGadget) resetHidHandover() {
 	u.absMousePressed = false
 	u.absMouseButtons = 0
 	u.relMouseLock.Lock()
+	u.relMousePressed = false
 	u.relMouseButtons = 0
 	u.relMouseLock.Unlock()
 	updateHidHandover(func(h *hidHandover) { *h = hidHandover{} })
@@ -87,7 +88,10 @@ func (u *UsbGadget) adoptLiveGadget() {
 	if err := u.KeyboardReport(0, make([]byte, hidKeyBufferSize)); err != nil {
 		u.log.Warn().Err(err).Msg("failed to release inherited keyboard state")
 	}
-	if err := u.RelMouseReport(0, 0, 0); err != nil {
+	u.relMouseLock.Lock()
+	u.relMousePressed = true
+	u.relMouseLock.Unlock()
+	if err := u.releaseRelMouseButtons(); err != nil {
 		u.log.Warn().Err(err).Msg("failed to release inherited relative mouse buttons")
 	}
 	if ok && h.AbsPressed {

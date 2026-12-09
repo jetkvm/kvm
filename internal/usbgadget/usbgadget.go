@@ -85,6 +85,7 @@ type UsbGadget struct {
 	absMouseY       int
 	relMouseHidFile *os.File
 	relMouseLock    sync.Mutex
+	relMousePressed bool
 	relMouseButtons uint8
 
 	keyboardState byte          // keyboard latched state (NumLock, CapsLock, ScrollLock, Compose, Kana)
