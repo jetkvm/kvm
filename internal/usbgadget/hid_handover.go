@@ -69,6 +69,7 @@ func (u *UsbGadget) resetHidHandover() {
 	defer u.absMouseLock.Unlock()
 	u.absMouseButtons = 0
 	u.absMouseRelativeButtons = 0
+	u.absMouseRelativeUnsent = false
 	u.absMouseRelativeActive = false
 	u.relMouseLock.Lock()
 	u.relMouseButtons = 0
@@ -115,7 +116,7 @@ func (u *UsbGadget) releaseInheritedMouseButtons(h hidHandover) error {
 		}
 		if h.AbsPressed {
 			u.absMouseButtons = absMouseLeftButton
-			if err := u.absMouseWritePositionLocked(h.AbsX, h.AbsY, 0); err != nil {
+			if _, err := u.absMouseWritePositionLocked(h.AbsX, h.AbsY, 0); err != nil {
 				errs = append(errs, err)
 			}
 		}

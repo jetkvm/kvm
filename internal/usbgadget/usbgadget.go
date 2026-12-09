@@ -82,12 +82,15 @@ type UsbGadget struct {
 	absMouseLock            sync.Mutex
 	absMouseButtons         uint8
 	absMouseRelativeButtons uint8
-	absMouseRelativeActive  bool
-	absMouseX               int
-	absMouseY               int
-	relMouseHidFile         *os.File
-	relMouseLock            sync.Mutex
-	relMouseButtons         uint8
+	// absMouseRelativeUnsent: the computer did not take the last report 3,
+	// so its buttons there can differ from absMouseRelativeButtons.
+	absMouseRelativeUnsent bool
+	absMouseRelativeActive bool
+	absMouseX              int
+	absMouseY              int
+	relMouseHidFile        *os.File
+	relMouseLock           sync.Mutex
+	relMouseButtons        uint8
 
 	keyboardState byte          // keyboard latched state (NumLock, CapsLock, ScrollLock, Compose, Kana)
 	keysDownState KeysDownState // keyboard dynamic state (modifier keys and pressed keys)
