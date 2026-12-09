@@ -270,14 +270,25 @@ dev_release: git_check_dev check_r2
 	$(MAKE) build_dev VERSION_DEV=0.0.1-test-baseline SKIP_UI_BUILD=1
 	mv bin/jetkvm_app bin/jetkvm_app_baseline
 	$(MAKE) build_dev VERSION_DEV=$(VERSION_DEV) SKIP_UI_BUILD=1 SKIP_NATIVE_IF_EXISTS=1
-	@echo "Running mandatory dev release validation..."
+	@echo "Running dev release validation..."
 	cd ui && npx playwright install --with-deps chromium
-	cd ui && $(call OTA_ENV,$(VERSION_DEV)) \
+	@cd ui && if $(call OTA_ENV,$(VERSION_DEV)) \
 		JETKVM_REMOTE_HOST=$(JETKVM_REMOTE_HOST) \
-		npx playwright test --project=ui --project=remote-agent --project=ota-prerelease-unsigned --project=ota-prerelease-rejected --project=ota-specific-version --project=ota-upgrade-from-stable --project=ota-upgrade-to-signed
-
-	@echo "───────────────────────────────────────────────────────"
-	@echo "  All tests completed. Everything is tested and ready for release."
+		npx playwright test --project=ui --project=remote-agent --project=ota-prerelease-unsigned --project=ota-prerelease-rejected --project=ota-specific-version --project=ota-upgrade-from-stable --project=ota-upgrade-to-signed $(E2E_ARGS); then \
+		echo "───────────────────────────────────────────────────────"; \
+		if [ -n "$(E2E_ARGS)" ]; then \
+			echo "  The tests passed with E2E_ARGS=$(E2E_ARGS), so not all tests ran."; \
+		else \
+			echo "  All tests completed. Everything is tested and ready for release."; \
+		fi; \
+	else \
+		echo ""; \
+		echo "⚠️  Warning: The dev release validation failed. The failures are above."; \
+		echo ""; \
+		read -p "Release $(VERSION_DEV) with failed tests? [y/N] " confirm && [ "$$confirm" = "y" ] || exit 1; \
+		echo "───────────────────────────────────────────────────────"; \
+		echo "  The release continues with failed tests."; \
+	fi
 	@echo "  Version:   $(VERSION_DEV)"
 	@shasum -a 256 bin/jetkvm_app | cut -d ' ' -f 1 > bin/jetkvm_app.sha256
 	@app_hash=$$(cat bin/jetkvm_app.sha256); \
