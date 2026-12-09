@@ -96,7 +96,10 @@ func (u *UsbGadget) RelMouseReport(mx int8, my int8, buttons uint8) error {
 	defer u.hidLifecycle.RUnlock()
 
 	if !u.enabledDevices.RelativeMouse {
-		return u.absMouseRelativeReport(mx, my, buttons)
+		return nil
+	}
+	if err := u.dropAbsMouseButtons(); err != nil {
+		return err
 	}
 
 	u.relMouseLock.Lock()
@@ -122,6 +125,10 @@ func (u *UsbGadget) releaseRelMouseButtons() error {
 	u.hidLifecycle.RLock()
 	defer u.hidLifecycle.RUnlock()
 
+	return u.dropRelMouseButtons()
+}
+
+func (u *UsbGadget) dropRelMouseButtons() error {
 	if !u.enabledDevices.RelativeMouse {
 		return nil
 	}

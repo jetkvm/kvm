@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircleIcon } from "@heroicons/react/16/solid";
 
 import { cx } from "@/cva.config";
 import MouseIcon from "@assets/mouse-icon.svg";
 import PointingFinger from "@assets/pointing-finger.svg";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { type MouseMode, useMouseStore, useSettingsStore } from "@hooks/stores";
+import { type MouseMode, useMouseMode, useMouseStore, useSettingsStore } from "@hooks/stores";
 import { UsbDeviceFixes, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
 import { GridCard } from "@components/Card";
 import { Checkbox } from "@components/Checkbox";
@@ -71,12 +71,22 @@ export default function SettingsMouseRoute() {
     setScrollThrottling,
     invertScroll,
     setInvertScroll,
+    setMouseMode,
   } = useSettingsStore();
 
-  const mouseMode = useMouseStore(s => s.mouseMode);
-  const usb = useUsbDeviceSwitch();
-  const chooseMouseMode = (mode: MouseMode) =>
-    usb.request({ absolute_mouse: mode === "absolute", relative_mouse: mode === "relative" });
+  const mouseMode = useMouseMode();
+  const mice = useMouseStore(s => s.mice);
+  const requestedMode = useRef<MouseMode | null>(null);
+  const usb = useUsbDeviceSwitch(
+    useCallback(() => {
+      if (requestedMode.current) setMouseMode(requestedMode.current);
+    }, [setMouseMode]),
+  );
+  const chooseMouseMode = (mode: MouseMode) => {
+    if (mice[mode]) return setMouseMode(mode);
+    requestedMode.current = mode;
+    usb.request({ [`${mode}_mouse`]: true });
+  };
 
   const [selectedJigglerOption, setSelectedJigglerOption] = useState<JigglerValues | null>(null);
   const [currentJigglerConfig, setCurrentJigglerConfig] = useState<JigglerConfig | null>(null);
@@ -248,7 +258,7 @@ export default function SettingsMouseRoute() {
           </SettingsNestedSection>
         )}
         <div className="space-y-4">
-          <SettingsItem title={m.mouse_modes_title()} description={m.mouse_modes_reconnect()} />
+          <SettingsItem title={m.mouse_modes_title()} description={m.mouse_modes_description()} />
           <div className="flex items-center gap-4">
             <button
               className="group block grow disabled:opacity-50"

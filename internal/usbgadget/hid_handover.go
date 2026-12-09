@@ -2,7 +2,6 @@ package usbgadget
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"sync"
 )
@@ -68,12 +67,8 @@ func (u *UsbGadget) resetHidHandover() {
 	// would be persisted and then overwritten.
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
+	u.absMousePressed = false
 	u.absMouseButtons = 0
-	u.absMouseRelativeButtons = 0
-	u.absMouseHostLeft = 0
-	u.absMouseRelativeHost = 0
-	u.absMouseFar = false
-	u.absMouseRelativeActive = false
 	u.relMouseLock.Lock()
 	u.relMouseButtons = 0
 	u.relMouseLock.Unlock()
@@ -92,40 +87,20 @@ func (u *UsbGadget) adoptLiveGadget() {
 	if err := u.KeyboardReport(0, make([]byte, hidKeyBufferSize)); err != nil {
 		u.log.Warn().Err(err).Msg("failed to release inherited keyboard state")
 	}
-	if err := u.releaseInheritedMouseButtons(h); err != nil {
-		u.log.Warn().Err(err).Msg("failed to release inherited mouse buttons")
+	if err := u.RelMouseReport(0, 0, 0); err != nil {
+		u.log.Warn().Err(err).Msg("failed to release inherited relative mouse buttons")
 	}
-}
-
-func (u *UsbGadget) releaseInheritedMouseButtons(h hidHandover) error {
-	u.hidLifecycle.RLock()
-	defer u.hidLifecycle.RUnlock()
-
-	var errs []error
-	if u.enabledDevices.RelativeMouse {
-		u.relMouseLock.Lock()
-		if err := u.relMouseWriteHidFile([]byte{0, 0, 0, 0, 0}); err != nil {
-			errs = append(errs, err)
-		} else {
-			u.relMouseButtons = 0
-		}
-		u.relMouseLock.Unlock()
-	}
-	if u.enabledDevices.AbsoluteMouse {
+	if ok && h.AbsPressed {
+		// Seed the press state so the release below is a real edge and clears
+		// the handover entry; otherwise the next adoption would replay it.
+		// The position is where the button went down: a drag in progress at
+		// the restart snaps back there, which keeps the hot path free of a
+		// file write per mouse move.
 		u.absMouseLock.Lock()
-		u.absMouseRelativeActive = false
-		// The process before this one can have left any button of report 3
-		// down, and the record has its left button of report 1.
-		u.absMouseRelativeHost = absMouseRelativeUnknown
-		if h.AbsPressed {
-			u.absMouseHostLeft = absMouseLeftButton
-			u.absMouseHostX, u.absMouseHostY = h.AbsX, h.AbsY
-			u.absMouseX, u.absMouseY = h.AbsX, h.AbsY
-		}
-		if err := u.absMouseReleaseLocked(); err != nil {
-			errs = append(errs, err)
-		}
+		u.absMousePressed = true
 		u.absMouseLock.Unlock()
+		if err := u.AbsMouseReport(h.AbsX, h.AbsY, 0); err != nil {
+			u.log.Warn().Err(err).Msg("failed to release inherited absolute mouse buttons")
+		}
 	}
-	return errors.Join(errs...)
 }

@@ -30,35 +30,6 @@ var keyboardConfig = gadgetConfigItem{
 	in:         []endpointUse{endpointData},
 }
 
-var wakeHIDConfig = gadgetConfigItem{
-	order:      1003,
-	device:     "hid.usb3",
-	path:       []string{"functions", "hid.usb3"},
-	configPath: []string{"hid.usb3"},
-	attrs: gadgetAttributes{
-		"protocol":        "0",
-		"subclass":        "0",
-		"report_length":   "1",
-		"no_out_endpoint": "1",
-		"wakeup_on_write": "1",
-	},
-	reportDesc: wakeReportDesc,
-	in:         []endpointUse{endpointData},
-}
-
-var wakeReportDesc = []byte{
-	0x06, 0x00, 0xff, // USAGE_PAGE (Vendor Defined 0xff00)
-	0x09, 0x01, // USAGE (1)
-	0xa1, 0x01, // COLLECTION (Application)
-	0x15, 0x00, //   LOGICAL_MINIMUM (0)
-	0x26, 0xff, 0x00, //   LOGICAL_MAXIMUM (255)
-	0x75, 0x08, //   REPORT_SIZE (8)
-	0x95, 0x01, //   REPORT_COUNT (1)
-	0x09, 0x01, //   USAGE (1)
-	0x81, 0x02, //   INPUT (Data,Var,Abs)
-	0xc0, // END_COLLECTION
-}
-
 // Source: https://www.kernel.org/doc/Documentation/usb/gadget_hid.txt
 // Note: Original kernel doc used 0x65 (101 keys) for both LOGICAL_MAXIMUM and USAGE_MAXIMUM,
 // but we use 0xff to support international keys like RO (0x87), Yen (0x89), Henkan (0x8a), Muhenkan (0x8b), etc.
@@ -354,13 +325,6 @@ func (u *UsbGadget) closeKeyboardHidFileLocked() {
 	}
 }
 
-func (u *UsbGadget) closeWakeHidFileLocked() {
-	if u.wakeHidFile != nil {
-		u.wakeHidFile.Close()
-		u.wakeHidFile = nil
-	}
-}
-
 func (u *UsbGadget) openKeyboardHidFileLocked(forceReopen bool) error {
 	if forceReopen {
 		u.closeKeyboardHidFileLocked()
@@ -387,26 +351,6 @@ func (u *UsbGadget) openKeyboardHidFileLocked(forceReopen bool) error {
 	u.keyboardStateCancel = cancel
 	u.listenKeyboardEvents(ctx, file)
 
-	return nil
-}
-
-func (u *UsbGadget) openWakeHidFileLocked(forceReopen bool) error {
-	if forceReopen {
-		u.closeWakeHidFileLocked()
-	} else if u.wakeHidFile != nil {
-		return nil
-	}
-
-	path, err := u.hidDevicePath("wake_hid")
-	if err != nil {
-		return err
-	}
-	file, err := u.openWithTimeout(path, os.O_WRONLY, 0666, 3*time.Second)
-	if err != nil {
-		return fmt.Errorf("failed to open %s: %w", path, err)
-	}
-
-	u.wakeHidFile = file
 	return nil
 }
 
@@ -508,27 +452,6 @@ func (u *UsbGadget) keyboardWriteHidFileLocked(modifier byte, keys []byte) error
 	return nil
 }
 
-func (u *UsbGadget) wakeWriteHidFile(report byte) error {
-	u.hidLifecycle.RLock()
-	defer u.hidLifecycle.RUnlock()
-
-	u.wakeHidLock.Lock()
-	defer unlockWithLog(&u.wakeHidLock, u.log, "wakeHidFile wrote")
-
-	if err := u.openWakeHidFileLocked(false); err != nil {
-		return err
-	}
-
-	_, err := u.writeWithTimeout(u.wakeHidFile, []byte{report})
-	if err != nil {
-		u.logWithSuppression("wakeWriteHidFile", 100, u.log, err, "failed to write to the wake device")
-		u.closeWakeHidFileLocked()
-		return err
-	}
-	u.resetLogSuppressionCounter("wakeWriteHidFile")
-	return nil
-}
-
 func (u *UsbGadget) UpdateKeysDown(modifier byte, keys []byte) KeysDownState {
 	// if we just reported an error roll over, we should clear the keys
 	if keys[0] == hidErrorRollOver {
@@ -578,14 +501,6 @@ func (u *UsbGadget) KeyboardReport(modifier byte, keys []byte) error {
 	keyboardMutex.Unlock()
 
 	return err
-}
-
-func (u *UsbGadget) WakeReport(active bool) error {
-	var report byte
-	if active {
-		report = 1
-	}
-	return u.wakeWriteHidFile(report)
 }
 
 const (

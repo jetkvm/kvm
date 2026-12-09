@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import {
   useCapability,
   useHidStore,
+  useMouseMode,
   useMouseStore,
   useSettingsStore,
   useVideoStore,
@@ -31,7 +32,8 @@ function GuestIndicator({ on, label }: { on: boolean; label: string }) {
 
 export default function InfoBar() {
   const { keysDownState } = useHidStore();
-  const { mouseX, mouseY, mouseMove, mouseMode } = useMouseStore();
+  const { mouseX, mouseY, mouseMove } = useMouseStore();
+  const mouseMode = useMouseMode();
   const { rpcHidStatus, rpcHidReady } = useHidRpc();
   const { handleKeyPress } = useKeyboard();
 

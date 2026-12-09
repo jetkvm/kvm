@@ -148,21 +148,7 @@ func rpcWakeHost() error {
 		return nil
 	}
 
-	for i := 0; i < 3; i++ {
-		if err := gadget.WakeReport(true); err != nil && !usbgadget.IsHIDTemporarilyUnavailableError(err) {
-			return err
-		}
-
-		time.Sleep(50 * time.Millisecond)
-
-		if err := gadget.WakeReport(false); err != nil && !usbgadget.IsHIDTemporarilyUnavailableError(err) {
-			return err
-		}
-
-		time.Sleep(150 * time.Millisecond)
-	}
-
-	return nil
+	return gadget.WakeHost()
 }
 
 func rpcGetKeyboardLedState() (state usbgadget.KeyboardState) {
@@ -208,9 +194,10 @@ func setUSBRecoveryTimer(lastAttempt time.Time) {
 
 func attemptUSBRecovery(state string) string {
 	now := time.Now()
+	hasFunction := gadget.HasFunction()
 
 	usbStateLock.Lock()
-	shouldRecover := usbgadget.ShouldAttemptUSBRecovery(state, usbEmulationDesired, lastUSBRecoveryTry, now)
+	shouldRecover := usbgadget.ShouldAttemptUSBRecovery(state, usbEmulationDesired && hasFunction, lastUSBRecoveryTry, now)
 	if shouldRecover {
 		lastUSBRecoveryTry = now
 	}

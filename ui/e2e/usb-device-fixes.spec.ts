@@ -5,6 +5,7 @@ import {
   ensureLocalAuthMode,
   skipWithoutCapability,
   skipWithoutRpc,
+  storeMouseMode,
   waitForWebRTCReady,
 } from "./helpers";
 
@@ -15,7 +16,7 @@ const origin = process.env.JETKVM_URL ? new URL(process.env.JETKVM_URL).origin :
 const ALL: Devices = {
   keyboard: true,
   absolute_mouse: true,
-  relative_mouse: false,
+  relative_mouse: true,
   mass_storage: true,
   serial_console: true,
   audio: true,
@@ -83,10 +84,14 @@ test("the USB settings name the changes that make room for one more device", asy
     await expect(page.getByTestId("usb-device-fix-camera-off")).toHaveCount(0);
     expect((await devices(page)).camera).toBe(false);
 
-    const mouseFix = page.getByTestId("usb-device-fix-absolute_mouse-off");
-    await expect(mouseFix).toHaveText("Turn off");
-    await expect(fixes.getByRole("listitem").filter({ has: mouseFix })).toContainText("Mouse");
-    await expect(fixes.locator('[data-testid*="_mouse-on"]')).toHaveCount(0);
+    for (const [device, name] of [
+      ["absolute_mouse", "Absolute mouse"],
+      ["relative_mouse", "Relative mouse"],
+    ]) {
+      const mouseFix = page.getByTestId(`usb-device-fix-${device}-off`);
+      await expect(mouseFix).toHaveText("Turn off");
+      await expect(fixes.getByRole("listitem").filter({ has: mouseFix })).toContainText(name);
+    }
 
     const fix = page.getByTestId("usb-device-fix-mass_storage-off");
     await expect(fix).toHaveText("Turn off");
@@ -194,58 +199,114 @@ test("the speaker popover turns USB audio on", async ({ page }) => {
   });
 });
 
-test("the USB settings turn the relative mouse on again after the mouse was off", async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
-  const set = { ...ALL, absolute_mouse: false, relative_mouse: true };
-  await withDevices(page, set, async () => {
+test("the USB settings turn each mouse off and on by itself", async ({ page }) => {
+  test.setTimeout(180_000);
+  await withDevices(page, ALL, async () => {
     await open(page, "/settings/hardware");
-    const mouse = page.getByTestId("usb-device-mouse");
     const update = page.getByTestId("usb-device-update");
-    await expect(async () => {
-      await mouse.uncheck();
-      await update.click();
-      expect(await devices(page)).toEqual({ ...set, relative_mouse: false });
-    }).toPass({ timeout: 30_000 });
-    await expect(async () => {
-      await mouse.check();
-      await update.click();
-      expect(await devices(page)).toEqual(set);
-    }).toPass({ timeout: 30_000 });
+    for (const [testId, device] of [
+      ["usb-device-absolute-mouse", "absolute_mouse"],
+      ["usb-device-relative-mouse", "relative_mouse"],
+    ]) {
+      const mouse = page.getByTestId(testId);
+      await expect(async () => {
+        await mouse.uncheck();
+        await update.click();
+        expect(await devices(page)).toEqual({ ...ALL, [device]: false });
+      }).toPass({ timeout: 30_000 });
+      await expect(async () => {
+        await mouse.check();
+        await update.click();
+        expect(await devices(page)).toEqual(ALL);
+      }).toPass({ timeout: 30_000 });
+    }
   });
 });
 
-test("the mouse settings switch the USB device set to the mouse of the chosen mode", async ({
+const modeShown = (page: Page, mode: "absolute" | "relative") =>
+  expect(page.getByTestId(`mouse-mode-${mode}`).locator("svg")).toHaveClass(/opacity-100/);
+
+test("the mouse settings turn on the USB mouse of the chosen mode when it is off", async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  await withDevices(page, ALL, async () => {
+  const set = { ...ALL, relative_mouse: false };
+  await withDevices(page, set, async () => {
+    await storeMouseMode(page, "relative");
     await open(page, "/settings/mouse");
-    const relative = page.getByTestId("mouse-mode-relative");
-    const absolute = page.getByTestId("mouse-mode-absolute");
+    await modeShown(page, "absolute");
 
-    await relative.click();
+    await page.getByTestId("mouse-mode-relative").click();
+    await expect.poll(() => devices(page), { timeout: 30_000 }).toEqual(ALL);
+    await modeShown(page, "relative");
+  });
+});
+
+test("the mouse settings ask which USB device to turn off when the mouse of the chosen mode does not fit", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const set = { ...ALL, relative_mouse: false, audio: false, microphone: false };
+  await withDevices(page, set, async () => {
+    await storeMouseMode(page, "relative");
+    await open(page, "/settings/mouse");
+    await modeShown(page, "absolute");
+
+    await page.getByTestId("mouse-mode-relative").click();
+    await expect(page.getByTestId("usb-device-fixes")).toBeVisible();
+    expect(await devices(page)).toEqual(set);
+
+    await page.getByTestId("usb-device-fix-mass_storage-off").click();
     await expect
       .poll(() => devices(page), { timeout: 30_000 })
-      .toEqual({ ...ALL, absolute_mouse: false, relative_mouse: true });
-
-    await expect(absolute).toBeEnabled({ timeout: 30_000 });
-    await absolute.click();
-    await expect.poll(() => devices(page), { timeout: 30_000 }).toEqual(ALL);
+      .toEqual({ ...set, relative_mouse: true, mass_storage: false });
+    await modeShown(page, "relative");
   });
 });
 
-test("the USB settings keep the relative mouse when they restore the default devices", async ({
+test("a mouse mode that the user cancelled does not start when its USB mouse turns on later", async ({
   page,
 }) => {
   test.setTimeout(120_000);
-  const set = { ...ALL, absolute_mouse: false, relative_mouse: true };
+  const set = { ...ALL, relative_mouse: false, audio: false, microphone: false };
+  await withDevices(page, set, async () => {
+    await storeMouseMode(page, "absolute");
+    await open(page, "/settings/mouse");
+    await page.getByTestId("mouse-mode-relative").click();
+    await page.getByTestId("usb-device-fixes-cancel").click();
+    await expect(page.getByTestId("usb-device-fixes")).toHaveCount(0);
+
+    await callJsonRpc(
+      page,
+      "setUsbDevices",
+      { devices: { ...set, relative_mouse: true, mass_storage: false, os_services: false } },
+      30_000,
+    );
+    await open(page, "/settings/mouse");
+    await modeShown(page, "absolute");
+  });
+});
+
+test("the USB settings match the default preset only with both mice", async ({ page }) => {
+  test.setTimeout(120_000);
+  const set = {
+    ...ALL,
+    absolute_mouse: false,
+    serial_console: false,
+    camera: false,
+    microphone: false,
+  };
   await withDevices(page, set, async () => {
     await open(page, "/settings/hardware");
+    const preset = page
+      .locator("select")
+      .filter({ has: page.locator('option[value="keyboard_only"]') });
+    await expect(preset).toHaveValue("custom");
+
     await page.getByTestId("usb-device-restore-default").click();
     await expect
       .poll(() => devices(page), { timeout: 30_000 })
-      .toMatchObject({ absolute_mouse: false, relative_mouse: true, camera: false });
+      .toEqual({ ...set, absolute_mouse: true });
+    await expect(preset).toHaveValue("default", { timeout: 30_000 });
   });
 });
