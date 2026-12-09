@@ -22,7 +22,9 @@ export default function Ipv6NetworkCard({
   return (
     <SettingsSection title={m.ipv6_information()}>
       <InfoRow label={m.ipv6_link_local()}>{networkState?.ipv6_link_local}</InfoRow>
-      <InfoRow label={m.ipv6_gateway()}>{networkState?.ipv6_gateway}</InfoRow>
+      {networkState?.ipv6_gateway && (
+        <InfoRow label={m.ipv6_gateway()}>{networkState.ipv6_gateway}</InfoRow>
+      )}
       {networkState?.ipv6_addresses?.map(addr => (
         <Fragment key={addr.address}>
           <InfoRow label={m.ipv6_address_label()}>

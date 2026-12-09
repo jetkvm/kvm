@@ -394,6 +394,11 @@ export default function SettingsNetworkRoute() {
   const dhcpClient = watch("dhcp_client");
   const ipv4mode = watch("ipv4_mode");
   const ipv6mode = watch("ipv6_mode");
+  const ipv6CardHidden =
+    ipv6mode === "disabled" ||
+    (ipv6mode !== "static" &&
+      !networkState?.ipv6_link_local &&
+      !networkState?.ipv6_addresses?.length);
   const domain = watch("domain");
   const timeSyncMode = watch("time_sync_mode");
 
@@ -626,7 +631,7 @@ export default function SettingsNetworkRoute() {
                             </SettingsItem>
                           </SettingsSection>
 
-                          {!networkState ? (
+                          {ipv6CardHidden ? null : !networkState ? (
                             <SettingsSection title={m.network_ipv6_information()}>
                               <div className="animate-pulse space-y-2">
                                 <div className="h-4 w-1/3 rounded bg-surface-strong" />
