@@ -109,7 +109,9 @@ try {
     const keyB = [{ keys: ["KeyB"], modifiers: [], delay: 1 }];
 
     const paste = watch(window.apis[0].pasteText("a".repeat(1030), 1));
+    const cancelsAfterPasteStart = window.cancels;
     const macro = watch(window.apis[1].executeMacro(keyB));
+    const cancelsAfterMacroStart = window.cancels;
     await window.emitState(true, 1);
     await window.emitState(false, 1);
     await tick();
@@ -120,6 +122,7 @@ try {
     const afterMacroStop = macro();
 
     const remounted = watch(window.apis[0].pasteText("abc", 1));
+    const cancelsAfterIdleStart = window.cancels;
     window.renderHooks(1);
     await window.apis[1].cancelExecuteMacro();
     await window.emitState(false, 3);
@@ -140,6 +143,9 @@ try {
       afterMacroStop,
       afterRemountedStop,
       afterDroppedStop,
+      cancelsAfterPasteStart,
+      cancelsAfterMacroStart,
+      cancelsAfterIdleStart,
       cancels: window.cancels,
       afterClose: closed(),
       pasteModes: window.pasteModes,
@@ -159,12 +165,15 @@ try {
     afterMacroStop: true,
     afterRemountedStop: "rejected",
     afterDroppedStop: false,
-    cancels: 1,
+    cancelsAfterPasteStart: 0,
+    cancelsAfterMacroStart: 1,
+    cancelsAfterIdleStart: 1,
+    cancels: 2,
     afterClose: false,
     pasteModes: [true, true, false, false, false, false, false, false],
   });
   console.log(
-    "Keyboard runs: all pieces at once, each run waits for its own stop, a stop without a start fails, only a paste sets paste mode, remount, cancel, close: OK",
+    "Keyboard runs: all pieces at once, each run waits for its own stop, a stop without a start fails, only a paste sets paste mode, a start cancels only while a run is active, remount, cancel, close: OK",
   );
 } finally {
   await browser.close();
