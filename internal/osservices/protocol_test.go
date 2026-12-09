@@ -405,6 +405,7 @@ func TestProtocolSettingsChangesReachTheSender(t *testing.T) {
 	settings.ClipboardEnabled = false
 	settings.FilesEnabled = false
 	settings.CaptureDisplay = "HDMI-A-1"
+	settings.AccessibilityEnabled = true
 	k.s.ApplySettings(settings)
 	got := k.messages()
 	var config map[string]any
@@ -417,7 +418,8 @@ func TestProtocolSettingsChangesReachTheSender(t *testing.T) {
 		}
 		sawClipboard = sawClipboard || reflect.DeepEqual(m, sentMessage{svcClipboard, kClipConfig, []byte{0}})
 	}
-	want := map[string]any{"terminal_enabled": true, "files_enabled": false, "capture_display": "HDMI-A-1", "display_mode_by_sender": true, "clipboard_primary": true}
+	want := map[string]any{"terminal_enabled": true, "files_enabled": false, "capture_display": "HDMI-A-1", "display_mode_by_sender": true,
+		"clipboard_primary": true, "accessibility_enabled": true, "video_snapshot": true}
 	if !reflect.DeepEqual(config, want) || !sawClipboard {
 		t.Fatalf("messages %+v", got)
 	}

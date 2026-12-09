@@ -35,6 +35,8 @@ const (
 	mcpInstructions = "This server operates the computer that is connected to a JetKVM, through its screen, keyboard and mouse. " +
 		"Start with the screenshot tool. All coordinates are pixels in the screenshot image. " +
 		"Each action returns a new screenshot. A person can watch the screen, and can take control of the keyboard and mouse at any time. " +
+		"When OS Services reads the screen, a result with a screenshot also lists the windows and the controls of the focused window, one per line with x,y and widthxheight in screenshot pixels. " +
+		"* marks the focused window, and indentation shows nesting. " +
 		"For exact text, use copy_text, paste_text and terminal; they need OS Services on the connected computer."
 )
 
@@ -96,11 +98,17 @@ func mcpText(text string) *mcpResult {
 	return &mcpResult{Content: []mcpContent{{Type: "text", Text: text}}}
 }
 
-func mcpImage(snapshot *native.Snapshot, text string) *mcpResult {
-	return &mcpResult{Content: []mcpContent{
+// mcpImage is a screenshot with a text, and the screen elements when there
+// are any.
+func mcpImage(snapshot *native.Snapshot, text, elements string) *mcpResult {
+	result := &mcpResult{Content: []mcpContent{
 		{Type: "text", Text: text},
 		{Type: "image", Data: base64.StdEncoding.EncodeToString(snapshot.JPEG), MimeType: "image/jpeg"},
 	}}
+	if elements != "" {
+		result.Content = append(result.Content, mcpContent{Type: "text", Text: elements})
+	}
+	return result
 }
 
 type mcpPoint struct {
@@ -131,6 +139,10 @@ func (s *screenView) point(args mcpArgs, xName, yName string) (mcpPoint, error) 
 }
 
 func mcpSettledScreenshot() (*native.Snapshot, error) {
+	if osServicesOwnsVideo() {
+		// The sender waits for a still picture itself, from the request on.
+		return osServicesScreenshot(native.SnapshotOptions{}, mcpSettleDelay+mcpSettleTimeout)
+	}
 	time.Sleep(mcpSettleDelay)
 	probe := native.SnapshotOptions{FingerprintOnly: true}
 	deadline := time.Now().Add(mcpSettleTimeout)
@@ -154,7 +166,7 @@ func mcpAfterAction(done string) (*mcpResult, error) {
 	if err != nil {
 		return mcpText(fmt.Sprintf("%s No screenshot: %s.", done, err)), nil
 	}
-	return mcpImage(snapshot, done), nil
+	return mcpImage(snapshot, done, osServicesElements(snapshot.Width, snapshot.Height, [4]int{}, !snapshot.OSServices)), nil
 }
 
 var mcpButtons = map[string]uint8{"left": 1, "right": 2, "middle": 4}
@@ -610,7 +622,8 @@ func mcpTakeScreenshot(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	}
 	reportAPIActivity(token, "Took a screenshot", nil, false)
 	return mcpImage(snapshot, fmt.Sprintf("The screen is %dx%d and this image is %dx%d. Give coordinates as pixels in this image.",
-		snapshot.SourceWidth, snapshot.SourceHeight, snapshot.Width, snapshot.Height)), nil
+		snapshot.SourceWidth, snapshot.SourceHeight, snapshot.Width, snapshot.Height),
+		osServicesElements(snapshot.Width, snapshot.Height, [4]int{}, !snapshot.OSServices)), nil
 }
 
 func mcpZoom(token *APIToken, args mcpArgs) (*mcpResult, error) {
@@ -632,8 +645,14 @@ func mcpZoom(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := screen.shows(snapshot); err != nil {
+		return nil, err
+	}
 	reportAPIActivity(token, "Took a screenshot", nil, false)
-	return mcpImage(snapshot, fmt.Sprintf("The region %d,%d %dx%d in more detail. Do not take coordinates from this image.", region[0], region[1], region[2], region[3])), nil
+	return mcpImage(snapshot, fmt.Sprintf("The region %d,%d %dx%d in more detail. Do not take coordinates from this image.", region[0], region[1], region[2], region[3]),
+		// The image shows more than the region when the region is small or
+		// at an edge, and the elements are those of the image.
+		osServicesElements(screen.viewW, screen.viewH, screen.viewArea(opts), !snapshot.OSServices)), nil
 }
 
 func mcpListMethods(token *APIToken, args mcpArgs) (*mcpResult, error) {

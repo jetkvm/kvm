@@ -67,6 +67,11 @@ type osServicesService struct {
 	clipboardWaits map[uint32]chan clipboardResult
 	terminals      map[uint32]*guestTerminal
 	drops          map[uint32]*guestDrop
+	snapshotWaits  map[uint32]chan osservices.SnapshotImage
+	treeWaits      map[uint32]chan osservices.AccessibilityTree
+
+	// The session keeps one snapshot open; callers wait here for their turn.
+	snapshotMu sync.Mutex
 
 	video guestVideo
 }
@@ -91,6 +96,8 @@ func initOSServices() {
 		clipboardWaits: map[uint32]chan clipboardResult{},
 		terminals:      map[uint32]*guestTerminal{},
 		drops:          map[uint32]*guestDrop{},
+		snapshotWaits:  map[uint32]chan osservices.SnapshotImage{},
+		treeWaits:      map[uint32]chan osservices.AccessibilityTree{},
 	}
 	s.video.init(s)
 	udc := ""

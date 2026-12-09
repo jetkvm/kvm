@@ -207,7 +207,7 @@ func TestVideoInvalidCapabilities(t *testing.T) {
 	}{
 		{"15 bytes", make([]byte, 15)},
 		{"17 bytes", make([]byte, 17)},
-		{"unknown flag", cat(le32(1|8), le32(1920), le32(1080), le32(60))},
+		{"unknown flag", cat(le32(1|16), le32(1920), le32(1080), le32(60))},
 		{"width 0", cat(le32(1), le32(0), le32(1080), le32(60))},
 		{"width over 16384", cat(le32(1), le32(16385), le32(1080), le32(60))},
 		{"height over 16384", cat(le32(1), le32(1920), le32(16385), le32(60))},

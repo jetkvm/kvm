@@ -1117,6 +1117,8 @@
     "oh_no": "Oh no!",
     "online": "Online",
     "os_services_access_title": "Remote access",
+    "os_services_accessibility_description": "Agents get the windows and controls on the screen with each screenshot. On macOS, OS Services needs the Accessibility permission.",
+    "os_services_accessibility_title": "Screen elements for agents",
     "os_services_away_description": "The target computer is off, or OS Services is not running. Last version: {version}.",
     "os_services_away_title": "Not connected",
     "os_services_capture_auto": "Automatic (JetKVM display)",

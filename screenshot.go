@@ -19,6 +19,10 @@ const (
 	screenshotStartTimeout = 8 * time.Second
 	screenshotVideoHold    = 30 * time.Second
 	screenshotRegionMin    = 32
+	// The largest screenshot: JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH and
+	// JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT of the native snapshot.
+	screenshotMaxWidth  = 1280
+	screenshotMaxHeight = 720
 )
 
 var (
@@ -83,7 +87,7 @@ func stopVideoUnlessBrowserWatches() bool {
 
 func captureScreenshot(opts native.SnapshotOptions) (*native.Snapshot, error) {
 	if osServicesOwnsVideo() {
-		return nil, errors.New("a screenshot is not available while OS Services sends the video. A person can turn off Video in the OS Services settings of the web UI. An Admin token can call setOsServicesSettings with settings {\"video_enabled\": false}")
+		return osServicesScreenshot(opts, 0)
 	}
 
 	extendScreenshotVideo()
@@ -113,11 +117,23 @@ type screenView struct {
 }
 
 func currentScreenView() (*screenView, error) {
+	if osServicesOwnsVideo() {
+		return osServicesScreenView()
+	}
 	snapshot, err := captureScreenshot(native.SnapshotOptions{FingerprintOnly: true})
 	if err != nil {
 		return nil, err
 	}
 	return &screenView{sourceW: snapshot.SourceWidth, sourceH: snapshot.SourceHeight, viewW: snapshot.Width, viewH: snapshot.Height}, nil
+}
+
+// shows tells if the snapshot is of a screen with the size of the view. A
+// crop that was made for another size shows another part of the screen.
+func (v *screenView) shows(snapshot *native.Snapshot) error {
+	if snapshot.SourceWidth != v.sourceW || snapshot.SourceHeight != v.sourceH {
+		return errors.New("the screen changed its size. Take a new screenshot")
+	}
+	return nil
 }
 
 func (v *screenView) region(x, y, width, height int) (native.SnapshotOptions, error) {
@@ -132,6 +148,16 @@ func (v *screenView) region(x, y, width, height int) (native.SnapshotOptions, er
 		CropWidth:  cropW,
 		CropHeight: cropH,
 	}, nil
+}
+
+// viewArea is the part of the screenshot that a crop of the source shows:
+// each pixel of the screenshot that the crop touches.
+func (v *screenView) viewArea(crop native.SnapshotOptions) [4]int {
+	left := crop.CropX * v.viewW / v.sourceW
+	top := crop.CropY * v.viewH / v.sourceH
+	right := ((crop.CropX+crop.CropWidth)*v.viewW + v.sourceW - 1) / v.sourceW
+	bottom := ((crop.CropY+crop.CropHeight)*v.viewH + v.sourceH - 1) / v.sourceH
+	return [4]int{left, top, right - left, bottom - top}
 }
 
 func parseScreenshotRegion(raw string) (region [4]int, err error) {
@@ -162,14 +188,14 @@ func handleAPIScreenshot(c *gin.Context) {
 	}
 
 	var opts native.SnapshotOptions
+	var view *screenView
 	if raw := c.Query("region"); raw != "" {
 		region, err := parseScreenshotRegion(raw)
 		if err != nil {
 			badRequest(err)
 			return
 		}
-		view, err := currentScreenView()
-		if err != nil {
+		if view, err = currentScreenView(); err != nil {
 			unavailable(err)
 			return
 		}
@@ -179,6 +205,9 @@ func handleAPIScreenshot(c *gin.Context) {
 		}
 	}
 	snapshot, err := captureScreenshot(opts)
+	if err == nil && view != nil {
+		err = view.shows(snapshot)
+	}
 	if err != nil {
 		unavailable(err)
 		return
