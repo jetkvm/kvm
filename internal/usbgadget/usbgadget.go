@@ -74,21 +74,34 @@ type UsbGadget struct {
 	// nil uses os.OpenFile; overridden by lifecycle tests without device access.
 	hidOpenFile func(string, int, os.FileMode) (*os.File, error)
 
-	keyboardHidFile         *os.File
-	keyboardLock            sync.Mutex
-	wakeHidFile             *os.File
-	wakeHidLock             sync.Mutex
-	absMouseHidFile         *os.File
-	absMouseLock            sync.Mutex
-	absMousePressed         bool
-	absMouseButtons         uint8
-	absMouseRelativeButtons uint8
-	absMouseRelativeActive  bool
+	keyboardHidFile *os.File
+	keyboardLock    sync.Mutex
+	wakeHidFile     *os.File
+	wakeHidLock     sync.Mutex
+	absMouseHidFile *os.File
+	absMouseLock    sync.Mutex
+	// The absolute mouse has two records. The first is what the last input
+	// asked for: the position and the left button of report 1, and the
+	// buttons of report 3. The second is what the computer took. A write
+	// that times out reaches no computer, so the two can differ, and the
+	// next report or release sends the difference.
 	absMouseX               int
 	absMouseY               int
-	relMouseHidFile         *os.File
-	relMouseLock            sync.Mutex
-	relMouseButtons         uint8
+	absMouseButtons         uint8
+	absMouseRelativeButtons uint8
+	absMouseHostX           int
+	absMouseHostY           int
+	absMouseHostLeft        uint8
+	// absMouseRelativeHost can be absMouseRelativeUnknown.
+	absMouseRelativeHost uint8
+	// absMouseFar: the computer took a pointer lock report after the last
+	// position, so the next position can be far from its pointer.
+	absMouseFar bool
+	// absMouseRelativeActive: the last pointer input was pointer lock.
+	absMouseRelativeActive bool
+	relMouseHidFile        *os.File
+	relMouseLock           sync.Mutex
+	relMouseButtons        uint8
 
 	keyboardState byte          // keyboard latched state (NumLock, CapsLock, ScrollLock, Compose, Kana)
 	keysDownState KeysDownState // keyboard dynamic state (modifier keys and pressed keys)
