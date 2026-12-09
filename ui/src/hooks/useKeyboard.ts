@@ -191,10 +191,11 @@ export default function useKeyboard() {
         pasteRuns.delete(run);
         runs.set(run, finish);
         channel.addEventListener("close", closed);
+        cancelOngoingKeyboardMacroHidRpc();
         if (!send(run)) finish(false);
       });
     },
-    [rpcHidChannel, setPasteModeEnabled],
+    [rpcHidChannel, setPasteModeEnabled, cancelOngoingKeyboardMacroHidRpc],
   );
 
   const executeMacro = useCallback(
