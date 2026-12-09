@@ -228,7 +228,6 @@ test("a macro that starts while phone keyboard text is typed lets the text finis
 test("a stored macro with more than 6 keys in a step shows an error, types nothing, and can be repaired", async () => {
   test.setTimeout(120_000);
   await skipWithoutDeviceShell();
-  const saved = (await callJsonRpc(page, "getKeyboardMacros")) as object[];
   const oversized = {
     id: "e2e_test_seven_keys",
     name: "E2E Seven Keys",
@@ -246,19 +245,23 @@ test("a stored macro with more than 6 keys in a step shows an error, types nothi
     id: "e2e_test_seven_keys_2",
     name: "E2E Other Seven Keys",
   };
+  const writeConfig = (text: string) =>
+    `echo ${Buffer.from(text).toString("base64")} | base64 -d > /userdata/kvm_config.json && sync`;
+  const reconnect = async () => {
+    await page.goto("/", { waitUntil: "networkidle" });
+    await waitForWebRTCReady(page);
+    await ensureRpcReady(page);
+  };
+  const original = await sshExec("cat /userdata/kvm_config.json");
   try {
     await expect(
       callJsonRpc(page, "setKeyboardMacros", { params: { macros: [oversized] } }),
     ).rejects.toThrow(/too many keys in step \(max 6\)/);
 
-    const config = JSON.parse(await sshExec("cat /userdata/kvm_config.json"));
+    const config = JSON.parse(original);
     config.keyboard_macros = [oversized, otherOversized];
-    const b64 = Buffer.from(JSON.stringify(config)).toString("base64");
-    await sshExec(`echo ${b64} | base64 -d > /userdata/kvm_config.json && sync`);
-    await restartAppViaSSH();
-    await page.goto("/", { waitUntil: "networkidle" });
-    await waitForWebRTCReady(page);
-    await ensureRpcReady(page);
+    await restartAppViaSSH({ beforeStart: writeConfig(JSON.stringify(config)) });
+    await reconnect();
     await expect
       .poll(async () => (await agent!.getJetKVMInputDevices()).some(d => d.type === "keyboard"), {
         timeout: 30_000,
@@ -284,9 +287,7 @@ test("a stored macro with more than 6 keys in a step shows an error, types nothi
     await page.getByRole("button", { name: "Save Macro" }).click();
     await expect(page.getByText(`Macro "${oversized.name}" updated successfully`)).toBeVisible();
 
-    await page.goto("/", { waitUntil: "networkidle" });
-    await waitForWebRTCReady(page);
-    await ensureRpcReady(page);
+    await reconnect();
     await page.waitForTimeout(1_000);
     await agent!.clearKeyboardEvents();
     await page.getByRole("button", { name: oversized.name, exact: true }).click();
@@ -294,6 +295,7 @@ test("a stored macro with more than 6 keys in a step shows an error, types nothi
       .poll(async () => (await typedText()).split("").sort().join(""), { timeout: 10_000 })
       .toBe("abcdef");
   } finally {
-    await callJsonRpc(page, "setKeyboardMacros", { params: { macros: saved } });
+    await restartAppViaSSH({ beforeStart: writeConfig(original) });
+    await reconnect();
   }
 });

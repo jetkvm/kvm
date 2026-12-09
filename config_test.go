@@ -38,6 +38,10 @@ func TestSetKeyboardMacrosLimitsChangedStepsToOneKeyboardReport(t *testing.T) {
 	if _, err := setKeyboardMacros(growA); err == nil {
 		t.Fatal("a step that changed to 7 keys was accepted, but a keyboard report holds 6")
 	}
+	copyB := KeyboardMacrosParams{Macros: []any{macro("a", seven[:6], one), macro("b", one, seven, seven)}}
+	if _, err := setKeyboardMacros(copyB); err == nil {
+		t.Fatal("a second copy of a stored 7-key step was accepted, but a keyboard report holds 6")
+	}
 }
 
 func TestLoadConfigReplacesAnUnknownKeyboardLayout(t *testing.T) {
