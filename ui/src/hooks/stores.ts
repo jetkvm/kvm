@@ -1005,7 +1005,8 @@ export interface NetworkSettings {
 }
 
 export const useNetworkStateStore = create<NetworkState>(set => ({
-  setNetworkState: (state: NetworkState) => set(state),
+  setNetworkState: (state: NetworkState) =>
+    set(({ setNetworkState }) => ({ ...state, setNetworkState }), true),
 }));
 
 export interface KeySequenceStep {

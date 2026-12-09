@@ -30,7 +30,9 @@ export default function Ipv6NetworkCard({
 
           <div className="space-y-2">
             <InfoRow label={m.ipv6_link_local()}>{networkState?.ipv6_link_local}</InfoRow>
-            <InfoRow label={m.ipv6_gateway()}>{networkState?.ipv6_gateway}</InfoRow>
+            {networkState?.ipv6_gateway && (
+              <InfoRow label={m.ipv6_gateway()}>{networkState.ipv6_gateway}</InfoRow>
+            )}
           </div>
 
           {networkState?.ipv6_addresses && networkState.ipv6_addresses.length > 0 && (
