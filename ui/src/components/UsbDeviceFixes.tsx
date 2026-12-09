@@ -45,7 +45,10 @@ const deviceName = (change: UsbDeviceChange) => deviceNames[change.device]?.() ?
 export function syncUsbDevices(
   devices: Pick<UsbDeviceConfig, "absolute_mouse" | "relative_mouse" | "camera" | "microphone">,
 ) {
-  useHostMediaStore.getState().setShareDevices(devices.camera || devices.microphone);
+  const media = useHostMediaStore.getState();
+  media.setShareDevices(devices.camera || devices.microphone);
+  if (!devices.camera) media.stopCamera();
+  if (!devices.microphone) media.stopMicrophone();
   if (!devices.absolute_mouse && !devices.relative_mouse) return;
   useMouseStore.getState().setMouseMode(devices.relative_mouse ? "relative" : "absolute");
 }
