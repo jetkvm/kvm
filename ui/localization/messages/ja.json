@@ -571,6 +571,8 @@
     "hardware_turn_off_display_after_description": "ディスプレイが自動的に消えるまでの非アクティブ時間",
     "hardware_turn_off_display_after_title": "ディスプレイ消灯",
     "hide": "隠す",
+    "host_media_audio_description": "ターゲットコンピュータの音声を聞きます。",
+    "host_media_audio_title": "オーディオ",
     "host_media_camera": "カメラ",
     "host_media_camera_live": "ライブ · {width} × {height} · {fps} fps",
     "host_media_description": "ターゲットコンピュータの音声を聞き、マイクとカメラを共有します。",

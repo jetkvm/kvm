@@ -568,6 +568,8 @@
     "hardware_turn_off_display_after_description": "Doba nečinnosti pred automatickým vypnutím displeja",
     "hardware_turn_off_display_after_title": "Vypnúť displej po",
     "hide": "Skryť",
+    "host_media_audio_description": "Počúvajte cieľový počítač.",
+    "host_media_audio_title": "Audio",
     "host_media_camera": "Kamera",
     "host_media_camera_live": "Naživo · {width} × {height} · {fps} fps",
     "host_media_description": "Počúvajte cieľový počítač a zdieľajte s ním svoj mikrofón a kameru.",

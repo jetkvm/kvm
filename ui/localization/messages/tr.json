@@ -571,6 +571,8 @@
     "hardware_turn_off_display_after_description": "Ekranın otomatik olarak kapanmasından önceki hareketsizlik süresi",
     "hardware_turn_off_display_after_title": "Ekranı Şu Süre Sonra Kapat",
     "hide": "Gizle",
+    "host_media_audio_description": "Hedef bilgisayarı dinleyin.",
+    "host_media_audio_title": "Ses",
     "host_media_camera": "Kamera",
     "host_media_camera_live": "Canlı · {width} × {height} · {fps} fps",
     "host_media_description": "Hedef bilgisayarı dinleyin, mikrofonunuzu ve kameranızı onunla paylaşın.",

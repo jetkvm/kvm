@@ -6,7 +6,6 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { Button } from "@components/Button";
 import HostMediaPopover, {
   HostMediaIcon,
-  type HostMediaRow,
   HostMediaView,
   type HostMediaViewProps,
 } from "@components/popovers/HostMediaPopover";
@@ -50,8 +49,7 @@ interface Case {
   device: Device;
   browser: Browser;
   shared: Shared;
-  turnOn?: "camera" | "microphone";
-  switching?: HostMediaRow;
+  speakerStarts?: boolean;
 }
 
 const factoryUsb: UsbDeviceConfig = {
@@ -75,15 +73,13 @@ function define(
     device?: Partial<Omit<Device, "usb">>;
     browser?: Partial<Browser>;
     shared?: Partial<Shared>;
-    turnOn?: Case["turnOn"];
-    switching?: HostMediaRow;
+    speakerStarts?: boolean;
   } = {},
 ): Case {
   return {
     id,
     name,
-    turnOn: change.turnOn,
-    switching: change.switching,
+    speakerStarts: change.speakerStarts,
     device: {
       usb: { ...baseUsb, ...change.usb },
       osServices: false,
@@ -120,19 +116,10 @@ const sharesBoth = { camera: true, microphone: true };
 const cases: Case[] = [
   define("factory", "Factory settings", { usb: devicesOff, device: { sound: false } }),
   define("devices-off", "Microphone and camera off", { usb: devicesOff }),
-  define("turning-on", "After Turn on: the camera starts", {
-    usb: devicesOff,
-    switching: "camera",
-  }),
-  define("no-room", "After Turn on: camera, microphone and OS Services do not fit", {
-    usb: { camera: false },
-    device: { osServices: true },
-    turnOn: "camera",
-  }),
-  define("turn-on-fix", "After Turn on: camera without mass storage or speaker", {
-    usb: { ...devicesOff, mass_storage: false, audio: false },
+  define("turning-on", "After Turn on: the speaker starts", {
+    usb: { ...devicesOff, audio: false },
     device: { sound: false },
-    turnOn: "camera",
+    speakerStarts: true,
   }),
   define("camera-failed", "USB camera did not start", { device: { cameraFault: true } }),
   define("ready", "Not shared"),
@@ -332,6 +319,7 @@ const microphoneState = (device: Device) => {
 };
 
 const soundOn = (device: Device) => device.usb.audio && device.sound;
+const shares = (device: Device) => device.usb.camera || device.usb.microphone;
 
 const inputs = (kind: MediaDeviceKind, labels: string[]) =>
   labels.map((label, i) => ({ kind, label, deviceId: `${kind}-${i}`, groupId: "" }));
@@ -391,14 +379,10 @@ const soundTrack = () => sound().getAudioTracks()[0];
 type Camera = ReturnType<typeof useHostMediaStore.getState>["camera"];
 const fakeCamera = () => ({ media: picture(), stats: cameraStats }) as unknown as Camera;
 
-function staticProps({ device, browser, shared, turnOn, switching }: Case): HostMediaViewProps {
-  const wanted = turnOn ? { ...device.usb, [turnOn]: true } : device.usb;
-  const check = checkUsbDevices(
-    { usb: wanted, osServices: device.osServices },
-    turnOn ? [turnOn] : [],
-  );
+function staticProps({ device, browser, shared, speakerStarts }: Case): HostMediaViewProps {
   const nothing = () => undefined;
   return {
+    share: shares(device),
     secure: browser.secure,
     securing: false,
     session: browser.session,
@@ -418,16 +402,14 @@ function staticProps({ device, browser, shared, turnOn, switching }: Case): Host
     microphoneDeviceId: microphones[0].deviceId,
     microphoneError: shared.microphoneError,
     microphoneStarting: shared.microphoneStarting,
-    switching: switching ?? null,
     usb: {
-      busy: !!switching,
-      choice: check.fits ? null : { set: wanted, fixes: check.fixes },
+      busy: !!speakerStarts,
+      choice: null,
       choose: nothing,
       dismiss: nothing,
     },
     onSecure: nothing,
     onSpeaker: nothing,
-    onTurnOn: nothing,
     onShareCamera: nothing,
     onStopCamera: nothing,
     onShareMicrophone: nothing,
@@ -587,13 +569,21 @@ function mockBrowser(secure: boolean, session: boolean) {
   });
 }
 
-function ActionBarButton({ sound, sharing }: { sound: boolean; sharing: boolean }) {
+function ActionBarButton({
+  share,
+  sound,
+  sharing,
+}: {
+  share: boolean;
+  sound: boolean;
+  sharing: boolean;
+}) {
   return (
     <div>
       <Button
         size="XS"
         theme="light"
-        text={m.action_bar_host_media()}
+        text={share ? m.action_bar_host_media() : m.host_media_audio_title()}
         data-testid="action-bar-host-media"
         LeadingIcon={({ className }) => (
           <HostMediaIcon className={className} sound={sound} sharing={sharing} />
@@ -609,7 +599,11 @@ function StaticCase({ c }: { c: Case }) {
       <Link to={link({ case: c.id })} className="block font-semibold hover:underline">
         {c.name}
       </Link>
-      <ActionBarButton sound={soundOn(c.device)} sharing={c.shared.camera || c.shared.microphone} />
+      <ActionBarButton
+        share={shares(c.device)}
+        sound={soundOn(c.device)}
+        sharing={c.shared.camera || c.shared.microphone}
+      />
       <HostMediaView {...staticProps(c)} />
     </div>
   );
@@ -741,6 +735,7 @@ function Controls() {
 function Sandbox() {
   const { device, browser } = useLab();
   const sharing = useHostMediaStore(s => !!s.camera || !!s.microphone);
+  const share = useHostMediaStore(s => s.shareDevices);
   useMemo(() => mockBrowser(browser.secure, browser.session), [browser.secure, browser.session]);
 
   const speaker = `${device.usb.audio}-${device.sound}`;
@@ -748,7 +743,7 @@ function Sandbox() {
     <div className="flex flex-wrap items-start gap-8" data-testid="lab-sandbox">
       <Controls />
       <div className="w-[420px] shrink-0 space-y-2">
-        <ActionBarButton sound={soundOn(device)} sharing={sharing} />
+        <ActionBarButton share={share} sound={soundOn(device)} sharing={sharing} />
         <HostMediaPopover key={`${browser.secure}-${browser.session}-${speaker}`} />
       </div>
       <div className="w-[600px]" key={`${JSON.stringify(device.usb)}-${device.osServices}`}>
