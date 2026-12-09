@@ -236,12 +236,24 @@ const percent = (part: number, whole: number) => (whole > 0 ? (part / whole) * 1
 
 const oneDecimal = (value: number) => String(Math.round(value * 10) / 10);
 
-export function assess(points: Point[], relayed: boolean): Verdict {
+export function measure(points: Point[]) {
   const latest = points.at(-1);
   const recent = latest ? points.filter(point => latest.at - point.at <= VERDICT_WINDOW_MS) : [];
-  if (recent.length < MIN_VERDICT_POINTS) return { status: "waiting" };
+  const lost = sum(recent, "lost");
+  const dropped = sum(recent, "dropped");
+  return {
+    ready: recent.length >= MIN_VERDICT_POINTS,
+    rtt: medianOf(recent, "rttMs"),
+    loss: percent(lost, lost + sum(recent, "received")),
+    jitter: medianOf(recent, "jitterMs"),
+    dropped: percent(dropped, dropped + sum(recent, "decoded")),
+  };
+}
 
-  const rtt = medianOf(recent, "rttMs");
+export function assess(points: Point[], relayed: boolean): Verdict {
+  const { ready, rtt, loss, jitter, dropped } = measure(points);
+  if (!ready) return { status: "waiting" };
+
   if (rtt > RTT_LIMIT_MS) {
     const ms = String(Math.round(rtt));
     return {
@@ -257,8 +269,6 @@ export function assess(points: Point[], relayed: boolean): Verdict {
     };
   }
 
-  const lost = sum(recent, "lost");
-  const loss = percent(lost, lost + sum(recent, "received"));
   if (loss > LOSS_LIMIT_PERCENT) {
     return {
       status: "problem",
@@ -273,7 +283,6 @@ export function assess(points: Point[], relayed: boolean): Verdict {
     };
   }
 
-  const jitter = medianOf(recent, "jitterMs");
   if (jitter > JITTER_LIMIT_MS) {
     return {
       status: "problem",
@@ -284,14 +293,12 @@ export function assess(points: Point[], relayed: boolean): Verdict {
     };
   }
 
-  const droppedFrames = sum(recent, "dropped");
-  const droppedShare = percent(droppedFrames, droppedFrames + sum(recent, "decoded"));
-  if (droppedShare > DROPPED_LIMIT_PERCENT) {
+  if (dropped > DROPPED_LIMIT_PERCENT) {
     return {
       status: "problem",
       question: 4,
       title: m.connection_quality_dropped_title(),
-      summary: m.connection_quality_dropped_summary({ percent: String(Math.round(droppedShare)) }),
+      summary: m.connection_quality_dropped_summary({ percent: String(Math.round(dropped)) }),
       steps: [
         m.connection_quality_step_close_programs(),
         m.connection_quality_step_hardware_acceleration(),

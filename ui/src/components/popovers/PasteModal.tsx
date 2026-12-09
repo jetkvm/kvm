@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useClose } from "@headlessui/react";
-import { ExclamationCircleIcon } from "@heroicons/react/16/solid";
-import { LuCornerDownLeft, LuEye, LuEyeOff } from "react-icons/lu";
+import { usePopoverClose } from "@components/Popover";
+import { ArrowElbowDownLeftIcon } from "@phosphor-icons/react/ArrowElbowDownLeft";
+import { EyeIcon } from "@phosphor-icons/react/Eye";
+import { EyeSlashIcon } from "@phosphor-icons/react/EyeSlash";
+import { KeyboardIcon } from "@phosphor-icons/react/Keyboard";
+import { WarningCircleIcon } from "@phosphor-icons/react/WarningCircle";
 
 import { cx } from "@/cva.config";
 import { m } from "@localizations/messages.js";
 import { useHidStore, useSettingsStore, useUiStore } from "@hooks/stores";
-import useGuestClipboard, { clipboardShortcut } from "@hooks/useGuestClipboard";
+import useGuestClipboard from "@hooks/useGuestClipboard";
 import useKeyboard from "@hooks/useKeyboard";
 import useKeyboardLayout from "@hooks/useKeyboardLayout";
 import { missingChars } from "@/keyboardLayouts";
 import notifications from "@/notifications";
 import { Button } from "@components/Button";
-import { GridCard } from "@components/Card";
+import { Panel } from "@components/Card";
 import { InputFieldWithLabel } from "@components/InputField";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { TextAreaWithLabel } from "@components/TextArea";
@@ -24,10 +27,10 @@ export default function PasteModal() {
   const { isPasteInProgress } = useHidStore();
   const [textValue, setTextValue] = useState("");
   const [hideText, setHideText] = useState(false);
-  const { setDisableVideoFocusTrap, pendingPasteText, setPendingPasteText } = useUiStore();
+  const { pendingPasteText, setPendingPasteText } = useUiStore();
 
   const { pasteText, cancelExecuteMacro } = useKeyboard();
-  const { osServices, guestClipboard, pasteViaGuest } = useGuestClipboard();
+  const { guestClipboard, pasteViaGuest } = useGuestClipboard();
 
   const [delayValue, setDelayValue] = useState(defaultDelay);
   const delay = useMemo(() => {
@@ -36,7 +39,7 @@ export default function PasteModal() {
     }
     return delayValue;
   }, [delayValue]);
-  const close = useClose();
+  const close = usePopoverClose();
 
   const debugMode = useSettingsStore(state => state.debugMode);
   const delayClassName = useMemo(() => (debugMode ? "" : "hidden"), [debugMode]);
@@ -49,8 +52,7 @@ export default function PasteModal() {
 
   const onCancelPasteMode = useCallback(() => {
     void cancelExecuteMacro();
-    setDisableVideoFocusTrap(false);
-  }, [setDisableVideoFocusTrap, cancelExecuteMacro]);
+  }, [cancelExecuteMacro]);
 
   // A clipboard chord on the video with no OS Services clipboard hands its
   // text here, so the layout check is visible before anything is typed.
@@ -78,141 +80,103 @@ export default function PasteModal() {
   }, [hideText]);
 
   return (
-    <GridCard>
-      <div className="space-y-4 p-4 py-3">
-        <div className="grid h-full grid-rows-(--grid-headerBody)">
-          <div className="h-full space-y-4">
-            <div className="space-y-4">
-              <SettingsPageHeader title={m.paste_text()} description={m.paste_text_description()} />
+    <Panel>
+      <div data-stagger className="space-y-4 p-4">
+        <SettingsPageHeader title={m.paste_text()} description={m.paste_text_description()} />
 
-              <div
-                className="animate-fadeIn space-y-2 opacity-0"
-                style={{
-                  animationDuration: "0.7s",
-                  animationDelay: "0.1s",
-                }}
-              >
-                <div>
-                  <div
-                    className="w-full"
-                    onKeyUp={e => e.stopPropagation()}
-                    onKeyDown={e => e.stopPropagation()}
-                    onKeyDownCapture={e => e.stopPropagation()}
-                    onKeyUpCapture={e => e.stopPropagation()}
-                  >
-                    <div className="space-y-1">
-                      <TextAreaWithLabel
-                        ref={TextAreaRef}
-                        label={
-                          <div className="flex items-center justify-between">
-                            <div className="font-display text-[13px] leading-snug font-semibold text-black dark:text-white">
-                              {m.paste_modal_paste_from_host()}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setHideText(!hideText)}
-                              className="flex items-center gap-1 text-xs font-normal text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
-                            >
-                              {hideText ? (
-                                <>
-                                  <LuEyeOff className="h-3.5 w-3.5" />
-                                  {m.paste_modal_show_text()}
-                                </>
-                              ) : (
-                                <>
-                                  <LuEye className="h-3.5 w-3.5" />
-                                  {m.paste_modal_hide_text()}
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        }
-                        rows={4}
-                        value={textValue}
-                        style={hideText ? { WebkitTextSecurity: "disc" } : undefined}
-                        onKeyUp={e => e.stopPropagation()}
-                        onKeyDown={e => {
-                          e.stopPropagation();
-                          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                            e.preventDefault();
-                            void onConfirmPaste();
-                          } else if (e.key === "Escape") {
-                            e.preventDefault();
-                            onCancelPasteMode();
-                          }
-                        }}
-                        onChange={e => {
-                          setTextValue(e.target.value);
-                        }}
-                      />
-                    </div>
-
-                    {invalidChars.length > 0 && (
-                      <div className="mt-2 flex items-center gap-x-2">
-                        <ExclamationCircleIcon className="h-4 w-4 text-red-500 dark:text-red-400" />
-                        <span className="text-xs text-red-500 dark:text-red-400">
-                          {hideText
-                            ? m.paste_modal_invalid_chars_hidden()
-                            : `${m.paste_modal_invalid_chars_intro()} ${invalidChars.join(", ")}`}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <div className={cx("text-xs text-slate-600 dark:text-slate-400", delayClassName)}>
-                  <InputFieldWithLabel
-                    type="number"
-                    label={m.paste_modal_delay_between_keys()}
-                    placeholder={m.paste_modal_delay_between_keys()}
-                    min={50}
-                    max={65534}
-                    value={delayValue}
-                    onChange={e => {
-                      setDelayValue(parseInt(e.target.value, 10));
-                    }}
+        <div
+          className="space-y-2"
+          onKeyUp={e => e.stopPropagation()}
+          onKeyDown={e => e.stopPropagation()}
+          onKeyDownCapture={e => e.stopPropagation()}
+          onKeyUpCapture={e => e.stopPropagation()}
+        >
+          <TextAreaWithLabel
+            ref={TextAreaRef}
+            label={
+              <div className="flex items-center justify-between">
+                {m.paste_modal_paste_from_host()}
+                <div className="-my-1 -mr-2.5">
+                  <Button
+                    size="XS"
+                    theme="blank"
+                    LeadingIcon={hideText ? EyeSlashIcon : EyeIcon}
+                    text={hideText ? m.paste_modal_show_text() : m.paste_modal_hide_text()}
+                    onClick={() => setHideText(!hideText)}
                   />
-                  {delayValue < 50 ||
-                    (delayValue > 65534 && (
-                      <div className="mt-2 flex items-center gap-x-2">
-                        <ExclamationCircleIcon className="h-4 w-4 text-red-500 dark:text-red-400" />
-                        <span className="text-xs text-red-500 dark:text-red-400">
-                          {m.paste_modal_delay_out_of_range({ min: 50, max: 65534 })}
-                        </span>
-                      </div>
-                    ))}
-                </div>
-                <div className="space-y-1">
-                  {!guestClipboard?.write && (
-                    <p className="text-xs text-slate-600 dark:text-slate-400">
-                      {m.paste_modal_sending_using_layout({
-                        iso: selectedKeyboard?.id ?? "",
-                        name: selectedKeyboard?.name ?? "",
-                      })}
-                    </p>
-                  )}
-                  {osServices && (
-                    <p className="text-xs text-slate-500 dark:text-slate-500">
-                      {m.clipboard_shortcut_hint({
-                        paste: clipboardShortcut("V"),
-                        copy: clipboardShortcut("C"),
-                      })}
-                    </p>
-                  )}
                 </div>
               </div>
+            }
+            rows={4}
+            value={textValue}
+            className={hideText ? "[-webkit-text-security:disc]" : undefined}
+            onKeyUp={e => e.stopPropagation()}
+            onKeyDown={e => {
+              e.stopPropagation();
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                void onConfirmPaste();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                onCancelPasteMode();
+              }
+            }}
+            onChange={e => {
+              setTextValue(e.target.value);
+            }}
+          />
+
+          {invalidChars.length > 0 && (
+            <div className="flex items-start gap-x-1.5 text-xs leading-4 text-danger-ink">
+              <WarningCircleIcon weight="fill" className="size-4 shrink-0" />
+              <span>
+                {hideText
+                  ? m.paste_modal_invalid_chars_hidden()
+                  : `${m.paste_modal_invalid_chars_intro()} ${invalidChars.join(", ")}`}
+              </span>
             </div>
-          </div>
+          )}
         </div>
-        <div
-          className="flex animate-fadeIn items-center justify-end gap-x-2 opacity-0"
-          style={{
-            animationDuration: "0.7s",
-            animationDelay: "0.2s",
-          }}
-        >
+
+        <div className={cx("space-y-2", delayClassName)}>
+          <InputFieldWithLabel
+            type="number"
+            size="SM"
+            label={m.paste_modal_delay_between_keys()}
+            placeholder={m.paste_modal_delay_between_keys()}
+            min={50}
+            max={65534}
+            value={delayValue}
+            onChange={e => {
+              setDelayValue(parseInt(e.target.value, 10));
+            }}
+          />
+          {delayValue < 50 ||
+            (delayValue > 65534 && (
+              <div className="flex items-start gap-x-1.5 text-xs leading-4 text-danger-ink">
+                <WarningCircleIcon weight="fill" className="size-4 shrink-0" />
+                <span>{m.paste_modal_delay_out_of_range({ min: 50, max: 65534 })}</span>
+              </div>
+            ))}
+        </div>
+
+        <div className="flex items-center gap-x-2">
+          {!guestClipboard?.write && selectedKeyboard && (
+            <span
+              className="flex min-w-0 items-center gap-x-1.5 text-xs leading-4 text-ink-subtle"
+              title={m.paste_modal_sending_using_layout({
+                iso: selectedKeyboard.id,
+                name: selectedKeyboard.name,
+              })}
+            >
+              <KeyboardIcon className="size-4 shrink-0" />
+              <span className="truncate">{selectedKeyboard.name}</span>
+            </span>
+          )}
+          <span className="flex-1" />
           <Button
             size="SM"
-            theme="blank"
+            theme="light"
             text={m.cancel()}
             onClick={() => {
               onCancelPasteMode();
@@ -225,10 +189,10 @@ export default function PasteModal() {
             text={m.paste_modal_confirm_paste()}
             disabled={isPasteInProgress}
             onClick={onConfirmPaste}
-            LeadingIcon={LuCornerDownLeft}
+            LeadingIcon={ArrowElbowDownLeftIcon}
           />
         </div>
       </div>
-    </GridCard>
+    </Panel>
   );
 }

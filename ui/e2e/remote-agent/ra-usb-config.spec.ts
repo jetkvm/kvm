@@ -42,6 +42,13 @@ test.describe.configure({ mode: "serial" });
 let sharedPage: Page;
 registerSharedSession(page => (sharedPage = page));
 
+async function openExtensionPopover() {
+  await sharedPage.getByRole("button", { name: "Extension", exact: true }).click();
+  const popover = sharedPage.getByRole("dialog", { name: "Extension", exact: true });
+  await expect(popover).toBeVisible();
+  return popover;
+}
+
 test.describe("Remote Host Agent: USB gadget", () => {
   // ═══════════════════════════════════════════
   // USB: DEVICE PRESENCE + SWITCHING + DESCRIPTORS
@@ -160,16 +167,12 @@ test.describe("Remote Host Agent: USB gadget", () => {
     await sharedPage.reload({ waitUntil: "networkidle" });
     await waitForWebRTCReady(sharedPage);
 
-    // Verify the USB Serial Console button is visible
-    const cdcButton = sharedPage.getByRole("button", { name: "USB Serial Console" });
-    await expect(cdcButton).toBeVisible({ timeout: 5000 });
-
-    // Click the button to open the terminal
-    await cdcButton.click();
-    await new Promise(r => setTimeout(r, 1000));
+    const extension = await openExtensionPopover();
+    await extension.getByRole("button", { name: "Open", exact: true }).click();
+    await expect(extension).toBeHidden();
 
     const cdcPanel = sharedPage
-      .getByRole("heading", { name: "USB Serial Console", exact: true })
+      .getByRole("heading", { name: "USB serial console", exact: true })
       .locator("../..");
     const cdcInput = cdcPanel.locator("textarea.xterm-helper-textarea");
     await expect(cdcInput).toBeFocused();
@@ -261,9 +264,11 @@ test.describe("Remote Host Agent: USB gadget", () => {
     // Verify button is gone after disabling
     await sharedPage.reload({ waitUntil: "networkidle" });
     await waitForWebRTCReady(sharedPage);
-    await expect(sharedPage.getByRole("button", { name: "USB Serial Console" })).not.toBeVisible({
-      timeout: 5000,
-    });
+    const extensionAfter = await openExtensionPopover();
+    await expect(extensionAfter.getByText("USB serial console", { exact: true })).toHaveCount(0);
+    await expect(extensionAfter.getByRole("button", { name: "Open", exact: true })).toHaveCount(0);
+    await sharedPage.keyboard.press("Escape");
+    await expect(extensionAfter).toBeHidden();
   });
 
   test("usb: the relative mouse works when it is the mouse at boot, and the absolute mouse and keyboard work after a runtime switch", async () => {

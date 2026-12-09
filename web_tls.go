@@ -6,6 +6,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 
 	"github.com/jetkvm/kvm/internal/sync"
@@ -75,10 +76,8 @@ func getCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
 }
 
 func getTLSState() TLSState {
-	s := TLSState{}
+	s := TLSState{Mode: "disabled"}
 	switch config.TLSMode {
-	case "disabled":
-		s.Mode = "disabled"
 	case "custom":
 		s.Mode = "custom"
 		cert := certStore.GetCertificate(webSecureCustomCertificateName)
@@ -106,6 +105,9 @@ func getTLSState() TLSState {
 }
 
 func setTLSState(s TLSState) error {
+	tlsStateLock.Lock()
+	defer tlsStateLock.Unlock()
+
 	var isChanged = false
 
 	switch s.Mode {
@@ -164,14 +166,15 @@ func setTLSState(s TLSState) error {
 }
 
 var (
-	startTLS       = make(chan struct{})
+	startTLS       = make(chan chan struct{})
 	stopTLS        = make(chan struct{})
 	tlsServiceLock = sync.Mutex{}
+	tlsStateLock   = sync.Mutex{}
 	tlsStarted     = false
 )
 
 // RunWebSecureServer runs a web server with TLS.
-func runWebSecureServer() {
+func runWebSecureServer(listening chan<- struct{}) {
 	tlsServiceLock.Lock()
 	defer tlsServiceLock.Unlock()
 
@@ -198,16 +201,21 @@ func runWebSecureServer() {
 	websecureLogger.Info().Str("bindAddress", bindAddress).Bool("loopbackOnly", config.LocalLoopbackOnly).Msg("Starting websecure server")
 
 	go func() {
-		for range stopTLS {
-			websecureLogger.Info().Msg("Shutting down websecure server")
-			err := server.Shutdown(context.Background())
-			if err != nil {
-				websecureLogger.Error().Err(err).Msg("failed to shutdown websecure server")
-			}
+		<-stopTLS
+		websecureLogger.Info().Msg("Shutting down websecure server")
+		err := server.Shutdown(context.Background())
+		if err != nil {
+			websecureLogger.Error().Err(err).Msg("failed to shutdown websecure server")
 		}
 	}()
 
-	err := server.ListenAndServeTLS("", "")
+	listener, err := net.Listen("tcp", bindAddress)
+	if err != nil {
+		panic(err)
+	}
+	close(listening)
+
+	err = server.ServeTLS(listener, "", "")
 	if !errors.Is(err, http.ErrServerClosed) {
 		panic(err)
 	}
@@ -226,15 +234,17 @@ func startWebSecureServer() {
 		websecureLogger.Info().Msg("Websecure server is already running, not starting it again")
 		return
 	}
-	startTLS <- struct{}{}
+	listening := make(chan struct{})
+	startTLS <- listening
+	<-listening
 }
 
 func RunWebSecureServer() {
-	for range startTLS {
+	for listening := range startTLS {
 		websecureLogger.Info().Msg("Starting websecure server, as we have received a start signal")
 		if certStore == nil {
 			initCertStore()
 		}
-		go runWebSecureServer()
+		go runWebSecureServer(listening)
 	}
 }

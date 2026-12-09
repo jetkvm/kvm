@@ -1,14 +1,16 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDownIcon } from "@heroicons/react/16/solid";
+import { ArrowSquareInIcon } from "@phosphor-icons/react/ArrowSquareIn";
+import { ArrowSquareOutIcon } from "@phosphor-icons/react/ArrowSquareOut";
+import { XIcon } from "@phosphor-icons/react/X";
 import { AnimatePresence, motion } from "framer-motion";
-import { LuKeyboard } from "react-icons/lu";
+import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
 
 import { cx } from "@/cva.config";
 import { useHidStore, useUiStore } from "@hooks/stores";
 import useKeyboard from "@hooks/useKeyboard";
 import useKeyboardLayout from "@hooks/useKeyboardLayout";
 import { Button, LinkButton } from "@components/Button";
-import Card from "@components/Card";
+import { Panel } from "@components/Card";
 import {
   type Board,
   enterClip,
@@ -25,6 +27,10 @@ import usePhoneLayout from "@hooks/usePhoneLayout";
 import { type KeyboardLayout } from "@/keyboardLayouts";
 import { decodeModifiers, downKeyNames, keys, latchingKeys, modifiers } from "@/keyboardMappings";
 import { m } from "@localizations/messages.js";
+
+function CloseIcon({ className }: { className: string | undefined }) {
+  return <XIcon className={className} weight="bold" />;
+}
 
 interface BoardViewProps {
   board: Board;
@@ -69,16 +75,17 @@ const KeyView = memo(function KeyView({ slot, board, face, isChar, down, onPress
     >
       <div
         className={cx(
-          "relative flex h-full w-full cursor-pointer items-center justify-center rounded-md border border-slate-800/25 font-display leading-none shadow-xs",
+          "relative flex h-full w-full cursor-pointer items-center justify-center rounded-md font-display leading-none text-ink transition-colors duration-75",
           down
-            ? "bg-blue-200 dark:bg-blue-700"
-            : "bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-600",
-          "text-slate-800 dark:text-slate-100",
+            ? "bg-accent/20 dark:bg-accent/40"
+            : isChar || slot.code === "Space"
+              ? "bg-surface-strong/55 hover:bg-surface-strong dark:bg-surface"
+              : "bg-surface-strong hover:brightness-95 dark:hover:brightness-125",
         )}
         style={slot.enter ? { clipPath: enterClip } : undefined}
       >
         {face.shift && (
-          <span className="absolute top-[12%] left-[14%] text-[70%] text-slate-500 dark:text-slate-400">
+          <span className="absolute top-[12%] left-[14%] text-[70%] text-ink-subtle">
             {face.shift}
           </span>
         )}
@@ -92,7 +99,7 @@ const KeyView = memo(function KeyView({ slot, board, face, isChar, down, onPress
           {face.main}
         </span>
         {face.altGr && (
-          <span className="absolute right-[12%] bottom-[12%] text-[70%] text-blue-600 dark:text-blue-400">
+          <span className="absolute right-[12%] bottom-[12%] text-[70%] text-accent-ink">
             {face.altGr}
           </span>
         )}
@@ -291,56 +298,50 @@ function KeyboardWrapper() {
         ...(detached ? { transform: `translate(${newPosition.x}px, ${newPosition.y}px)` } : {}),
       }}
     >
-      <Card
-        className={cx("overflow-hidden", {
-          "rounded-none": !detached,
-        })}
+      <Panel
+        className={cx(
+          "overflow-hidden",
+          !detached && "rounded-none border-t border-line shadow-none",
+        )}
       >
-        <div className="flex items-center justify-center border-b border-b-slate-800/30 bg-white px-2 py-4 dark:border-b-slate-300/20 dark:bg-slate-800">
-          <div className="absolute left-2 flex items-center gap-x-2">
-            {isAttachedVirtualKeyboardVisible ? (
-              <Button
-                size="XS"
-                theme="light"
-                text={m.detach()}
-                onClick={() => setAttachedVirtualKeyboardVisibility(false)}
-              />
-            ) : (
-              <Button
-                size="XS"
-                theme="light"
-                text={m.attach()}
-                onClick={() => setAttachedVirtualKeyboardVisibility(true)}
-              />
+        <div className="mx-auto max-w-[796px] px-2 pb-2.5">
+          <div
+            className={cx(
+              "flex h-11 items-center justify-between gap-x-3 pl-1",
+              detached && "cursor-grab active:cursor-grabbing",
             )}
-          </div>
-          <h2 className="self-center font-sans text-sm leading-none font-medium text-slate-700 select-none dark:text-slate-300">
-            {m.virtual_keyboard_header()}
-          </h2>
-          <div className="absolute right-2 flex items-center gap-x-2">
-            <div className="hidden items-center gap-x-2 md:flex">
-              <LinkButton
+          >
+            <h2 className="truncate text-[13px] leading-5 font-medium text-ink select-none">
+              {m.virtual_keyboard_header()}
+            </h2>
+            <div className="-mr-1 flex shrink-0 items-center gap-x-0.5">
+              <div className="hidden md:block">
+                <LinkButton
+                  size="XS"
+                  to="settings/input"
+                  theme="blank"
+                  text={layout?.name ?? ""}
+                  LeadingIcon={KeyboardIcon}
+                />
+              </div>
+              <Button
                 size="XS"
-                to="settings/keyboard"
-                theme="light"
-                text={layout?.name ?? ""}
-                LeadingIcon={LuKeyboard}
+                theme="blank"
+                text={detached ? m.attach() : m.detach()}
+                LeadingIcon={detached ? ArrowSquareInIcon : ArrowSquareOutIcon}
+                onClick={() => setAttachedVirtualKeyboardVisibility(detached)}
               />
-              <div className="h-[20px] w-px bg-slate-800/20 dark:bg-slate-200/20" />
+              <Button
+                size="XS"
+                theme="blank"
+                LeadingIcon={CloseIcon}
+                aria-label={m.hide()}
+                onClick={() => setVirtualKeyboardEnabled(false)}
+              />
             </div>
-
-            <Button
-              size="XS"
-              theme="light"
-              text={m.hide()}
-              LeadingIcon={ChevronDownIcon}
-              onClick={() => setVirtualKeyboardEnabled(false)}
-            />
           </div>
-        </div>
 
-        <div className="space-y-2 bg-blue-50/80 p-2 dark:bg-slate-700">
-          <div className="mx-auto flex max-w-[780px] flex-col items-end gap-2 md:flex-row md:items-start">
+          <div className="flex flex-col items-end gap-2 md:flex-row md:items-start">
             <BoardView board={board} className="w-full md:w-auto md:flex-[15]" {...boardProps} />
             <BoardView
               board={navigationBoard}
@@ -349,7 +350,7 @@ function KeyboardWrapper() {
             />
           </div>
         </div>
-      </Card>
+      </Panel>
     </div>
   );
 
@@ -357,7 +358,7 @@ function KeyboardWrapper() {
 
   return (
     <div
-      className="transition-all duration-500 ease-in-out"
+      className="transition-[margin] duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)]"
       style={{
         marginBottom: isVirtualKeyboardEnabled ? "0px" : `-${350}px`,
       }}
@@ -368,10 +369,7 @@ function KeyboardWrapper() {
             initial={{ opacity: 0, y: "100%" }}
             animate={{ opacity: 1, y: "0%" }}
             exit={{ opacity: 0, y: "100%" }}
-            transition={{
-              duration: 0.5,
-              ease: "easeInOut",
-            }}
+            transition={{ duration: 0.45, ease: [0.32, 0.72, 0, 1] }}
           >
             {keyboard}
           </motion.div>

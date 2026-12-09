@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"reflect"
+	"slices"
 	"time"
 
 	"github.com/jetkvm/kvm/internal/confparser"
@@ -197,6 +197,13 @@ func setHostname(nm *nmlite.NetworkManager, hostname, domain string) error {
 	return nm.SetHostname(hostname, domain)
 }
 
+func sameIPv4Static(a, b *types.IPv4StaticConfig) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Address == b.Address && a.Netmask == b.Netmask && a.Gateway == b.Gateway && slices.Equal(a.DNS, b.DNS)
+}
+
 func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (rebootRequired bool, postRebootAction *ota.PostRebootAction) {
 	oldDhcpClient := oldConfig.DHCPClient.String
 
@@ -232,7 +239,7 @@ func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (re
 	}
 
 	// IPv4 static config changes require reboot
-	if !reflect.DeepEqual(oldConfig.IPv4Static, newConfig.IPv4Static) {
+	if newIPv4Mode == "static" && !sameIPv4Static(oldConfig.IPv4Static, newConfig.IPv4Static) {
 		rebootRequired = true
 
 		// Handle IP change for redirect (only if both are not nil and IP changed)
@@ -253,11 +260,6 @@ func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (re
 	if newConfig.IPv6Mode.String != oldConfig.IPv6Mode.String && oldDhcpClient == "udhcpc" {
 		rebootRequired = true
 		l.Info().Msg("IPv6 mode changed with udhcpc, reboot required")
-	}
-
-	if newConfig.Hostname.String != oldConfig.Hostname.String {
-		rebootRequired = true
-		l.Info().Msg("Hostname changed, reboot required")
 	}
 
 	return rebootRequired, postRebootAction
@@ -291,6 +293,7 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 		writeJSONRPCEvent("willReboot", postRebootAction, currentSession)
 	}
 
+	previousHostname := config.NetworkConfig.Hostname.String
 	_ = setHostname(networkManager, netConfig.Hostname.String, netConfig.Domain.String)
 
 	s := networkManager.SetInterfaceConfig(NetIfName, netConfig)
@@ -324,9 +327,20 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 		if err := hwReboot(true, postRebootAction, 0); err != nil {
 			return nil, err
 		}
+	} else if hostname := newConfig.Hostname.String; hostname != previousHostname {
+		l.Info().Str("from", previousHostname).Str("to", hostname).Msg("hostname changed, applying it without a reboot")
+		go applyHostname()
 	}
 
 	return toRpcNetworkSettings(newConfig), nil
+}
+
+func applyHostname() {
+	if session := currentSession; session != nil {
+		writeJSONRPCEvent("networkState", rpcGetNetworkState(), session)
+	}
+	restartMdns()
+	restartTailscaleForHostname()
 }
 
 func rpcRenewDHCPLease() error {

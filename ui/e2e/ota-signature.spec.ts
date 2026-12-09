@@ -95,7 +95,7 @@ test.describe("OTA Signature Verification", () => {
       await retryButton.click();
     }
 
-    const updateButton = page.getByRole("button", { name: "Update Now" });
+    const updateButton = page.getByRole("button", { name: "Update now" });
     await expect(updateButton).toBeVisible({ timeout: 30000 });
     await updateButton.click();
 

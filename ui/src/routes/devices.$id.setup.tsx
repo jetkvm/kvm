@@ -6,11 +6,8 @@ import type {
   LoaderFunctionArgs,
 } from "react-router";
 
-import SimpleNavbar from "@components/SimpleNavbar";
-import GridBackground from "@components/GridBackground";
-import Container from "@components/Container";
-import StepCounter from "@components/StepCounter";
 import Fieldset from "@components/Fieldset";
+import { FlowPage } from "@components/FlowPage";
 import { InputFieldWithLabel } from "@components/InputField";
 import { Button } from "@components/Button";
 import { checkAuth } from "@/main";
@@ -38,7 +35,7 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
   const { name, id, returnTo } = Object.fromEntries(await request.formData());
 
   if (!name || name === "") {
-    return { message: m.register_device_no_name() };
+    return { error: m.register_device_no_name() };
   }
 
   try {
@@ -51,7 +48,7 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
     }
   } catch (e) {
     console.error(e);
-    return { message: m.register_device_error({ error: String(e) }) };
+    return { error: m.register_device_error({ error: String(e) }) };
   }
 };
 
@@ -62,55 +59,37 @@ export default function SetupRoute() {
   const returnTo = sp.get("returnTo");
 
   return (
-    <>
-      <GridBackground />
-      <div className="grid min-h-screen grid-rows-(--grid-layout)">
-        <SimpleNavbar />
-        <Container>
-          <div className="isolate flex h-full w-full items-center justify-center">
-            <div className="-mt-32 max-w-2xl space-y-8">
-              <div className="text-center">
-                <StepCounter currStepIdx={1} nSteps={2} />
-              </div>
+    <FlowPage
+      step={{ current: 1, total: 2 }}
+      title="Let's name your device"
+      description={m.register_device_name_description()}
+    >
+      <Fieldset>
+        <Form method="POST" className="space-y-4">
+          <InputFieldWithLabel
+            size="LG"
+            label={m.register_device_name_label()}
+            type="text"
+            name="name"
+            placeholder={m.register_device_name_placeholder()}
+            autoFocus
+            data-1p-ignore
+            error={action?.error?.toString()}
+          />
 
-              <div className="space-y-2 text-center">
-                <h1 className="text-4xl font-semibold text-black dark:text-white">
-                  Let&apos;s name your device
-                </h1>
-                <p className="text-slate-600 dark:text-slate-400">
-                  {m.register_device_name_description()}
-                </p>
-              </div>
-
-              <Fieldset className="space-y-12">
-                <Form method="POST" className="mx-auto max-w-sm space-y-4">
-                  <InputFieldWithLabel
-                    label={m.register_device_name_label()}
-                    type="text"
-                    name="name"
-                    placeholder={m.register_device_name_placeholder()}
-                    autoFocus
-                    data-1p-ignore
-                    error={action?.error?.toString()}
-                  />
-
-                  <input type="hidden" name="id" value={id} />
-                  {returnTo && <input type="hidden" name="redirect" value={returnTo} />}
-                  <Button
-                    size="LG"
-                    theme="primary"
-                    fullWidth
-                    type="submit"
-                    text={m.register_device_finish_button()}
-                    textAlign="center"
-                  />
-                </Form>
-              </Fieldset>
-            </div>
-          </div>
-        </Container>
-      </div>
-    </>
+          <input type="hidden" name="id" value={id} />
+          {returnTo && <input type="hidden" name="redirect" value={returnTo} />}
+          <Button
+            size="LG"
+            theme="primary"
+            fullWidth
+            textAlign="center"
+            type="submit"
+            text={m.register_device_finish_button()}
+          />
+        </Form>
+      </Fieldset>
+    </FlowPage>
   );
 }
 

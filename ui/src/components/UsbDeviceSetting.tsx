@@ -6,20 +6,12 @@ import { m } from "@localizations/messages.js";
 import { SettingsItem } from "@components/SettingsItem";
 import Checkbox from "@components/Checkbox";
 import { Button } from "@components/Button";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
-import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
+import { Select } from "@components/Select";
+import { SettingsSection } from "@components/SettingsSection";
 import Fieldset from "@components/Fieldset";
 import { UsbDeviceFixes, syncUsbDevices, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
 import notifications from "@/notifications";
 import { sleep } from "@/utils";
-
-export interface USBConfig {
-  vendor_id: string;
-  product_id: string;
-  serial_number: string;
-  manufacturer: string;
-  product: string;
-}
 
 export interface UsbDeviceConfig {
   keyboard: boolean;
@@ -188,8 +180,7 @@ export function UsbDeviceSetting() {
   );
 
   const handlePresetChange = useCallback(
-    (e: React.ChangeEvent<HTMLSelectElement>) => {
-      const newPreset = e.target.value;
+    (newPreset: string) => {
       setSelectedPreset(newPreset);
 
       if (newPreset !== "custom") {
@@ -208,143 +199,113 @@ export function UsbDeviceSetting() {
   }, [syncUsbDeviceConfig]);
 
   return (
-    <Fieldset disabled={loading || usb.busy} className="space-y-4">
-      <div className="h-px w-full bg-slate-800/10 dark:bg-slate-300/20" />
+    <Fieldset disabled={loading || usb.busy}>
+      <SettingsSection footer={m.usb_device_classes_description()}>
+        <SettingsItem loading={loading} title={m.usb_device_classes_title()}>
+          <Select
+            size="SM"
+            className="max-w-[292px]"
+            value={selectedPreset}
+            onChange={handlePresetChange}
+            options={usbPresets}
+          />
+        </SettingsItem>
 
-      <SettingsSectionHeader
-        title={m.usb_device_title()}
-        description={m.usb_device_description()}
-      />
+        {selectedPreset !== "custom" && <div>{fixes}</div>}
 
-      <SettingsItem
-        loading={loading}
-        title={m.usb_device_classes_title()}
-        description={m.usb_device_classes_description()}
-      >
-        <SelectMenuBasic
-          size="SM"
-          label=""
-          className="max-w-[292px]"
-          value={selectedPreset}
-          fullWidth
-          onChange={handlePresetChange}
-          options={usbPresets}
-        />
-      </SettingsItem>
-
-      {selectedPreset !== "custom" && fixes}
-
-      {selectedPreset === "custom" && (
-        <div className="ml-2 border-l border-slate-800/10 pl-4 dark:border-slate-300/20">
-          <div className="space-y-4">
-            <div className="space-y-4">
-              <SettingsItem title={m.usb_device_enable_keyboard_title()}>
-                <Checkbox
-                  checked={usbDeviceConfig.keyboard}
-                  onChange={onUsbConfigItemChange("keyboard")}
-                />
-              </SettingsItem>
-            </div>
-            <div className="space-y-4">
-              <SettingsItem
-                title={m.mouse_title()}
-                description={
-                  mouseMode === "relative" ? m.mouse_mode_relative() : m.mouse_mode_absolute()
-                }
-              >
-                <Checkbox
-                  data-testid="usb-device-mouse"
-                  checked={mouseOn(usbDeviceConfig)}
-                  onChange={onMouseChange}
-                />
-              </SettingsItem>
-            </div>
-            <div className="space-y-4">
-              <SettingsItem
-                title={m.usb_device_enable_mass_storage_title()}
-                description={m.usb_device_enable_mass_storage_description()}
-              >
-                <Checkbox
-                  checked={usbDeviceConfig.mass_storage}
-                  onChange={onUsbConfigItemChange("mass_storage")}
-                />
-              </SettingsItem>
-            </div>
-            <div className="space-y-4">
-              <SettingsItem
-                title={m.usb_device_enable_audio_title()}
-                description={m.usb_device_enable_audio_description()}
-              >
-                <Checkbox
-                  checked={usbDeviceConfig.audio}
-                  onChange={onUsbConfigItemChange("audio")}
-                />
-              </SettingsItem>
-            </div>
-            <div className="space-y-4">
-              <SettingsItem
-                badge={m.experimental()}
-                title={m.usb_device_enable_camera_title()}
-                description={m.usb_device_enable_camera_description()}
-              >
-                <Checkbox
-                  data-testid="usb-device-camera"
-                  checked={usbDeviceConfig.camera}
-                  onChange={onUsbConfigItemChange("camera")}
-                />
-              </SettingsItem>
-            </div>
-            <div className="space-y-4">
-              <SettingsItem
-                badge={m.experimental()}
-                title={m.usb_device_enable_microphone_title()}
-                description={m.usb_device_enable_microphone_description()}
-              >
-                <Checkbox
-                  data-testid="usb-device-microphone"
-                  checked={usbDeviceConfig.microphone}
-                  onChange={onUsbConfigItemChange("microphone")}
-                />
-              </SettingsItem>
-            </div>
-            {usbSerial && (
-              <div className="space-y-4">
-                <SettingsItem
-                  title={m.usb_device_enable_serial_console_title()}
-                  description={m.usb_device_enable_serial_console_description()}
-                >
-                  <Checkbox
-                    data-testid="usb-device-serial-console"
-                    checked={usbDeviceConfig.serial_console}
-                    onChange={onUsbConfigItemChange("serial_console")}
-                  />
-                </SettingsItem>
-              </div>
-            )}
-          </div>
-          <div className="mt-6">{fixes}</div>
-          <div className="mt-6 flex gap-x-2">
-            <Button
-              size="SM"
-              loading={loading || usb.busy}
-              disabled={!!usb.choice}
-              theme="primary"
-              text={m.usb_device_update_classes()}
-              data-testid="usb-device-update"
-              onClick={() => handleUsbConfigChange(usbDeviceConfig)}
-            />
-            <Button
-              size="SM"
-              theme="light"
-              text={m.usb_device_restore_default()}
-              data-testid="usb-device-restore-default"
-              onClick={() =>
-                handleUsbConfigChange(withMouse(defaultUsbDeviceConfig, true, mouseMode))
+        {selectedPreset === "custom" && (
+          <>
+            <SettingsItem title={m.usb_device_enable_keyboard_title()}>
+              <Checkbox
+                checked={usbDeviceConfig.keyboard}
+                onChange={onUsbConfigItemChange("keyboard")}
+              />
+            </SettingsItem>
+            <SettingsItem
+              title={m.mouse_title()}
+              description={
+                mouseMode === "relative" ? m.mouse_mode_relative() : m.mouse_mode_absolute()
               }
-            />
-          </div>
-        </div>
-      )}
+            >
+              <Checkbox
+                data-testid="usb-device-mouse"
+                checked={mouseOn(usbDeviceConfig)}
+                onChange={onMouseChange}
+              />
+            </SettingsItem>
+            <SettingsItem
+              title={m.usb_device_enable_mass_storage_title()}
+              description={m.usb_device_enable_mass_storage_description()}
+            >
+              <Checkbox
+                checked={usbDeviceConfig.mass_storage}
+                onChange={onUsbConfigItemChange("mass_storage")}
+              />
+            </SettingsItem>
+            <SettingsItem
+              title={m.usb_device_enable_audio_title()}
+              description={m.usb_device_enable_audio_description()}
+            >
+              <Checkbox checked={usbDeviceConfig.audio} onChange={onUsbConfigItemChange("audio")} />
+            </SettingsItem>
+            <SettingsItem
+              badge={m.experimental()}
+              title={m.usb_device_enable_camera_title()}
+              description={m.usb_device_enable_camera_description()}
+            >
+              <Checkbox
+                data-testid="usb-device-camera"
+                checked={usbDeviceConfig.camera}
+                onChange={onUsbConfigItemChange("camera")}
+              />
+            </SettingsItem>
+            <SettingsItem
+              badge={m.experimental()}
+              title={m.usb_device_enable_microphone_title()}
+              description={m.usb_device_enable_microphone_description()}
+            >
+              <Checkbox
+                data-testid="usb-device-microphone"
+                checked={usbDeviceConfig.microphone}
+                onChange={onUsbConfigItemChange("microphone")}
+              />
+            </SettingsItem>
+            {usbSerial && (
+              <SettingsItem
+                title={m.usb_device_enable_serial_console_title()}
+                description={m.usb_device_enable_serial_console_description()}
+              >
+                <Checkbox
+                  data-testid="usb-device-serial-console"
+                  checked={usbDeviceConfig.serial_console}
+                  onChange={onUsbConfigItemChange("serial_console")}
+                />
+              </SettingsItem>
+            )}
+            <div>{fixes}</div>
+            <div className="flex gap-x-2">
+              <Button
+                size="SM"
+                loading={loading || usb.busy}
+                disabled={!!usb.choice}
+                theme="primary"
+                text={m.usb_device_update_classes()}
+                data-testid="usb-device-update"
+                onClick={() => handleUsbConfigChange(usbDeviceConfig)}
+              />
+              <Button
+                size="SM"
+                theme="light"
+                text={m.usb_device_restore_default()}
+                data-testid="usb-device-restore-default"
+                onClick={() =>
+                  handleUsbConfigChange(withMouse(defaultUsbDeviceConfig, true, mouseMode))
+                }
+              />
+            </div>
+          </>
+        )}
+      </SettingsSection>
     </Fieldset>
   );
 }

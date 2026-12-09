@@ -2,14 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useCapability, useSettingsStore, VideoScaling } from "@hooks/stores";
 import { Button } from "@components/Button";
-import { Checkbox } from "@components/Checkbox";
 import { TextAreaWithLabel } from "@components/TextArea";
 import { JsonRpcResponse, useJsonRpc } from "@/hooks/useJsonRpc";
+import { CenteredSlider } from "@components/CenteredSlider";
+import { CopyButton } from "@components/CopyButton";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
-import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
-import Fieldset from "@components/Fieldset";
+import { Select } from "@components/Select";
+import { SettingsSection } from "@components/SettingsSection";
+import Switch from "@components/Switch";
 import notifications from "@/notifications";
 import { isLinuxDesktop } from "@/utils";
 import { m } from "@localizations/messages.js";
@@ -43,6 +44,8 @@ const h265Supported = (() => {
 const browserCodecOptions = h265Supported
   ? allCodecOptions
   : allCodecOptions.filter(o => o.value !== "h265");
+
+const formatGain = (value: number) => value.toFixed(2).replace(/0$/, "");
 
 export default function SettingsVideoRoute() {
   const customEdid = useCapability("custom_edid");
@@ -268,233 +271,221 @@ export default function SettingsVideoRoute() {
   }, [send]);
 
   return (
-    <div className="space-y-3">
-      <div className="space-y-4">
-        <SettingsPageHeader title={m.video_title()} description={m.video_description()} />
+    <>
+      <SettingsPageHeader title={m.video_title()} description={m.video_description()} />
 
-        <div className="space-y-4">
-          <div className="space-y-4">
-            <SettingsItem
-              title={m.video_stream_quality_title()}
-              description={m.video_stream_quality_description()}
-              loading={streamQualityLoading}
-            >
-              <SelectMenuBasic
+      <SettingsSection>
+        <SettingsItem
+          title={m.video_stream_quality_title()}
+          description={m.video_stream_quality_description()}
+          loading={streamQualityLoading}
+        >
+          <Select
+            size="SM"
+            disabled={streamQualityLoading}
+            value={streamQuality}
+            options={streamQualityOptions}
+            onChange={next => handleStreamQualityChange(next)}
+          />
+        </SettingsItem>
+
+        <SettingsItem
+          title={m.video_codec_title()}
+          description={m.video_codec_description()}
+          loading={supportedCodecs === null && !codecLoadFailed}
+          action={
+            codecLoadFailed ? (
+              <Button
+                data-testid="video-codec-retry"
                 size="SM"
-                label=""
-                disabled={streamQualityLoading}
-                value={streamQuality}
-                options={streamQualityOptions}
-                onChange={e => handleStreamQualityChange(e.target.value)}
+                theme="light"
+                text={m.retry()}
+                onClick={() => setCodecLoadAttempt(attempt => attempt + 1)}
               />
-            </SettingsItem>
+            ) : undefined
+          }
+        >
+          <Select
+            size="SM"
+            data-testid="video-codec-select"
+            value={codecPreference}
+            options={codecOptions}
+            disabled={supportedCodecs === null}
+            onChange={next => handleCodecChange(next)}
+          />
+        </SettingsItem>
 
-            <SettingsItem
-              title={m.video_codec_title()}
-              description={m.video_codec_description()}
-              loading={supportedCodecs === null && !codecLoadFailed}
-            >
-              <SelectMenuBasic
+        <SettingsItem title={m.video_scaling_title()} description={m.video_scaling_description()}>
+          <Select
+            size="SM"
+            data-testid="video-scaling-select"
+            value={videoScaling}
+            options={[
+              { value: "fit", label: m.video_scaling_fit() },
+              { value: "actual", label: m.video_scaling_actual() },
+            ]}
+            onChange={next => setVideoScaling(next as VideoScaling)}
+          />
+        </SettingsItem>
+      </SettingsSection>
+
+      <SettingsSection
+        title={m.video_enhancement_title()}
+        description={m.video_enhancement_description()}
+        action={{
+          text: m.video_reset_to_default(),
+          onClick: () => {
+            setVideoSaturation(1);
+            setVideoBrightness(1);
+            setVideoContrast(1);
+          },
+        }}
+      >
+        <SettingsItem
+          title={m.video_saturation_title()}
+          description={m.video_saturation_description({ value: formatGain(videoSaturation) })}
+        >
+          <CenteredSlider
+            min={0.5}
+            max={2}
+            value={videoSaturation}
+            valueText={m.video_saturation_description({ value: formatGain(videoSaturation) })}
+            onChange={setVideoSaturation}
+            className="w-40"
+          />
+        </SettingsItem>
+
+        <SettingsItem
+          title={m.video_brightness_title()}
+          description={m.video_brightness_description({ value: formatGain(videoBrightness) })}
+        >
+          <CenteredSlider
+            min={0.5}
+            max={1.5}
+            value={videoBrightness}
+            valueText={m.video_brightness_description({ value: formatGain(videoBrightness) })}
+            onChange={setVideoBrightness}
+            className="w-40"
+          />
+        </SettingsItem>
+
+        <SettingsItem
+          title={m.video_contrast_title()}
+          description={m.video_contrast_description({ value: formatGain(videoContrast) })}
+        >
+          <CenteredSlider
+            min={0.5}
+            max={2}
+            value={videoContrast}
+            valueText={m.video_contrast_description({ value: formatGain(videoContrast) })}
+            onChange={setVideoContrast}
+            className="w-40"
+          />
+        </SettingsItem>
+      </SettingsSection>
+
+      <SettingsSection>
+        <SettingsItem
+          title={m.video_edid_title()}
+          description={m.video_edid_description()}
+          loading={edidLoading}
+        >
+          <Select
+            size="SM"
+            disabled={edidLoading || edid === null}
+            data-testid="edid-select"
+            value={edid || ""}
+            onChange={next => {
+              if (next === "custom") {
+                setEdid("custom");
+                setCustomEdidValue("");
+              } else {
+                handleEDIDChange(next);
+              }
+            }}
+            options={[
+              ...edidPresets.map(p => ({ value: p.edid, label: p.name })),
+              ...(customEdid ? [{ value: "custom", label: m.video_edid_custom() }] : []),
+            ]}
+          />
+        </SettingsItem>
+        {customEdid && customEdidValue !== null && (
+          <>
+            <div className="space-y-3">
+              <SettingsItem
+                title={m.video_custom_edid_title()}
+                description={m.video_custom_edid_description()}
+              />
+              <TextAreaWithLabel
+                label={m.video_edid_file_label()}
+                placeholder="00F..."
+                rows={3}
+                value={customEdidValue}
+                disabled={edidLoading}
+                onChange={e => setCustomEdidValue(e.target.value)}
+              />
+            </div>
+            <div className="flex gap-x-2">
+              <Button
                 size="SM"
-                label=""
-                value={codecPreference}
-                options={codecOptions}
-                disabled={supportedCodecs === null}
-                onChange={e => handleCodecChange(e.target.value)}
-              />
-              {codecLoadFailed && (
-                <Button
-                  data-testid="video-codec-retry"
-                  size="SM"
-                  theme="light"
-                  text={m.retry()}
-                  onClick={() => setCodecLoadAttempt(attempt => attempt + 1)}
-                />
-              )}
-            </SettingsItem>
-
-            <SettingsItem
-              title={m.video_idle_display_title()}
-              description={m.video_idle_display_description()}
-              loading={disableHostDisplayWhenIdleLoading}
-            >
-              <Checkbox
-                checked={disableHostDisplayWhenIdle}
-                disabled={disableHostDisplayWhenIdleLoading}
-                onChange={e => handleDisableHostDisplayWhenIdleChange(e.target.checked)}
-              />
-            </SettingsItem>
-
-            <SettingsItem
-              title={m.video_scaling_title()}
-              description={m.video_scaling_description()}
-            >
-              <SelectMenuBasic
-                size="SM"
-                label=""
-                value={videoScaling}
-                options={[
-                  { value: "fit", label: m.video_scaling_fit() },
-                  { value: "actual", label: m.video_scaling_actual() },
-                ]}
-                onChange={e => setVideoScaling(e.target.value as VideoScaling)}
-              />
-            </SettingsItem>
-
-            {/* Video Enhancement Settings */}
-            <SettingsItem
-              title={m.video_enhancement_title()}
-              description={m.video_enhancement_description()}
-            />
-
-            <NestedSettingsGroup>
-              <SettingsItem
-                title={m.video_saturation_title()}
-                description={m.video_saturation_description({ value: videoSaturation.toFixed(1) })}
-              >
-                <input
-                  type="range"
-                  min="0.5"
-                  max="2.0"
-                  step="0.1"
-                  value={videoSaturation}
-                  onChange={e => setVideoSaturation(Number.parseFloat(e.target.value))}
-                  className="h-2 w-32 cursor-pointer appearance-none rounded-lg bg-gray-200 dark:bg-gray-700"
-                />
-              </SettingsItem>
-
-              <SettingsItem
-                title={m.video_brightness_title()}
-                description={m.video_brightness_description({ value: videoBrightness.toFixed(1) })}
-              >
-                <input
-                  type="range"
-                  min="0.5"
-                  max="1.5"
-                  step="0.1"
-                  value={videoBrightness}
-                  onChange={e => setVideoBrightness(Number.parseFloat(e.target.value))}
-                  className="h-2 w-32 cursor-pointer appearance-none rounded-lg bg-gray-200 dark:bg-gray-700"
-                />
-              </SettingsItem>
-
-              <SettingsItem
-                title={m.video_contrast_title()}
-                description={m.video_contrast_description({ value: videoContrast.toFixed(1) })}
-              >
-                <input
-                  type="range"
-                  min="0.5"
-                  max="2.0"
-                  step="0.1"
-                  value={videoContrast}
-                  onChange={e => setVideoContrast(Number.parseFloat(e.target.value))}
-                  className="h-2 w-32 cursor-pointer appearance-none rounded-lg bg-gray-200 dark:bg-gray-700"
-                />
-              </SettingsItem>
-
-              <div className="flex gap-2">
-                <Button
-                  size="SM"
-                  theme="light"
-                  text={m.video_reset_to_default()}
-                  onClick={() => {
-                    setVideoSaturation(1);
-                    setVideoBrightness(1);
-                    setVideoContrast(1);
-                  }}
-                />
-              </div>
-            </NestedSettingsGroup>
-
-            <Fieldset disabled={edidLoading} className="space-y-2">
-              <SettingsItem
-                title={m.video_edid_title()}
-                description={m.video_edid_description()}
+                theme="primary"
+                text={m.video_set_custom_edid()}
                 loading={edidLoading}
-              >
-                <SelectMenuBasic
-                  size="SM"
-                  label=""
-                  fullWidth
-                  disabled={edidLoading || edid === null}
-                  value={edid || ""}
-                  onChange={e => {
-                    if (e.target.value === "custom") {
-                      setEdid("custom");
-                      setCustomEdidValue("");
-                    } else {
-                      handleEDIDChange(e.target.value);
-                    }
-                  }}
-                  options={[
-                    ...edidPresets.map(p => ({ value: p.edid, label: p.name })),
-                    ...(customEdid ? [{ value: "custom", label: m.video_edid_custom() }] : []),
-                  ]}
-                />
-              </SettingsItem>
-              {customEdid && customEdidValue !== null && (
-                <>
-                  <SettingsItem
-                    title={m.video_custom_edid_title()}
-                    description={m.video_custom_edid_description()}
-                  />
-                  <TextAreaWithLabel
-                    label={m.video_edid_file_label()}
-                    placeholder="00F..."
-                    rows={3}
-                    value={customEdidValue}
-                    disabled={edidLoading}
-                    onChange={e => setCustomEdidValue(e.target.value)}
-                  />
-                  <div className="flex justify-start gap-x-2">
-                    <Button
-                      size="SM"
-                      theme="primary"
-                      text={m.video_set_custom_edid()}
-                      loading={edidLoading}
-                      onClick={() => handleEDIDChange(customEdidValue)}
-                    />
-                    <Button
-                      size="SM"
-                      theme="light"
-                      text={m.video_restore_to_default()}
-                      loading={edidLoading}
-                      disabled={!edidPresets.length}
-                      onClick={() => handleEDIDChange(edidPresets[0].edid)}
-                    />
-                  </div>
-                </>
-              )}
-            </Fieldset>
-          </div>
+                disabled={edidLoading}
+                onClick={() => handleEDIDChange(customEdidValue)}
+              />
+              <Button
+                size="SM"
+                theme="light"
+                text={m.video_restore_to_default()}
+                loading={edidLoading}
+                disabled={edidLoading || !edidPresets.length}
+                onClick={() => handleEDIDChange(edidPresets[0].edid)}
+              />
+            </div>
+          </>
+        )}
+        <SettingsItem
+          title={m.video_idle_display_title()}
+          description={m.video_idle_display_description()}
+          loading={disableHostDisplayWhenIdleLoading}
+        >
+          <Switch
+            checked={disableHostDisplayWhenIdle}
+            disabled={disableHostDisplayWhenIdleLoading}
+            onChange={e => handleDisableHostDisplayWhenIdleChange(e.target.checked)}
+          />
+        </SettingsItem>
+      </SettingsSection>
 
-          {debugMode && (
-            <div className="space-y-4">
-              <SettingsItem
-                title={m.video_debugging_info_title()}
-                description={m.video_debugging_info_description()}
-              >
-                <Button
-                  size="SM"
-                  theme="primary"
-                  text={m.video_get_debugging_info()}
-                  loading={debugInfoLoading}
-                  disabled={debugInfoLoading}
-                  onClick={() => {
-                    getDebugInfo();
-                  }}
-                />
-              </SettingsItem>
-              {debugInfo && (
-                <div className="max-h-64 overflow-y-auto rounded-md bg-gray-100 p-2 font-mono text-xs dark:bg-gray-800">
-                  <pre className="whitespace-pre-wrap">{debugInfo}</pre>
-                </div>
-              )}
+      {debugMode && (
+        <SettingsSection>
+          <SettingsItem
+            title={m.video_debugging_info_title()}
+            description={m.video_debugging_info_description()}
+            action={
+              <Button
+                size="SM"
+                theme="light"
+                text={m.video_get_debugging_info()}
+                loading={debugInfoLoading}
+                disabled={debugInfoLoading}
+                onClick={() => {
+                  getDebugInfo();
+                }}
+              />
+            }
+          />
+          {debugInfo && (
+            <div className="relative">
+              <CopyButton text={debugInfo} className="absolute top-2.5 right-3" />
+              <pre className="max-h-64 overflow-y-auto pr-9 font-mono text-xs whitespace-pre-wrap text-ink-muted">
+                {debugInfo}
+              </pre>
             </div>
           )}
-        </div>
-      </div>
-    </div>
+        </SettingsSection>
+      )}
+    </>
   );
 }

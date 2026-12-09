@@ -12,7 +12,8 @@ const CRASHDUMP_DIR = "/userdata/jetkvm/crashdump";
 const LAST_CRASH_LOG = `${CRASHDUMP_DIR}/last-crash.log`;
 const TEST_CRASH_PREFIX = `${CRASHDUMP_DIR}/e2e-failsafe`;
 const NATIVE_FAILSAFE_SENTINEL = "failsafe::native.max_restart_attempts_reached";
-const NATIVE_FAILSAFE_COPY = "Native stack disabled after repeated failures.";
+const NATIVE_FAILSAFE_COPY =
+  "The native process failed several times, so this JetKVM turned it off.";
 
 async function prepareConfiguredDevice(page: Page): Promise<void> {
   await clearTestCrashdump();

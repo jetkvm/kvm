@@ -332,7 +332,7 @@ test.describe("Remote Host Agent: mouse", () => {
     const REL_X = 0x00;
     const original = await usbDevices();
     try {
-      await sharedPage.goto("/settings/mouse", { waitUntil: "networkidle" });
+      await sharedPage.goto("/settings/input", { waitUntil: "networkidle" });
       await waitForWebRTCReady(sharedPage);
       await sharedPage.getByTestId("mouse-mode-relative").click();
       await agent!.waitForInputDevices(["keyboard", "relative_mouse"], 30_000);

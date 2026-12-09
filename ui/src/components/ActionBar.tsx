@@ -1,21 +1,19 @@
-import { Fragment, useCallback, useEffect, useRef } from "react";
-import { MdOutlineContentPasteGo } from "react-icons/md";
-import {
-  LuCable,
-  LuExternalLink,
-  LuHardDrive,
-  LuMaximize,
-  LuScanText,
-  LuSettings,
-  LuSignal,
-  LuTerminal,
-  LuX,
-} from "react-icons/lu";
-import { FaKeyboard } from "react-icons/fa6";
-import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
-import { CommandLineIcon } from "@heroicons/react/20/solid";
-
-import { SplitButtonGroup, SplitButtonPrimary, SplitButtonCaret } from "@components/SplitButton";
+import { type FC, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { ClipboardTextIcon } from "@solar-icons/react/linear/clipboard-text";
+import { CodeSquareIcon } from "@solar-icons/react/linear/code-square";
+import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
+import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
+import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
+import { MonitorIcon } from "@solar-icons/react/linear/monitor";
+import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
+import { PowerIcon } from "@solar-icons/react/linear/power";
+import { Pulse2Icon } from "@solar-icons/react/linear/pulse-2";
+import { SettingsIcon } from "@solar-icons/react/linear/settings";
+import { SsdRoundIcon } from "@solar-icons/react/linear/ssd-round";
+import { TextSelectionIcon } from "@solar-icons/react/linear/text-selection";
+import { VolumeCrossIcon } from "@solar-icons/react/linear/volume-cross";
+import { VolumeLoudIcon } from "@solar-icons/react/linear/volume-loud";
 
 import { cx } from "@/cva.config";
 import {
@@ -28,441 +26,536 @@ import {
   useVideoStore,
 } from "@hooks/stores";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import ScrollFade from "@components/ScrollFade";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import { Button } from "@components/Button";
+import { Menu, type MenuTriggerProps } from "@components/Menu";
+import { Popover, type PopoverTriggerProps } from "@components/Popover";
 import Container from "@components/Container";
 import PasteModal from "@components/popovers/PasteModal";
 import WakeOnLanModal from "@components/popovers/WakeOnLan/Index";
-import MountPopopover from "@components/popovers/MountPopover";
+import MountPopover from "@components/popovers/MountPopover";
 import ExtensionPopover from "@components/popovers/ExtensionPopover";
-import HostMediaPopover, { HostMediaIcon } from "@components/popovers/HostMediaPopover";
+import HostMediaPopover from "@components/popovers/HostMediaPopover";
 import { useHostMediaStore } from "@hooks/useHostMedia";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
+
+type Group = "keyboard" | "media" | "power" | "terminal";
+
+interface Item {
+  id: string;
+  label: string;
+  icon: FC<{ className?: string }>;
+  panel?: ReactNode;
+  onClick?: () => void;
+  disabled?: boolean;
+  signal?: "on" | "live";
+  testId?: string;
+  children?: Action[];
+}
+
+interface Action extends Item {
+  group: Group;
+  priority: number;
+}
+
+interface BarState {
+  openId: string | null;
+  open: (id: string | null) => void;
+  menu: (shown: boolean) => void;
+}
+
+const GAP = 8;
+const PAD = 2;
+const LABEL_FROM = 600;
+const iconSize = "[&_svg]:size-[18px]";
+
+function Caret() {
+  return <AltArrowDownIcon className="size-3! shrink-0 text-ink-subtle" />;
+}
+
+function Tile({ children }: { children: ReactNode }) {
+  return (
+    <div className="inline-flex shrink-0 items-center rounded-lg bg-surface p-0.5">{children}</div>
+  );
+}
+
+function clusters(actions: Action[]) {
+  const groups: Action[][] = [];
+  for (const action of actions) {
+    const last = groups.at(-1);
+    if (last && last[0].group === action.group) last.push(action);
+    else groups.push([action]);
+  }
+  return groups;
+}
+
+function Hint({
+  lit,
+  signal,
+  tip,
+  end,
+  children,
+}: {
+  lit: boolean;
+  signal?: Item["signal"];
+  tip?: string;
+  end?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={cx(
+        "group/tip relative inline-flex shrink-0 rounded-md",
+        iconSize,
+        lit && "bg-accent/10 [&_button_*]:text-accent-ink",
+      )}
+    >
+      {children}
+      {signal && (
+        <span
+          aria-hidden
+          className={cx(
+            "pointer-events-none absolute top-1 right-1 size-1.5 rounded-full",
+            signal === "live" ? "bg-danger" : "bg-accent",
+          )}
+        />
+      )}
+      {tip && (
+        <span
+          role="tooltip"
+          className={cx(
+            "pointer-events-none absolute top-full z-20 mt-2 rounded-md bg-ink px-2 py-1",
+            end ? "right-0" : "left-1/2 -translate-x-1/2",
+            "text-[11px] leading-4 font-medium whitespace-nowrap text-canvas opacity-0 transition-opacity duration-100",
+            "group-hover/tip:opacity-100 group-hover/tip:delay-300 group-has-focus-visible/tip:opacity-100",
+          )}
+        >
+          {tip}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function ActionButton({
+  action,
+  label,
+  end,
+  bar,
+}: {
+  action: Item;
+  label: boolean;
+  end?: boolean;
+  bar: BarState;
+}) {
+  const open = bar.openId === action.id;
+  const button = (props?: PopoverTriggerProps | MenuTriggerProps) => (
+    <Button
+      {...props}
+      size="XS"
+      theme="blank"
+      text={label ? action.label : undefined}
+      aria-label={label ? undefined : action.label}
+      data-testid={action.testId}
+      disabled={action.disabled}
+      LeadingIcon={action.icon}
+      TrailingIcon={action.children ? Caret : undefined}
+      onClick={props?.onClick ?? action.onClick}
+    />
+  );
+
+  return (
+    <Hint
+      lit={open}
+      signal={action.signal}
+      tip={label || open ? undefined : action.label}
+      end={end}
+    >
+      {action.children ? (
+        <Menu
+          label={action.label}
+          onOpenChange={bar.menu}
+          items={action.children.map(child => ({
+            id: child.id,
+            label: child.label,
+            icon: child.icon,
+            onSelect: () => child.onClick?.(),
+          }))}
+          trigger={button}
+        />
+      ) : action.panel ? (
+        <Popover
+          label={action.label}
+          open={open}
+          onOpenChange={next => bar.open(next ? action.id : null)}
+          trigger={button}
+        >
+          {action.panel}
+        </Popover>
+      ) : (
+        button()
+      )}
+    </Hint>
+  );
+}
+
+function More({ actions, bar }: { actions: Action[]; bar: BarState }) {
+  const flat = actions.flatMap(action => action.children ?? [action]);
+  const opened = flat.find(action => action.panel && action.id === bar.openId);
+  const sections: Record<Group, string> = {
+    keyboard: m.action_bar_group_keyboard(),
+    media: m.action_bar_group_media(),
+    power: m.action_bar_group_power(),
+    terminal: m.action_bar_terminal(),
+  };
+
+  return (
+    <Hint
+      lit={!!opened}
+      signal={flat.find(action => action.signal)?.signal}
+      tip={opened ? undefined : m.action_bar_more()}
+    >
+      <Popover
+        label={opened?.label ?? m.action_bar_more()}
+        open={!!opened}
+        onOpenChange={next => {
+          if (!next) bar.open(null);
+        }}
+        trigger={({ ref }) => (
+          <Menu
+            label={m.action_bar_more()}
+            align="end"
+            anchorRef={ref}
+            onOpenChange={bar.menu}
+            items={flat.map(action => ({
+              id: action.id,
+              label: action.label,
+              section: sections[action.group],
+              icon: action.icon,
+              signal: action.signal,
+              disabled: action.disabled,
+              onSelect: () => (action.panel ? bar.open(action.id) : action.onClick?.()),
+            }))}
+            trigger={props => (
+              <Button
+                {...props}
+                size="XS"
+                theme="blank"
+                LeadingIcon={MenuDotsIcon}
+                aria-label={m.action_bar_more()}
+              />
+            )}
+          />
+        )}
+      >
+        {opened?.panel}
+      </Popover>
+    </Hint>
+  );
+}
 
 export default function Actionbar({
   requestFullscreen,
+  disabled,
+  lead,
+  trail,
 }: {
   requestFullscreen: () => Promise<void>;
+  disabled?: boolean;
+  lead?: ReactNode;
+  trail?: ReactNode;
 }) {
   const { navigateTo } = useDeviceUiNavigation();
   const { isVirtualKeyboardEnabled, setVirtualKeyboardEnabled } = useHidStore();
   const isPhone = usePhoneLayout();
-  const toggleVirtualKeyboard = () => setVirtualKeyboardEnabled(!isVirtualKeyboardEnabled);
   const {
     setDisableVideoFocusTrap,
     terminalType,
     setTerminalType,
-    toggleSidebarView,
+    connectionStatsOpen,
+    setConnectionStatsOpen,
     isOcrMode,
     setOcrMode,
     pendingPasteText,
-    usbSerialConsoleEnabled,
-    setUsbSerialConsoleEnabled,
-    isEmbedMode,
   } = useUiStore();
-  const pasteButtonRef = useRef<HTMLButtonElement>(null);
-  const barScroll = useRef<HTMLDivElement>(null);
-
-  // A clipboard chord on the video hands its text to the paste popover; the
-  // popover consumes the text once it is open.
-  useEffect(() => {
-    if (pendingPasteText === null) return;
-    const button = pasteButtonRef.current;
-    if (button && !button.hasAttribute("data-open")) button.click();
-  }, [pendingPasteText]);
   const { remoteVirtualMediaState } = useMountMediaStore();
   const { width: videoWidth, height: videoHeight } = useVideoStore();
   const { developerMode } = useSettingsStore();
-  const shell = useCapability("shell");
-  const kvmTerminal = developerMode && shell;
+  const kvmTerminal = useCapability("shell") && developerMode;
   const extensions = useCapability("extensions");
-  const usbSerial = useCapability("usb_serial");
-  const usbSerialConsole = usbSerialConsoleEnabled && usbSerial;
-  // An OS Services sender on a device with OS Services can offer a shell.
   const osServices = useCapability("os_services");
   const guestTerminal = useVideoStore(state => state.guestTerminal) && osServices;
-  const { send } = useJsonRpc();
   const hostMediaSharing = useHostMediaStore(s => !!s.camera || !!s.microphone);
   const speakerSound = useHostMediaStore(s => s.speakerSound);
   const shareDevices = useHostMediaStore(s => s.shareDevices);
 
-  useEffect(() => {
-    send("getUsbDevices", {}, (resp: JsonRpcResponse) => {
-      if ("error" in resp) return;
-      const devices = resp.result as { serial_console?: boolean };
-      setUsbSerialConsoleEnabled(devices.serial_console === true);
-    });
-  }, [send, setUsbSerialConsoleEnabled]);
-
-  // This is the only way to get a reliable state change for the popover
-  // at time of writing this there is no mount, or unmount event for the popover
-  const isOpen = useRef<boolean>(false);
-  const checkIfStateChanged = useCallback(
-    (open: boolean) => {
-      if (open !== isOpen.current) {
-        isOpen.current = open;
-        if (!open) {
-          setTimeout(() => {
-            setDisableVideoFocusTrap(false);
-            console.debug("Popover is closing. Returning focus trap to video");
-          }, 0);
-        }
-      }
+  const strip = useRef<HTMLDivElement>(null);
+  const ruler = useRef<HTMLDivElement>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const bar: BarState = {
+    openId,
+    open: id => {
+      setOpenId(id);
+      setDisableVideoFocusTrap(id !== null);
     },
-    [setDisableVideoFocusTrap],
-  );
+    menu: shown => {
+      if (shown) setOpenId(null);
+      setDisableVideoFocusTrap(shown || openId !== null);
+    },
+  };
 
-  // The terminals this session can open, first one on the button, the rest
-  // in its menu.
-  const terminals: {
-    type: AvailableTerminalTypes;
-    label: string;
-    icon: React.FC<{ className: string | undefined }>;
-  }[] = [
-    ...(kvmTerminal
-      ? [{ type: "kvm" as const, label: m.kvm_terminal(), icon: CommandLineIcon }]
-      : []),
-    ...(usbSerialConsole
-      ? [{ type: "cdcacm" as const, label: "USB Serial Console", icon: LuTerminal }]
-      : []),
-    ...(guestTerminal
-      ? [{ type: "guest" as const, label: m.guest_terminal(), icon: LuTerminal }]
-      : []),
+  useEffect(() => {
+    if (pendingPasteText === null) return;
+    setOpenId("paste");
+    setDisableVideoFocusTrap(true);
+  }, [pendingPasteText, setDisableVideoFocusTrap]);
+
+  const terminal = (
+    id: string,
+    type: AvailableTerminalTypes,
+    label: string,
+    icon: Item["icon"],
+  ): Action => ({
+    id,
+    label,
+    icon,
+    group: "terminal",
+    priority: 9,
+    onClick: () => setTerminalType(terminalType === type ? "none" : type),
+  });
+  const terminals = [
+    kvmTerminal && terminal("terminal-kvm", "kvm", m.kvm_terminal(), CodeSquareIcon),
+    guestTerminal &&
+      terminal("terminal-computer", "guest", m.action_bar_computer_terminal(), MonitorIcon),
+  ].filter(action => !!action);
+
+  const candidates: (Action | false)[] = [
+    {
+      id: "paste",
+      label: m.paste_text(),
+      icon: ClipboardTextIcon,
+      group: "keyboard",
+      priority: 1,
+      panel: <PasteModal />,
+    },
+    {
+      id: "copy",
+      label: m.action_bar_copy_text(),
+      icon: TextSelectionIcon,
+      group: "keyboard",
+      priority: 7,
+      disabled: videoWidth === 0 || videoHeight === 0,
+      onClick: () => setOcrMode(!isOcrMode),
+    },
+    !isPhone && {
+      id: "keyboard",
+      label: m.action_bar_virtual_keyboard(),
+      icon: KeyboardIcon,
+      group: "keyboard",
+      priority: 5,
+      onClick: () => setVirtualKeyboardEnabled(!isVirtualKeyboardEnabled),
+    },
+    {
+      id: "media",
+      label: m.action_bar_virtual_media(),
+      icon: SsdRoundIcon,
+      group: "media",
+      priority: 2,
+      panel: <MountPopover />,
+      signal: remoteVirtualMediaState ? "on" : undefined,
+    },
+    {
+      id: "host-media",
+      label: shareDevices ? m.action_bar_host_media() : m.host_media_audio_title(),
+      icon: speakerSound === false ? VolumeCrossIcon : VolumeLoudIcon,
+      group: "media",
+      priority: 4,
+      panel: <HostMediaPopover />,
+      signal: hostMediaSharing ? "live" : undefined,
+      testId: "action-bar-host-media",
+    },
+    {
+      id: "wake",
+      label: m.action_bar_wake_on_lan(),
+      icon: PowerIcon,
+      group: "power",
+      priority: 6,
+      panel: <WakeOnLanModal />,
+    },
+    extensions && {
+      id: "extension",
+      label: m.action_bar_extension(),
+      icon: PlugCircleIcon,
+      group: "power",
+      priority: 8,
+      panel: <ExtensionPopover />,
+    },
+    terminals.length === 1 && terminals[0],
+    terminals.length > 1 && {
+      id: "terminal",
+      label: m.action_bar_terminal(),
+      icon: CodeSquareIcon,
+      group: "terminal",
+      priority: 9,
+      children: terminals,
+    },
   ];
-  const toggleTerminal = (type: AvailableTerminalTypes) =>
-    setTerminalType(terminalType === type ? "none" : type);
+  const left = candidates.filter(action => action !== false);
+
+  const quiet: Item[] = [
+    {
+      id: "stats",
+      label: m.action_bar_connection_stats(),
+      icon: Pulse2Icon,
+      onClick: () => setConnectionStatsOpen(!connectionStatsOpen),
+    },
+    {
+      id: "settings",
+      label: m.action_bar_settings(),
+      icon: SettingsIcon,
+      onClick: () => {
+        setDisableVideoFocusTrap(true);
+        navigateTo("/settings");
+      },
+    },
+  ];
+  const fullscreen: Item | null = isPhone
+    ? null
+    : {
+        id: "fullscreen",
+        label: m.action_bar_fullscreen(),
+        icon: MaximizeIcon,
+        onClick: () => requestFullscreen(),
+      };
+  const right = fullscreen ? [...quiet, fullscreen] : quiet;
+
+  const latest = useRef({ left, quiet: quiet.length, alone: !!fullscreen });
+  latest.current = { left, quiet: quiet.length, alone: !!fullscreen };
+  const ids = [...left, ...right].map(action => action.id).join();
+  const [layout, setLayout] = useState({ shown: ids, quiet: true, loud: true });
+
+  useLayoutEffect(() => {
+    const element = strip.current;
+    const cells = ruler.current;
+    if (!element || !cells) return;
+
+    const fit = () => {
+      const { left: list, quiet: count, alone } = latest.current;
+      const widths = Array.from(cells.children, cell => (cell as HTMLElement).offsetWidth);
+      const icon = widths[list.length];
+      const labelled = widths.slice(list.length + 1);
+      const space = element.clientWidth;
+      const loud = space >= LABEL_FROM;
+      const tile = (sizes: number[]) => sizes.reduce((sum, size) => sum + size, 2 * PAD);
+      const row = (tiles: number[]) =>
+        tiles.reduce((sum, size) => sum + size, (tiles.length - 1) * GAP);
+      const cost = (keep: Action[], more: boolean) => {
+        const tiles = clusters(keep).map(group =>
+          tile(group.map(action => widths[list.indexOf(action)])),
+        );
+        if (more) tiles.push(tile([icon]));
+        return row(tiles);
+      };
+      const side = (labels: boolean) => {
+        const tiles = [tile(labelled.slice(0, count).map(size => (labels ? size : icon)))];
+        if (alone) tiles.push(tile([loud ? labelled[count] : icon]));
+        return row(tiles);
+      };
+      const ranked = [...list].sort((a, b) => a.priority - b.priority);
+
+      if (cost(list, false) + GAP + side(true) <= space) {
+        setLayout({ shown: list.map(action => action.id).join(), quiet: true, loud });
+        return;
+      }
+      let keep = list;
+      for (let kept = list.length; kept >= 0; kept--) {
+        const stay = new Set(ranked.slice(0, kept));
+        keep = list.filter(action => stay.has(action));
+        if (cost(keep, kept < list.length) + GAP + side(false) <= space) break;
+      }
+      setLayout({ shown: keep.map(action => action.id).join(), quiet: false, loud });
+    };
+
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    observer.observe(cells);
+    return () => observer.disconnect();
+  }, [ids]);
+
+  const visible = layout.shown.split(",");
+  const groups = clusters(left.filter(action => visible.includes(action.id)));
+  const inMenu = left.filter(action => !visible.includes(action.id));
 
   return (
-    <Container
-      className={cx(
-        "border-b border-b-slate-800/20 bg-white dark:border-b-slate-300/20 dark:bg-slate-900",
-        { "relative px-2": isPhone },
-      )}
-    >
-      {isPhone && <ScrollFade target={barScroll} className="from-white dark:from-slate-900" />}
-      <div
-        ref={barScroll}
-        onKeyUp={e => e.stopPropagation()}
-        onKeyDown={e => e.stopPropagation()}
-        className={cx(
-          "flex items-center justify-between gap-x-4 gap-y-2 py-1.5",
-          isPhone ? "overflow-x-auto [scrollbar-width:none]" : "flex-wrap",
+    <Container className={cx("@container border-b border-line bg-column", isPhone && "px-2")}>
+      <div className="flex h-[53px] items-center gap-x-4">
+        {lead && (
+          <div className="-mr-1 flex shrink-0 items-center gap-x-3 after:h-4 after:w-px after:bg-line-strong">
+            {lead}
+          </div>
         )}
-      >
-        <div
-          className={cx(
-            "relative flex items-center gap-x-2 gap-y-2",
-            isPhone ? "shrink-0" : "flex-wrap",
-          )}
-        >
-          {terminals.length > 1 ? (
-            <SplitButtonGroup>
-              <SplitButtonPrimary
-                icon={terminals[0].icon}
-                label={terminals[0].label}
-                onClick={() => toggleTerminal(terminals[0].type)}
-              />
-              <SplitButtonCaret
-                menuItems={terminals.slice(1).map(terminal => ({
-                  label: terminal.label,
-                  icon: terminal.icon,
-                  onClick: () => toggleTerminal(terminal.type),
-                  active: terminalType === terminal.type,
-                }))}
-              />
-            </SplitButtonGroup>
-          ) : terminals.length === 1 ? (
-            <Button
-              size="XS"
-              theme="light"
-              text={terminals[0].label}
-              LeadingIcon={terminals[0].icon}
-              onClick={() => toggleTerminal(terminals[0].type)}
-            />
-          ) : null}
-          <Popover>
-            <SplitButtonGroup>
-              <PopoverButton
-                as={SplitButtonPrimary}
-                ref={pasteButtonRef}
-                icon={MdOutlineContentPasteGo}
-                label={m.paste_text()}
-                onClick={() => setDisableVideoFocusTrap(true)}
-              />
-              <SplitButtonCaret
-                menuItems={[
-                  {
-                    label: m.action_bar_copy_text(),
-                    icon: LuScanText,
-                    onClick: () => setOcrMode(!isOcrMode),
-                    active: isOcrMode,
-                    disabled: videoWidth === 0 || videoHeight === 0,
-                  },
-                ]}
-              />
-            </SplitButtonGroup>
-            <PopoverPanel
-              anchor="bottom start"
-              transition
-              className={cx(
-                "z-10 flex w-[420px] origin-top flex-col overflow-visible!",
-                "flex origin-top flex-col transition duration-300 ease-out data-closed:translate-y-8 data-closed:opacity-0",
-              )}
-            >
-              {({ open }) => {
-                checkIfStateChanged(open);
-                return (
-                  <div className="mx-auto w-full max-w-xl">
-                    <PasteModal />
-                  </div>
-                );
-              }}
-            </PopoverPanel>
-          </Popover>
-          <div className="relative">
-            <Popover>
-              <PopoverButton as={Fragment}>
-                <Button
-                  size="XS"
-                  theme="light"
-                  text={m.action_bar_virtual_media()}
-                  LeadingIcon={({ className }) => {
-                    return (
-                      <>
-                        <LuHardDrive className={className} />
-                        <div
-                          className={cx(className, "h-2 w-2 rounded-full bg-blue-700", {
-                            hidden: !remoteVirtualMediaState,
-                          })}
-                        />
-                      </>
-                    );
-                  }}
-                  onClick={() => {
-                    setDisableVideoFocusTrap(true);
-                  }}
-                />
-              </PopoverButton>
-              <PopoverPanel
-                anchor="bottom start"
-                transition
-                className={cx(
-                  "z-10 flex w-[420px] origin-top flex-col overflow-visible!",
-                  "flex origin-top flex-col transition duration-300 ease-out data-closed:translate-y-8 data-closed:opacity-0",
-                )}
-              >
-                {({ open }) => {
-                  checkIfStateChanged(open);
-                  return (
-                    <div className="mx-auto w-full max-w-xl">
-                      <MountPopopover />
-                    </div>
-                  );
-                }}
-              </PopoverPanel>
-            </Popover>
-          </div>
-          <div>
-            <Popover>
-              <PopoverButton as={Fragment}>
-                <Button
-                  size="XS"
-                  theme="light"
-                  text={m.action_bar_wake_on_lan()}
-                  onClick={() => {
-                    setDisableVideoFocusTrap(true);
-                  }}
-                  LeadingIcon={({ className }) => (
-                    <svg
-                      className={className}
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="m15 20 3-3h2a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2l3 3z" />
-                      <path d="M6 8v1" />
-                      <path d="M10 8v1" />
-                      <path d="M14 8v1" />
-                      <path d="M18 8v1" />
-                    </svg>
-                  )}
-                />
-              </PopoverButton>
-              <PopoverPanel
-                anchor="bottom start"
-                transition
-                style={{
-                  transitionProperty: "opacity",
-                }}
-                className={cx(
-                  "z-10 flex w-[420px] origin-top flex-col overflow-visible!",
-                  "flex origin-top flex-col transition duration-300 ease-out data-closed:translate-y-8 data-closed:opacity-0",
-                )}
-              >
-                {({ open }) => {
-                  checkIfStateChanged(open);
-                  return (
-                    <div className="mx-auto w-full max-w-xl">
-                      <WakeOnLanModal />
-                    </div>
-                  );
-                }}
-              </PopoverPanel>
-            </Popover>
-          </div>
-          <Popover>
-            <PopoverButton as={Fragment}>
-              <Button
-                size="XS"
-                theme="light"
-                text={shareDevices ? m.action_bar_host_media() : m.host_media_audio_title()}
-                data-testid="action-bar-host-media"
-                LeadingIcon={({ className }) => (
-                  <HostMediaIcon
-                    className={className}
-                    sound={speakerSound}
-                    sharing={hostMediaSharing}
-                  />
-                )}
-                onClick={() => setDisableVideoFocusTrap(true)}
-              />
-            </PopoverButton>
-            <PopoverPanel
-              anchor="bottom start"
-              transition
-              className={cx(
-                "z-10 flex w-[420px] origin-top flex-col overflow-visible!",
-                "flex origin-top flex-col transition duration-300 ease-out data-closed:translate-y-8 data-closed:opacity-0",
-              )}
-            >
-              {({ open }) => {
-                checkIfStateChanged(open);
-                return <HostMediaPopover />;
-              }}
-            </PopoverPanel>
-          </Popover>
-          <div className="hidden lg:block">
-            <Button
-              size="XS"
-              theme="light"
-              text={m.action_bar_virtual_keyboard()}
-              LeadingIcon={FaKeyboard}
-              onClick={toggleVirtualKeyboard}
-            />
-          </div>
-        </div>
-
-        <div
-          className={cx("flex items-center gap-x-2 gap-y-2", isPhone ? "shrink-0" : "flex-wrap")}
-        >
-          {extensions && (
-            <Popover>
-              <PopoverButton as={Fragment}>
-                <Button
-                  size="XS"
-                  theme="light"
-                  text={m.action_bar_extension()}
-                  LeadingIcon={LuCable}
-                  onClick={() => {
-                    setDisableVideoFocusTrap(true);
-                  }}
-                />
-              </PopoverButton>
-              <PopoverPanel
-                anchor="bottom start"
-                transition
-                className={cx(
-                  "z-10 flex w-[420px] flex-col overflow-visible!",
-                  "flex origin-top flex-col transition duration-300 ease-out data-closed:translate-y-8 data-closed:opacity-0",
-                )}
-              >
-                {({ open }) => {
-                  checkIfStateChanged(open);
-                  return <ExtensionPopover />;
-                }}
-              </PopoverPanel>
-            </Popover>
-          )}
-
-          {!isPhone && (
-            <div className="block lg:hidden">
-              <Button
-                size="XS"
-                theme="light"
-                text={m.action_bar_virtual_keyboard()}
-                LeadingIcon={FaKeyboard}
-                onClick={toggleVirtualKeyboard}
-              />
+        <fieldset disabled={disabled} className="contents">
+          <div
+            ref={strip}
+            onKeyUp={e => e.stopPropagation()}
+            onKeyDown={e => e.stopPropagation()}
+            className="flex min-w-0 flex-1 items-center gap-x-2"
+          >
+            <div aria-hidden inert className="absolute size-0 overflow-hidden">
+              <div ref={ruler} className="flex w-max">
+                {left.map(action => (
+                  <span key={action.id} className={cx("shrink-0", iconSize)}>
+                    <Button
+                      size="XS"
+                      theme="blank"
+                      text={action.label}
+                      LeadingIcon={action.icon}
+                      TrailingIcon={action.children ? Caret : undefined}
+                    />
+                  </span>
+                ))}
+                <span className={cx("shrink-0", iconSize)}>
+                  <Button size="XS" theme="blank" LeadingIcon={MenuDotsIcon} />
+                </span>
+                {right.map(action => (
+                  <span key={action.id} className={cx("shrink-0", iconSize)}>
+                    <Button size="XS" theme="blank" text={action.label} LeadingIcon={action.icon} />
+                  </span>
+                ))}
+              </div>
             </div>
-          )}
-          <div className="hidden md:block">
-            <Button
-              size="XS"
-              theme="light"
-              text={m.action_bar_connection_stats()}
-              LeadingIcon={({ className }) => (
-                <LuSignal className={cx(className, "mb-0.5 text-green-500")} strokeWidth={4} />
+            <div className="flex min-w-0 flex-1 items-center gap-x-2">
+              {groups.map(group => (
+                <Tile key={group[0].group}>
+                  {group.map(action => (
+                    <ActionButton key={action.id} action={action} label bar={bar} />
+                  ))}
+                </Tile>
+              ))}
+              {inMenu.length > 0 && (
+                <Tile>
+                  <More actions={inMenu} bar={bar} />
+                </Tile>
               )}
-              onClick={() => {
-                toggleSidebarView("connection-stats");
-              }}
-            />
-          </div>
-          {!isEmbedMode && (
-            <div>
-              <Button
-                size="XS"
-                theme="light"
-                text={m.action_bar_settings()}
-                LeadingIcon={LuSettings}
-                onClick={() => {
-                  setDisableVideoFocusTrap(true);
-                  navigateTo("/settings");
-                }}
-              />
             </div>
-          )}
-
-          <div className="hidden items-center gap-x-2 lg:flex">
-            <div className="h-4 w-px bg-slate-300 dark:bg-slate-600" />
-            {isEmbedMode ? (
-              <Button
-                size="XS"
-                theme="light"
-                text={m.close()}
-                LeadingIcon={LuX}
-                onClick={() => window.close()}
-              />
-            ) : (
-              <SplitButtonGroup>
-                <SplitButtonPrimary
-                  icon={LuMaximize}
-                  label={m.action_bar_fullscreen()}
-                  onClick={() => requestFullscreen()}
-                />
-                <SplitButtonCaret
-                  menuItems={[
-                    {
-                      label: m.action_bar_compact_window(),
-                      icon: LuExternalLink,
-                      onClick: () => {
-                        const url = new URL(window.location.href);
-                        url.searchParams.set("embed", "");
-                        window.open(url.toString(), "_blank", "noopener");
-                      },
-                    },
-                  ]}
-                />
-              </SplitButtonGroup>
+            <Tile>
+              {quiet.map(action => (
+                <ActionButton key={action.id} action={action} label={layout.quiet} end bar={bar} />
+              ))}
+            </Tile>
+            {fullscreen && (
+              <Tile>
+                <ActionButton action={fullscreen} label={layout.loud} end bar={bar} />
+              </Tile>
             )}
           </div>
-        </div>
+        </fieldset>
+        {trail && (
+          <div className="-ml-1 flex shrink-0 items-center gap-x-3 before:h-4 before:w-px before:bg-line-strong empty:hidden">
+            {trail}
+          </div>
+        )}
       </div>
     </Container>
   );

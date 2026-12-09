@@ -85,13 +85,18 @@ async function setEnabled(enabled: boolean) {
 }
 
 async function waitForInterface(present: boolean): Promise<HostGadget> {
+  let gadget: HostGadget | null = null;
   await expect
-    .poll(() => hostGadget()?.interfaces.includes(OS_SERVICES_INTERFACE) ?? null, {
-      timeout: 30_000,
-      intervals: [1000],
-    })
+    .poll(
+      () => {
+        gadget = hostGadget();
+        if (!gadget?.interfaces.length) return null;
+        return gadget.interfaces.includes(OS_SERVICES_INTERFACE);
+      },
+      { timeout: 30_000, intervals: [1000] },
+    )
     .toBe(present);
-  return hostGadget()!;
+  return gadget!;
 }
 
 test.beforeAll(async () => {

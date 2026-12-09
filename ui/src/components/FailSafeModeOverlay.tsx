@@ -1,64 +1,27 @@
 import { useState } from "react";
-import { ExclamationTriangleIcon } from "@heroicons/react/24/solid";
-import { motion, AnimatePresence } from "framer-motion";
+import { WarningIcon } from "@phosphor-icons/react/Warning";
 
 import { Button, LinkButton } from "@components/Button";
-import { GridCard } from "@components/Card";
 import { GitHubIcon } from "@components/Icons";
+import { SettingsItem } from "@components/SettingsItem";
+import { SettingsSection } from "@components/SettingsSection";
+import { ScreenHeading, VideoScreen } from "@components/VideoScreen";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import { useVersion } from "@hooks/useVersion";
 import { useDeviceStore } from "@hooks/stores";
-import notifications from "@/notifications";
 import { DOWNGRADE_VERSION } from "@/ui.config";
 import { sleep } from "../utils";
 
-interface FailSafeModeOverlayProps {
-  reason: string;
-}
+const REPORT_DELAY_MS = 2000;
 
-interface OverlayContentProps {
-  readonly children: React.ReactNode;
-}
+const reasons: Record<string, string> = {
+  native: "The native process failed several times, so this JetKVM turned it off.",
+};
 
-function OverlayContent({ children }: OverlayContentProps) {
-  return (
-    <GridCard cardClassName="h-full pointer-events-auto outline-hidden!">
-      <div className="flex h-full w-full flex-col items-center justify-center rounded-md border border-slate-800/30 dark:border-slate-300/20">
-        {children}
-      </div>
-    </GridCard>
-  );
-}
+const otherReason =
+  "A critical process failed. You can still reach this JetKVM, but some functions may not work.";
 
-export function FailSafeModeOverlay({ reason }: FailSafeModeOverlayProps) {
-  const { navigateTo } = useDeviceUiNavigation();
-  const { appVersion } = useVersion();
-  const { systemVersion } = useDeviceStore();
-  const [isDownloadingLogs, setIsDownloadingLogs] = useState(false);
-
-  const getReasonCopy = () => {
-    switch (reason) {
-      case "native":
-        return {
-          message: "Native stack disabled after repeated failures.",
-        };
-      default:
-        return {
-          message:
-            "A critical process has encountered an issue. Your device is still accessible, but some functionality may be temporarily unavailable.",
-        };
-    }
-  };
-
-  const { message } = getReasonCopy();
-
-  const handleReportAndDownloadLogs = async () => {
-    setIsDownloadingLogs(true);
-    await sleep(2000);
-
-    try {
-      // Open GitHub issue
-      const issueBody = `## Issue Description
+function issueUrl(reason: string, appVersion: string | null, systemVersion: string | null) {
+  const body = `## Issue Description
 The \`${reason}\` stack encountered repeated failures and failsafe mode was activated.
 
 **Reason:** \`${reason}\`
@@ -75,87 +38,81 @@ Please attach the diagnostics ZIP file that was downloaded to your computer.
 ## Additional Context
 [Please describe what you were doing when this occurred]`;
 
-      const issueUrl =
-        `https://github.com/jetkvm/kvm/issues/new?` +
-        `title=${encodeURIComponent(`Recovery Mode: ${reason} process issue`)}&` +
-        `body=${encodeURIComponent(issueBody)}`;
+  return (
+    `https://github.com/jetkvm/kvm/issues/new?` +
+    `title=${encodeURIComponent(`Recovery Mode: ${reason} process issue`)}&` +
+    `body=${encodeURIComponent(body)}`
+  );
+}
 
-      window.open(issueUrl, "_blank");
-    } catch (error) {
-      notifications.error(
-        `Failed to download diagnostics: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    } finally {
-      setIsDownloadingLogs(false);
-    }
-  };
+export function FailSafeModeOverlay({ reason }: { reason: string }) {
+  const { navigateTo } = useDeviceUiNavigation();
+  const { appVersion, systemVersion } = useDeviceStore();
+  const [reporting, setReporting] = useState(false);
 
-  const handleDowngrade = () => {
-    navigateTo(`/settings/general/update?custom_app_version=${DOWNGRADE_VERSION}`);
+  const openIssue = async () => {
+    setReporting(true);
+    await sleep(REPORT_DELAY_MS);
+    window.open(issueUrl(reason, appVersion, systemVersion), "_blank");
+    setReporting(false);
   };
 
   return (
-    <AnimatePresence>
-      <motion.div
-        className="isolate aspect-video h-full w-full"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0, transition: { duration: 0 } }}
-        transition={{
-          duration: 0.4,
-          ease: "easeInOut",
-        }}
-      >
-        <OverlayContent>
-          <div className="flex max-w-lg flex-col items-start gap-y-1">
-            <ExclamationTriangleIcon className="h-12 w-12 text-yellow-500" />
-            <div className="text-left text-sm text-slate-700 dark:text-slate-300">
-              <div className="space-y-4">
-                <div className="space-y-2 text-black dark:text-white">
-                  <h2 className="text-xl font-bold">Fail safe mode activated</h2>
-                  <p className="text-sm">{message}</p>
-                </div>
-                <div className="space-y-3">
-                  <div
-                    className="flex flex-wrap items-center gap-2"
-                    onClick={handleReportAndDownloadLogs}
-                  >
-                    <LinkButton
-                      to="/diagnostics"
-                      reloadDocument
-                      download
-                      theme="primary"
-                      size="SM"
-                      disabled={isDownloadingLogs}
-                      LeadingIcon={GitHubIcon}
-                      loading={isDownloadingLogs}
-                      text={
-                        isDownloadingLogs ? "Downloading Logs..." : "Download Logs & Report Issue"
-                      }
-                    />
-
-                    <div className="block h-8 w-px bg-slate-200 dark:bg-slate-700" />
-
-                    <Button
-                      onClick={() => navigateTo("/settings/general/reboot")}
-                      theme="light"
-                      size="SM"
-                      text="Reboot Device"
-                    />
-
-                    <Button
-                      size="SM"
-                      onClick={handleDowngrade}
-                      theme="light"
-                      text={`Downgrade to v${DOWNGRADE_VERSION}`}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </OverlayContent>
-      </motion.div>
-    </AnimatePresence>
+    <div className="isolate h-full w-full animate-appear">
+      <VideoScreen>
+        <div className="w-full max-w-lg space-y-5">
+          <ScreenHeading
+            Icon={WarningIcon}
+            title="Fail safe mode"
+            description={reasons[reason] ?? otherReason}
+          />
+          <SettingsSection>
+            <SettingsItem
+              title="Report the problem"
+              description="Downloads the logs and opens an issue on GitHub. Attach the logs to the issue."
+              action={
+                <span onClick={() => void openIssue()}>
+                  <LinkButton
+                    to="/diagnostics"
+                    reloadDocument
+                    download
+                    theme="primary"
+                    size="SM"
+                    LeadingIcon={GitHubIcon}
+                    loading={reporting}
+                    disabled={reporting}
+                    text="Report"
+                  />
+                </span>
+              }
+            />
+            <SettingsItem
+              title="Reboot this JetKVM"
+              action={
+                <Button
+                  size="SM"
+                  theme="light"
+                  text="Reboot"
+                  onClick={() => navigateTo("/settings/general/reboot")}
+                />
+              }
+            />
+            <SettingsItem
+              title={`Go back to version ${DOWNGRADE_VERSION}`}
+              action={
+                <Button
+                  size="SM"
+                  theme="light"
+                  text="Downgrade"
+                  onClick={() =>
+                    navigateTo(`/settings/general/update?custom_app_version=${DOWNGRADE_VERSION}`)
+                  }
+                />
+              }
+            />
+          </SettingsSection>
+        </div>
+      </VideoScreen>
+    </div>
   );
 }

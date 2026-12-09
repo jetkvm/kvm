@@ -55,7 +55,7 @@ const pointerLocked = (page: Page) =>
 const inFullscreen = (page: Page) => page.evaluate(() => document.fullscreenElement !== null);
 
 const fullscreenButton = (page: Page) =>
-  page.getByRole("button", { name: "Fullscreen", exact: true });
+  page.getByRole("button", { name: "Full screen", exact: true });
 
 async function lockPointer(page: Page) {
   await page.getByTestId("pointer-lock").click();
@@ -124,8 +124,8 @@ async function mouseEventsSettled() {
 async function fastMoveReachesTarget(page: Page) {
   const REL_X = 0x00;
   const box = (await page.locator("video").boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
+  const x = Math.round(box.x + box.width / 2);
+  const y = Math.round(box.y + box.height / 2);
   await agent!.expectMouseMove(() => page.mouse.move(x - 150, y), 2000);
   await mouseEventsSettled();
   await agent!.clearMouseEvents();

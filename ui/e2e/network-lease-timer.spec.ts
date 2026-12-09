@@ -13,15 +13,15 @@ test("the DHCP lease view does not install zero-delay intervals", async ({ page 
       return original(callback, delay, ...args);
     }) as typeof window.setInterval;
   });
-  await page.goto("/settings/network", { waitUntil: "networkidle" });
+  await page.goto("/settings/network?panel=ipv4", { waitUntil: "networkidle" });
   await ensureRpcReady(page);
-  await page.goto("/settings/network", { waitUntil: "networkidle" });
+  await page.goto("/settings/network?panel=ipv4", { waitUntil: "networkidle" });
   await waitForWebRTCReady(page);
   const state = (await callJsonRpc(page, "getNetworkState")) as {
     dhcp_lease?: { ip: string; lease_expiry?: string };
   };
   expect(state.dhcp_lease?.ip, "device should have an active DHCP lease").toBeTruthy();
-  await expect(page.getByText("DHCP Lease Information", { exact: true })).toBeVisible();
+  await expect(page.getByText("DHCP lease", { exact: true })).toBeVisible();
   // Some DHCP clients omit expiry. Exercise the countdown using a network-state
   // notification with the real lease and an explicit future expiry.
   await page.evaluate(state => {
@@ -41,7 +41,7 @@ test("the DHCP lease view does not install zero-delay intervals", async ({ page 
       }),
     );
   }, state);
-  const leaseRow = page.getByText("Lease Expires", { exact: true }).locator("..");
+  const leaseRow = page.getByText("Expires", { exact: true }).locator("..");
   await expect(leaseRow).toBeVisible();
   await expect(leaseRow).not.toContainText("Invalid Date");
   await expect

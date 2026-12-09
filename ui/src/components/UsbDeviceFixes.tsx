@@ -1,11 +1,9 @@
 import { useCallback, useRef, useState } from "react";
-import { LuTriangleAlert } from "react-icons/lu";
 
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useMouseStore } from "@hooks/stores";
 import { useHostMediaStore } from "@hooks/useHostMedia";
 import { m } from "@localizations/messages.js";
-import Card from "@components/Card";
 import { Button } from "@components/Button";
 import type { UsbDeviceConfig } from "@components/UsbDeviceSetting";
 import notifications from "@/notifications";
@@ -26,21 +24,23 @@ interface UsbDeviceCheck {
 
 interface UsbDeviceChoice {
   set: UsbDeviceSet;
+  wanted: (keyof UsbDeviceSet)[];
   fixes: UsbDeviceFix[];
 }
 
 const deviceNames: Partial<Record<keyof UsbDeviceSet, () => string>> = {
   absolute_mouse: m.mouse_title,
   relative_mouse: m.mouse_title,
-  mass_storage: m.usb_fix_device_mass_storage,
-  serial_console: m.usb_fix_device_serial_console,
-  audio: m.usb_fix_device_audio,
-  camera: m.usb_fix_device_camera,
-  microphone: m.usb_fix_device_microphone,
+  keyboard: m.usb_device_enable_keyboard_title,
+  mass_storage: m.usb_device_enable_mass_storage_title,
+  serial_console: m.usb_device_enable_serial_console_title,
+  audio: m.usb_device_enable_audio_title,
+  camera: m.usb_device_enable_camera_title,
+  microphone: m.usb_device_enable_microphone_title,
   os_services: m.os_services_title,
 };
 
-const deviceName = (change: UsbDeviceChange) => deviceNames[change.device]?.() ?? change.device;
+const deviceName = (device: keyof UsbDeviceSet) => deviceNames[device]?.() ?? device;
 
 export function syncUsbDevices(
   devices: Pick<UsbDeviceConfig, "absolute_mouse" | "relative_mouse" | "camera" | "microphone">,
@@ -95,14 +95,14 @@ export function useUsbDeviceSwitch(onApplied?: (set: UsbDeviceSet) => void) {
   );
 
   const check = useCallback(
-    (set: UsbDeviceSet, keep: string[], whenFits?: (set: UsbDeviceSet) => void) => {
+    (set: UsbDeviceSet, keep: (keyof UsbDeviceSet)[], whenFits?: (set: UsbDeviceSet) => void) => {
       const id = ++latestCheck.current;
       void send("checkUsbDevices", { devices: set, keep }, (resp: JsonRpcResponse) => {
         if (id !== latestCheck.current) return;
         if ("error" in resp) return fail(resp);
         setBusy(false);
         const result = resp.result as UsbDeviceCheck;
-        if (!result.fits) return setChoice({ set, fixes: result.fixes });
+        if (!result.fits) return setChoice({ set, wanted: keep, fixes: result.fixes });
         setChoice(null);
         whenFits?.(set);
       }).then(unsent);
@@ -142,67 +142,65 @@ export function useUsbDeviceSwitch(onApplied?: (set: UsbDeviceSet) => void) {
 
 export function UsbDeviceFixes({
   usb,
-  cancel = true,
 }: {
   usb: Pick<ReturnType<typeof useUsbDeviceSwitch>, "busy" | "choice" | "choose" | "dismiss">;
-  cancel?: boolean;
 }) {
   const { choice, busy, choose, dismiss } = usb;
   if (!choice) return null;
 
+  const names = (keys: (keyof UsbDeviceSet)[]) => [...new Set(keys.map(deviceName))].join(", ");
+  const enabled = choice.wanted.filter(key => choice.set[key]);
+  const title =
+    enabled.length > 0
+      ? m.usb_fix_title({ device: names(enabled) })
+      : m.usb_fix_title_off({ device: names(choice.wanted) });
+
   return (
-    <Card>
-      <div className="space-y-2 p-3" data-testid="usb-device-fixes">
-        <div className="flex items-start gap-x-2">
-          <LuTriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          <div className="space-y-0.5">
-            <div className="text-sm font-semibold text-black dark:text-white">
-              {m.usb_fix_title()}
-            </div>
-            <div className="text-sm text-slate-700 dark:text-slate-300">
-              {choice.fixes.length > 0 ? m.usb_fix_description() : m.usb_fix_none()}
-            </div>
+    <div className="rounded-lg bg-amber-500/10" data-testid="usb-device-fixes">
+      <div className="flex items-start gap-x-3 px-3 py-2.5">
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] leading-5 font-medium text-ink">{title}</div>
+          <div className="text-xs leading-5 text-ink-muted">
+            {choice.fixes.length > 0 ? m.usb_fix_description() : m.usb_fix_none()}
           </div>
         </div>
-        {choice.fixes.length > 0 && (
-          <ul className="divide-y divide-slate-800/10 dark:divide-slate-300/20">
-            {choice.fixes.map(fix => {
-              const key = fix.map(c => `${c.device}-${c.enabled ? "on" : "off"}`).join("-");
-              return (
-                <li key={key} className="flex items-center justify-between gap-x-4 py-1.5">
-                  <div className="text-sm text-black dark:text-white">
-                    {fix.map(c => (
-                      <div key={c.device}>{deviceName(c)}</div>
-                    ))}
-                  </div>
-                  <Button
-                    size="XS"
-                    theme="light"
-                    text={
-                      fix.every(c => c.enabled) ? m.usb_device_turn_on() : m.usb_device_turn_off()
-                    }
-                    disabled={busy}
-                    data-testid={`usb-device-fix-${key}`}
-                    onClick={() => choose(fix)}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {cancel && (
-          <div className="flex justify-end">
-            <Button
-              size="XS"
-              theme="blank"
-              text={m.cancel()}
-              disabled={busy}
-              data-testid="usb-device-fixes-cancel"
-              onClick={dismiss}
-            />
-          </div>
-        )}
+        <div className="-mr-1 shrink-0">
+          <Button
+            size="XS"
+            theme="blank"
+            text={m.cancel()}
+            disabled={busy}
+            data-testid="usb-device-fixes-cancel"
+            onClick={dismiss}
+          />
+        </div>
       </div>
-    </Card>
+      {choice.fixes.length > 0 && (
+        <ul className="divide-y divide-line border-t border-line">
+          {choice.fixes.map(fix => {
+            const key = fix.map(c => `${c.device}-${c.enabled ? "on" : "off"}`).join("-");
+            return (
+              <li key={key} className="flex items-center justify-between gap-x-4 px-3 py-2">
+                <div className="text-[13px] leading-5 text-ink">
+                  {fix.map(c => (
+                    <div key={c.device}>{deviceName(c.device)}</div>
+                  ))}
+                </div>
+                <Button
+                  size="XS"
+                  theme="light"
+                  text={
+                    fix.every(c => c.enabled) ? m.usb_device_turn_on() : m.usb_device_turn_off()
+                  }
+                  disabled={busy}
+                  data-testid={`usb-device-fix-${key}`}
+                  onClick={() => choose(fix)}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }

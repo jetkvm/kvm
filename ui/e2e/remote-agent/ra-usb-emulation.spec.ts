@@ -102,11 +102,10 @@ test("USB reconnect preserves mounted media bytes and keyboard input", async () 
   uploadedFilename = filename;
   const data = randomBytes(1024 * 1024);
   const sha256 = createHash("sha256").update(data).digest("hex");
-  await page.goto("/mount");
+  await page.goto("/");
   await ensureRpcReady(page);
-  await page.getByText("JetKVM Storage Mount").click();
-  await page.getByRole("button", { name: /^(next|continue)$/i }).click();
-  await page.getByRole("button", { name: /^upload (a )?new image$/i }).click();
+  await callJsonRpc(page, "unmountImage").catch(() => undefined);
+  await page.getByRole("button", { name: "Virtual media" }).click();
   await page
     .locator('input[type="file"]')
     .setInputFiles({ name: filename, mimeType: "application/octet-stream", buffer: data });

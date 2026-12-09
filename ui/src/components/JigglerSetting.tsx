@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { LuExternalLink } from "react-icons/lu";
+import { ArrowSquareOutIcon } from "@phosphor-icons/react/ArrowSquareOut";
 
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { Button, LinkButton } from "@components/Button";
 import { InputFieldWithLabel } from "@components/InputField";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
+import { Select } from "@components/Select";
 import { m } from "@localizations/messages.js";
 
 export interface JigglerConfig {
@@ -70,11 +70,9 @@ export function JigglerSetting({
     },
   ];
   return (
-    <div className="space-y-4">
+    <>
       <div className="space-y-2">
-        <h4 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-          {m.jiggler_examples_label()}
-        </h4>
+        <h4 className="text-[13px] leading-5 font-medium text-ink">{m.jiggler_examples_label()}</h4>
         <div className="flex flex-wrap gap-2">
           {exampleConfigs.map((example, index) => (
             <Button
@@ -90,7 +88,7 @@ export function JigglerSetting({
             size="XS"
             theme="light"
             text={m.jiggler_more_examples()}
-            LeadingIcon={LuExternalLink}
+            LeadingIcon={ArrowSquareOutIcon}
           />
         </div>
       </div>
@@ -133,7 +131,7 @@ export function JigglerSetting({
           label={m.jiggler_random_delay_label()}
           description={m.jiggler_random_delay_description()}
           placeholder="25"
-          TrailingElm={<span className="px-2 text-xs text-slate-500">%</span>}
+          TrailingElm={<span className="px-2 text-xs text-ink-subtle">%</span>}
           value={jigglerConfigState.jitter_percentage}
           type="number"
           min="0"
@@ -146,16 +144,17 @@ export function JigglerSetting({
           }
         />
 
-        <SelectMenuBasic
+        <Select
           size="SM"
           label={m.jiggler_timezone_label()}
           description={m.jiggler_timezone_description()}
+          data-testid="jiggler-timezone-select"
           value={jigglerConfigState.timezone || "UTC"}
           disabled={timezones.length === 0}
-          onChange={e =>
+          onChange={next =>
             setJigglerConfigState({
               ...jigglerConfigState,
-              timezone: e.target.value,
+              timezone: next,
             })
           }
           options={timezoneOptions}
@@ -170,6 +169,6 @@ export function JigglerSetting({
           onClick={() => onSave(jigglerConfigState)}
         />
       </div>
-    </div>
+    </>
   );
 }

@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "crypto";
 import { mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   callJsonRpc,
   ensureNoPasswordViaAPI,
@@ -62,13 +62,14 @@ async function expectImageMatches(page: Page, name: string, sha256: string, size
   await expectHostImageHash(page, name, size, sha256);
 }
 
-async function openUploadView(page: Page): Promise<void> {
-  await page.goto("/mount", { waitUntil: "networkidle" });
+async function openVirtualMedia(page: Page): Promise<Locator> {
+  await page.goto("/", { waitUntil: "networkidle" });
   await ensureRpcReady(page);
-  await page.getByText("JetKVM Storage Mount").click();
-  await page.getByRole("button", { name: /^(next|continue)$/i }).click();
-  // "Upload New Image" with an empty store, "Upload a new image" otherwise.
-  await page.getByRole("button", { name: /^upload (a )?new image$/i }).click();
+  await callJsonRpc(page, "unmountImage").catch(() => undefined);
+  await page.getByRole("button", { name: "Virtual media" }).click();
+  const media = page.getByRole("dialog", { name: "Virtual media" });
+  await expect(media).toBeVisible();
+  return media;
 }
 
 test.describe("Upload cancel and resume", () => {
@@ -94,7 +95,9 @@ test.describe("Upload cancel and resume", () => {
     await page.close();
   });
 
-  test("cancelling an upload stops the transfer, and a retry resumes it", async ({ page }) => {
+  test("cancelling an upload stops the transfer, and a retry resumes it into a mountable image", async ({
+    page,
+  }) => {
     test.setTimeout(90_000);
 
     // Throttle the upload so Cancel lands while the request is streaming.
@@ -108,18 +111,17 @@ test.describe("Upload cancel and resume", () => {
       });
     await throttle(THROTTLED_UPLOAD_BYTES_PER_SEC);
 
-    await openUploadView(page);
-    await page.locator('input[type="file"]').setInputFiles(localPath);
+    let media = await openVirtualMedia(page);
+    await media.locator('input[type="file"]').setInputFiles(localPath);
     const size = () => remoteSize(page, FILE_NAME);
     // Open-file metadata need not reflect streamed bytes until the writer
     // closes. Cancel while the browser shows an in-flight upload instead.
-    const progress = page.getByRole("heading", { name: /^Uploading / })
-      .locator("..").locator('div[style*="width:"]');
-    await expect.poll(async () => progress.evaluate(element =>
-      Number.parseFloat((element as HTMLElement).style.width)),
-    { timeout: 20_000 }).toBeGreaterThan(25);
+    const progress = media.getByRole("progressbar", { name: "Uploading…" });
+    await expect
+      .poll(async () => Number(await progress.getAttribute("aria-valuenow")), { timeout: 20_000 })
+      .toBeGreaterThan(25);
 
-    await page.getByRole("button", { name: "Cancel Upload" }).click();
+    await media.getByRole("button", { name: "Cancel", exact: true }).click();
 
     // Before the fix the request kept streaming after Cancel.
     await page.waitForTimeout(1_000);
@@ -130,9 +132,21 @@ test.describe("Upload cancel and resume", () => {
     expect(afterCancel, "cancelled upload must not complete").toBeLessThan(FILE_SIZE);
 
     await throttle(-1);
-    await openUploadView(page);
-    await page.locator('input[type="file"]').setInputFiles(localPath);
-    await expect(page.getByText("Upload successful")).toBeVisible({ timeout: 40_000 });
+    media = await openVirtualMedia(page);
+    const partial = media.getByRole("listitem").filter({ hasText: `${FILE_NAME}.incomplete` });
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      partial.getByRole("button", { name: "Resume", exact: true }).click(),
+    ]);
+    await chooser.setFiles(localPath);
+    const row = (name: string) =>
+      media.getByRole("listitem").filter({ has: page.getByTitle(name, { exact: true }) });
+    await expect(
+      row(FILE_NAME).getByRole("button", { name: "Mount", exact: true }),
+      "the finished upload must be mountable without reopening the popover",
+    ).toBeEnabled({ timeout: 40_000 });
+    await expect(media.getByRole("progressbar", { name: "Uploading…" })).toHaveCount(0);
+    await expect(row(`${FILE_NAME}.incomplete`)).toHaveCount(0);
 
     await expectImageMatches(page, FILE_NAME, sha256, FILE_SIZE);
   });
@@ -159,8 +173,9 @@ test("a second start for the same file supersedes the first", async ({ page }) =
       })) as { dataChannel: string };
     const first = await start();
     const second = await start();
-    expect(second.dataChannel, "a new start must invalidate the previous upload ID")
-      .not.toBe(first.dataChannel);
+    expect(second.dataChannel, "a new start must invalidate the previous upload ID").not.toBe(
+      first.dataChannel,
+    );
 
     // Data for the first upload is rejected rather than appended beside the
     // second transfer's bytes.

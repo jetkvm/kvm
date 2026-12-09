@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { callJsonRpc, ensureNoPasswordViaAPI, ensureRpcReady } from "./helpers";
 
 // A failed storage mount must leave its error on screen. The image is deleted
-// after the dialog lists it, so the device refuses the mount.
+// after the popover lists it, so the device refuses the mount.
 test("a failed storage mount shows the mount error", async ({ page }) => {
   const filename = `e2e-mount-error-${Date.now()}.img`;
   await ensureNoPasswordViaAPI();
@@ -19,21 +19,15 @@ test("a failed storage mount shows the mount error", async ({ page }) => {
   expect(upload.status()).toBe(200);
 
   try {
-    await page.getByRole("button", { name: "Virtual Media" }).click();
-    await page.getByRole("button", { name: "Add New Media" }).click();
-    await page.getByText("JetKVM Storage Mount").click();
-    await page.getByRole("button", { name: "Continue" }).click();
-    const file = page.getByText(filename);
-    const next = page.getByRole("button", { name: "Next" });
-    await expect(file.or(next).first()).toBeVisible();
-    while (!(await file.isVisible())) await next.click();
-    await file.click();
+    await page.getByRole("button", { name: "Virtual media" }).click();
+    const media = page.getByRole("dialog", { name: "Virtual media" });
+    const file = media.getByRole("listitem").filter({ hasText: filename });
+    await expect(file).toBeVisible();
     await callJsonRpc(page, "deleteStorageFile", { filename });
-    await page.getByRole("button", { name: "Mount File" }).click();
+    await file.getByRole("button", { name: "Mount", exact: true }).click();
 
-    // The broken dialog showed the error only until the state sync that
-    // follows the reply, then closed; the error must outlast that sync.
-    const error = page.getByRole("heading", { name: "Mount Error" });
+    // The error must outlast the state sync that follows the reply.
+    const error = media.getByRole("alert");
     await expect(error).toBeVisible();
     await page.waitForTimeout(1_000);
     await expect(error).toBeVisible();

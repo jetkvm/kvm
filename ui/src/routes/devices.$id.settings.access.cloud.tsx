@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { ShieldCheckIcon } from "@heroicons/react/24/outline";
 
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { GridCard } from "@components/Card";
-import { Button, LinkButton } from "@components/Button";
+import { Button } from "@components/Button";
 import { InputFieldWithLabel } from "@components/InputField";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
+import { LinkCard, LinkCards } from "@components/LinkCard";
+import { CloudArt } from "@components/LinkCardArt";
+import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
+import { SettingsSection } from "@components/SettingsSection";
 import notifications from "@/notifications";
+import { cloudAdoptUrl } from "@/utils";
 import { isOnDevice } from "@/main";
 import { m } from "@localizations/messages.js";
 
@@ -80,12 +81,7 @@ export default function SettingsAccessCloudRoute() {
           return;
         }
 
-        const returnTo = new URL(window.location.href);
-        returnTo.pathname = "/adopt";
-        returnTo.search = "";
-        returnTo.hash = "";
-        window.location.href =
-          cloudAppUrl + "/signup?deviceId=" + deviceId + `&returnTo=${returnTo.toString()}`;
+        window.location.href = cloudAdoptUrl(cloudAppUrl, deviceId);
       });
     },
     [deviceId, send],
@@ -113,24 +109,69 @@ export default function SettingsAccessCloudRoute() {
     });
   }, [send, getCloudState]);
 
+  const securityNote = selectedProvider === "jetkvm" && (
+    <>
+      {m.access_security_note()}{" "}
+      <a
+        href="https://jetkvm.com/docs/networking/remote-access"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="font-medium text-accent-ink hover:underline"
+      >
+        {m.access_learn_security()}
+      </a>
+    </>
+  );
+
   return (
-    <div className="space-y-4">
+    <>
       <SettingsPageHeader
         title={m.access_provider_jetkvm()}
         description={m.access_remote_description()}
       />
 
-      <div className="space-y-4">
-        {!isAdopted && (
-          <>
+      {isAdopted ? (
+        <SettingsSection footer={securityNote}>
+          <SettingsItem
+            title={m.access_adopted_message()}
+            action={
+              <Button
+                size="SM"
+                theme="lightDanger"
+                text={m.access_deregister()}
+                onClick={() => {
+                  if (deviceId) {
+                    if (window.confirm(m.access_confirm_deregister())) {
+                      deregisterDevice();
+                    }
+                  } else {
+                    notifications.error(m.access_no_device_id());
+                  }
+                }}
+              />
+            }
+          />
+        </SettingsSection>
+      ) : (
+        <>
+          <LinkCards>
+            <LinkCard
+              onClick={() => onCloudAdoptClick(cloudApiUrl, cloudAppUrl)}
+              title={m.access_adopt_kvm()}
+              description={m.access_adopt_description()}
+              art={<CloudArt />}
+            />
+          </LinkCards>
+
+          <SettingsSection footer={securityNote}>
             <SettingsItem
               title={m.access_cloud_provider_title()}
               description={m.access_cloud_provider_description()}
             >
-              <SelectMenuBasic
+              <Select
                 size="SM"
                 value={selectedProvider}
-                onChange={e => handleProviderChange(e.target.value)}
+                onChange={next => handleProviderChange(next)}
                 options={[
                   { value: "jetkvm", label: m.access_provider_jetkvm() },
                   { value: "custom", label: m.access_provider_custom() },
@@ -139,112 +180,26 @@ export default function SettingsAccessCloudRoute() {
             </SettingsItem>
 
             {selectedProvider === "custom" && (
-              <NestedSettingsGroup className="mt-4">
-                <div className="flex items-end gap-x-2">
-                  <InputFieldWithLabel
-                    size="SM"
-                    label={m.access_cloud_api_url_label()}
-                    value={cloudApiUrl}
-                    onChange={e => setCloudApiUrl(e.target.value)}
-                    placeholder="https://api.example.com"
-                  />
-                </div>
-                <div className="flex items-end gap-x-2">
-                  <InputFieldWithLabel
-                    size="SM"
-                    label={m.access_cloud_app_url_label()}
-                    value={cloudAppUrl}
-                    onChange={e => setCloudAppUrl(e.target.value)}
-                    placeholder="https://app.example.com"
-                  />
-                </div>
-              </NestedSettingsGroup>
-            )}
-          </>
-        )}
-
-        {selectedProvider === "jetkvm" && (
-          <GridCard>
-            <div className="flex items-start gap-x-4 p-4">
-              <ShieldCheckIcon className="mt-1 h-8 w-8 shrink-0 text-blue-600 dark:text-blue-500" />
-              <div className="space-y-3">
-                <div className="space-y-2">
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    {m.access_cloud_security_title()}
-                  </h3>
-                  <div>
-                    <ul className="list-disc space-y-1 pl-5 text-xs text-slate-700 dark:text-slate-300">
-                      <li>{m.access_security_encryption()}</li>
-                      <li>{m.access_security_zero_trust()}</li>
-                      <li>{m.access_security_oidc()}</li>
-                      <li>{m.access_security_streams()}</li>
-                    </ul>
-                  </div>
-
-                  <div className="text-xs text-slate-700 dark:text-slate-300">
-                    {m.access_security_open_source()}{" "}
-                    <a
-                      href="https://github.com/jetkvm"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="font-medium text-blue-600 hover:text-blue-800 dark:text-blue-500 dark:hover:text-blue-400"
-                    >
-                      {m.access_github_link()}
-                    </a>
-                    .
-                  </div>
-                </div>
-                <hr className="block w-full border-slate-800/20 dark:border-slate-300/20" />
-
-                <div>
-                  <LinkButton
-                    to="https://jetkvm.com/docs/networking/remote-access"
-                    size="SM"
-                    theme="light"
-                    text={m.access_learn_security()}
-                  />
-                </div>
-              </div>
-            </div>
-          </GridCard>
-        )}
-
-        {!isAdopted ? (
-          <div className="flex items-end gap-x-2">
-            <Button
-              onClick={() => onCloudAdoptClick(cloudApiUrl, cloudAppUrl)}
-              size="SM"
-              theme="primary"
-              text={m.access_adopt_kvm()}
-            />
-          </div>
-        ) : (
-          <div>
-            <div className="space-y-2">
-              <p className="text-sm text-slate-600 dark:text-slate-300">
-                {m.access_adopted_message()}
-              </p>
-              <div>
-                <Button
+              <>
+                <InputFieldWithLabel
                   size="SM"
-                  theme="light"
-                  text={m.access_deregister()}
-                  className="text-red-600"
-                  onClick={() => {
-                    if (deviceId) {
-                      if (window.confirm(m.access_confirm_deregister())) {
-                        deregisterDevice();
-                      }
-                    } else {
-                      notifications.error(m.access_no_device_id());
-                    }
-                  }}
+                  label={m.access_cloud_api_url_label()}
+                  value={cloudApiUrl}
+                  onChange={e => setCloudApiUrl(e.target.value)}
+                  placeholder="https://api.example.com"
                 />
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+                <InputFieldWithLabel
+                  size="SM"
+                  label={m.access_cloud_app_url_label()}
+                  value={cloudAppUrl}
+                  onChange={e => setCloudAppUrl(e.target.value)}
+                  placeholder="https://app.example.com"
+                />
+              </>
+            )}
+          </SettingsSection>
+        </>
+      )}
+    </>
   );
 }

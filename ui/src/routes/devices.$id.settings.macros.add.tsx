@@ -41,7 +41,7 @@ export default function SettingsMacrosAddRoute() {
   };
 
   return (
-    <div className="space-y-4">
+    <>
       <SettingsPageHeader title={m.macros_add_new()} description={m.macros_add_description()} />
       <MacroForm
         initialData={{
@@ -52,6 +52,6 @@ export default function SettingsMacrosAddRoute() {
         onCancel={() => navigate("../")}
         isSubmitting={isSaving}
       />
-    </div>
+    </>
   );
 }

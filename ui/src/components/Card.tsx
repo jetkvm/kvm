@@ -7,33 +7,30 @@ interface CardPropsType {
   className?: string;
 }
 
-export const GridCard = ({
-  children,
-  cardClassName,
-}: {
-  children: React.ReactNode;
-  cardClassName?: string;
-}) => {
+export const Panel = forwardRef<HTMLDivElement, CardPropsType>(({ children, className }, ref) => {
   return (
-    <Card className={cx("overflow-hidden", cardClassName)}>
-      <div className="relative h-full">
-        <div className="absolute inset-0 z-0 h-full w-full bg-linear-to-tr from-blue-50/30 to-blue-50/20 transition-colors duration-300 ease-in-out dark:from-slate-800/30 dark:to-slate-800/20" />
-        <div className="absolute inset-0 z-0 h-full w-full rotate-0 bg-grid-blue-100/25 dark:bg-grid-slate-700/7" />
-        <div className="isolate h-full">{children}</div>
-      </div>
-    </Card>
+    <div ref={ref} className={cx("w-full rounded-xl bg-column shadow-panel", className)}>
+      {children}
+    </div>
   );
-};
+});
+
+Panel.displayName = "Panel";
+
+export function optionTile(selected: boolean) {
+  return cx(
+    "rounded-lg transition outline-none select-none ring-inset",
+    "active:duration-75 not-disabled:active:translate-y-px not-disabled:active:brightness-95",
+    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+    selected
+      ? "bg-surface-hover ring-[1.5px] ring-accent"
+      : "bg-surface ring-1 ring-transparent hover:bg-surface-hover",
+  );
+}
 
 const Card = forwardRef<HTMLDivElement, CardPropsType>(({ children, className }, ref) => {
   return (
-    <div
-      ref={ref}
-      className={cx(
-        "w-full rounded-sm border-none bg-white shadow-xs outline-1 outline-slate-800/30 dark:bg-slate-800 dark:outline-slate-300/20",
-        className,
-      )}
-    >
+    <div ref={ref} className={cx("w-full rounded-lg bg-surface", className)}>
       {children}
     </div>
   );

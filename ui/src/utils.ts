@@ -333,3 +333,11 @@ export function buildCloudUrl(deviceId: string, appVersion: string | undefined, 
   }
   return new URL(uri, window.location.origin).href;
 }
+
+export function cloudAdoptUrl(appUrl: string, deviceId: string) {
+  const returnTo = new URL(window.location.href);
+  returnTo.pathname = "/adopt";
+  returnTo.search = "";
+  returnTo.hash = "";
+  return `${appUrl}/signup?deviceId=${deviceId}&returnTo=${returnTo.toString()}`;
+}

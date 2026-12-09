@@ -1,6 +1,12 @@
 import { test, expect } from "@playwright/test";
 
-import { callJsonRpc, ensureLocalAuthMode, waitForWebRTCReady } from "./helpers";
+import {
+  callJsonRpc,
+  ensureLocalAuthMode,
+  openSelect,
+  selectOption,
+  waitForWebRTCReady,
+} from "./helpers";
 
 // The device reports the EDID presets it offers; the video settings page lists
 // exactly those presets and applies the one picked. Custom EDID is tested in
@@ -28,24 +34,24 @@ test("video settings lists the device's EDID presets and applies one", async ({ 
     await page.waitForLoadState("networkidle");
     await waitForWebRTCReady(page);
 
-    const select = page
-      .locator("select")
-      .filter({ has: page.locator("option").filter({ hasText: presets[0].name }) });
+    const select = page.getByTestId("edid-select");
     await expect(select).toBeVisible();
     await expect(select).toBeEnabled();
-    await expect(select.locator('option:not([value="custom"])')).toHaveText(
+    const list = await openSelect(select);
+    await expect(list.locator('[role="option"]:not([data-value="custom"])')).toHaveText(
       presets.map(p => p.name),
     );
+    await page.keyboard.press("Escape");
 
     const target = presets.find(p => p.edid.toLowerCase() !== original.toLowerCase())!;
-    await select.selectOption({ label: target.name });
+    await selectOption(select, { label: target.name });
 
     await expect
       .poll(async () => ((await callJsonRpc(page, "getEDID")) as string).toLowerCase(), {
         timeout: 15_000,
       })
       .toBe(target.edid.toLowerCase());
-    await expect(select).toHaveValue(target.edid);
+    await expect(select).toHaveAttribute("data-value", target.edid);
   } finally {
     await callJsonRpc(page, "setEDID", { edid: original });
   }

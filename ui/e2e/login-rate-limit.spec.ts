@@ -34,9 +34,7 @@ test("rate limiting after multiple failed login attempts", async ({ page, browse
     expect(response.status()).toBe(401);
   }
   expect(limited, "failed logins must produce HTTP 429").toBe(true);
-  await expect(login.locator(".text-red-500, .text-red-600").first()).toContainText(
-    /too many|try again/i,
-  );
+  await expect(login.locator(".text-danger-ink").first()).toContainText(/too many|try again/i);
 });
 
 test.afterEach(async ({ page, request }) => {

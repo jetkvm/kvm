@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { ensureRpcReady, waitForVideoDimensions, waitForVideoStream, wakeDisplay } from "./helpers";
+import {
+  ensureRpcReady,
+  selectOption,
+  waitForVideoDimensions,
+  waitForVideoStream,
+  wakeDisplay,
+} from "./helpers";
 
 test("Actual size shows one stream pixel per device pixel and never crops", async ({ page }) => {
   test.setTimeout(120000);
@@ -7,7 +13,7 @@ test("Actual size shows one stream pixel per device pixel and never crops", asyn
   await ensureRpcReady(page);
   const devicePath = new URL(page.url()).pathname.replace(/\/$/, "");
   const video = page.locator("video");
-  const scaling = page.locator("select").filter({ has: page.locator('option[value="actual"]') });
+  const scaling = page.getByTestId("video-scaling-select");
   const clientSize = () => video.evaluate(v => [v.clientWidth, v.clientHeight]);
   const fillsContainer = () =>
     video.evaluate(
@@ -40,9 +46,9 @@ test("Actual size shows one stream pixel per device pixel and never crops", asyn
   await page.setViewportSize({ width: actualSize[0] + 400, height: actualSize[1] + 600 });
 
   await page.goto(`${devicePath}/settings/video`, { waitUntil: "networkidle" });
-  await scaling.selectOption("actual");
+  await selectOption(scaling, "actual");
   await page.reload({ waitUntil: "networkidle" });
-  await expect(scaling).toHaveValue("actual");
+  await expect(scaling).toHaveAttribute("data-value", "actual");
 
   await openVideo();
   await expect.poll(clientSize).toEqual(actualSize);
@@ -53,7 +59,7 @@ test("Actual size shows one stream pixel per device pixel and never crops", asyn
 
   await page.setViewportSize({ width: actualSize[0] + 400, height: actualSize[1] + 600 });
   await page.goto(`${devicePath}/settings/video`, { waitUntil: "networkidle" });
-  await scaling.selectOption("fit");
+  await selectOption(scaling, "fit");
   await openVideo();
   await expect.poll(fillsContainer).toBe(true);
 });

@@ -13,7 +13,7 @@ import {
 
 /**
  * The update check runs on the device. Point it at a local server that answers
- * every request with 500: the update dialog must show the device's reason for
+ * every request with 500: the page must show the device's reason for
  * the failure, not only that the check failed.
  */
 test.describe("Update check failure", () => {
@@ -46,7 +46,7 @@ test.describe("Update check failure", () => {
     }
   });
 
-  test("the update dialog shows why the check failed", async ({ page }) => {
+  test("a failed update check shows its reason", async ({ page }) => {
     await page.goto("/settings/general/update");
     await expect(page.getByText(/unexpected status code: 500/)).toBeVisible({ timeout: 60000 });
   });

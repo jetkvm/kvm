@@ -1,0 +1,144 @@
+import { ArrowLineDownIcon } from "@phosphor-icons/react/ArrowLineDown";
+import { ArrowElbowDownLeftIcon } from "@phosphor-icons/react/ArrowElbowDownLeft";
+import { DiscIcon } from "@phosphor-icons/react/Disc";
+import { GlobeIcon } from "@phosphor-icons/react/Globe";
+import { LaptopIcon } from "@phosphor-icons/react/Laptop";
+import { TimerIcon } from "@phosphor-icons/react/Timer";
+
+import { JetKVMMarkIcon, TailscaleIcon } from "@components/Icons";
+
+const bar = "block h-1.5 rounded-full";
+
+const panel =
+  "block h-[104px] rounded-tl-xl bg-control p-1.5 text-[11.5px] leading-5 shadow-panel ring-1 ring-line dark:bg-surface-strong";
+const row = "flex h-7 items-center gap-x-2 px-2";
+const picked = `${row} rounded-md bg-accent/10 text-accent-ink dark:bg-accent/25`;
+
+const glyph = "size-3.5 shrink-0";
+
+export function SshArt() {
+  return (
+    <span className="block h-[104px] rounded-tl-xl bg-[#0d1524] px-3.5 pt-3 font-mono text-[11px] leading-[19px] ring-1 shadow-panel ring-white/10">
+      <span className="block whitespace-nowrap text-slate-200">
+        <span className="text-slate-500">$ </span>ssh root@jetkvm
+      </span>
+      <span className="block whitespace-nowrap">
+        <span className="text-green-400">root@jetkvm</span>
+        <span className="text-slate-400">:~# </span>
+        <span className="inline-block h-[13px] w-[7px] translate-y-0.5 bg-slate-300" />
+      </span>
+    </span>
+  );
+}
+
+export function VersionArt({ current }: { current: string | null }) {
+  return (
+    <span className={panel}>
+      <span className={`${row} text-ink-muted`}>
+        {current ? (
+          <span className="font-mono tabular-nums">{current}</span>
+        ) : (
+          <span className={`${bar} w-10 bg-line-strong`} />
+        )}
+        <span className="size-1 rounded-full bg-ink-faint" />
+        <span className={`${bar} w-12 bg-line-strong`} />
+      </span>
+      <span className={`${picked} justify-between`}>
+        <span className="font-mono font-medium tabular-nums">0.4.9</span>
+        <ArrowLineDownIcon weight="bold" className="mr-7 size-3.5" />
+      </span>
+      <span className={row}>
+        <span className={`${bar} w-9 bg-line-strong`} />
+        <span className={`${bar} w-14 bg-line`} />
+      </span>
+    </span>
+  );
+}
+
+export function CloudArt() {
+  return (
+    <span className={panel}>
+      <span className={`${row} text-ink-muted`}>
+        <GlobeIcon className={glyph} />
+        <span className="font-mono whitespace-nowrap">app.jetkvm.com</span>
+      </span>
+      <span className={picked}>
+        <JetKVMMarkIcon className={glyph} />
+        <span className="font-medium whitespace-nowrap">JetKVM</span>
+        <span className="flex items-center gap-x-1 whitespace-nowrap text-accent-ink/60">
+          <span className="size-1.5 rounded-full bg-green-500" />
+          Online
+        </span>
+      </span>
+      <span className={`${row} text-ink-faint`}>
+        <JetKVMMarkIcon className={glyph} />
+        <span className={`${bar} w-14 bg-line-strong`} />
+      </span>
+    </span>
+  );
+}
+
+export function TailnetArt() {
+  return (
+    <span className={panel}>
+      <span className={`${row} text-ink-muted`}>
+        <TailscaleIcon className={glyph} />
+        <span className={`${bar} w-16 bg-line-strong`} />
+      </span>
+      <span className={`${picked} font-mono`}>
+        <JetKVMMarkIcon className={glyph} />
+        <span className="font-medium whitespace-nowrap">jetkvm</span>
+        <span className="whitespace-nowrap text-accent-ink/60">100.64.0.7</span>
+      </span>
+      <span className={`${row} font-mono text-ink-muted`}>
+        <LaptopIcon className={glyph} />
+        <span className="whitespace-nowrap">laptop</span>
+        <span className={`${bar} w-12 bg-line-strong`} />
+      </span>
+    </span>
+  );
+}
+
+export function InstallerArt() {
+  return (
+    <span className={panel}>
+      <span className={picked}>
+        <DiscIcon weight="fill" className={glyph} />
+        <span className="font-mono font-medium whitespace-nowrap">jetkvm-os-services.iso</span>
+      </span>
+      <span className={row}>
+        <span className="size-3.5 shrink-0 rounded-sm bg-line-strong" />
+        <span className={`${bar} w-20 bg-line-strong`} />
+      </span>
+      <span className={row}>
+        <span className="size-3.5 shrink-0 rounded-sm bg-line-strong" />
+        <span className={`${bar} w-14 bg-line-strong`} />
+      </span>
+    </span>
+  );
+}
+
+const keycap =
+  "inline-flex h-[18px] items-center rounded-[5px] bg-control px-1.5 font-mono text-[10.5px] leading-none font-medium whitespace-nowrap shadow-[0_1px_0_rgb(15_23_42/0.14)] ring-1 ring-accent-ink/25 dark:bg-surface";
+
+export function MacroArt() {
+  return (
+    <span className={panel}>
+      <span className={`${picked} gap-x-1!`}>
+        <span className={keycap}>Ctrl</span>
+        <span className="text-accent-ink/50">+</span>
+        <span className={keycap}>Alt</span>
+        <span className="text-accent-ink/50">+</span>
+        <span className={keycap}>Del</span>
+      </span>
+      <span className={`${row} text-ink-muted`}>
+        <TimerIcon className={glyph} />
+        <span className="font-mono whitespace-nowrap">200 ms</span>
+      </span>
+      <span className={`${row} text-ink-faint`}>
+        <ArrowElbowDownLeftIcon className={glyph} />
+        <span className={`${bar} w-12 bg-line-strong`} />
+      </span>
+    </span>
+  );
+}

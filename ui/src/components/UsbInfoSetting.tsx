@@ -5,8 +5,9 @@ import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
 import Fieldset from "@components/Fieldset";
 import { InputFieldWithLabel } from "@components/InputField";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
+import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
+import { SettingsSection } from "@components/SettingsSection";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
 import { sleep } from "@/utils";
@@ -157,38 +158,36 @@ export function UsbInfoSetting() {
   }, [send, syncUsbConfigProduct]);
 
   return (
-    <Fieldset disabled={loading} className="space-y-4">
-      <SettingsItem
-        loading={loading}
-        title={m.usb_config_identifiers_title()}
-        description={m.usb_config_identifiers_description()}
-      >
-        <SelectMenuBasic
-          size="SM"
-          label=""
-          className="max-w-[192px]"
-          value={usbConfigProduct}
-          fullWidth
-          onChange={e => {
-            if (e.target.value === "custom") {
-              setUsbConfigProduct(e.target.value);
-            } else {
-              const usbConfig = usbConfigData[e.target.value];
-              handleUsbConfigChange(usbConfig);
-            }
-          }}
-          options={[...usbConfigs, { value: "custom", label: m.usb_config_custom() }]}
-        />
-      </SettingsItem>
-      {usbConfigProduct === "custom" && (
-        <div className="ml-2 space-y-4 border-l border-slate-800/10 pl-4 dark:border-slate-300/20">
+    <Fieldset disabled={loading}>
+      <SettingsSection>
+        <SettingsItem
+          loading={loading}
+          title={m.usb_config_identifiers_title()}
+          description={m.usb_config_identifiers_description()}
+        >
+          <Select
+            size="SM"
+            className="max-w-[192px]"
+            value={usbConfigProduct}
+            onChange={next => {
+              if (next === "custom") {
+                setUsbConfigProduct(next);
+              } else {
+                const usbConfig = usbConfigData[next];
+                handleUsbConfigChange(usbConfig);
+              }
+            }}
+            options={[...usbConfigs, { value: "custom", label: m.usb_config_custom() }]}
+          />
+        </SettingsItem>
+        {usbConfigProduct === "custom" && (
           <USBConfigDialog
             loading={loading}
             onSetUsbConfig={usbConfig => handleUsbConfigChange(usbConfig)}
             onRestoreToDefault={() => handleUsbConfigChange(usbConfigData[usbConfigs[0].value])}
           />
-        </div>
-      )}
+        )}
+      </SettingsSection>
     </Fieldset>
   );
 }

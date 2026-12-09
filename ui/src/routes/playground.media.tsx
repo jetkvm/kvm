@@ -629,7 +629,7 @@ function Check({
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div>
-      <div className="mb-1 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+      <div className="mb-1 text-xs font-semibold tracking-wide text-ink-subtle uppercase">
         {title}
       </div>
       {children}
@@ -773,16 +773,16 @@ export default function PlaygroundMediaRoute() {
     if (selected && selected.id !== caseId) load(selected);
   }, [selected, caseId, load]);
 
-  const tab = "block rounded-sm px-2 py-1 hover:bg-blue-50 dark:hover:bg-slate-800";
-  const current = "bg-blue-100 font-semibold dark:bg-slate-700";
+  const tab = "block rounded-md px-2 py-1 text-ink-muted hover:bg-surface-hover hover:text-ink";
+  const current = "bg-surface-strong font-semibold text-ink";
 
   return (
-    <div className="grid h-screen grid-cols-[250px_1fr] bg-slate-50 text-sm text-black dark:bg-slate-900 dark:text-white">
-      <nav className="space-y-0.5 overflow-y-auto border-r border-slate-800/20 p-2 dark:border-slate-300/20">
+    <div className="grid h-screen grid-cols-[250px_1fr] bg-canvas text-sm text-ink">
+      <nav className="space-y-0.5 overflow-y-auto border-r border-line p-2">
         <Link to={link({ case: "all" })} className={cx(tab, !selected && current)}>
           All states
         </Link>
-        <div className="px-2 pt-3 pb-1 text-xs font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
+        <div className="px-2 pt-3 pb-1 text-xs font-semibold tracking-wide text-ink-subtle uppercase">
           Sandbox, start from
         </div>
         {cases.map(c => (

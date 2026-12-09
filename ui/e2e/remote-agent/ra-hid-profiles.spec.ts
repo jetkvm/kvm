@@ -4,6 +4,7 @@ import {
   ensureRpcReady,
   waitForWebRTCReady,
   rebootAndReconnect,
+  selectOption,
   skipWithoutRpc,
   withRpcPage,
 } from "../helpers";
@@ -119,7 +120,7 @@ test.afterAll(async ({ browser }) => {
 });
 
 function jigglerSelect(p: Page) {
-  return p.locator("select").filter({ has: p.locator('option[value="custom"]') });
+  return p.getByTestId("jiggler-select");
 }
 
 // The jiggler form labels are not bound to their inputs; the input is a
@@ -128,14 +129,14 @@ function inputLabelled(p: Page, label: string) {
   return p.locator("label", { hasText: label }).locator("xpath=..").locator("input").first();
 }
 
-async function openSettings(p: Page, section: "macros" | "mouse"): Promise<void> {
+const newMacro = (p: Page) => p.getByRole("button", { name: "Add new macro", exact: true });
+
+async function openSettings(p: Page, section: "macros" | "input"): Promise<void> {
   await p.goto(`/settings/${section}`, { waitUntil: "networkidle" });
   // Not ensureRpcReady: its retries reload "/" and would leave this settings route.
   await waitForWebRTCReady(p, 60_000);
   if (section === "macros") {
-    await expect(
-      p.getByRole("button", { name: "Add new macro", exact: true }).first(),
-    ).toBeVisible();
+    await expect(newMacro(p)).toBeVisible();
   } else {
     await expect(jigglerSelect(p)).toBeVisible();
   }
@@ -161,9 +162,9 @@ test("a macro and a jiggler schedule entered in the UI are saved as entered", as
 
   await test.step("add an F24 macro", async () => {
     await openSettings(page, "macros");
-    await page.getByRole("button", { name: "Add new macro", exact: true }).first().click();
-    await expect(page.getByText("Add New Macro").first()).toBeVisible();
-    await page.getByPlaceholder("Macro Name").fill(macroName);
+    await newMacro(page).click();
+    await expect(page.getByText("New macro").first()).toBeVisible();
+    await page.getByPlaceholder("Name", { exact: true }).fill(macroName);
     await page.getByPlaceholder("Search for key…").fill("F24");
     await page.getByRole("option", { name: "F24", exact: true }).click();
     await page.getByRole("button", { name: "Save Macro" }).click();
@@ -179,20 +180,15 @@ test("a macro and a jiggler schedule entered in the UI are saved as entered", as
   });
 
   await test.step("set a custom jiggler schedule", async () => {
-    await openSettings(page, "mouse");
-    await jigglerSelect(page).selectOption("custom");
+    await openSettings(page, "input");
+    await selectOption(jigglerSelect(page), "custom");
     await page.getByPlaceholder("*/20 * * * * *").fill(TEST_JIGGLER.schedule_cron_tab);
-    await inputLabelled(page, "Inactivity Limit Seconds").fill(
-      String(TEST_JIGGLER.inactivity_limit_seconds),
-    );
+    await inputLabelled(page, "Idle seconds").fill(String(TEST_JIGGLER.inactivity_limit_seconds));
     await inputLabelled(page, "Random delay").fill(String(TEST_JIGGLER.jitter_percentage));
-    const timezone = page
-      .locator("select")
-      .filter({ has: page.locator('option[value="UTC"]') })
-      .filter({ hasNot: page.locator('option[value="custom"]') });
+    const timezone = page.getByTestId("jiggler-timezone-select");
     await expect(timezone).toBeEnabled();
-    await timezone.selectOption("UTC");
-    await page.getByRole("button", { name: "Save Jiggler Config" }).click();
+    await selectOption(timezone, "UTC");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect
       .poll(() => jigglerSnapshot(page), { timeout: 12_000 })
       .toEqual({ state: true, config: TEST_JIGGLER });
@@ -210,10 +206,10 @@ test("the saved macro and jiggler schedule survive a reboot", async () => {
 
   await openSettings(page, "macros");
   await expect(page.getByRole("heading", { name: macroName, exact: true })).toBeVisible();
-  await openSettings(page, "mouse");
-  await expect(jigglerSelect(page)).toHaveValue("custom");
+  await openSettings(page, "input");
+  await expect(jigglerSelect(page)).toHaveAttribute("data-value", "custom");
   await expect(page.getByPlaceholder("*/20 * * * * *")).toHaveValue(TEST_JIGGLER.schedule_cron_tab);
-  await expect(inputLabelled(page, "Inactivity Limit Seconds")).toHaveValue(
+  await expect(inputLabelled(page, "Idle seconds")).toHaveValue(
     String(TEST_JIGGLER.inactivity_limit_seconds),
   );
   await expect(inputLabelled(page, "Random delay")).toHaveValue(
@@ -271,7 +267,7 @@ test("deleting the macro and disabling the jiggler in the UI take effect", async
 
   await openSettings(page, "macros");
   await page.getByRole("button", { name: `Delete macro ${macroName}`, exact: true }).click();
-  await expect(page.getByText("Delete Macro").first()).toBeVisible();
+  await expect(page.getByText("Delete macro").first()).toBeVisible();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByRole("heading", { name: macroName, exact: true })).toHaveCount(0, {
     timeout: 12_000,
@@ -283,8 +279,8 @@ test("deleting the macro and disabling the jiggler in the UI take effect", async
     "the original macros, in their order",
   ).toEqual(inOrder(originalMacros));
 
-  await openSettings(page, "mouse");
-  await jigglerSelect(page).selectOption("disabled");
+  await openSettings(page, "input");
+  await selectOption(jigglerSelect(page), "disabled");
   await expect.poll(() => callJsonRpc(page, "getJigglerState"), { timeout: 10_000 }).toBe(false);
 });
 
