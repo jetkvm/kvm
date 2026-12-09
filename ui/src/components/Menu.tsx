@@ -149,7 +149,7 @@ export function Menu({
         if (pressed.current.delete(e.code)) e.stopPropagation();
       }}
       onKeyDown={e => {
-        pressed.current.add(e.code);
+        if (!e.repeat) pressed.current.add(e.code);
         e.stopPropagation();
       }}
     >
