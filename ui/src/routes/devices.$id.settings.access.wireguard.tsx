@@ -432,6 +432,7 @@ export default function SettingsAccessWireguardRoute() {
                 }}
               />
               <TextAreaWithLabel
+                id="wireguard-import"
                 label={m.wireguard_import_label()}
                 description={m.wireguard_import_description()}
                 rows={8}
@@ -536,6 +537,7 @@ export default function SettingsAccessWireguardRoute() {
 
           <InputFieldWithLabel
             size="SM"
+            id="wireguard-addresses"
             label={m.wireguard_addresses_label()}
             description={m.wireguard_addresses_description()}
             placeholder="10.8.0.5/24"
@@ -548,6 +550,7 @@ export default function SettingsAccessWireguardRoute() {
             type="number"
             min={1}
             max={65535}
+            id="wireguard-listen-port"
             label={m.wireguard_listen_port_label()}
             description={m.wireguard_listen_port_description()}
             value={form.listenPort}
@@ -653,6 +656,7 @@ function PeerFields({
 
       <InputFieldWithLabel
         size="SM"
+        id={`wireguard-peer-${index}-name`}
         label={m.wireguard_peer_name_label()}
         placeholder={m.wireguard_peer_name_placeholder()}
         value={peer.name}
@@ -660,6 +664,7 @@ function PeerFields({
       />
       <InputFieldWithLabel
         size="SM"
+        id={`wireguard-peer-${index}-public-key`}
         label={m.wireguard_peer_public_key_label()}
         className="font-mono"
         value={peer.publicKey}
@@ -669,6 +674,7 @@ function PeerFields({
       />
       <InputFieldWithLabel
         size="SM"
+        id={`wireguard-peer-${index}-endpoint`}
         label={m.wireguard_peer_endpoint_label()}
         description={m.wireguard_peer_endpoint_description()}
         placeholder="vpn.example.com:51820"
@@ -678,6 +684,7 @@ function PeerFields({
       />
       <InputFieldWithLabel
         size="SM"
+        id={`wireguard-peer-${index}-allowed-ips`}
         label={m.wireguard_peer_allowed_ips_label()}
         description={m.wireguard_peer_allowed_ips_description()}
         placeholder="10.8.0.0/24"
@@ -690,6 +697,7 @@ function PeerFields({
         type="number"
         min={0}
         max={65535}
+        id={`wireguard-peer-${index}-keepalive`}
         label={m.wireguard_peer_keepalive_label()}
         description={m.wireguard_peer_keepalive_description()}
         value={peer.keepalive}
@@ -698,6 +706,7 @@ function PeerFields({
       <InputFieldWithLabel
         size="SM"
         type="password"
+        id={`wireguard-peer-${index}-preshared-key`}
         label={m.wireguard_peer_preshared_key_label()}
         description={m.wireguard_peer_preshared_key_description()}
         className="font-mono"
