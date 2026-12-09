@@ -154,6 +154,27 @@ func TestPointerLockMovesTheLeftButtonBetweenReports(t *testing.T) {
 	expectNoReport(t, relR)
 }
 
+func TestAbsoluteInputAfterPointerLockReleasesButtonsBeforeItMoves(t *testing.T) {
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+	if err := u.RelMouseReport(1, 1, 6); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, []byte{3, 6, 1, 1})
+
+	// The right button stays down, so only the middle button is released
+	// before the pointer goes to the absolute position.
+	if err := u.AbsMouseReport(300, 400, 2); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, []byte{3, 2, 0, 0}, position(0, 300, 400))
+
+	// In absolute mode, a release goes after the position.
+	if err := u.AbsMouseReport(500, 600, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, position(0, 500, 600), []byte{3, 0, 0, 0})
+}
+
 func TestRelativeReportOnAbsoluteMouse(t *testing.T) {
 	u, absR, relR := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
 	if err := u.RelMouseReport(-3, 4, 0xe2); err != nil {

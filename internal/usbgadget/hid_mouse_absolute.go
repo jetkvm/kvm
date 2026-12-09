@@ -240,12 +240,19 @@ func (u *UsbGadget) absMouseRelativeReport(mx int8, my int8, buttons uint8) erro
 // movement and after the position, so that a press lands at the new place.
 func (u *UsbGadget) absMouseReportLocked(x int, y int, buttons uint8) error {
 	buttons &= absMouseButtonMask
-	if u.absMouseRelativeButtons&absMouseLeftButton != 0 {
-		if err := u.absMouseWriteRelativeLocked(u.absMouseRelativeButtons&^absMouseLeftButton, 0, 0); err != nil {
+	others := buttons &^ absMouseLeftButton
+	// Report 3 never holds the left button in absolute mode. After pointer
+	// lock, the position is far from the pointer, so the buttons that this
+	// input does not hold are released first, or the move would be a drag.
+	keep := u.absMouseRelativeButtons &^ absMouseLeftButton
+	if u.absMouseRelativeActive {
+		keep &= others
+	}
+	if keep != u.absMouseRelativeButtons {
+		if err := u.absMouseWriteRelativeLocked(keep, 0, 0); err != nil {
 			return err
 		}
 	}
-	others := buttons &^ absMouseLeftButton
 	sent, err := u.absMouseWritePositionLocked(x, y, buttons&absMouseLeftButton)
 	if err != nil {
 		return err
