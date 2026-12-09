@@ -418,6 +418,11 @@ func redactConfigForDiagnostics(c *Config) Config {
 
 	redacted.NetworkConfig = redacted.NetworkConfig.Redacted()
 
+	redacted.APIAccess.Tokens = slices.Clone(redacted.APIAccess.Tokens)
+	for i := range redacted.APIAccess.Tokens {
+		redacted.APIAccess.Tokens[i].Hash = ""
+	}
+
 	return redacted
 }
 
