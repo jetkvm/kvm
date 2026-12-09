@@ -248,6 +248,31 @@ func TestLogoutStoredLogsOutStoppedNode(t *testing.T) {
 	assert.False(t, pending.Running)
 }
 
+func TestLogoutStoredForgetsIdentityWhenControlIsUnreachable(t *testing.T) {
+	previous := logoutTimeout
+	logoutTimeout = time.Second
+	t.Cleanup(func() { logoutTimeout = previous })
+
+	control := startTestControl(t)
+	stateDir := t.TempDir()
+
+	first := startTestNode(t, control, stateDir, "", &testLink{})
+	login(t, control, first)
+	require.NoError(t, first.Close())
+
+	control.HTTPTestServer.CloseClientConnections()
+	control.HTTPTestServer.Close()
+	require.NoError(t, LogoutStored(NodeOptions{
+		StateDir:   stateDir,
+		Hostname:   "jetkvm-test",
+		ControlURL: control.HTTPTestServer.URL,
+		Logf:       t.Logf,
+		Debugf:     logger.Discard,
+	}))
+
+	assert.NoDirExists(t, stateDir)
+}
+
 func TestLogoutStoredKeepsStateWhenClientCannotStart(t *testing.T) {
 	stateDir := t.TempDir()
 	stateFile := filepath.Join(stateDir, "tailscaled.state")

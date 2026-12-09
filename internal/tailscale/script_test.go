@@ -40,7 +40,7 @@ func newScriptInstall(t *testing.T) ScriptInstall {
 
 func runFakeDaemon(t *testing.T, s ScriptInstall) {
 	t.Helper()
-	runFakeDaemonScript(t, s, "while :; do sleep 1; done")
+	runFakeDaemonScript(t, s, "read line")
 }
 
 func runFakeDaemonScript(t *testing.T, s ScriptInstall, script string) {
@@ -50,6 +50,8 @@ func runFakeDaemonScript(t *testing.T, s ScriptInstall, script string) {
 	require.NoError(t, os.WriteFile(s.daemon(), data, 0o755))
 
 	cmd := exec.Command(s.daemon(), "-c", script)
+	_, err = cmd.StdinPipe()
+	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
 	exited := make(chan struct{})
 	go func() {
@@ -193,7 +195,7 @@ func TestStopDaemonKillsDaemonThatIgnoresTerm(t *testing.T) {
 	t.Cleanup(func() { scriptStopTimeout = previous })
 
 	s := newScriptInstall(t)
-	runFakeDaemonScript(t, s, `trap "" TERM; while :; do sleep 1; done`)
+	runFakeDaemonScript(t, s, `trap "" TERM; read line`)
 
 	require.NoError(t, s.stopDaemon())
 
