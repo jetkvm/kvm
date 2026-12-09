@@ -167,16 +167,6 @@ export default function DhcpLeaseCard({
                 </div>
               )}
 
-              {networkState?.dhcp_lease?.broadcast && (
-                <div className="flex justify-between border-t border-slate-800/10 pt-2 dark:border-slate-300/20">
-                  <span className="text-sm text-slate-600 dark:text-slate-400">
-                    {m.dhcp_lease_broadcast()}
-                  </span>
-                  &nbsp;
-                  <span className="text-sm font-medium">{networkState?.dhcp_lease?.broadcast}</span>
-                </div>
-              )}
-
               {networkState?.dhcp_lease?.mtu && (
                 <div className="flex justify-between border-t border-slate-800/10 pt-2 dark:border-slate-300/20">
                   <span className="text-sm text-slate-600 dark:text-slate-400">
