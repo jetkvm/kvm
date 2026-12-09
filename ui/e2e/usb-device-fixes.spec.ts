@@ -116,10 +116,11 @@ test("the popover has a microphone and a camera row only while their USB devices
     await page.getByTestId("usb-device-camera").check();
     await page.getByTestId("usb-device-update").click();
     await expect.poll(() => devices(page), { timeout: 30_000 }).toEqual({ ...set, camera: true });
-    await expect(button).toHaveAccessibleName("Audio & Camera");
+    await page.getByRole("link", { name: "Close", exact: true }).first().click();
+    await expect(button).toHaveAccessibleName("Audio & camera");
 
     await open(page, "/");
-    await expect(button).toHaveAccessibleName("Audio & Camera");
+    await expect(button).toHaveAccessibleName("Audio & camera");
     await button.click();
     await expect(page.getByTestId("host-media-camera-share")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("host-media-microphone")).toHaveCount(0);
