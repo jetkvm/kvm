@@ -359,7 +359,8 @@ export default function WebRTCVideo({
   }, []);
 
   useEffect(() => {
-    if (!isPointerLockPossible || !videoElm.current) return;
+    if (!videoElm.current) return;
+    if (!isPointerLockPossible && document.pointerLockElement) document.exitPointerLock();
 
     const handlePointerLockChange = () => {
       const locked = document.pointerLockElement !== null;

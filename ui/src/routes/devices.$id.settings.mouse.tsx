@@ -83,7 +83,11 @@ export default function SettingsMouseRoute() {
     }, [setMouseMode]),
   );
   const chooseMouseMode = (mode: MouseMode) => {
-    if (mice[mode]) return setMouseMode(mode);
+    if (mice[mode]) {
+      requestedMode.current = null;
+      usb.dismiss();
+      return setMouseMode(mode);
+    }
     requestedMode.current = mode;
     usb.request({ [`${mode}_mouse`]: true });
   };

@@ -287,6 +287,24 @@ test("a mouse mode that the user cancelled does not start when its USB mouse tur
   });
 });
 
+test("a mouse mode that needs no USB change closes the question about the other mode", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const set = { ...ALL, relative_mouse: false, audio: false, microphone: false };
+  await withDevices(page, set, async () => {
+    await storeMouseMode(page, "absolute");
+    await open(page, "/settings/mouse");
+    await page.getByTestId("mouse-mode-relative").click();
+    await expect(page.getByTestId("usb-device-fixes")).toBeVisible();
+
+    await page.getByTestId("mouse-mode-absolute").click();
+    await expect(page.getByTestId("usb-device-fixes")).toHaveCount(0);
+    await modeShown(page, "absolute");
+    expect(await devices(page)).toEqual(set);
+  });
+});
+
 test("the USB settings match the default preset only with both mice", async ({ page }) => {
   test.setTimeout(120_000);
   const set = {

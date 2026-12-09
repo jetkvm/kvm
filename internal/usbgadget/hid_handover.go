@@ -98,8 +98,9 @@ func (u *UsbGadget) adoptLiveGadget() {
 		// file write per mouse move.
 		u.absMouseLock.Lock()
 		u.absMousePressed = true
+		u.absMouseX, u.absMouseY = h.AbsX, h.AbsY
 		u.absMouseLock.Unlock()
-		if err := u.AbsMouseReport(h.AbsX, h.AbsY, 0); err != nil {
+		if err := u.releaseAbsMouseButtons(); err != nil {
 			u.log.Warn().Err(err).Msg("failed to release inherited absolute mouse buttons")
 		}
 	}

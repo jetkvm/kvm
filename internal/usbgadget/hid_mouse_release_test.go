@@ -215,3 +215,64 @@ func TestAdoptionReleasesAnAbsolutePressOfThePreviousProcess(t *testing.T) {
 	next.adoptLiveGadget()
 	expectNoReport(t, nextR)
 }
+
+func TestAReleaseThatTheComputerDoesNotTakeIsSentAgain(t *testing.T) {
+	t.Run("absolute", func(t *testing.T) {
+		u, absR, relR := mouseReleaseGadget(t, Devices{AbsoluteMouse: true, RelativeMouse: true})
+		if err := u.AbsMouseReport(100, 200, 1); err != nil {
+			t.Fatal(err)
+		}
+		expectReport(t, absR, []byte{1, 1, 100, 0, 200, 0})
+
+		fillPipeBuffer(t, u.absMouseHidFile)
+		if err := u.AbsMouseReport(100, 200, 0); err != nil {
+			t.Fatal(err)
+		}
+		drainPipe(t, absR)
+
+		if err := u.RelMouseReport(5, 5, 0); err != nil {
+			t.Fatal(err)
+		}
+		expectReport(t, absR, []byte{1, 0, 100, 0, 200, 0})
+		expectReport(t, relR, []byte{0, 5, 5, 0, 0})
+	})
+	t.Run("relative", func(t *testing.T) {
+		u, absR, relR := mouseReleaseGadget(t, Devices{AbsoluteMouse: true, RelativeMouse: true})
+		if err := u.RelMouseReport(0, 0, 2); err != nil {
+			t.Fatal(err)
+		}
+		expectReport(t, relR, []byte{2, 0, 0, 0, 0})
+
+		fillPipeBuffer(t, u.relMouseHidFile)
+		if err := u.RelMouseReport(0, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+		drainPipe(t, relR)
+
+		if err := u.AbsMouseReport(100, 200, 0); err != nil {
+			t.Fatal(err)
+		}
+		expectReport(t, relR, []byte{0, 0, 0, 0, 0})
+		expectReport(t, absR, []byte{1, 0, 100, 0, 200, 0})
+	})
+}
+
+func TestAnAdoptionReleaseThatTheComputerDoesNotTakeIsSentAgain(t *testing.T) {
+	updateHidHandover(func(h *hidHandover) { *h = hidHandover{AbsPressed: true, AbsX: 700, AbsY: 800} })
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+
+	fillPipeBuffer(t, u.absMouseHidFile)
+	u.adoptLiveGadget()
+	drainPipe(t, absR)
+	if h, _ := loadHidHandover(); !h.AbsPressed {
+		t.Fatalf("handover = %+v, want the press kept", h)
+	}
+
+	if err := u.ReleaseMouseButtons(); err != nil {
+		t.Fatal(err)
+	}
+	expectReport(t, absR, []byte{1, 0, 0xbc, 0x02, 0x20, 0x03})
+	if h, _ := loadHidHandover(); h.AbsPressed {
+		t.Fatalf("handover = %+v after the release, want no press", h)
+	}
+}

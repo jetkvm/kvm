@@ -68,27 +68,27 @@ var relativeMouseCombinedReportDesc = []byte{
 	0xc0, //       End Collection
 }
 
-func (u *UsbGadget) relMouseWriteHidFile(data []byte) error {
+func (u *UsbGadget) relMouseWriteHidFile(data []byte) (sent bool, err error) {
 	if u.relMouseHidFile == nil {
 		path, err := u.hidDevicePath("relative_mouse")
 		if err != nil {
-			return err
+			return false, err
 		}
 		u.relMouseHidFile, err = u.openWithTimeout(path, os.O_RDWR, 0666, 3*time.Second)
 		if err != nil {
-			return fmt.Errorf("failed to open %s: %w", path, err)
+			return false, fmt.Errorf("failed to open %s: %w", path, err)
 		}
 	}
 
-	_, err := u.writeWithTimeout(u.relMouseHidFile, data)
+	n, err := u.writeWithTimeout(u.relMouseHidFile, data)
 	if err != nil {
 		u.logWithSuppression("relMouseWriteHidFile", 100, u.log, err, "failed to write to the relative mouse")
 		u.relMouseHidFile.Close()
 		u.relMouseHidFile = nil
-		return err
+		return false, err
 	}
 	u.resetLogSuppressionCounter("relMouseWriteHidFile")
-	return nil
+	return n == len(data), nil
 }
 
 func (u *UsbGadget) RelMouseReport(mx int8, my int8, buttons uint8) error {
@@ -105,14 +105,14 @@ func (u *UsbGadget) RelMouseReport(mx int8, my int8, buttons uint8) error {
 	u.relMouseLock.Lock()
 	defer u.relMouseLock.Unlock()
 
-	err := u.relMouseWriteHidFile([]byte{
+	sent, err := u.relMouseWriteHidFile([]byte{
 		buttons,  // Buttons
 		byte(mx), // X
 		byte(my), // Y
 		0,        // Wheel
 		0,        // AC Pan (Horizontal Scroll)
 	})
-	if err != nil {
+	if err != nil || !sent {
 		return err
 	}
 
@@ -139,7 +139,7 @@ func (u *UsbGadget) dropRelMouseButtons() error {
 	if u.relMouseButtons == 0 {
 		return nil
 	}
-	if err := u.relMouseWriteHidFile([]byte{0, 0, 0, 0, 0}); err != nil {
+	if sent, err := u.relMouseWriteHidFile([]byte{0, 0, 0, 0, 0}); err != nil || !sent {
 		return err
 	}
 	u.relMouseButtons = 0
@@ -165,7 +165,7 @@ func (u *UsbGadget) RelMouseWheelReport(wheelY int8, wheelX int8) error {
 		return nil
 	}
 
-	err := u.relMouseWriteHidFile([]byte{
+	_, err := u.relMouseWriteHidFile([]byte{
 		u.relMouseButtons, // Preserve held buttons while scrolling
 		0,                 // X
 		0,                 // Y
