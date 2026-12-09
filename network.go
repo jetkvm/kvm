@@ -255,11 +255,6 @@ func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (re
 		l.Info().Msg("IPv6 mode changed with udhcpc, reboot required")
 	}
 
-	if newConfig.Hostname.String != oldConfig.Hostname.String {
-		rebootRequired = true
-		l.Info().Msg("Hostname changed, reboot required")
-	}
-
 	return rebootRequired, postRebootAction
 }
 
@@ -291,6 +286,7 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 		writeJSONRPCEvent("willReboot", postRebootAction, currentSession)
 	}
 
+	previousHostname := networkManager.Hostname()
 	_ = setHostname(networkManager, netConfig.Hostname.String, netConfig.Domain.String)
 
 	s := networkManager.SetInterfaceConfig(NetIfName, netConfig)
@@ -324,9 +320,20 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 		if err := hwReboot(true, postRebootAction, 0); err != nil {
 			return nil, err
 		}
+	} else if hostname := networkManager.Hostname(); hostname != previousHostname {
+		l.Info().Str("from", previousHostname).Str("to", hostname).Msg("hostname changed, applying it without a reboot")
+		go applyHostname()
 	}
 
 	return toRpcNetworkSettings(newConfig), nil
+}
+
+func applyHostname() {
+	if session := currentSession; session != nil {
+		writeJSONRPCEvent("networkState", rpcGetNetworkState(), session)
+	}
+	restartMdns()
+	restartTailscaleForHostname()
 }
 
 func rpcRenewDHCPLease() error {

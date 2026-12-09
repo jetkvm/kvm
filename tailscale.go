@@ -89,6 +89,20 @@ func logoutTailscaleLocked(controlURL string) error {
 	})
 }
 
+func restartTailscaleForHostname() {
+	tailscaleMu.Lock()
+	defer tailscaleMu.Unlock()
+
+	if tailscaleNode == nil {
+		return
+	}
+
+	tailscaleLogger.Info().Str("hostname", tailscaleHostname()).Msg("restarting tailscale with the new hostname")
+	stopTailscaleLocked()
+	_ = startTailscaleLocked("")
+	broadcastTailscaleStatus(tailscaleStatusLocked())
+}
+
 func tailscaleHostname() string {
 	if hostname := config.NetworkConfig.Hostname.String; hostname != "" {
 		return hostname

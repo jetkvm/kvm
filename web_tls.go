@@ -75,10 +75,8 @@ func getCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
 }
 
 func getTLSState() TLSState {
-	s := TLSState{}
+	s := TLSState{Mode: "disabled"}
 	switch config.TLSMode {
-	case "disabled":
-		s.Mode = "disabled"
 	case "custom":
 		s.Mode = "custom"
 		cert := certStore.GetCertificate(webSecureCustomCertificateName)
