@@ -118,6 +118,13 @@ try {
     const sevenKeys = await window.apis[1].executeMacro([
       { keys: ["KeyA", "KeyB", "KeyC", "KeyD", "KeyE", "KeyF", "KeyG"], modifiers: [], delay: 1 },
     ]);
+    const sixKeysAndAnUnknownName = await window.apis[1].executeMacro([
+      {
+        keys: ["KeyA", "KeyB", "KeyC", "KeyD", "KeyE", "KeyF", "NoSuchKey"],
+        modifiers: [],
+        delay: 1,
+      },
+    ]);
     const errorsAfterSevenKeys = [...window.errors];
 
     const paste = watch(window.apis[0].pasteText("a".repeat(1030), 1));
@@ -151,6 +158,7 @@ try {
     await tick();
     return {
       sevenKeys,
+      sixKeysAndAnUnknownName,
       errorsAfterSevenKeys,
       sent: window.sent,
       afterPasteStop,
@@ -167,7 +175,8 @@ try {
   });
   assert.deepEqual(result, {
     sevenKeys: false,
-    errorsAfterSevenKeys: ["more than 6 keys"],
+    sixKeysAndAnUnknownName: false,
+    errorsAfterSevenKeys: ["more than 6 keys", "more than 6 keys"],
     sent: [
       ["text", 1, 3, 512],
       ["text", 1, 1, 512],
@@ -189,7 +198,7 @@ try {
     pasteModes: [true, true, false, false, false, false, false, false],
   });
   console.log(
-    "Keyboard runs: a step with more keys than one report fails with a message and sends nothing, all pieces at once, each run waits for its own stop, a stop without a start fails, only a paste sets paste mode, a start cancels only while a run is active, remount, cancel, close: OK",
+    "Keyboard runs: a step with more key names than one report holds fails with a message and sends nothing, all pieces at once, each run waits for its own stop, a stop without a start fails, only a paste sets paste mode, a start cancels only while a run is active, remount, cancel, close: OK",
   );
 } finally {
   await browser.close();

@@ -13,6 +13,7 @@ import {
   openPasteModal,
   pasteField,
   restartAppViaSSH,
+  skipWithoutDeviceShell,
   sshExec,
   startPaste,
   waitForWebRTCReady,
@@ -226,6 +227,7 @@ test("a macro that starts while phone keyboard text is typed lets the text finis
 
 test("a stored macro with more than 6 keys in a step shows an error, types nothing, and can be repaired", async () => {
   test.setTimeout(120_000);
+  await skipWithoutDeviceShell();
   const saved = (await callJsonRpc(page, "getKeyboardMacros")) as object[];
   const oversized = {
     id: "e2e_test_seven_keys",
@@ -239,13 +241,18 @@ test("a stored macro with more than 6 keys in a step shows an error, types nothi
       },
     ],
   };
+  const otherOversized = {
+    ...oversized,
+    id: "e2e_test_seven_keys_2",
+    name: "E2E Other Seven Keys",
+  };
   try {
     await expect(
       callJsonRpc(page, "setKeyboardMacros", { params: { macros: [...saved, oversized] } }),
     ).rejects.toThrow(/too many keys in step \(max 6\)/);
 
     const config = JSON.parse(await sshExec("cat /userdata/kvm_config.json"));
-    config.keyboard_macros = [...saved, oversized];
+    config.keyboard_macros = [...saved, oversized, otherOversized];
     const b64 = Buffer.from(JSON.stringify(config)).toString("base64");
     await sshExec(`echo ${b64} | base64 -d > /userdata/kvm_config.json && sync`);
     await restartAppViaSSH();
@@ -269,6 +276,8 @@ test("a stored macro with more than 6 keys in a step shows an error, types nothi
 
     await page.goto("/settings/macros", { waitUntil: "networkidle" });
     await page.getByRole("button", { name: `Edit macro ${oversized.name}` }).click();
+    await page.getByRole("button", { name: "Save Macro" }).click();
+    await expect(page.getByText("Please fix the validation errors")).toBeVisible();
     const keyG = page.locator("span", { has: page.getByText(/^g$/i) });
     await keyG.getByRole("button").click();
     await expect(keyG).toHaveCount(0);

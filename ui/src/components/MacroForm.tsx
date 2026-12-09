@@ -73,6 +73,14 @@ export function MacroForm({
       newErrors.steps = { 0: { keys: m.macro_at_least_one_step_required() } };
     }
 
+    const overfull = steps.findIndex(step => step.keys.length > hidKeyBufferSize);
+    if (overfull >= 0) {
+      newErrors.steps = {
+        ...newErrors.steps,
+        [overfull]: { keys: m.macro_step_keys_description({ max: hidKeyBufferSize }) },
+      };
+    }
+
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };

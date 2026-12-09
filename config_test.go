@@ -6,15 +6,32 @@ import (
 	"testing"
 )
 
-func TestKeyboardMacroStepHoldsOneKeyboardReport(t *testing.T) {
-	keys := []string{"KeyA", "KeyB", "KeyC", "KeyD", "KeyE", "KeyF", "KeyG"}
-	six := KeyboardMacroStep{Keys: keys[:6], Delay: MinStepDelay}
-	if err := six.Validate(); err != nil {
-		t.Fatalf("a step with 6 keys was rejected: %v", err)
+func TestSetKeyboardMacrosLimitsChangedStepsToOneKeyboardReport(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+
+	seven := []string{"KeyA", "KeyB", "KeyC", "KeyD", "KeyE", "KeyF", "KeyG"}
+	stored := func(id string) KeyboardMacro {
+		return KeyboardMacro{ID: id, Name: id, Steps: []KeyboardMacroStep{{Keys: seven, Delay: MinStepDelay}}}
 	}
-	seven := KeyboardMacroStep{Keys: keys, Delay: MinStepDelay}
-	if err := seven.Validate(); err == nil {
-		t.Fatal("a step with 7 keys was accepted, but a keyboard report holds 6")
+	macro := func(id string, keys []string) map[string]any {
+		names := make([]any, len(keys))
+		for i, key := range keys {
+			names[i] = key
+		}
+		step := map[string]any{"keys": names, "delay": float64(MinStepDelay)}
+		return map[string]any{"id": id, "name": id, "steps": []any{step}}
+	}
+	config = &Config{KeyboardMacros: []KeyboardMacro{stored("a"), stored("b")}}
+
+	repairA := KeyboardMacrosParams{Macros: []any{macro("a", seven[:6]), macro("b", seven)}}
+	if _, err := setKeyboardMacros(repairA); err != nil {
+		t.Fatalf("repairing macro a failed while macro b kept its stored 7-key step: %v", err)
+	}
+	growA := KeyboardMacrosParams{Macros: []any{macro("a", seven), macro("b", seven)}}
+	if _, err := setKeyboardMacros(growA); err == nil {
+		t.Fatal("a step that changed to 7 keys was accepted, but a keyboard report holds 6")
 	}
 }
 

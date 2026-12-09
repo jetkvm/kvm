@@ -1221,7 +1221,13 @@ func setKeyboardMacros(params KeyboardMacrosParams) (any, error) {
 			SortOrder: sortOrder,
 		}
 
-		if err := macro.Validate(); err != nil {
+		var stored []KeyboardMacroStep
+		for _, old := range config.KeyboardMacros {
+			if old.ID == id {
+				stored = old.Steps
+			}
+		}
+		if err := macro.Validate(stored); err != nil {
 			return nil, fmt.Errorf("invalid macro at index %d: %w", i, err)
 		}
 

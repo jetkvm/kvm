@@ -1130,18 +1130,6 @@ export const useMacrosStore = create<MacrosState>((set, get) => ({
           `Cannot save: macro "${macro.name}" exceeds maximum of ${MAX_STEPS_PER_MACRO} steps`,
         );
       }
-
-      for (let i = 0; i < macro.steps.length; i++) {
-        const step = macro.steps[i];
-        if (step.keys && step.keys.length > hidKeyBufferSize) {
-          console.error(
-            `Cannot save: macro "${macro.name}" step ${i + 1} exceeds maximum of ${hidKeyBufferSize} keys`,
-          );
-          throw new Error(
-            `Cannot save: macro "${macro.name}" step ${i + 1} exceeds maximum of ${hidKeyBufferSize} keys`,
-          );
-        }
-      }
     }
 
     set({ loading: true });

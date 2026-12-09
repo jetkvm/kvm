@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -45,8 +46,8 @@ type KeyboardMacroStep struct {
 	Delay     int      `json:"delay"`
 }
 
-func (s *KeyboardMacroStep) Validate() error {
-	if len(s.Keys) > hidrpc.HidKeyBufferSize {
+func (s *KeyboardMacroStep) Validate(storedKeys []string) error {
+	if len(s.Keys) > hidrpc.HidKeyBufferSize && !slices.Equal(s.Keys, storedKeys) {
 		return fmt.Errorf("too many keys in step (max %d)", hidrpc.HidKeyBufferSize)
 	}
 
@@ -66,7 +67,7 @@ type KeyboardMacro struct {
 	SortOrder int                 `json:"sortOrder,omitempty"`
 }
 
-func (m *KeyboardMacro) Validate() error {
+func (m *KeyboardMacro) Validate(stored []KeyboardMacroStep) error {
 	if m.Name == "" {
 		return fmt.Errorf("macro name cannot be empty")
 	}
@@ -80,7 +81,11 @@ func (m *KeyboardMacro) Validate() error {
 	}
 
 	for i := range m.Steps {
-		if err := m.Steps[i].Validate(); err != nil {
+		var storedKeys []string
+		if i < len(stored) {
+			storedKeys = stored[i].Keys
+		}
+		if err := m.Steps[i].Validate(storedKeys); err != nil {
 			return fmt.Errorf("invalid step %d: %w", i+1, err)
 		}
 	}
