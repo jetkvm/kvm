@@ -95,7 +95,9 @@ test.describe("Upload cancel and resume", () => {
     await page.close();
   });
 
-  test("cancelling an upload stops the transfer, and a retry resumes it", async ({ page }) => {
+  test("cancelling an upload stops the transfer, and a retry resumes it into a mountable image", async ({
+    page,
+  }) => {
     test.setTimeout(90_000);
 
     // Throttle the upload so Cancel lands while the request is streaming.
@@ -137,12 +139,14 @@ test.describe("Upload cancel and resume", () => {
       partial.getByRole("button", { name: "Resume", exact: true }).click(),
     ]);
     await chooser.setFiles(localPath);
+    const row = (name: string) =>
+      media.getByRole("listitem").filter({ has: page.getByTitle(name, { exact: true }) });
     await expect(
-      media
-        .getByRole("listitem")
-        .filter({ hasText: FILE_NAME })
-        .getByRole("button", { name: "Mount", exact: true }),
-    ).toBeVisible({ timeout: 40_000 });
+      row(FILE_NAME).getByRole("button", { name: "Mount", exact: true }),
+      "the finished upload must be mountable without reopening the popover",
+    ).toBeEnabled({ timeout: 40_000 });
+    await expect(media.getByRole("progressbar", { name: "Uploading…" })).toHaveCount(0);
+    await expect(row(`${FILE_NAME}.incomplete`)).toHaveCount(0);
 
     await expectImageMatches(page, FILE_NAME, sha256, FILE_SIZE);
   });

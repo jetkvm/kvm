@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"reflect"
+	"slices"
 	"time"
 
 	"github.com/jetkvm/kvm/internal/confparser"
@@ -197,6 +197,13 @@ func setHostname(nm *nmlite.NetworkManager, hostname, domain string) error {
 	return nm.SetHostname(hostname, domain)
 }
 
+func sameIPv4Static(a, b *types.IPv4StaticConfig) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Address == b.Address && a.Netmask == b.Netmask && a.Gateway == b.Gateway && slices.Equal(a.DNS, b.DNS)
+}
+
 func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (rebootRequired bool, postRebootAction *ota.PostRebootAction) {
 	oldDhcpClient := oldConfig.DHCPClient.String
 
@@ -232,7 +239,7 @@ func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (re
 	}
 
 	// IPv4 static config changes require reboot
-	if !reflect.DeepEqual(oldConfig.IPv4Static, newConfig.IPv4Static) {
+	if newIPv4Mode == "static" && !sameIPv4Static(oldConfig.IPv4Static, newConfig.IPv4Static) {
 		rebootRequired = true
 
 		// Handle IP change for redirect (only if both are not nil and IP changed)

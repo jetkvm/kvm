@@ -6,7 +6,11 @@ import {
   enablePasswordFromSettings,
   changePasswordFromSettings,
   disablePasswordFromSettings,
+  ensureRpcReady,
+  getKeysDownState,
+  HID_KEY,
   loginLocal,
+  sendKeypress,
   waitForLocalAuthPage,
 } from "./helpers";
 
@@ -83,6 +87,33 @@ test.describe("Settings Local Auth Tests", () => {
 
     const disableButton = page.getByRole("button").filter({ hasText: /Remove password/i });
     await expect(disableButton).toBeVisible({ timeout: 5000 });
+  });
+
+  test("a key held before the account menu opens is released on the target computer", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await waitForLocalAuthPage(page);
+    await loginLocal(page, TEST_PASSWORD);
+    await ensureRpcReady(page);
+    const modifier = async () => (await getKeysDownState(page))?.modifier;
+    const menu = page.getByRole("menu", { name: "Account" });
+
+    try {
+      await page.keyboard.down("Shift");
+      await expect.poll(modifier, { timeout: 5000 }).toBe(0x02);
+
+      await page.getByRole("button", { name: "Account" }).click();
+      await expect(menu).toBeFocused();
+      await page.keyboard.down("Shift");
+      await page.keyboard.up("Shift");
+      await expect.poll(modifier, { timeout: 5000 }).toBe(0);
+
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+    } finally {
+      await sendKeypress(page, HID_KEY.LEFT_SHIFT, false).catch(() => undefined);
+    }
   });
 
   test("password minimum length validation in settings update modal", async ({ page }) => {

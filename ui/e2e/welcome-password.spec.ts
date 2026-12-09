@@ -10,9 +10,14 @@ import {
   ensureLocalAuthMode,
   ensureRpcReady,
   callJsonRpc,
+  continueWithoutPassword,
+  skipWithoutDeviceShell,
+  sshExec,
+  withRpcPage,
 } from "./helpers";
 
 import { registerResetCleanup } from "./helpers/reset";
+import type { NetworkSettings } from "../src/hooks/stores";
 
 registerResetCleanup();
 
@@ -22,6 +27,12 @@ const WELCOME_HOSTNAME = "jetkvm-e2e-welcome";
 test.describe("Welcome Password Flow Tests", { tag: "@destructive" }, () => {
   test.setTimeout(180000);
   test.describe.configure({ mode: "serial" });
+
+  let sshKey = "";
+
+  test.beforeAll(async ({ browser }) => {
+    sshKey = (await withRpcPage(browser, page => callJsonRpc(page, "getSSHKeyState"))) as string;
+  });
 
   // Validation runs first: RPC-resets into welcome mode, submits invalid
   // password, device stays in onboarding. The next test reuses that state
@@ -70,5 +81,36 @@ test.describe("Welcome Password Flow Tests", { tag: "@destructive" }, () => {
     await logout(page);
     await resetDeviceToWelcome(page);
     await expect(page).toHaveURL(/\/welcome$/);
+  });
+
+  test("the name step renames the device without a reboot or other network changes", async ({
+    page,
+  }) => {
+    await resetDeviceToWelcome(page);
+    await startWelcome(page);
+    await continueWithoutPassword(page);
+    const nameField = page.getByRole("textbox", { name: "Hostname" });
+    await expect(nameField).toBeVisible({ timeout: 30000 });
+
+    await callJsonRpc(page, "setSSHKeyState", { sshKey });
+    await skipWithoutDeviceShell();
+    const marker = () => sshExec("cat /proc/sys/kernel/random/boot_id; pidof jetkvm_app");
+    const markerBefore = await marker();
+    const settingsBefore = (await callJsonRpc(page, "getNetworkSettings")) as NetworkSettings;
+
+    const name = `jetkvm-e2e-${Date.now().toString(36)}`;
+    await nameField.fill(name);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+
+    await expect(page.getByRole("heading", { name: "Use it from anywhere" })).toBeVisible({
+      timeout: 30000,
+    });
+    await expect(page).toHaveURL(/\/welcome\/remote$/);
+    expect(await marker(), "boot id and app pid").toBe(markerBefore);
+    expect((await sshExec("hostname")).trim()).toBe(name);
+    expect(await callJsonRpc(page, "getNetworkSettings")).toEqual({
+      ...settingsBefore,
+      hostname: name,
+    });
   });
 });

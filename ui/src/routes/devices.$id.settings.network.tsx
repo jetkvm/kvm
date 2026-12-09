@@ -279,7 +279,6 @@ export default function SettingsNetworkRoute() {
           } catch (error) {
             console.error("Failed to fetch network data:", error);
           }
-          notifications.success(m.network_dhcp_lease_renew_success());
         }
       });
     },
