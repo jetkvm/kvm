@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRTCStore } from "@hooks/stores";
 import { useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
+import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages";
@@ -81,10 +81,11 @@ export default function WifiBandCard() {
 
   const changed = band !== settings.band;
   return (
-    <div className="flex items-center justify-between gap-x-8" data-testid="wifi-band-settings">
-      <SettingsItem title={m.wifi_band_title()} description={m.wifi_band_description()} />
-      <div className="flex shrink-0 items-center gap-x-2">
-        {changed && (
+    <SettingsItem
+      title={m.wifi_band_title()}
+      description={m.wifi_band_description()}
+      action={
+        changed && (
           <Button
             type="button"
             size="SM"
@@ -94,24 +95,25 @@ export default function WifiBandCard() {
             onClick={save}
             disabled={saving || settings.applying || channel?.readyState !== "open"}
           />
-        )}
-        <SelectMenuBasic
-          id="wifi-band"
-          size="SM"
-          aria-label={m.wifi_band_label()}
-          value={band}
-          disabled={saving || settings.applying}
-          options={[
-            { value: "auto", label: m.wifi_band_auto() },
-            { value: "2.4ghz", label: m.wifi_band_2g() },
-            { value: "5ghz", label: m.wifi_band_5g() },
-          ]}
-          onChange={event => {
-            edited.current = true;
-            setBand(event.target.value as WifiBand);
-          }}
-        />
-      </div>
-    </div>
+        )
+      }
+    >
+      <Select
+        id="wifi-band"
+        size="SM"
+        aria-label={m.wifi_band_label()}
+        value={band}
+        disabled={saving || settings.applying}
+        options={[
+          { value: "auto", label: m.wifi_band_auto() },
+          { value: "2.4ghz", label: m.wifi_band_2g() },
+          { value: "5ghz", label: m.wifi_band_5g() },
+        ]}
+        onChange={next => {
+          edited.current = true;
+          setBand(next as WifiBand);
+        }}
+      />
+    </SettingsItem>
   );
 }

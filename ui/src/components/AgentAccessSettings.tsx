@@ -1,29 +1,30 @@
 import { useRef, useState } from "react";
-import {
-  LuArrowUpRight,
-  LuCheck,
-  LuCircleCheck,
-  LuCopy,
-  LuEye,
-  LuInfo,
-  LuKeyRound,
-  LuMousePointerClick,
-  LuPlus,
-  LuShieldCheck,
-  LuX,
-} from "react-icons/lu";
-import { SiClaude, SiOpenai, SiTailscale } from "react-icons/si";
+import { ArrowUpRightIcon } from "@phosphor-icons/react/ArrowUpRight";
+import { CheckIcon } from "@phosphor-icons/react/Check";
+import { CheckCircleIcon } from "@phosphor-icons/react/CheckCircle";
+import { CopyIcon } from "@phosphor-icons/react/Copy";
+import { CursorClickIcon } from "@phosphor-icons/react/CursorClick";
+import { EyeIcon } from "@phosphor-icons/react/Eye";
+import { InfoIcon } from "@phosphor-icons/react/Info";
+import { KeyIcon } from "@phosphor-icons/react/Key";
+import { PlusIcon } from "@phosphor-icons/react/Plus";
+import { ShieldCheckIcon } from "@phosphor-icons/react/ShieldCheck";
+import { XIcon } from "@phosphor-icons/react/X";
 
 import { cx } from "@/cva.config";
+import usePhoneLayout from "@hooks/usePhoneLayout";
+import { m } from "@localizations/messages.js";
 import { Button } from "@components/Button";
-import Card from "@components/Card";
-import Checkbox from "@components/Checkbox";
+import Card, { optionTile } from "@components/Card";
 import { ConfirmDialog } from "@components/ConfirmDialog";
+import { SiClaude, SiOpenai, SiTailscale } from "@components/Icons";
 import { InputFieldWithLabel } from "@components/InputField";
 import LoadingSpinner from "@components/LoadingSpinner";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
+import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { SettingsSection } from "@components/SettingsSection";
+import Switch from "@components/Switch";
 import { useCopyToClipboard } from "@components/useCopyToClipBoard";
 
 export type AgentRole = "view" | "control" | "admin";
@@ -140,7 +141,7 @@ const agentClients: (AgentClient & { maker: string; defaultName: string })[] = [
 const apiClient: AgentClient = {
   id: "api",
   name: "API token",
-  Icon: LuKeyRound,
+  Icon: KeyIcon,
   instruction: "Send the token with each call. Run this example in your terminal.",
   fields: (deviceUrl, secret) => [
     {
@@ -198,14 +199,14 @@ const roles: {
   {
     value: "view",
     title: "View",
-    Icon: LuEye,
+    Icon: EyeIcon,
     effect: "It watches the computer.",
     allowed: 1,
   },
   {
     value: "control",
     title: "Control",
-    Icon: LuMousePointerClick,
+    Icon: CursorClickIcon,
     recommended: true,
     effect: "It works on the computer like a person at the desk.",
     allowed: 4,
@@ -213,16 +214,16 @@ const roles: {
   {
     value: "admin",
     title: "Admin",
-    Icon: LuShieldCheck,
+    Icon: ShieldCheckIcon,
     effect: "It works on the computer and manages this JetKVM.",
     allowed: 6,
   },
 ];
 
 const roleBadge: Record<AgentRole, string> = {
-  view: "bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-200",
-  control: "bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200",
-  admin: "bg-red-100 text-red-800 dark:bg-red-900/60 dark:text-red-200",
+  view: "bg-surface-strong text-ink-muted",
+  control: "bg-blue-700/10 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300",
+  admin: "bg-red-600/10 text-red-700 dark:bg-red-400/15 dark:text-red-300",
 };
 
 const expiryOptions = [
@@ -262,44 +263,34 @@ function lastUsed(date: Date | null) {
 
 function ClientLogo({ client }: { client: AgentClient }) {
   return (
-    <Card className="w-auto shrink-0">
-      <div className="p-2">
-        <client.Icon
-          className="h-5 w-5 text-black dark:text-white"
-          style={client.color ? { color: client.color } : undefined}
-        />
-      </div>
-    </Card>
+    <span className="block shrink-0 rounded-lg bg-column p-2">
+      <client.Icon
+        className="h-5 w-5 text-ink"
+        style={client.color ? { color: client.color } : undefined}
+      />
+    </span>
   );
 }
 
 function Snippet({ label, text, tabs }: ConnectField & { tabs?: React.ReactNode }) {
   const { copy, isCopied } = useCopyToClipboard();
   const copyButton = (
-    <button
-      type="button"
-      onClick={() => void copy(text)}
-      className={cx(
-        "flex shrink-0 items-center gap-x-1.5 rounded-sm px-2 py-1 text-xs font-medium select-none",
-        tabs
-          ? "text-slate-300 hover:bg-white/10 hover:text-white active:bg-white/15"
-          : "absolute top-2 right-2 bg-slate-700 text-white hover:bg-slate-600 active:bg-slate-500",
-      )}
-    >
-      {isCopied ? <LuCheck className="h-3.5 w-3.5" /> : <LuCopy className="h-3.5 w-3.5" />}
-      {isCopied ? "Copied" : "Copy"}
-    </button>
+    <div className={cx("shrink-0", !tabs && "absolute top-1.5 right-1.5")}>
+      <Button
+        size="XS"
+        theme={tabs ? "blank" : "light"}
+        LeadingIcon={isCopied ? CheckIcon : CopyIcon}
+        text={isCopied ? m.copied() : m.copy()}
+        onClick={() => void copy(text)}
+      />
+    </div>
   );
   return (
     <div className="space-y-1">
-      {label && (
-        <div className="text-xs font-medium text-slate-700 select-none dark:text-slate-300">
-          {label}
-        </div>
-      )}
-      <div className="overflow-hidden rounded-sm bg-slate-900 dark:bg-black/40">
+      {label && <div className="text-xs font-medium text-ink-muted select-none">{label}</div>}
+      <div className="overflow-hidden rounded-lg bg-surface">
         {tabs && (
-          <div className="flex items-center justify-between gap-x-3 border-b border-white/10 bg-white/[0.04] py-1.5 pr-1.5 pl-2">
+          <div className="flex items-center justify-between gap-x-3 border-b border-line py-1 pr-1 pl-1.5">
             {tabs}
             {copyButton}
           </div>
@@ -307,7 +298,7 @@ function Snippet({ label, text, tabs }: ConnectField & { tabs?: React.ReactNode 
         <div className="relative">
           <pre
             className={cx(
-              "p-3 font-mono text-xs leading-relaxed text-slate-100",
+              "p-3 font-mono text-xs leading-relaxed text-ink",
               !tabs && "pr-24",
               label
                 ? "overflow-x-auto whitespace-nowrap [scrollbar-width:none]"
@@ -349,16 +340,14 @@ function Step({
         <div
           className={cx(
             "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold transition-colors duration-300 select-none",
-            status === "done" && "bg-blue-700 text-white dark:bg-blue-600",
-            status === "current" &&
-              "bg-blue-700 text-white ring-4 ring-blue-700/15 dark:bg-blue-600 dark:ring-blue-500/25",
-            status === "upcoming" &&
-              "bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400",
+            status === "done" && "bg-accent text-white",
+            status === "current" && "bg-accent text-white ring-4 ring-accent/15",
+            status === "upcoming" && "bg-surface-strong text-ink-subtle",
           )}
         >
-          {status === "done" ? <LuCheck className="h-3.5 w-3.5" /> : number}
+          {status === "done" ? <CheckIcon weight="bold" className="h-3.5 w-3.5" /> : number}
         </div>
-        {!last && <div className="mt-1 w-px grow bg-slate-800/15 dark:bg-slate-300/15" />}
+        {!last && <div className="mt-1 w-px grow bg-line-strong" />}
       </div>
       <div className={cx("min-w-0 grow", last ? "pb-0" : status === "current" ? "pb-6" : "pb-4")}>
         <button
@@ -366,33 +355,29 @@ function Step({
           disabled={!reopenable}
           onClick={onReopen}
           className={cx(
-            "group -mx-2 -my-1 flex min-h-8 w-[calc(100%+1rem)] items-center justify-between gap-x-3 rounded-sm px-2 py-1 text-left select-none",
-            reopenable && "cursor-pointer hover:bg-blue-50 dark:hover:bg-slate-700/60",
+            "group -mx-2 -my-1 flex min-h-8 w-[calc(100%+1rem)] items-center justify-between gap-x-3 rounded-md px-2 py-1 text-left transition-colors select-none",
+            reopenable && "cursor-pointer hover:bg-surface",
           )}
         >
           <span
             className={cx(
               "text-sm font-semibold",
-              status === "upcoming"
-                ? "text-slate-500 dark:text-slate-400"
-                : "text-black dark:text-white",
+              status === "upcoming" ? "text-ink-subtle" : "text-ink",
             )}
           >
             {title}
           </span>
           {status === "done" && (
-            <span className="flex min-w-0 items-center gap-x-2 text-sm text-slate-700 dark:text-slate-300">
+            <span className="flex min-w-0 items-center gap-x-2 text-sm text-ink-muted">
               <span className="flex min-w-0 items-center gap-x-1.5 truncate">{summary}</span>
               {reopenable && (
-                <span className="shrink-0 text-xs font-medium text-blue-700 group-hover:underline dark:text-blue-400">
-                  Edit
-                </span>
+                <span className="shrink-0 text-xs font-medium text-accent-ink">Edit</span>
               )}
             </span>
           )}
         </button>
         {status === "current" && (
-          <div className="mt-3 animate-fadeIn opacity-0" style={{ animationDuration: "0.4s" }}>
+          <div className="mt-3">
             {children}
             {actions && <div className="mt-4 flex items-center gap-x-2">{actions}</div>}
           </div>
@@ -407,9 +392,7 @@ function Radio({ checked }: { checked: boolean }) {
     <span
       className={cx(
         "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors",
-        checked
-          ? "border-blue-700 bg-blue-700 dark:border-blue-500 dark:bg-blue-500"
-          : "border-slate-400 dark:border-slate-500",
+        checked ? "border-accent bg-accent" : "border-ink-faint",
       )}
     >
       {checked && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
@@ -417,10 +400,7 @@ function Radio({ checked }: { checked: boolean }) {
   );
 }
 
-const optionCard =
-  "relative flex flex-col items-start rounded-sm bg-white p-4 text-left shadow-xs outline-1 outline-slate-800/30 transition-all duration-100 select-none hover:shadow-md dark:bg-slate-800 dark:outline-slate-300/20";
-const optionCardState = (selected: boolean) =>
-  selected ? "ring-2 ring-blue-700 dark:ring-blue-500" : "hover:ring-2 hover:ring-blue-500/60";
+const optionCard = "relative flex flex-col items-start p-4 text-left";
 
 interface Connection {
   id: string;
@@ -493,10 +473,10 @@ function ConnectFlow({
           onClick={() => setUrl(option.url)}
           title={hostOf(option.url)}
           className={cx(
-            "flex shrink-0 items-center gap-x-1.5 rounded-sm px-2.5 py-1 text-xs font-medium transition-colors",
+            "flex h-7 shrink-0 items-center gap-x-1.5 rounded-md px-2.5 text-xs font-medium transition-colors",
             address.url === option.url
-              ? "bg-white/15 text-white shadow-xs"
-              : "text-slate-400 hover:bg-white/5 hover:text-slate-200",
+              ? "bg-control text-ink shadow-xs"
+              : "text-ink-subtle hover:bg-surface-strong hover:text-ink",
           )}
         >
           {option.network === "tailscale" && <SiTailscale className="h-3 w-3 shrink-0" />}
@@ -509,11 +489,11 @@ function ConnectFlow({
           target="_blank"
           rel="noopener noreferrer"
           title="Set up Tailscale to connect from any network"
-          className="flex shrink-0 items-center gap-x-1.5 rounded-sm px-2.5 py-1 text-xs font-medium text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-200"
+          className="flex h-7 shrink-0 items-center gap-x-1.5 rounded-md px-2.5 text-xs font-medium text-ink-subtle transition-colors hover:bg-surface-strong hover:text-ink"
         >
           <SiTailscale className="h-3 w-3 shrink-0" />
           Tailscale
-          <LuArrowUpRight className="h-3 w-3 shrink-0" />
+          <ArrowUpRightIcon className="h-3 w-3 shrink-0" />
         </a>
       )}
     </div>
@@ -539,20 +519,19 @@ function ConnectFlow({
   );
 
   return (
-    <Card className="p-5">
-      <div className="mb-5 flex items-center justify-between select-none">
-        <h3 className="text-base font-semibold text-black dark:text-white">
+    <section>
+      <div className="mb-5 flex items-center justify-between px-1 select-none">
+        <h2 className="text-[15px] leading-6 font-semibold text-ink">
           {kind === "api" ? "Create an API token" : "Connect an agent"}
-        </h3>
-        <button
-          type="button"
-          aria-label="Close"
+        </h2>
+        <Button
+          size="XS"
+          theme="blank"
+          LeadingIcon={XIcon}
+          aria-label={m.close()}
           disabled={creating}
           onClick={onClose}
-          className="rounded-sm p-1 text-slate-500 hover:bg-slate-100 hover:text-black dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white"
-        >
-          <LuX className="h-4 w-4" />
-        </button>
+        />
       </div>
 
       {kind === "agent" && (
@@ -585,23 +564,21 @@ function ConnectFlow({
                   }
                   setClient(option);
                 }}
-                className={cx(optionCard, optionCardState(client?.id === option.id))}
+                className={cx(optionCard, optionTile(client?.id === option.id))}
               >
                 <div className="flex w-full items-start justify-between">
-                  <Card className="w-auto">
+                  <Card className="w-auto bg-column">
                     <div className="p-2">
                       <option.Icon
-                        className="h-6 w-6 text-black dark:text-white"
+                        className="h-6 w-6 text-ink"
                         style={option.color ? { color: option.color } : undefined}
                       />
                     </div>
                   </Card>
                   <Radio checked={client?.id === option.id} />
                 </div>
-                <h3 className="mt-3 text-sm font-semibold text-black dark:text-white">
-                  {option.name}
-                </h3>
-                <p className="text-xs text-slate-700 dark:text-slate-300">{option.maker}</p>
+                <h3 className="mt-3 text-sm font-semibold text-ink">{option.name}</h3>
+                <p className="text-xs text-ink-subtle">{option.maker}</p>
               </button>
             ))}
           </div>
@@ -630,36 +607,28 @@ function ConnectFlow({
               className={cx(
                 optionCard,
                 "w-full flex-row gap-x-3",
-                optionCardState(role === option.value),
+                optionTile(role === option.value),
               )}
             >
-              <Card className="w-auto shrink-0">
+              <Card className="w-auto shrink-0 rounded-md bg-column">
                 <div className="p-1">
-                  <option.Icon className="h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400" />
+                  <option.Icon className="h-4 w-4 shrink-0 text-accent-ink" />
                 </div>
               </Card>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-x-2">
-                  <h3 className="text-sm font-semibold text-black dark:text-white">
-                    {option.title}
-                  </h3>
+                  <h3 className="text-sm font-semibold text-ink">{option.title}</h3>
                   {option.recommended && (
-                    <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] leading-none font-medium text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">
+                    <span className="rounded-full bg-blue-700/10 px-2 py-0.5 text-[10px] leading-none font-medium text-blue-700 dark:bg-blue-400/15 dark:text-blue-300">
                       Recommended
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 text-xs text-slate-700 dark:text-slate-300">{option.effect}</p>
+                <p className="mt-0.5 text-xs text-ink-muted">{option.effect}</p>
                 <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
                   {capabilities.slice(0, option.allowed).map(capability => (
-                    <li
-                      key={capability}
-                      className="flex items-center gap-x-1 text-xs text-black dark:text-white"
-                    >
-                      <LuCheck
-                        strokeWidth={3.5}
-                        className="h-3 w-3 shrink-0 text-green-600 dark:text-green-400"
-                      />
+                    <li key={capability} className="flex items-center gap-x-1 text-xs text-ink">
+                      <CheckIcon weight="bold" className="h-3 w-3 shrink-0 text-green-600" />
                       {capability}
                     </li>
                   ))}
@@ -682,7 +651,8 @@ function ConnectFlow({
               size="SM"
               theme="primary"
               text="Create token"
-              disabled={!name.trim() || creating}
+              loading={creating}
+              disabled={!name.trim()}
               onClick={() => void create()}
             />
             {back}
@@ -691,7 +661,7 @@ function ConnectFlow({
         summary={
           <>
             <span className="font-mono text-xs">{name}</span>
-            <span className="text-slate-500 dark:text-slate-400">
+            <span className="text-ink-subtle">
               ·{" "}
               {expires === "never"
                 ? "No expiry"
@@ -714,16 +684,16 @@ function ConnectFlow({
                 onKeyDown={e => e.key === "Enter" && void create()}
               />
             </div>
-            <SelectMenuBasic
+            <Select
               size="SM"
               label="Expires"
               value={expires}
               disabled={creating}
               options={expiryOptions}
-              onChange={e => setExpires(e.target.value)}
+              onChange={next => setExpires(next)}
             />
           </div>
-          <div className="text-xs text-slate-700 dark:text-slate-300">
+          <div className="text-xs text-ink-muted">
             The name shows on the screen while the token is in use.
           </div>
         </div>
@@ -745,17 +715,17 @@ function ConnectFlow({
       >
         {client && connection && (
           <div className="space-y-3">
-            <div className="text-xs text-slate-700 dark:text-slate-300">
+            <div className="text-xs text-ink-muted">
               {client.instruction} The token shows only now.
             </div>
             {localOnlyThroughCloud && (
-              <div className="flex items-start gap-x-2.5 rounded-sm border border-blue-700/30 bg-blue-50 px-3 py-2.5 dark:border-blue-400/30 dark:bg-blue-500/10">
-                <LuInfo className="mt-0.5 h-4 w-4 shrink-0 text-blue-700 dark:text-blue-400" />
+              <div className="flex items-start gap-x-2.5 rounded-lg bg-surface px-3 py-2.5">
+                <InfoIcon className="mt-0.5 h-4 w-4 shrink-0 text-accent-ink" />
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-black dark:text-white">
+                  <div className="text-[13px] leading-5 font-semibold text-ink">
                     Local network only
                   </div>
-                  <div className="text-xs text-slate-700 dark:text-slate-300">
+                  <div className="text-xs text-ink-muted">
                     Run this on a computer in the same network as the JetKVM.
                   </div>
                 </div>
@@ -769,35 +739,35 @@ function ConnectFlow({
               />
             ))}
             {client.note && (
-              <p className="text-xs text-slate-600 dark:text-slate-400">
+              <p className="text-xs text-ink-subtle">
                 {client.note.text}{" "}
                 <a
                   href={client.note.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-x-0.5 font-medium text-blue-700 hover:underline dark:text-blue-400"
+                  className="inline-flex items-center gap-x-0.5 font-medium text-accent-ink hover:underline"
                 >
                   {client.note.linkText}
-                  <LuArrowUpRight className="h-3 w-3" />
+                  <ArrowUpRightIcon className="h-3 w-3" />
                 </a>
               </p>
             )}
             {client.status &&
               (connected ? (
-                <div className="flex items-center gap-x-2 text-sm font-medium text-green-700 dark:text-green-400">
-                  <LuCircleCheck className="h-4 w-4" />
+                <div className="flex items-center gap-x-2 text-[13px] font-medium text-green-700 dark:text-green-400">
+                  <CheckCircleIcon weight="fill" className="h-4 w-4" />
                   {client.status.connected}
                 </div>
               ) : (
-                <div className="flex items-center gap-x-2 text-sm text-slate-700 dark:text-slate-300">
-                  <LoadingSpinner className="h-4 w-4 text-blue-700 dark:text-blue-400" />
+                <div className="flex items-center gap-x-2 text-[13px] text-ink-muted">
+                  <LoadingSpinner className="h-4 w-4 text-accent" />
                   {client.status.waiting}
                 </div>
               ))}
           </div>
         )}
       </Step>
-    </Card>
+    </section>
   );
 }
 
@@ -811,6 +781,7 @@ export default function AgentAccessSettings({
   onCreate,
   onRevoke,
 }: AgentAccessSettingsProps) {
+  const isPhone = usePhoneLayout();
   const [connecting, setConnecting] = useState<ConnectKind | null>(null);
   const [revoking, setRevoking] = useState<AgentToken | null>(null);
   const [revokeOpen, setRevokeOpen] = useState(false);
@@ -826,147 +797,146 @@ export default function AgentAccessSettings({
   };
 
   return (
-    <div className="space-y-4">
+    <>
       <SettingsPageHeader
         title="Agents and API"
         description="Let an AI agent or your own code see and operate the connected computer."
       />
 
-      <SettingsItem
-        title="Allow agents and API access"
-        description="Agents connect over MCP and your own code over the HTTP API, with a token that you create here."
-      >
-        <Checkbox
-          checked={enabled}
-          onChange={e => {
-            connect(null);
-            onEnabledChange(e.target.checked);
-          }}
-        />
-      </SettingsItem>
+      <SettingsSection>
+        <SettingsItem
+          title="Allow agents and API access"
+          description="Over MCP or the HTTP API, with a token."
+        >
+          <Switch
+            checked={enabled}
+            onChange={e => {
+              connect(null);
+              onEnabledChange(e.target.checked);
+            }}
+          />
+        </SettingsItem>
+      </SettingsSection>
 
-      {enabled && (
-        <div className="space-y-4">
-          {tokens.length === 0 && !connecting && (
-            <Card>
-              <div className="flex flex-col items-center px-6 py-10 text-center">
-                <div className="flex justify-center gap-x-2">
-                  {agentClients.map(client => (
-                    <ClientLogo key={client.id} client={client} />
-                  ))}
-                </div>
-                <h3 className="mt-4 text-sm font-semibold text-black dark:text-white">
-                  Nothing connected yet
-                </h3>
-                <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">
-                  Connect an AI agent, or create a token for your own code.
-                </p>
-                <div className="mt-5 flex gap-x-2">
-                  <Button
-                    size="SM"
-                    theme="primary"
-                    text="Connect an agent"
-                    onClick={() => connect("agent")}
-                  />
-                  <Button
-                    size="SM"
-                    theme="light"
-                    text="Create API token"
-                    onClick={() => connect("api")}
-                  />
-                </div>
-              </div>
-            </Card>
-          )}
-
-          {tokens.length > 0 && (
-            <Card className="divide-y divide-slate-800/20 dark:divide-slate-300/20">
-              {tokens.map(token => (
-                <div key={token.id} className="flex items-center justify-between gap-x-4 p-3.5">
-                  <div className="flex min-w-0 items-center gap-x-3">
-                    <ClientLogo client={clientById(token.client)} />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-x-2">
-                        <span className="truncate text-sm leading-normal font-semibold text-black dark:text-white">
-                          {token.name}
-                        </span>
-                        <span
-                          className={cx(
-                            "shrink-0 rounded-full px-2 py-0.5 text-[10px] leading-none font-medium capitalize",
-                            roleBadge[token.role],
-                          )}
-                        >
-                          {token.role}
-                        </span>
-                      </div>
-                      <div className="truncate text-xs leading-normal text-slate-600 dark:text-slate-400">
-                        {clientById(token.client).name} ·{" "}
-                        {expiry(token.expiresAt)?.expired ? (
-                          <span className="font-medium text-red-600 dark:text-red-400">
-                            {expiry(token.expiresAt)?.text}
-                          </span>
-                        ) : (
-                          [lastUsed(token.lastUsedAt), expiry(token.expiresAt)?.text]
-                            .filter(Boolean)
-                            .join(" · ")
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                  <Button
-                    size="XS"
-                    theme="light"
-                    text={expiry(token.expiresAt)?.expired ? "Remove" : "Revoke"}
-                    onClick={() => {
-                      if (expiry(token.expiresAt)?.expired) {
-                        revoke(token.id);
-                        return;
-                      }
-                      setRevoking(token);
-                      setRevokeOpen(true);
-                    }}
-                  />
-                </div>
+      {enabled && tokens.length === 0 && !connecting && (
+        <SettingsSection>
+          <div className="flex flex-col items-center px-6! py-10! text-center">
+            <div className="flex justify-center gap-x-2">
+              {agentClients.map(client => (
+                <ClientLogo key={client.id} client={client} />
               ))}
-            </Card>
-          )}
+            </div>
+            <h2 className="mt-4 text-sm font-semibold text-ink">Nothing connected yet</h2>
+            <p className="mt-1 text-[13px] text-ink-subtle">
+              Connect an AI agent, or create a token for your own code.
+            </p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <Button
+                size="SM"
+                theme="primary"
+                text="Connect an agent"
+                onClick={() => connect("agent")}
+              />
+              <Button
+                size="SM"
+                theme="light"
+                text="Create API token"
+                onClick={() => connect("api")}
+              />
+            </div>
+          </div>
+        </SettingsSection>
+      )}
 
-          {connecting ? (
-            <ConnectFlow
-              key={connecting}
-              kind={connecting}
-              tokens={tokens}
-              addresses={addresses}
-              defaultAddress={defaultAddress}
-              throughCloud={throughCloud}
-              onCreate={async (...token) => {
-                const created = await onCreate(...token);
-                if (created) setConnectedToken(created.id);
-                return created;
-              }}
-              onClose={() => connect(null)}
-            />
-          ) : (
-            tokens.length > 0 && (
-              <div className="flex gap-x-2">
-                <Button
-                  size="SM"
-                  theme="light"
-                  text="Connect an agent"
-                  LeadingIcon={LuPlus}
-                  onClick={() => connect("agent")}
-                />
-                <Button
-                  size="SM"
-                  theme="light"
-                  text="Create API token"
-                  LeadingIcon={LuPlus}
-                  onClick={() => connect("api")}
-                />
+      {enabled && tokens.length > 0 && (
+        <SettingsSection>
+          {tokens.map(token => (
+            <div key={token.id} className="flex items-center justify-between gap-x-4">
+              <div className="flex min-w-0 items-center gap-x-3">
+                <ClientLogo client={clientById(token.client)} />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-x-2">
+                    <span className="truncate text-sm leading-normal font-semibold text-ink">
+                      {token.name}
+                    </span>
+                    <span
+                      className={cx(
+                        "shrink-0 rounded-full px-2 py-0.5 text-[10px] leading-none font-medium capitalize",
+                        roleBadge[token.role],
+                      )}
+                    >
+                      {token.role}
+                    </span>
+                  </div>
+                  <div className="truncate text-xs leading-normal text-ink-subtle">
+                    {clientById(token.client).name} ·{" "}
+                    {expiry(token.expiresAt)?.expired ? (
+                      <span className="font-medium text-danger-ink">
+                        {expiry(token.expiresAt)?.text}
+                      </span>
+                    ) : (
+                      [lastUsed(token.lastUsedAt), expiry(token.expiresAt)?.text]
+                        .filter(Boolean)
+                        .join(" · ")
+                    )}
+                  </div>
+                </div>
               </div>
-            )
+              <Button
+                size="XS"
+                theme="light"
+                text={expiry(token.expiresAt)?.expired ? "Remove" : "Revoke"}
+                onClick={() => {
+                  if (expiry(token.expiresAt)?.expired) {
+                    revoke(token.id);
+                    return;
+                  }
+                  setRevoking(token);
+                  setRevokeOpen(true);
+                }}
+              />
+            </div>
+          ))}
+          {!connecting && (
+            <div className={cx("flex gap-2", isPhone && "flex-col")}>
+              <Button
+                size="SM"
+                theme="light"
+                text="Connect an agent"
+                LeadingIcon={PlusIcon}
+                fullWidth={isPhone}
+                textAlign="center"
+                onClick={() => connect("agent")}
+              />
+              <Button
+                size="SM"
+                theme="light"
+                text="Create API token"
+                LeadingIcon={PlusIcon}
+                fullWidth={isPhone}
+                textAlign="center"
+                onClick={() => connect("api")}
+              />
+            </div>
           )}
-        </div>
+        </SettingsSection>
+      )}
+
+      {enabled && connecting && (
+        <ConnectFlow
+          key={connecting}
+          kind={connecting}
+          tokens={tokens}
+          addresses={addresses}
+          defaultAddress={defaultAddress}
+          throughCloud={throughCloud}
+          onCreate={async (...token) => {
+            const created = await onCreate(...token);
+            if (created) setConnectedToken(created.id);
+            return created;
+          }}
+          onClose={() => connect(null)}
+        />
       )}
 
       <ConfirmDialog
@@ -981,6 +951,6 @@ export default function AgentAccessSettings({
           setRevokeOpen(false);
         }}
       />
-    </div>
+    </>
   );
 }

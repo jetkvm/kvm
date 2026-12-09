@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
 import { useVideoStore, useUiStore } from "@hooks/stores";
-import Card from "@components/Card";
+import { Panel } from "@components/Card";
 import { ConfirmDialog } from "@components/ConfirmDialog";
 import TextArea from "@components/TextArea";
 import notifications from "@/notifications";
@@ -434,9 +434,9 @@ function OcrOverlayContent() {
             style={selectionStyle}
           >
             {selectionRect.width >= 10 && selectionRect.height >= 10 && (
-              <Card className="absolute right-0 -bottom-6 w-auto px-1.5 py-0.5 text-[10px] font-medium tabular-nums dark:text-white">
+              <Panel className="absolute right-0 -bottom-6 w-auto rounded-md px-1.5 py-0.5 text-[10px] font-medium text-ink tabular-nums">
                 {selectionRect.width} &times; {selectionRect.height}
-              </Card>
+              </Panel>
             )}
           </div>
         )}
@@ -470,9 +470,9 @@ function OcrOverlayContent() {
       >
         {status === "processing" ? (
           <div className="mt-2 space-y-2">
-            <div className="h-4 w-full animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
-            <div className="h-4 w-3/4 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
-            <div className="h-4 w-5/6 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
+            <div className="h-4 w-full animate-pulse rounded bg-surface-strong" />
+            <div className="h-4 w-3/4 animate-pulse rounded bg-surface-strong" />
+            <div className="h-4 w-5/6 animate-pulse rounded bg-surface-strong" />
           </div>
         ) : (
           <div className="mt-2">

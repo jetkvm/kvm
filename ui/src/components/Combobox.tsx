@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import clsx from "clsx";
 import {
   Combobox as HeadlessCombobox,
@@ -7,20 +7,20 @@ import {
   ComboboxOptions,
 } from "@headlessui/react";
 
+import { FluidHighlight } from "@components/FluidHighlight";
 import { m } from "@localizations/messages.js";
-import Card from "@components/Card";
 import { cva } from "@/cva.config";
 
 export interface ComboboxOption {
   value: string;
   label: string;
+  icon?: ReactNode;
 }
 
 const sizes = {
-  XS: "h-[24.5px] pl-3 pr-8 text-xs",
-  SM: "h-[32px] pl-3 pr-8 text-[13px]",
-  MD: "h-[40px] pl-4 pr-10 text-sm",
-  LG: "h-[48px] pl-4 pr-10 px-5 text-base",
+  XS: "h-7 rounded-md pl-2.5 pr-8 text-xs",
+  SM: "h-9 rounded-lg pl-3 pr-8 text-[13px]",
+  MD: "h-10 rounded-lg pl-3.5 pr-10 text-sm",
 } as const;
 
 const comboboxVariants = cva({
@@ -34,7 +34,7 @@ interface ComboboxProps extends Omit<BaseProps, "displayValue"> {
   onInputChange: (option: string) => void;
   options: () => ComboboxOption[];
   placeholder?: string;
-  emptyMessage?: string;
+  emptyMessage?: string | null;
   size?: keyof typeof sizes;
   disabledMessage?: string;
 }
@@ -58,61 +58,44 @@ export function Combobox({
     <HeadlessCombobox onChange={onChange} {...otherProps}>
       {() => (
         <>
-          <Card className="w-auto border! border-solid border-slate-800/30! shadow-xs outline-0 dark:border-slate-300/30!">
-            <ComboboxInput
-              ref={inputRef}
-              className={clsx(
-                classes,
-
-                // General styling
-                "block w-full cursor-pointer rounded border-none py-0 font-medium shadow-none outline-0 transition duration-300",
-
-                // Hover
-                "hover:bg-blue-50/80 active:bg-blue-100/60",
-
-                // Dark mode
-                "dark:bg-slate-800 dark:text-white dark:hover:bg-slate-700 dark:active:bg-slate-800/60",
-
-                // Focus
-                "focus:ring-2 focus:ring-blue-700 focus:ring-offset-2 focus:outline-blue-600 dark:focus:ring-blue-500 dark:focus:outline-blue-500",
-
-                // Disabled
-                disabled &&
-                  "pointer-events-none bg-slate-50 text-slate-500/80 select-none disabled:hover:bg-white dark:bg-slate-800 dark:text-slate-400/80 dark:disabled:hover:bg-slate-800",
-              )}
-              placeholder={disabled ? disabledMessage : placeholder}
-              displayValue={displayValue}
-              onChange={event => onInputChange(event.target.value)}
-              disabled={disabled}
-            />
-          </Card>
+          <ComboboxInput
+            ref={inputRef}
+            className={clsx(
+              classes,
+              "block w-full border-0 bg-control py-0 font-medium text-ink shadow-xs ring-1 ring-line-strong outline-0 transition duration-200 ease-out ring-inset placeholder:font-normal placeholder:text-ink-faint",
+              "hover:bg-surface",
+              "focus:ring-[1.5px] focus:ring-accent/60",
+              disabled && "pointer-events-none bg-surface text-ink-faint select-none",
+            )}
+            placeholder={disabled ? disabledMessage : placeholder}
+            displayValue={displayValue}
+            onChange={event => onInputChange(event.target.value)}
+            disabled={disabled}
+          />
 
           {options().length > 0 && (
-            <ComboboxOptions className="hide-scrollbar absolute left-0 z-100 mt-1 max-h-60 w-full overflow-auto rounded-md bg-white py-1 text-sm shadow-lg ring-1 ring-black/5 dark:bg-slate-800 dark:ring-slate-700">
+            <ComboboxOptions className="hide-scrollbar absolute left-0 z-100 mt-1 max-h-60 w-full overflow-auto rounded-lg bg-column p-1 text-[13px] shadow-lg ring-1 ring-line">
+              <FluidHighlight />
               {options().map(option => (
                 <ComboboxOption
                   key={option.value}
                   value={option}
                   className={clsx(
-                    // General styling
-                    "cursor-default px-4 py-2 select-none",
-
-                    // Hover and active states
-                    "hover:bg-blue-50/80 ui-active:bg-blue-50/80 ui-active:text-blue-900",
-
-                    // Dark mode
-                    "dark:text-slate-300 dark:hover:bg-slate-700 dark:ui-active:bg-slate-700 dark:ui-active:text-blue-200",
+                    "relative flex cursor-default items-center gap-x-2 rounded-md px-2.5 py-1.5 text-ink-muted select-none",
+                    "hover:text-ink data-focus:text-ink",
+                    "[&>svg]:size-4 [&>svg]:shrink-0",
                   )}
                 >
-                  {option.label}
+                  {option.icon}
+                  <span className="min-w-0 truncate">{option.label}</span>
                 </ComboboxOption>
               ))}
             </ComboboxOptions>
           )}
 
-          {options().length === 0 && inputRef.current?.value && (
-            <div className="absolute left-0 z-100 mt-1 w-full rounded-md bg-white px-4 py-2 text-sm shadow-lg ring-1 ring-black/5 dark:bg-slate-800 dark:ring-slate-700">
-              <div className="text-slate-500 dark:text-slate-400">{emptyMessage}</div>
+          {options().length === 0 && emptyMessage && inputRef.current?.value && (
+            <div className="absolute left-0 z-100 mt-1 w-full rounded-lg bg-column px-3.5 py-2 text-[13px] shadow-lg ring-1 ring-line">
+              <div className="text-ink-subtle">{emptyMessage}</div>
             </div>
           )}
         </>

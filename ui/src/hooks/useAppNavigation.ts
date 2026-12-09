@@ -8,7 +8,7 @@ import { isOnDevice } from "../main";
  * Generates the correct path based on whether the app is running on device or in cloud mode
  *
  */
-export function getDeviceUiPath(path: string, deviceId?: string): string {
+function getDeviceUiPath(path: string, deviceId?: string): string {
   // Check if it's a relative path (starts with . or ..)
   const isRelativePath = path.startsWith(".") || path === "";
 

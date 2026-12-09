@@ -10,7 +10,7 @@ import {
   useRouteError,
 } from "react-router";
 import "./index.css";
-import { ExclamationTriangleIcon } from "@heroicons/react/16/solid";
+import { WarningIcon } from "@phosphor-icons/react/Warning";
 
 import { initTestHooks } from "@/test/testHooks";
 import { CLOUD_API, CLOUD_ENABLE_VERSIONED_UI, DEVICE_API } from "@/ui.config";
@@ -21,40 +21,41 @@ import Card from "@components/Card";
 import EmptyCard from "@components/EmptyCard";
 import NotFoundPage from "@components/NotFoundPage";
 import DeviceRoute, { LocalDevice } from "@routes/devices.$id";
-import WelcomeRoute, { DeviceStatus } from "@routes/welcome-local";
+import WelcomeRoute, { DeviceStatus, WelcomePasswordRoute } from "@routes/welcome-local";
 import LoginLocalRoute from "@routes/login-local";
-import WelcomeLocalModeRoute from "@routes/welcome-local.mode";
-import WelcomeLocalPasswordRoute from "@routes/welcome-local.password";
+import WelcomeStepsRoute, {
+  WelcomeCertificateRoute,
+  WelcomeHttpsRoute,
+  WelcomeNameRoute,
+  WelcomeRemoteRoute,
+  WelcomeUpdateRoute,
+} from "@routes/devices.$id.welcome";
 import AdoptRoute from "@routes/adopt";
 import SetupRoute from "@routes/devices.$id.setup";
 import DevicesIdDeregister from "@routes/devices.$id.deregister";
 import DeviceIdRename from "@routes/devices.$id.rename";
 import DevicesRoute from "@routes/devices";
-import SettingsIndexRoute from "@routes/devices.$id.settings._index";
 import SettingsAccessIndexRoute from "@routes/devices.$id.settings.access._index";
 import Notifications from "@/notifications";
 const SignupRoute = lazy(() => import("@routes/signup"));
 const LoginRoute = lazy(() => import("@routes/login"));
 const DevicesAlreadyAdopted = lazy(() => import("@routes/devices.already-adopted"));
 const OtherSessionRoute = lazy(() => import("@routes/devices.$id.other-session"));
-const MountRoute = lazy(() => import("@routes/devices.$id.mount"));
 const SettingsRoute = lazy(() => import("@routes/devices.$id.settings"));
-const SettingsMouseRoute = lazy(() => import("@routes/devices.$id.settings.mouse"));
-const SettingsKeyboardRoute = lazy(() => import("@routes/devices.$id.settings.keyboard"));
-const SettingsAdvancedRoute = lazy(() => import("@routes/devices.$id.settings.advanced"));
+const SettingsInputRoute = lazy(() => import("@routes/devices.$id.settings.input"));
+const SettingsDeveloperRoute = lazy(() => import("@routes/devices.$id.settings.developer"));
+const SettingsDeveloperSshRoute = lazy(() => import("@routes/devices.$id.settings.developer.ssh"));
+const SettingsDeveloperVersionRoute = lazy(
+  () => import("@routes/devices.$id.settings.developer.version"),
+);
 const SettingsHardwareRoute = lazy(() => import("@routes/devices.$id.settings.hardware"));
+const SettingsUsbRoute = lazy(() => import("@routes/devices.$id.settings.usb"));
 const SettingsVideoRoute = lazy(() => import("@routes/devices.$id.settings.video"));
 const SettingsOsServicesRoute = lazy(() => import("@routes/devices.$id.settings.os-services"));
 const SettingsAppearanceRoute = lazy(() => import("@routes/devices.$id.settings.appearance"));
 const SettingsGeneralIndexRoute = lazy(() => import("@routes/devices.$id.settings.general._index"));
-const SettingsGeneralRebootRoute = lazy(
-  () => import("@routes/devices.$id.settings.general.reboot"),
-);
-const SettingsGeneralUpdateRoute = lazy(
-  () => import("@routes/devices.$id.settings.general.update"),
-);
 const SettingsNetworkRoute = lazy(() => import("@routes/devices.$id.settings.network"));
-const SecurityAccessLocalAuthRoute = lazy(
+const SettingsAccessLocalAuthRoute = lazy(
   () => import("@routes/devices.$id.settings.access.local-auth"),
 );
 const SettingsAccessTailscaleRoute = lazy(
@@ -114,13 +115,7 @@ function Shell() {
   return (
     <>
       <Outlet />
-      <Notifications
-        toastOptions={{
-          className:
-            "rounded-sm border-none bg-white text-black shadow-sm outline-1 outline-slate-800/30",
-        }}
-        max={2}
-      />
+      <Notifications max={2} />
     </>
   );
 }
@@ -134,17 +129,28 @@ const getDeviceRoute = (r: Omit<RouteObject, "children" | "index">): RouteObject
       path: "other-session",
       element: <OtherSessionRoute />,
     },
-    {
-      path: "mount",
-      element: <MountRoute />,
-    },
+    ...(isOnDevice
+      ? [
+          {
+            element: <WelcomeStepsRoute />,
+            loader: WelcomeStepsRoute.loader,
+            children: [
+              { path: "welcome/name", element: <WelcomeNameRoute /> },
+              { path: "welcome/remote", element: <WelcomeRemoteRoute /> },
+              { path: "welcome/https", element: <WelcomeHttpsRoute /> },
+              { path: "welcome/certificate", element: <WelcomeCertificateRoute /> },
+              { path: "welcome/update", element: <WelcomeUpdateRoute /> },
+            ],
+          },
+        ]
+      : []),
     {
       path: "settings",
       element: <SettingsRoute />,
       children: [
         {
           index: true,
-          loader: SettingsIndexRoute.loader,
+          element: null,
         },
         {
           path: "general",
@@ -156,29 +162,42 @@ const getDeviceRoute = (r: Omit<RouteObject, "children" | "index">): RouteObject
             // was previously only present on device routes
             {
               path: "reboot",
-              element: <SettingsGeneralRebootRoute />,
+              element: <SettingsGeneralIndexRoute confirmReboot />,
             },
             {
               path: "update",
-              element: <SettingsGeneralUpdateRoute />,
+              element: <SettingsGeneralIndexRoute checkForUpdates />,
             },
           ],
         },
         {
-          path: "mouse",
-          element: <SettingsMouseRoute />,
+          path: "input",
+          element: <SettingsInputRoute />,
         },
         {
-          path: "keyboard",
-          element: <SettingsKeyboardRoute />,
-        },
-        {
-          path: "advanced",
-          element: <SettingsAdvancedRoute />,
+          path: "developer",
+          children: [
+            {
+              index: true,
+              element: <SettingsDeveloperRoute />,
+            },
+            {
+              path: "ssh",
+              element: <SettingsDeveloperSshRoute />,
+            },
+            {
+              path: "version",
+              element: <SettingsDeveloperVersionRoute />,
+            },
+          ],
         },
         {
           path: "hardware",
           element: <SettingsHardwareRoute />,
+        },
+        {
+          path: "usb",
+          element: <SettingsUsbRoute />,
         },
         {
           path: "network",
@@ -198,7 +217,7 @@ const getDeviceRoute = (r: Omit<RouteObject, "children" | "index">): RouteObject
             },
             {
               path: "local-auth",
-              element: <SecurityAccessLocalAuthRoute />,
+              element: <SettingsAccessLocalAuthRoute />,
             },
             {
               path: "tailscale",
@@ -251,6 +270,30 @@ const getDeviceRoute = (r: Omit<RouteObject, "children" | "index">): RouteObject
 const devRoutes: RouteObject[] = import.meta.env.DEV
   ? [
       {
+        path: "/lab/*",
+        lazy: async () => ({ Component: (await import("@/lab/LabShell")).default }),
+      },
+      {
+        path: "/lab-case",
+        lazy: async () => ({ Component: (await import("@/lab/LabFrame")).default }),
+      },
+      { path: "/login", lazy: async () => (await import("@/lab/cloud")).login },
+      { path: "/signup", lazy: async () => (await import("@/lab/cloud")).signup },
+      {
+        path: "/devices",
+        lazy: async () => (await import("@/lab/cloud")).devices,
+        children: [
+          { path: ":id/rename", lazy: async () => (await import("@/lab/cloud")).rename },
+          { path: ":id/deregister", lazy: async () => (await import("@/lab/cloud")).deregister },
+        ],
+      },
+      {
+        path: "/devices/already-adopted",
+        lazy: async () => (await import("@/lab/cloud")).alreadyAdopted,
+      },
+      { path: "/devices/:id", lazy: async () => (await import("@/lab/cloud")).connect },
+      { path: "/devices/:id/setup", lazy: async () => (await import("@/lab/cloud")).setup },
+      {
         path: "/playground",
         lazy: async () => ({
           Component: (await import("@routes/playground")).default,
@@ -279,21 +322,15 @@ if (isOnDevice) {
       children: [
         ...devRoutes,
         {
-          path: "/welcome/mode",
-          element: <WelcomeLocalModeRoute />,
-          action: WelcomeLocalModeRoute.action,
-          loader: WelcomeLocalModeRoute.loader,
-        },
-        {
-          path: "/welcome/password",
-          element: <WelcomeLocalPasswordRoute />,
-          action: WelcomeLocalPasswordRoute.action,
-          loader: WelcomeLocalPasswordRoute.loader,
-        },
-        {
           path: "/welcome",
           element: <WelcomeRoute />,
           loader: WelcomeRoute.loader,
+        },
+        {
+          path: "/welcome/password",
+          element: <WelcomePasswordRoute />,
+          action: WelcomePasswordRoute.action,
+          loader: WelcomePasswordRoute.loader,
         },
         {
           path: "/login-local",
@@ -348,21 +385,21 @@ if (isOnDevice) {
               path: "devices/:id",
             }),
             {
-              path: "devices/:id/deregister",
-              element: <DevicesIdDeregister />,
-              loader: DevicesIdDeregister.loader,
-              action: DevicesIdDeregister.action,
-            },
-            {
-              path: "devices/:id/rename",
-              element: <DeviceIdRename />,
-              loader: DeviceIdRename.loader,
-              action: DeviceIdRename.action,
-            },
-            {
               path: "devices",
               element: <DevicesRoute />,
               loader: DevicesRoute.loader,
+              children: [
+                {
+                  path: ":id/rename",
+                  element: <DeviceIdRename />,
+                  action: DeviceIdRename.action,
+                },
+                {
+                  path: ":id/deregister",
+                  element: <DevicesIdDeregister />,
+                  action: DevicesIdDeregister.action,
+                },
+              ],
             },
           ],
         },
@@ -430,14 +467,14 @@ function ErrorBoundary() {
       <div className="flex h-full items-center justify-center">
         <div className="w-full max-w-2xl">
           <EmptyCard
-            IconElm={ExclamationTriangleIcon}
+            IconElm={WarningIcon}
             headline={m.oh_no()}
             description={m.something_went_wrong()}
             BtnElm={
               errorMessage && (
                 <Card>
                   <div className="flex items-center font-mono">
-                    <div className="flex p-2 text-black dark:text-white">
+                    <div className="flex p-2 text-ink">
                       <span className="text-sm">{errorMessage}</span>
                     </div>
                   </div>

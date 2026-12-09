@@ -1,105 +1,68 @@
-import React, { useEffect, useState, useRef, useCallback } from "react";
-import { ExclamationTriangleIcon } from "@heroicons/react/24/solid";
+import {
+  type ComponentType,
+  type ReactNode,
+  useEffect,
+  useState,
+  useRef,
+  useCallback,
+} from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import type { IconType } from "react-icons";
-import { LuMousePointer2, LuVolumeX } from "react-icons/lu";
+import { CursorIcon } from "@phosphor-icons/react/Cursor";
+import { SpeakerXIcon } from "@phosphor-icons/react/SpeakerX";
+import { WarningIcon } from "@phosphor-icons/react/Warning";
 
 import { m } from "@localizations/messages.js";
 import { Button } from "@components/Button";
-import LoadingSpinner from "@components/LoadingSpinner";
-import Card, { GridCard } from "@components/Card";
+import { ScreenHeading, ScreenStatus, VideoScreen } from "@components/VideoScreen";
 import { useRTCStore, PostRebootAction } from "@/hooks/stores";
-import LogoBlue from "@/assets/logo-blue.svg";
-import LogoWhite from "@/assets/logo-white.svg";
 import { isOnDevice } from "@/main";
 import { sleep, buildCloudUrl } from "@/utils";
 import { getLocalVersion } from "@/utils/jsonrpc";
 
-interface OverlayContentProps {
-  readonly children: React.ReactNode;
-}
-function OverlayContent({ children }: OverlayContentProps) {
-  return (
-    <GridCard cardClassName="h-full pointer-events-auto outline-hidden!">
-      <div className="flex h-full w-full flex-col items-center justify-center rounded-md border border-slate-800/30 dark:border-slate-300/20">
-        {children}
-      </div>
-    </GridCard>
-  );
-}
+const fade = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1 },
+  exit: { opacity: 0, transition: { duration: 0 } },
+  transition: { duration: 0.2, ease: "easeOut" },
+} as const;
 
-interface LoadingConnectionOverlayProps {
-  readonly show: boolean;
-  readonly text: string;
-}
-export function LoadingConnectionOverlay({ show, text }: LoadingConnectionOverlayProps) {
+export function LoadingConnectionOverlay({ show, text }: { show: boolean; text: string }) {
   return (
     <AnimatePresence>
       {show && (
-        <motion.div
-          className="aspect-video h-full w-full"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0 } }}
-          transition={{
-            duration: 0.4,
-            ease: "easeInOut",
-          }}
-        >
-          <OverlayContent>
-            <div className="flex flex-col items-center justify-center gap-y-1">
-              <div className="animate flex h-12 w-12 items-center justify-center">
-                <LoadingSpinner className="h-8 w-8 text-blue-800 dark:text-blue-200" />
-              </div>
-              <p className="text-center text-sm text-slate-700 dark:text-slate-300">{text}</p>
-            </div>
-          </OverlayContent>
+        <motion.div className="h-full w-full" {...fade}>
+          <VideoScreen>
+            <ScreenStatus text={text} />
+          </VideoScreen>
         </motion.div>
       )}
     </AnimatePresence>
   );
 }
 
-interface VideoPausedOverlayProps {
-  readonly show: boolean;
-  readonly title: string;
-  readonly description: string;
-}
-
-// Shown while the device holds the stream off for its own work, such as a
-// firmware install or a download to the TF card, so the last frame does not
-// sit there looking like a hang. The title and description say why.
-export function VideoPausedOverlay({ show, title, description }: VideoPausedOverlayProps) {
+export function VideoPausedOverlay({
+  show,
+  title,
+  description,
+}: {
+  show: boolean;
+  title: string;
+  description: string;
+}) {
   return (
     <AnimatePresence>
       {show && (
-        <motion.div
-          className="absolute inset-0 z-10 aspect-video h-full w-full"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0 } }}
-          transition={{ duration: 0.4, ease: "easeInOut" }}
-        >
-          <OverlayContent>
-            <div className="flex flex-col items-start gap-y-1">
-              <LoadingSpinner className="h-12 w-12 text-blue-800 dark:text-blue-200" />
-              <div className="space-y-2 text-left text-black dark:text-white">
-                <h2 className="text-xl font-bold">{title}</h2>
-                <p className="text-sm text-slate-700 dark:text-slate-300">{description}</p>
-              </div>
-            </div>
-          </OverlayContent>
+        <motion.div className="absolute inset-0 z-10 h-full w-full" {...fade}>
+          <VideoScreen>
+            <ScreenHeading large busy title={title} description={description} />
+          </VideoScreen>
         </motion.div>
       )}
     </AnimatePresence>
   );
 }
 
-interface VideoBannersProps {
-  readonly children: React.ReactNode;
-}
-
-export function VideoBanners({ children }: VideoBannersProps) {
+export function VideoBanners({ children }: { children: ReactNode }) {
   return (
     <div className="pointer-events-none absolute inset-x-2 top-2 z-10 flex flex-col items-center gap-y-2">
       {children}
@@ -107,21 +70,26 @@ export function VideoBanners({ children }: VideoBannersProps) {
   );
 }
 
-interface VideoBannerProps {
-  readonly show: boolean;
-  readonly icon: IconType;
-  readonly text: string;
-  readonly action: string;
-  readonly testId: string;
-  readonly onAction: () => void;
-}
-
-function VideoBanner({ show, icon: Icon, text, action, testId, onAction }: VideoBannerProps) {
+function VideoBanner({
+  show,
+  icon: Icon,
+  text,
+  action,
+  testId,
+  onAction,
+}: {
+  show: boolean;
+  icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  text: string;
+  action: string;
+  testId: string;
+  onAction: () => void;
+}) {
   return (
     <AnimatePresence>
       {show && (
         <motion.div
-          className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-md border border-slate-800/20 bg-white px-3 py-2 shadow-sm dark:border-slate-300/20 dark:bg-slate-800"
+          className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-2 rounded-lg bg-column py-1.5 pr-1.5 pl-3 shadow-panel"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -129,11 +97,8 @@ function VideoBanner({ show, icon: Icon, text, action, testId, onAction }: Video
           onKeyDown={event => event.stopPropagation()}
           onKeyUp={event => event.stopPropagation()}
         >
-          <span
-            role="status"
-            className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300"
-          >
-            <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+          <span role="status" className="flex items-center gap-2 text-xs text-ink-muted">
+            <Icon aria-hidden className="size-4 shrink-0" />
             {text}
           </span>
           <Button
@@ -150,16 +115,17 @@ function VideoBanner({ show, icon: Icon, text, action, testId, onAction }: Video
   );
 }
 
-interface AudioPermissionBannerProps {
-  readonly show: boolean;
-  readonly onEnableAudio: () => void;
-}
-
-export function AudioPermissionBanner({ show, onEnableAudio }: AudioPermissionBannerProps) {
+export function AudioPermissionBanner({
+  show,
+  onEnableAudio,
+}: {
+  show: boolean;
+  onEnableAudio: () => void;
+}) {
   return (
     <VideoBanner
       show={show}
-      icon={LuVolumeX}
+      icon={SpeakerXIcon}
       text={m.video_audio_permission_required()}
       action={m.audio_enable_title()}
       testId="enable-audio"
@@ -168,16 +134,11 @@ export function AudioPermissionBanner({ show, onEnableAudio }: AudioPermissionBa
   );
 }
 
-interface PointerLockBannerProps {
-  readonly show: boolean;
-  readonly onLock: () => void;
-}
-
-export function PointerLockBanner({ show, onLock }: PointerLockBannerProps) {
+export function PointerLockBanner({ show, onLock }: { show: boolean; onLock: () => void }) {
   return (
     <VideoBanner
       show={show}
-      icon={LuMousePointer2}
+      icon={CursorIcon}
       text={m.video_pointer_lock_title()}
       action={m.video_pointer_lock_action()}
       testId="pointer-lock"
@@ -329,65 +290,24 @@ export function RebootingOverlay({ show, postRebootAction, deviceId }: Rebooting
   return (
     <AnimatePresence>
       {show && (
-        <motion.div
-          className="aspect-video h-full w-full"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0 } }}
-          transition={{
-            duration: 0.4,
-            ease: "easeInOut",
-          }}
-        >
-          <OverlayContent>
-            <div className="flex w-full max-w-md flex-col items-start gap-y-4">
-              <div className="h-[24px]">
-                <img src={LogoBlue} alt="" className="h-full dark:hidden" />
-                <img src={LogoWhite} alt="" className="hidden h-full dark:block" />
-              </div>
-              <div className="text-left text-sm text-slate-700 dark:text-slate-300">
-                <div className="space-y-4">
-                  <div className="space-y-2 text-black dark:text-white">
-                    <h2 className="text-xl font-bold">
-                      {hasTimedOut
-                        ? m.video_overlay_reboot_unable_to_reconnect()
-                        : m.video_overlay_reboot_device_is_rebooting()}
-                    </h2>
-                    <p className="text-sm text-slate-700 dark:text-slate-300">
-                      {hasTimedOut ? (
-                        <>{m.video_overlay_reboot_different_ip_message()}</>
-                      ) : (
-                        <>{m.video_overlay_reboot_please_wait_message()}</>
-                      )}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-x-2">
-                    <Card>
-                      <div className="flex items-center gap-x-2 p-4">
-                        {!hasTimedOut ? (
-                          <>
-                            <LoadingSpinner className="h-4 w-4 text-blue-800 dark:text-blue-200" />
-                            <p className="text-sm text-slate-700 dark:text-slate-300">
-                              {m.video_overlay_reboot_waiting_for_restart()}
-                            </p>
-                          </>
-                        ) : (
-                          <div className="flex flex-col gap-y-2">
-                            <div className="flex items-center gap-x-2">
-                              <ExclamationTriangleIcon className="h-5 w-5 text-yellow-500" />
-                              <p className="text-sm text-black dark:text-white">
-                                {m.video_overlay_reboot_timeout_message()}
-                              </p>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </Card>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </OverlayContent>
+        <motion.div className="h-full w-full" {...fade}>
+          <VideoScreen>
+            {hasTimedOut ? (
+              <ScreenHeading
+                large
+                Icon={WarningIcon}
+                title={m.video_overlay_reboot_unable_to_reconnect()}
+                description={m.video_overlay_reboot_different_ip_message()}
+              />
+            ) : (
+              <ScreenHeading
+                large
+                busy
+                title={m.video_overlay_reboot_device_is_rebooting()}
+                description={m.video_overlay_reboot_please_wait_message()}
+              />
+            )}
+          </VideoScreen>
         </motion.div>
       )}
     </AnimatePresence>

@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { LuPower } from "react-icons/lu";
+import { PowerIcon } from "@phosphor-icons/react/Power";
 
 import { m } from "@localizations/messages.js";
 import { JsonRpcResponse, useJsonRpc } from "@/hooks/useJsonRpc";
 import { Button } from "@components/Button";
-import Card from "@components/Card";
+import { InlineError } from "@components/InlineError";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
-import FieldLabel from "@components/FieldLabel";
+import { SettingsSection } from "@components/SettingsSection";
 import LoadingSpinner from "@components/LoadingSpinner";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
-import notifications from "@/notifications";
+import { Select } from "@components/Select";
+import { SettingsItem } from "@components/SettingsItem";
 
 interface DCPowerState {
   isOn: boolean;
@@ -19,18 +19,21 @@ interface DCPowerState {
   restoreState: number;
 }
 
+const errorText = (resp: { error: { data?: string; message: string } }) =>
+  resp.error.data || resp.error.message || m.unknown_error();
+
 export function DCPowerControl() {
   const { send } = useJsonRpc();
   const [powerState, setPowerState] = useState<DCPowerState | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const getDCPowerState = useCallback(() => {
     send("getDCPowerState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
-        notifications.error(
-          m.dc_power_control_get_state_error({ error: resp.error.data || m.unknown_error() }),
-        );
+        setError(m.dc_power_control_get_state_error({ error: errorText(resp) }));
         return;
       }
+      setError(null);
       setPowerState(resp.result as DCPowerState);
     });
   }, [send]);
@@ -38,30 +41,19 @@ export function DCPowerControl() {
   const handlePowerToggle = (enabled: boolean) => {
     send("setDCPowerState", { enabled }, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
-        notifications.error(
-          m.dc_power_control_set_power_state_error({
-            enabled: enabled,
-            error: resp.error.data || m.unknown_error(),
-          }),
-        );
+        setError(m.dc_power_control_set_power_state_error({ enabled, error: errorText(resp) }));
         return;
       }
-      getDCPowerState(); // Refresh state after change
+      getDCPowerState();
     });
   };
   const handleRestoreChange = (state: number) => {
-    // const state = powerState?.restoreState === 0 ? 1 : powerState?.restoreState === 1 ? 2 : 0;
     send("setDCRestoreState", { state }, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
-        notifications.error(
-          m.dc_power_control_set_restore_state_error({
-            state: state,
-            error: resp.error.data || m.unknown_error(),
-          }),
-        );
+        setError(m.dc_power_control_set_restore_state_error({ state, error: errorText(resp) }));
         return;
       }
-      getDCPowerState(); // Refresh state after change
+      getDCPowerState();
     });
   };
 
@@ -79,72 +71,70 @@ export function DCPowerControl() {
         description={m.extensions_dc_power_control_description()}
       />
 
-      {powerState === null ? (
-        <Card className="flex h-[160px] justify-center p-3">
-          <LoadingSpinner className="h-6 w-6 text-blue-500 dark:text-blue-400" />
-        </Card>
+      {powerState === null && error ? (
+        <SettingsSection>
+          <InlineError text={error} />
+        </SettingsSection>
+      ) : powerState === null ? (
+        <div className="flex min-h-[160px] items-center justify-center rounded-xl bg-surface">
+          <LoadingSpinner className="size-5 text-accent-ink" />
+        </div>
       ) : (
-        <Card className="animate-fadeIn opacity-0">
-          <div className="space-y-4 p-3">
-            {/* Power Controls */}
-            <div className="flex items-center space-x-2">
-              <Button
-                size="SM"
-                theme="light"
-                LeadingIcon={LuPower}
-                text={m.dc_power_control_power_on_button()}
-                onClick={() => handlePowerToggle(true)}
-                disabled={powerState.isOn}
-              />
-              <Button
-                size="SM"
-                theme="light"
-                LeadingIcon={LuPower}
-                text={m.dc_power_control_power_off_button()}
-                disabled={!powerState.isOn}
-                onClick={() => handlePowerToggle(false)}
-              />
-            </div>
-            {powerState.restoreState > -1 ? (
-              <div className="flex items-center">
-                <SelectMenuBasic
-                  size="SM"
-                  label={m.dc_power_control_restore_power_state()}
-                  value={powerState.restoreState}
-                  onChange={e => handleRestoreChange(parseInt(e.target.value))}
-                  options={[
-                    { value: "0", label: m.dc_power_control_power_off_state() },
-                    { value: "1", label: m.dc_power_control_power_on_state() },
-                    { value: "2", label: m.dc_power_control_restore_last_state() },
-                  ]}
-                />
-              </div>
-            ) : null}
-            <hr className="border-slate-700/30 dark:border-slate-600/30" />
-
-            {/* Status Display */}
-            <div className="grid grid-cols-3 gap-4">
-              <div className="space-y-1">
-                <FieldLabel label={m.dc_power_control_voltage()} />
-                <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                  {powerState.voltage.toFixed(1)}&nbsp;{m.dc_power_control_voltage_unit()}
-                </p>
-              </div>
-              <div className="space-y-1">
-                <FieldLabel label={m.dc_power_control_current()} />
-                <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                  {powerState.current.toFixed(1)}&nbsp;{m.dc_power_control_current_unit()}
-                </p>
-              </div>
-              <div className="space-y-1">
-                <FieldLabel label={m.dc_power_control_power()} />
-                <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                  {powerState.power.toFixed(1)}&nbsp;{m.dc_power_control_power_unit()}
-                </p>
-              </div>
-            </div>
+        <SettingsSection>
+          <div className="flex items-center gap-2">
+            <Button
+              size="SM"
+              theme="light"
+              LeadingIcon={PowerIcon}
+              text={m.dc_power_control_power_on_button()}
+              onClick={() => handlePowerToggle(true)}
+              disabled={powerState.isOn}
+            />
+            <Button
+              size="SM"
+              theme="light"
+              LeadingIcon={PowerIcon}
+              text={m.dc_power_control_power_off_button()}
+              disabled={!powerState.isOn}
+              onClick={() => handlePowerToggle(false)}
+            />
           </div>
-        </Card>
+          {error && <InlineError text={error} />}
+          {powerState.restoreState > -1 ? (
+            <SettingsItem size="SM" title={m.dc_power_control_restore_power_state()}>
+              <Select
+                size="SM"
+                value={powerState.restoreState.toString()}
+                onChange={next => handleRestoreChange(parseInt(next))}
+                options={[
+                  { value: "0", label: m.dc_power_control_power_off_state() },
+                  { value: "1", label: m.dc_power_control_power_on_state() },
+                  { value: "2", label: m.dc_power_control_restore_last_state() },
+                ]}
+              />
+            </SettingsItem>
+          ) : null}
+          <dl className="grid grid-cols-3 gap-3">
+            <div className="space-y-0.5">
+              <dt className="text-xs leading-4 text-ink-subtle">{m.dc_power_control_voltage()}</dt>
+              <dd className="text-[13px] leading-5 font-medium text-ink tabular-nums">
+                {powerState.voltage.toFixed(1)}&nbsp;{m.dc_power_control_voltage_unit()}
+              </dd>
+            </div>
+            <div className="space-y-0.5">
+              <dt className="text-xs leading-4 text-ink-subtle">{m.dc_power_control_current()}</dt>
+              <dd className="text-[13px] leading-5 font-medium text-ink tabular-nums">
+                {powerState.current.toFixed(1)}&nbsp;{m.dc_power_control_current_unit()}
+              </dd>
+            </div>
+            <div className="space-y-0.5">
+              <dt className="text-xs leading-4 text-ink-subtle">{m.dc_power_control_power()}</dt>
+              <dd className="text-[13px] leading-5 font-medium text-ink tabular-nums">
+                {powerState.power.toFixed(1)}&nbsp;{m.dc_power_control_power_unit()}
+              </dd>
+            </div>
+          </dl>
+        </SettingsSection>
       )}
     </div>
   );

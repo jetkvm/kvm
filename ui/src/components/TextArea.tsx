@@ -3,33 +3,29 @@ import clsx from "clsx";
 
 import FieldLabel from "@components/FieldLabel";
 import { FieldError } from "@components/InputField";
-import Card from "@components/Card";
 import { cx } from "@/cva.config";
 
-type TextAreaProps = JSX.IntrinsicElements["textarea"] & {
-  error?: string | null;
-};
+type TextAreaProps = JSX.IntrinsicElements["textarea"];
 
 const TextArea = React.forwardRef<HTMLTextAreaElement, TextAreaProps>(
   function TextArea(props, ref) {
     return (
-      <Card
+      <div
         className={cx(
-          "relative w-full",
-          "invalid-within::ring-2 invalid-within::ring-red-600 invalid-within::ring-offset-2",
-          "focus-within:border-slate-300 focus-within:ring-1 focus-within:ring-blue-700 focus-within:outline-hidden dark:focus-within:border-slate-600",
+          "relative w-full rounded-lg bg-control ring-1 ring-line-strong transition-shadow duration-150 ring-inset",
+          "invalid-within:ring-[1.5px] invalid-within:ring-danger",
+          "focus-within:ring-[1.5px] focus-within:ring-accent/60",
         )}
       >
         <textarea
           ref={ref}
           {...props}
-          id="asd"
           className={clsx(
-            "block w-full rounded-sm border-transparent bg-transparent text-black placeholder:text-slate-300 focus:ring-0 disabled:pointer-events-none disabled:bg-slate-50 disabled:text-slate-300 disabled:select-none sm:text-sm dark:text-white dark:placeholder:text-slate-500 dark:disabled:bg-slate-800",
+            "block w-full rounded-lg border-transparent bg-transparent px-3.5 py-2.5 text-ink placeholder:text-ink-faint focus:border-transparent focus:ring-0 disabled:pointer-events-none disabled:bg-surface disabled:text-ink-faint disabled:select-none sm:text-sm",
             props.className,
           )}
         />
-      </Card>
+      </div>
     );
   },
 );
@@ -46,7 +42,7 @@ export const TextAreaWithLabel = React.forwardRef<HTMLTextAreaElement, TextAreaW
     return (
       <div className="space-y-1">
         <FieldLabel label={label} id={id} description={description} />
-        <TextArea ref={ref} {...props} />
+        <TextArea ref={ref} id={id} {...props} />
         {error && <FieldError error={error} />}
       </div>
     );

@@ -21,7 +21,6 @@ export type PostRebootAction = {
 } | null;
 
 // Constants and types
-export type AvailableSidebarViews = "connection-stats" | "troubleshooting";
 export type AvailableTerminalTypes = "kvm" | "serial" | "cdcacm" | "guest" | "none";
 
 export interface User {
@@ -36,16 +35,14 @@ export interface UserState {
 }
 
 export interface UIState {
-  sidebarView: AvailableSidebarViews | null;
-  setSidebarView: (view: AvailableSidebarViews | null) => void;
+  connectionStatsOpen: boolean;
+  setConnectionStatsOpen: (open: boolean) => void;
 
   disableVideoFocusTrap: boolean;
   setDisableVideoFocusTrap: (enabled: boolean) => void;
 
   isWakeOnLanModalVisible: boolean;
   setWakeOnLanModalVisibility: (enabled: boolean) => void;
-
-  toggleSidebarView: (view: AvailableSidebarViews) => void;
 
   isAttachedVirtualKeyboardVisible: boolean;
   setAttachedVirtualKeyboardVisibility: (enabled: boolean) => void;
@@ -68,32 +65,20 @@ export interface UIState {
 
   usbSerialConsoleEnabled: boolean;
   setUsbSerialConsoleEnabled: (enabled: boolean) => void;
-
-  isEmbedMode: boolean;
-  setEmbedMode: (enabled: boolean) => void;
 }
 
 export const useUiStore = create<UIState>(set => ({
   terminalType: "none",
   setTerminalType: (type: UIState["terminalType"]) => set({ terminalType: type }),
 
-  sidebarView: null,
-  setSidebarView: (view: AvailableSidebarViews | null) => set({ sidebarView: view }),
+  connectionStatsOpen: false,
+  setConnectionStatsOpen: (open: boolean) => set({ connectionStatsOpen: open }),
 
   disableVideoFocusTrap: false,
   setDisableVideoFocusTrap: (enabled: boolean) => set({ disableVideoFocusTrap: enabled }),
 
   isWakeOnLanModalVisible: false,
   setWakeOnLanModalVisibility: (enabled: boolean) => set({ isWakeOnLanModalVisible: enabled }),
-
-  toggleSidebarView: view =>
-    set(state => {
-      if (state.sidebarView === view) {
-        return { sidebarView: null };
-      } else {
-        return { sidebarView: view };
-      }
-    }),
 
   isAttachedVirtualKeyboardVisible: true,
   setAttachedVirtualKeyboardVisibility: (enabled: boolean) =>
@@ -110,9 +95,6 @@ export const useUiStore = create<UIState>(set => ({
 
   usbSerialConsoleEnabled: false,
   setUsbSerialConsoleEnabled: (enabled: boolean) => set({ usbSerialConsoleEnabled: enabled }),
-
-  isEmbedMode: false,
-  setEmbedMode: (enabled: boolean) => set({ isEmbedMode: enabled }),
 }));
 
 export interface RTCState {
@@ -464,9 +446,6 @@ export interface SettingsState {
   videoScaling: VideoScaling;
   setVideoScaling: (scaling: VideoScaling) => void;
 
-  hideHeaderBar: boolean;
-  setHideHeaderBar: (hide: boolean) => void;
-
   hideStatusBar: boolean;
   setHideStatusBar: (hide: boolean) => void;
 }
@@ -516,9 +495,6 @@ export const useSettingsStore = create(
       videoScaling: "fit",
       setVideoScaling: (scaling: VideoScaling) => set({ videoScaling: scaling }),
 
-      hideHeaderBar: false,
-      setHideHeaderBar: (hide: boolean) => set({ hideHeaderBar: hide }),
-
       hideStatusBar: false,
       setHideStatusBar: (hide: boolean) => set({ hideStatusBar: hide }),
     }),
@@ -538,41 +514,15 @@ export interface RemoteVirtualMediaState {
   size: number | null;
 }
 
-export interface MountMediaState {
+interface MountMediaState {
   remoteVirtualMediaState: RemoteVirtualMediaState | null;
   setRemoteVirtualMediaState: (state: MountMediaState["remoteVirtualMediaState"]) => void;
-
-  modalView: "mode" | "url" | "device" | "upload" | "download" | "error" | null;
-  setModalView: (view: MountMediaState["modalView"]) => void;
-
-  isMountMediaDialogOpen: boolean;
-  setIsMountMediaDialogOpen: (isOpen: MountMediaState["isMountMediaDialogOpen"]) => void;
-
-  uploadedFiles: { name: string; size: string; uploadedAt: string }[];
-  addUploadedFile: (file: { name: string; size: string; uploadedAt: string }) => void;
-
-  errorMessage: string | null;
-  setErrorMessage: (message: string | null) => void;
 }
 
 export const useMountMediaStore = create<MountMediaState>(set => ({
   remoteVirtualMediaState: null,
   setRemoteVirtualMediaState: (state: MountMediaState["remoteVirtualMediaState"]) =>
     set({ remoteVirtualMediaState: state }),
-
-  modalView: "mode",
-  setModalView: (view: MountMediaState["modalView"]) => set({ modalView: view }),
-
-  isMountMediaDialogOpen: false,
-  setIsMountMediaDialogOpen: (isOpen: MountMediaState["isMountMediaDialogOpen"]) =>
-    set({ isMountMediaDialogOpen: isOpen }),
-
-  uploadedFiles: [],
-  addUploadedFile: (file: { name: string; size: string; uploadedAt: string }) =>
-    set(state => ({ uploadedFiles: [...state.uploadedFiles, file] })),
-
-  errorMessage: null,
-  setErrorMessage: (message: string | null) => set({ errorMessage: message }),
 }));
 
 // downloadToStorage on a device with removable storage: one file streamed
@@ -663,14 +613,6 @@ export const useUserStore = create<UserState>(set => ({
   setUser: user => set({ user }),
 }));
 
-export type UpdateModalViews =
-  | "loading"
-  | "updating"
-  | "upToDate"
-  | "updateAvailable"
-  | "updateCompleted"
-  | "error";
-
 export interface OtaState {
   updating: boolean;
   error: string | null;
@@ -702,31 +644,17 @@ export interface OtaState {
   systemUpdatedAt: string | null;
 }
 
-export interface UpdateState {
-  isUpdatePending: boolean;
-  setIsUpdatePending: (isPending: boolean) => void;
-
-  updateDialogHasBeenMinimized: boolean;
-  setUpdateDialogHasBeenMinimized: (hasBeenMinimized: boolean) => void;
-
+interface UpdateState {
   otaState: OtaState;
   setOtaState: (state: OtaState) => void;
-
-  modalView: UpdateModalViews;
-  setModalView: (view: UpdateModalViews) => void;
-
-  updateErrorMessage: string | null;
-  setUpdateErrorMessage: (errorMessage: string) => void;
-
-  shouldReload: boolean;
-  setShouldReload: (reloadRequired: boolean) => void;
+  updateAvailable: boolean;
+  setUpdateAvailable: (available: boolean) => void;
 }
 
 export const useUpdateStore = create<UpdateState>(set => ({
-  isUpdatePending: false,
-  setIsUpdatePending: (isPending: boolean) => set({ isUpdatePending: isPending }),
-
   setOtaState: state => set({ otaState: state }),
+  updateAvailable: false,
+  setUpdateAvailable: available => set({ updateAvailable: available }),
   otaState: {
     updating: false,
     error: null,
@@ -746,19 +674,6 @@ export const useUpdateStore = create<UpdateState>(set => ({
     systemUpdateProgress: 0,
     systemUpdatedAt: null,
   },
-
-  updateDialogHasBeenMinimized: false,
-  setUpdateDialogHasBeenMinimized: (hasBeenMinimized: boolean) =>
-    set({ updateDialogHasBeenMinimized: hasBeenMinimized }),
-
-  modalView: "loading",
-  setModalView: (view: UpdateModalViews) => set({ modalView: view }),
-
-  updateErrorMessage: null,
-  setUpdateErrorMessage: (errorMessage: string) => set({ updateErrorMessage: errorMessage }),
-
-  shouldReload: false,
-  setShouldReload: (reloadRequired: boolean) => set({ shouldReload: reloadRequired }),
 }));
 
 export type UsbConfigModalViews = "updateUsbConfig" | "updateUsbConfigSuccess";

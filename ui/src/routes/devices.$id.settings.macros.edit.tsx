@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router";
-import { LuTrash2 } from "react-icons/lu";
+import { TrashIcon } from "@phosphor-icons/react/Trash";
 
 import { KeySequence, useMacrosStore } from "@hooks/stores";
 import { Button } from "@components/Button";
@@ -76,7 +76,7 @@ export default function SettingsMacrosEditRoute() {
       const updatedMacros = normalizeSortOrders(macros.filter(m => m.id !== macro.id));
       await saveMacros(updatedMacros);
       notifications.success(m.macros_deleted_success({ name: macro.name }));
-      navigate("../macros");
+      navigate("../");
     } catch (error: unknown) {
       if (error instanceof Error) {
         notifications.error(m.macros_failed_delete_error({ error: error.message }));
@@ -91,21 +91,22 @@ export default function SettingsMacrosEditRoute() {
   if (!macro) return null;
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <SettingsPageHeader
-          title={m.macros_edit_title()}
-          description={m.macros_edit_description()}
-        />
-        <Button
-          size="SM"
-          theme="light"
-          className="text-red-500 dark:text-red-400"
-          LeadingIcon={LuTrash2}
-          onClick={() => setShowDeleteConfirm(true)}
-          disabled={isDeleting}
-        />
-      </div>
+    <>
+      <SettingsPageHeader
+        title={m.macros_edit_title()}
+        description={m.macros_edit_description()}
+        action={
+          <Button
+            size="SM"
+            theme="light"
+            className="text-danger-ink"
+            LeadingIcon={TrashIcon}
+            aria-label={m.macros_delete_macro()}
+            onClick={() => setShowDeleteConfirm(true)}
+            disabled={isDeleting}
+          />
+        }
+      />
       <MacroForm
         initialData={macro}
         onSubmit={handleUpdateMacro}
@@ -119,13 +120,13 @@ export default function SettingsMacrosEditRoute() {
         title={m.macros_delete_macro()}
         description={m.macros_delete_confirm()}
         variant="danger"
-        confirmText={isDeleting ? m.macros_deleting() : m.delete()}
+        confirmText={m.delete()}
         onConfirm={() => {
           handleDeleteMacro();
           setShowDeleteConfirm(false);
         }}
         isConfirming={isDeleting}
       />
-    </div>
+    </>
   );
 }

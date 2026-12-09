@@ -118,23 +118,19 @@ export default function useMouse() {
     [mouseMode, sendAbsMouseMovement],
   );
 
-  const getMouseWheelHandler = useCallback(
-    () => (e: WheelEvent) => {
+  const scrollBy = useCallback(
+    (stepsY: number, stepsX: number) => {
       if (scrollThrottling && blockWheelEvent) {
         return;
       }
 
-      const clampWheel = (delta: number): number => {
-        const isAccel = Math.abs(delta) >= 100;
-        const scrollValue = isAccel ? delta / 100 : Math.sign(delta);
-        return Math.max(-127, Math.min(127, scrollValue));
-      };
+      const clamp = (steps: number) => Math.max(-127, Math.min(127, steps));
 
       // Negate Y: browser deltaY positive = scroll down, HID Wheel positive = scroll up
-      const wheelY = (invertScroll ? 1 : -1) * clampWheel(e.deltaY);
+      const wheelY = (invertScroll ? 1 : -1) * clamp(stepsY);
       // X conventions already match (positive = right), but macOS Natural Scrolling
       // inverts both axes at OS level, so we negate X to counteract when inverted
-      const wheelX = (invertScroll ? -1 : 1) * clampWheel(e.deltaX);
+      const wheelX = (invertScroll ? -1 : 1) * clamp(stepsX);
 
       if (wheelY === 0 && wheelX === 0) return;
 
@@ -149,6 +145,14 @@ export default function useMouse() {
     [reportWheelEvent, blockWheelEvent, scrollThrottling, invertScroll],
   );
 
+  const getMouseWheelHandler = useCallback(
+    () => (e: WheelEvent) => {
+      const steps = (delta: number) => (Math.abs(delta) >= 100 ? delta / 100 : Math.sign(delta));
+      scrollBy(steps(e.deltaY), steps(e.deltaX));
+    },
+    [scrollBy],
+  );
+
   const resetMousePosition = useCallback(() => {
     sendAbsMouseMovement(lastAbsPos.current.x, lastAbsPos.current.y, 0);
   }, [sendAbsMouseMovement]);
@@ -157,6 +161,7 @@ export default function useMouse() {
     getRelMouseMoveHandler,
     getAbsMouseMoveHandler,
     getMouseWheelHandler,
+    scrollBy,
     resetMousePosition,
     releaseRelMouseButtons,
   };

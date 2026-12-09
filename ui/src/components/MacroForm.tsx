@@ -1,13 +1,13 @@
 import { useState } from "react";
-import { LuPlus } from "react-icons/lu";
+import { PlusIcon } from "@phosphor-icons/react/Plus";
 
 import { KeySequence } from "@hooks/stores";
 import useKeyboardLayout from "@hooks/useKeyboardLayout";
 import { Button } from "@components/Button";
-import FieldLabel from "@components/FieldLabel";
 import Fieldset from "@components/Fieldset";
 import { InputFieldWithLabel, FieldError } from "@components/InputField";
 import { MacroStepCard } from "@components/MacroStepCard";
+import { SettingsSection } from "@components/SettingsSection";
 import { DEFAULT_DELAY, MAX_STEPS_PER_MACRO, MAX_KEYS_PER_STEP } from "@/constants/macros";
 import { m } from "@localizations/messages.js";
 
@@ -172,115 +172,110 @@ export function MacroForm({
   const isMaxStepsReached = (macro.steps?.length || 0) >= MAX_STEPS_PER_MACRO;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <Fieldset>
-        <InputFieldWithLabel
-          type="text"
-          label={m.macro_name_label()}
-          placeholder={m.macro_name_label()}
-          value={macro.name}
-          error={errors.name}
-          onChange={e => {
-            setMacro(prev => ({ ...prev, name: e.target.value }));
-            if (errors.name) {
-              const newErrors = { ...errors };
-              delete newErrors.name;
-              setErrors(newErrors);
-            }
-          }}
-        />
+        <SettingsSection>
+          <InputFieldWithLabel
+            type="text"
+            label={m.macro_name_label()}
+            placeholder={m.macro_name_label()}
+            value={macro.name}
+            error={errors.name}
+            onChange={e => {
+              setMacro(prev => ({ ...prev, name: e.target.value }));
+              if (errors.name) {
+                const newErrors = { ...errors };
+                delete newErrors.name;
+                setErrors(newErrors);
+              }
+            }}
+          />
+        </SettingsSection>
       </Fieldset>
 
-      <div>
-        <div className="flex items-center justify-between text-sm">
-          <div className="flex items-center gap-1">
-            <FieldLabel label={m.macro_steps_label()} description={m.macro_steps_description()} />
-          </div>
-          <span className="text-slate-500 dark:text-slate-400">
-            {m.macro_step_count({
-              steps: macro.steps?.length || 0,
-              max: MAX_STEPS_PER_MACRO,
-            })}
-          </span>
-        </div>
-        {errors.steps?.[0]?.keys && (
-          <div className="mt-2">
-            <FieldError error={errors.steps?.[0]?.keys} />
-          </div>
-        )}
-        <Fieldset>
-          <div className="mt-2 space-y-4">
-            {(macro.steps || []).map((step, stepIndex) => (
-              <MacroStepCard
-                key={`step-${stepIndex}`}
-                step={step}
-                stepIndex={stepIndex}
-                onDelete={
-                  macro.steps && macro.steps.length > 1
-                    ? () => {
-                        const newSteps = [...(macro.steps || [])];
-                        newSteps.splice(stepIndex, 1);
-                        setMacro(prev => ({ ...prev, steps: newSteps }));
-                      }
-                    : undefined
-                }
-                onMoveUp={() => handleStepMove(stepIndex, "up")}
-                onMoveDown={() => handleStepMove(stepIndex, "down")}
-                onKeySelect={option => handleKeySelect(stepIndex, option)}
-                onKeyQueryChange={query => handleKeyQueryChange(stepIndex, query)}
-                keyQuery={keyQueries[stepIndex] || ""}
-                onModifierChange={modifiers => handleModifierChange(stepIndex, modifiers)}
-                onDelayChange={delay => handleDelayChange(stepIndex, delay)}
-                isLastStep={stepIndex === (macro.steps?.length || 0) - 1}
-                keyboard={selectedKeyboard}
-              />
-            ))}
-          </div>
-        </Fieldset>
-
-        <div className="mt-4">
-          <Button
-            size="MD"
-            theme="light"
-            fullWidth
-            LeadingIcon={LuPlus}
-            text={m.macro_add_step({
-              maxed_out: isMaxStepsReached
-                ? m.macro_max_steps_reached({ max: MAX_STEPS_PER_MACRO })
-                : "",
-            })}
-            onClick={() => {
-              if (isMaxStepsReached) {
-                showTemporaryError(m.macro_max_steps_error({ max: MAX_STEPS_PER_MACRO }));
-                return;
+      <Fieldset>
+        <SettingsSection
+          title={m.macro_steps_label()}
+          description={m.macro_steps_description()}
+          status={m.macro_step_count({
+            steps: macro.steps?.length || 0,
+            max: MAX_STEPS_PER_MACRO,
+          })}
+        >
+          {errors.steps?.[0]?.keys && (
+            <div>
+              <FieldError error={errors.steps?.[0]?.keys} />
+            </div>
+          )}
+          {(macro.steps || []).map((step, stepIndex) => (
+            <MacroStepCard
+              key={`step-${stepIndex}`}
+              step={step}
+              stepIndex={stepIndex}
+              onDelete={
+                macro.steps && macro.steps.length > 1
+                  ? () => {
+                      const newSteps = [...(macro.steps || [])];
+                      newSteps.splice(stepIndex, 1);
+                      setMacro(prev => ({ ...prev, steps: newSteps }));
+                    }
+                  : undefined
               }
+              onMoveUp={() => handleStepMove(stepIndex, "up")}
+              onMoveDown={() => handleStepMove(stepIndex, "down")}
+              onKeySelect={option => handleKeySelect(stepIndex, option)}
+              onKeyQueryChange={query => handleKeyQueryChange(stepIndex, query)}
+              keyQuery={keyQueries[stepIndex] || ""}
+              onModifierChange={modifiers => handleModifierChange(stepIndex, modifiers)}
+              onDelayChange={delay => handleDelayChange(stepIndex, delay)}
+              isLastStep={stepIndex === (macro.steps?.length || 0) - 1}
+              keyboard={selectedKeyboard}
+            />
+          ))}
+          <div>
+            <Button
+              size="SM"
+              theme="light"
+              fullWidth
+              LeadingIcon={PlusIcon}
+              text={m.macro_add_step({
+                maxed_out: isMaxStepsReached
+                  ? m.macro_max_steps_reached({ max: MAX_STEPS_PER_MACRO })
+                  : "",
+              })}
+              onClick={() => {
+                if (isMaxStepsReached) {
+                  showTemporaryError(m.macro_max_steps_error({ max: MAX_STEPS_PER_MACRO }));
+                  return;
+                }
 
-              setMacro(prev => ({
-                ...prev,
-                steps: [...(prev.steps || []), { keys: [], modifiers: [], delay: DEFAULT_DELAY }],
-              }));
-              setErrors({});
-            }}
-            disabled={isMaxStepsReached}
-          />
-        </div>
-
-        {errorMessage && (
-          <div className="mt-4">
-            <FieldError error={errorMessage} />
+                setMacro(prev => ({
+                  ...prev,
+                  steps: [...(prev.steps || []), { keys: [], modifiers: [], delay: DEFAULT_DELAY }],
+                }));
+                setErrors({});
+              }}
+              disabled={isMaxStepsReached}
+            />
           </div>
-        )}
+        </SettingsSection>
+      </Fieldset>
 
-        <div className="mt-6 flex items-center gap-x-2">
-          <Button
-            size="SM"
-            theme="primary"
-            text={isSubmitting ? m.saving() : m.macro_save()}
-            onClick={handleSubmit}
-            disabled={isSubmitting}
-          />
-          <Button size="SM" theme="light" text={m.cancel()} onClick={onCancel} />
+      {errorMessage && (
+        <div>
+          <FieldError error={errorMessage} />
         </div>
+      )}
+
+      <div className="flex items-center gap-x-2">
+        <Button
+          size="SM"
+          theme="primary"
+          text={m.macro_save()}
+          onClick={handleSubmit}
+          loading={isSubmitting}
+        />
+        <Button size="SM" theme="light" text={m.cancel()} onClick={onCancel} />
       </div>
     </div>
   );

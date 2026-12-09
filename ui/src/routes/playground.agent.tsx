@@ -243,9 +243,7 @@ function StateGrid({ tokenName, columns }: { tokenName: string; columns: number 
     >
       {stateTiles.map(tile => (
         <div key={tile.title} className="space-y-1.5">
-          <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-            {tile.title}
-          </div>
+          <div className="text-xs font-semibold text-ink-muted">{tile.title}</div>
           <div className="relative aspect-video w-full">
             <FakeDesktop lines={["adam@server:~$ systemctl status nginx"]} typed="" />
             <AgentOverlay
@@ -281,7 +279,7 @@ function newSecret() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block space-y-1">
-      <div className="text-xs font-medium text-slate-600 dark:text-slate-400">{label}</div>
+      <div className="text-xs font-medium text-ink-subtle">{label}</div>
       {children}
     </label>
   );
@@ -384,23 +382,21 @@ export default function AgentPlaygroundRoute() {
         : ipAddress.url;
 
   return (
-    <div className="grid h-full min-h-screen grid-cols-[280px_1fr] bg-slate-50 text-sm text-black dark:bg-slate-900 dark:text-white">
-      <nav className="space-y-5 overflow-y-auto border-r border-slate-800/20 p-4 dark:border-slate-300/20">
+    <div className="grid h-full min-h-screen grid-cols-[280px_1fr] bg-canvas text-sm text-ink">
+      <nav className="space-y-5 overflow-y-auto border-r border-line p-4">
         <div>
           <div className="text-base font-bold">Agent lab</div>
-          <div className="text-xs text-slate-600 dark:text-slate-400">
-            Simulated data. No device is connected.
-          </div>
+          <div className="text-xs text-ink-subtle">Simulated data. No device is connected.</div>
         </div>
 
-        <div className="grid grid-cols-2 gap-1 rounded-md bg-slate-200 p-1 dark:bg-slate-800">
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-surface-strong p-0.5">
           {[false, true].map(value => (
             <button
               key={String(value)}
               onClick={() => setDark(value)}
               className={cx(
                 "rounded-sm px-2 py-1 text-xs font-medium",
-                dark === value && "bg-white shadow-xs dark:bg-slate-600",
+                dark === value && "bg-control shadow-xs",
               )}
             >
               {value ? "Dark" : "Light"}
@@ -408,14 +404,14 @@ export default function AgentPlaygroundRoute() {
           ))}
         </div>
 
-        <div className="grid grid-cols-3 gap-1 rounded-md bg-slate-200 p-1 dark:bg-slate-800">
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface-strong p-0.5">
           {(["states", "video", "settings"] as const).map(value => (
             <button
               key={value}
               onClick={() => setTab(value)}
               className={cx(
                 "rounded-sm px-2 py-1 text-xs font-medium capitalize",
-                tab === value && "bg-white shadow-xs dark:bg-slate-600",
+                tab === value && "bg-control shadow-xs",
               )}
             >
               {value}
@@ -425,21 +421,21 @@ export default function AgentPlaygroundRoute() {
 
         {tab === "states" && (
           <div className="space-y-3">
-            <div className="text-xs text-slate-600 dark:text-slate-400">
+            <div className="text-xs text-ink-subtle">
               Each state of the overlay, side by side. A click and a drag play again every 3 s.
             </div>
             <Field label="Token name">
               <input
                 value={tokenName}
                 onChange={e => setTokenName(e.target.value)}
-                className="w-full rounded-sm border border-slate-800/30 bg-white px-2 py-1 text-sm dark:border-slate-300/20 dark:bg-slate-800"
+                className="w-full rounded-md border-0 bg-control px-2 py-1 text-[13px] text-ink ring-1 ring-line-strong ring-inset"
               />
             </Field>
             <Field label="Tiles in a row">
               <select
                 value={columns}
                 onChange={e => setColumns(Number(e.target.value))}
-                className="w-full rounded-sm border border-slate-800/30 bg-white px-2 py-1 text-sm dark:border-slate-300/20 dark:bg-slate-800"
+                className="w-full rounded-md border-0 bg-control px-2 py-1 text-[13px] text-ink ring-1 ring-line-strong ring-inset"
               >
                 <option value={1}>1 (full size)</option>
                 <option value={2}>2</option>
@@ -452,49 +448,49 @@ export default function AgentPlaygroundRoute() {
         {tab === "video" && (
           <>
             <div className="space-y-2">
-              <div className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              <div className="text-xs font-semibold tracking-wide text-ink-subtle uppercase">
                 Agent run
               </div>
               <button
                 onClick={running ? stop : start}
                 className={cx(
                   "w-full rounded-sm px-3 py-2 text-sm font-medium text-white",
-                  running ? "bg-slate-600 hover:bg-slate-700" : "bg-blue-700 hover:bg-blue-800",
+                  running ? "bg-ink-muted hover:bg-ink" : "bg-accent hover:brightness-110",
                 )}
               >
                 {running ? "Stop the agent" : "Start an agent run"}
               </button>
-              <div className="text-xs text-slate-600 dark:text-slate-400">
+              <div className="text-xs text-ink-subtle">
                 State: <span className="font-semibold">{state}</span>. After the agent stops, the
                 border stays for {labIdleMs / 1000} s here. The device uses 60 s. Your control stays
                 until you select Resume.
               </div>
-              <div className="text-xs text-slate-600 dark:text-slate-400">
+              <div className="text-xs text-ink-subtle">
                 While the agent has control, your mouse and keys do not go to the computer. A click
                 on the screen points you to Take control. After Take control, the agent gets an
                 error until you select Resume.
               </div>
-              <div className="text-xs text-slate-600 dark:text-slate-400">
+              <div className="text-xs text-ink-subtle">
                 While no agent is active, click the screen to place the agent pointer.
               </div>
             </div>
 
             <div className="space-y-3">
-              <div className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+              <div className="text-xs font-semibold tracking-wide text-ink-subtle uppercase">
                 Variants
               </div>
               <Field label="Token name">
                 <input
                   value={tokenName}
                   onChange={e => setTokenName(e.target.value)}
-                  className="w-full rounded-sm border border-slate-800/30 bg-white px-2 py-1 text-sm dark:border-slate-300/20 dark:bg-slate-800"
+                  className="w-full rounded-md border-0 bg-control px-2 py-1 text-[13px] text-ink ring-1 ring-line-strong ring-inset"
                 />
               </Field>
               <Field label="Token type">
                 <select
                   value={kind}
                   onChange={e => setKind(e.target.value as "agent" | "api")}
-                  className="w-full rounded-sm border border-slate-800/30 bg-white px-2 py-1 text-sm dark:border-slate-300/20 dark:bg-slate-800"
+                  className="w-full rounded-md border-0 bg-control px-2 py-1 text-[13px] text-ink ring-1 ring-line-strong ring-inset"
                 >
                   <option value="agent">Agent</option>
                   <option value="api">API</option>
@@ -514,12 +510,12 @@ export default function AgentPlaygroundRoute() {
 
         {tab === "settings" && (
           <div className="space-y-3">
-            <div className="text-xs font-semibold tracking-wide text-slate-500 uppercase">
+            <div className="text-xs font-semibold tracking-wide text-ink-subtle uppercase">
               Variants
             </div>
             <button
               onClick={() => setTokens([])}
-              className="text-xs text-blue-700 underline dark:text-blue-400"
+              className="text-xs font-medium text-accent-ink hover:underline"
             >
               Remove all tokens
             </button>
@@ -532,7 +528,7 @@ export default function AgentPlaygroundRoute() {
                   if (value === "mdns") setMdns(true);
                   if (value === "tailscale") setTailscale(true);
                 }}
-                className="w-full rounded-sm border border-slate-800/30 bg-white px-2 py-1 text-sm dark:border-slate-300/20 dark:bg-slate-800"
+                className="w-full rounded-md border-0 bg-control px-2 py-1 text-[13px] text-ink ring-1 ring-line-strong ring-inset"
               >
                 <option value="mdns">jetkvm.local</option>
                 <option value="ip">The local IP address</option>
@@ -562,7 +558,7 @@ export default function AgentPlaygroundRoute() {
               />
               mDNS is on for the JetKVM
             </label>
-            <div className="text-xs text-slate-600 dark:text-slate-400">
+            <div className="text-xs text-ink-subtle">
               A new token gets its first call {labConnectMs / 1000} s after you create it.
             </div>
           </div>

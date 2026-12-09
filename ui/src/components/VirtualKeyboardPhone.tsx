@@ -1,14 +1,11 @@
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDownIcon } from "@heroicons/react/16/solid";
-import {
-  LuArrowDown,
-  LuArrowLeft,
-  LuArrowRight,
-  LuArrowUp,
-  LuKeyboard,
-  LuKeyboardOff,
-  LuMove,
-} from "react-icons/lu";
+import { ArrowDownIcon } from "@phosphor-icons/react/ArrowDown";
+import { ArrowLeftIcon } from "@phosphor-icons/react/ArrowLeft";
+import { ArrowLineDownIcon } from "@phosphor-icons/react/ArrowLineDown";
+import { ArrowRightIcon } from "@phosphor-icons/react/ArrowRight";
+import { ArrowUpIcon } from "@phosphor-icons/react/ArrowUp";
+import { ArrowsOutCardinalIcon } from "@phosphor-icons/react/ArrowsOutCardinal";
+import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
 
 import { cx } from "@/cva.config";
 import { sleep } from "@/utils";
@@ -28,15 +25,14 @@ const strokeGapMs = 12;
 const barKeys = ["Escape", "Tab", "ControlLeft", "AltLeft", "ShiftLeft", "MetaLeft"];
 
 export function haptic() {
-  if ("vibrate" in navigator) navigator.vibrate(8);
+  if ("vibrate" in navigator && navigator.userActivation?.hasBeenActive !== false)
+    navigator.vibrate(8);
 }
 
 export const tapSlop = 10;
 
 const keyTone = (on: boolean | undefined) =>
-  on
-    ? "bg-blue-500 text-white dark:bg-blue-600"
-    : "bg-white text-slate-800 dark:bg-slate-700 dark:text-slate-100";
+  on ? "bg-accent text-white" : "bg-surface-strong text-ink";
 
 function useTouchTap(native: boolean, action?: () => void) {
   const pending = useRef<(() => void) | null>(null);
@@ -69,10 +65,10 @@ const dpadRepeatDelayMs = 350;
 const dpadRepeatMs = 90;
 
 const dpadIcons: Record<string, React.ReactNode> = {
-  ArrowUp: <LuArrowUp className="h-5 w-5" />,
-  ArrowDown: <LuArrowDown className="h-5 w-5" />,
-  ArrowLeft: <LuArrowLeft className="h-5 w-5" />,
-  ArrowRight: <LuArrowRight className="h-5 w-5" />,
+  ArrowUp: <ArrowUpIcon className="h-5 w-5" />,
+  ArrowDown: <ArrowDownIcon className="h-5 w-5" />,
+  ArrowLeft: <ArrowLeftIcon className="h-5 w-5" />,
+  ArrowRight: <ArrowRightIcon className="h-5 w-5" />,
 };
 
 const phoneLabels: Record<string, string> = {
@@ -157,11 +153,11 @@ export function PhoneKey({
     >
       <div
         className={cx(
-          "flex h-full w-full items-center justify-center rounded-md px-1.5 font-display leading-none",
-          "shadow-[0_1px_0_rgba(15,23,42,0.35)] transition-colors duration-75 active:brightness-90",
+          "flex h-full w-full items-center justify-center rounded-lg px-2 font-display leading-none",
+          "transition-colors duration-75 active:brightness-90",
           "text-[13px]",
           keyTone(down),
-          { "ring-2 ring-blue-300 ring-inset": locked },
+          { "ring-2 ring-white/60 ring-inset": locked },
         )}
       >
         {icon ?? <span className="text-center whitespace-nowrap">{label}</span>}
@@ -268,7 +264,7 @@ export function KeyBar({
         <div ref={scroll} className="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
           {children}
         </div>
-        <ScrollFade target={scroll} className="from-slate-200 dark:from-slate-900" />
+        <ScrollFade target={scroll} className="from-column" />
       </div>
       <DPad onArrow={onArrow} />
       {trailing}
@@ -288,12 +284,11 @@ function DPad({ onArrow }: { onArrow: (code: string) => void }) {
     >
       <div
         className={cx(
-          "flex h-full w-full items-center justify-center rounded-md",
-          "shadow-[0_1px_0_rgba(15,23,42,0.35)] transition-colors duration-75",
+          "flex h-full w-full items-center justify-center rounded-lg transition-colors duration-75",
           keyTone(active),
         )}
       >
-        {(direction && dpadIcons[direction]) ?? <LuMove className="h-5 w-5" />}
+        {(direction && dpadIcons[direction]) ?? <ArrowsOutCardinalIcon className="h-5 w-5" />}
       </div>
     </div>
   );
@@ -307,16 +302,16 @@ function CornerButton({ onArrow, onTap }: { onArrow: (code: string) => void; onT
       aria-label={m.action_bar_virtual_keyboard()}
       data-testid="virtual-keyboard-phone-open"
       className={cx(
-        "absolute right-3 bottom-3 z-20 flex h-14 w-14 touch-none items-center justify-center rounded-full select-none [&_*]:pointer-events-none",
-        "shadow-lg ring-1 ring-slate-900/10 transition-colors duration-75 dark:ring-white/10",
-        keyTone(active),
+        "absolute right-3 bottom-3 z-20 flex size-12 touch-none items-center justify-center rounded-xl select-none [&_*]:pointer-events-none",
+        "shadow-panel transition-colors duration-75",
+        active ? "bg-accent text-white" : "bg-column text-ink",
       )}
       {...handlers}
     >
       {active ? (
-        ((direction && dpadIcons[direction]) ?? <LuMove className="h-6 w-6" />)
+        ((direction && dpadIcons[direction]) ?? <ArrowsOutCardinalIcon className="h-5 w-5" />)
       ) : (
-        <LuKeyboard className="h-6 w-6" />
+        <KeyboardIcon className="size-[22px]" />
       )}
     </div>
   );
@@ -544,6 +539,12 @@ export default function PhoneKeyboard({
     releaseModifiers();
   }, [releaseModifiers, visible]);
 
+  const wasShown = useRef(false);
+  useEffect(() => {
+    if (wasShown.current && !keyboardShown && panel === "none") setVirtualKeyboardEnabled(false);
+    wasShown.current = keyboardShown;
+  }, [keyboardShown, panel, setVirtualKeyboardEnabled]);
+
   const releaseOnUnmount = useRef(releaseModifiers);
   releaseOnUnmount.current = releaseModifiers;
   useEffect(() => () => releaseOnUnmount.current(), []);
@@ -613,7 +614,7 @@ export default function PhoneKeyboard({
 
   return (
     <div
-      className="relative bg-slate-200 px-1 pt-1 pb-[max(4px,env(safe-area-inset-bottom))] dark:bg-slate-900"
+      className="relative border-t border-line bg-column px-1 pt-1 pb-[max(4px,env(safe-area-inset-bottom))]"
       data-testid="virtual-keyboard-phone"
       onTouchEnd={e => {
         if (!(e.target as Element).closest("[role=button]")) e.preventDefault();
@@ -624,9 +625,9 @@ export default function PhoneKeyboard({
       {skipped && (
         <div
           data-testid="virtual-keyboard-phone-skipped"
-          className="pointer-events-none absolute inset-x-1 top-1 z-10 flex h-10 items-center justify-center gap-1.5 rounded-md bg-amber-500 px-3 text-sm whitespace-nowrap text-white shadow-md [@media(max-height:500px)]:h-8"
+          className="pointer-events-none absolute inset-x-1 top-1 z-10 flex h-10 items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3 text-sm whitespace-nowrap text-white shadow-md [@media(max-height:500px)]:h-8"
         >
-          <LuKeyboardOff className="h-4 w-4" />
+          <ArrowLineDownIcon className="h-4 w-4" />
           <span>{skipped}</span>
           <span className="opacity-80">· {layout?.name}</span>
         </div>
@@ -640,10 +641,9 @@ export default function PhoneKeyboard({
             code="Keyboard"
             label={m.virtual_keyboard_header()}
             className="w-12 shrink-0"
-            down={keyboardShown}
-            native
-            icon={<LuKeyboard className="h-5 w-5" />}
-            onPress={() => (keyboardShown ? input.current?.blur() : openKeyboard())}
+            down
+            icon={<KeyboardIcon className="h-5 w-5" />}
+            onPress={() => setVirtualKeyboardEnabled(false)}
           />
         }
       >
@@ -663,10 +663,11 @@ export default function PhoneKeyboard({
           label="Fn"
           className="min-w-11 shrink-0"
           down={panel === "functions"}
+          native
           onPress={() => {
-            if (panel === "functions") return setPanel("none");
-            input.current?.blur();
+            if (panel === "functions") return openKeyboard();
             setPanel("functions");
+            input.current?.blur();
           }}
         />
         {macros.map(macro => (
@@ -677,12 +678,6 @@ export default function PhoneKeyboard({
             onPress={() => void executeMacro(macro.steps)}
           />
         ))}
-        <PhoneKey
-          label={m.hide()}
-          className="w-11 shrink-0"
-          icon={<ChevronDownIcon className="h-5 w-5" />}
-          onPress={() => setVirtualKeyboardEnabled(false)}
-        />
       </KeyBar>
 
       {panel === "functions" && (

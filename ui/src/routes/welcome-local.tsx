@@ -1,19 +1,20 @@
-import { useEffect, useState } from "react";
-import { redirect, useLoaderData } from "react-router";
-import type { LoaderFunction } from "react-router";
-import { cx } from "cva";
+import { EyeIcon } from "@phosphor-icons/react/Eye";
+import { EyeSlashIcon } from "@phosphor-icons/react/EyeSlash";
+import { useState } from "react";
+import { Form, redirect, useActionData, useLoaderData } from "react-router";
+import type { ActionFunction, ActionFunctionArgs, LoaderFunction } from "react-router";
 
-import LogoBlueIcon from "@assets/logo-blue.png";
-import LogoWhiteIcon from "@assets/logo-white.svg";
-import DeviceImage from "@assets/jetkvm-device-still.webp";
-import MiniDeviceImage from "@assets/jetkvm-mini-device-still.webp";
-import LogoMark from "@assets/logo-mark.png";
-import Container from "@components/Container";
-import GridBackground from "@components/GridBackground";
-import { LinkButton } from "@components/Button";
+import { Button, LinkButton } from "@components/Button";
+import { FlowPage } from "@components/FlowPage";
+import { InputFieldWithLabel } from "@components/InputField";
+import { ThemeSwitch } from "@components/ThemeSwitch";
 import api from "@/api";
 import { DEVICE_API } from "@/ui.config";
 import { m } from "@localizations/messages.js";
+import {
+  MAX_PASSWORD_LENGTH,
+  MIN_PASSWORD_LENGTH,
+} from "@routes/devices.$id.settings.access.local-auth";
 
 export interface DeviceStatus {
   isSetup: boolean;
@@ -29,83 +30,113 @@ const loader: LoaderFunction = async () => {
   return res;
 };
 
-const LogoLeadingIcon = ({ className }: { className?: string }) => (
-  <img src={LogoMark} className={cx(className, "mr-1.5 h-5!")} alt={m.jetkvm_logo()} />
-);
+const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
+  const formData = await request.formData();
+  const password = formData.get("password") as string;
+  const setup =
+    formData.get("intent") === "noPassword"
+      ? { localAuthMode: "noPassword" }
+      : { localAuthMode: "password", password };
+
+  if (setup.localAuthMode === "password") {
+    if (!password || password.length < MIN_PASSWORD_LENGTH) {
+      return { error: m.local_auth_error_password_too_short() };
+    }
+    if (password.length > MAX_PASSWORD_LENGTH) {
+      return { error: m.local_auth_error_password_too_long() };
+    }
+  }
+
+  try {
+    const response = await api.POST(`${DEVICE_API}/device/setup`, setup);
+    if (response.ok) return redirect("/welcome/name");
+    return { error: m.auth_mode_local_password_failed_set({ error: response.statusText }) };
+  } catch (error) {
+    return { error: m.auth_mode_local_password_failed_set({ error: String(error) }) };
+  }
+};
 
 export default function WelcomeRoute() {
   const { sku } = useLoaderData() as DeviceStatus;
-  const deviceImage = sku?.startsWith("jetkvm-mini") ? MiniDeviceImage : DeviceImage;
-  const [imageLoaded, setImageLoaded] = useState(false);
-
-  useEffect(() => {
-    const img = new Image();
-    img.src = deviceImage;
-    img.onload = () => setImageLoaded(true);
-  }, [deviceImage]);
 
   return (
-    <>
-      <GridBackground />
-      <div className="grid min-h-screen">
-        {imageLoaded && (
-          <Container>
-            <div className="isolate flex h-full w-full items-center justify-center">
-              <div className="max-w-3xl text-center">
-                <div className="space-y-8">
-                  <div className="space-y-4">
-                    <div className="flex animate-fadeIn items-center justify-center opacity-0 animation-delay-1000">
-                      <img
-                        src={LogoWhiteIcon}
-                        alt={m.jetkvm_logo()}
-                        className="hidden h-8 dark:block"
-                      />
-                      <img src={LogoBlueIcon} alt={m.jetkvm_logo()} className="h-8 dark:hidden" />
-                    </div>
-
-                    <div className="animate-fadeIn space-y-1 opacity-0 animation-delay-1500">
-                      <h1 className="text-4xl font-semibold text-black dark:text-white">
-                        {m.welcome_to_jetkvm()}
-                      </h1>
-                      <p className="text-lg font-medium text-slate-600 dark:text-slate-400">
-                        {m.welcome_to_jetkvm_description()}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="-mt-2! -ml-6 flex items-center justify-center">
-                    <img
-                      src={deviceImage}
-                      alt={m.jetkvm_device()}
-                      className="max-w-md scale-[0.98] animate-fadeInScaleFloat opacity-0 transition-all duration-1000 ease-out animation-delay-300"
-                    />
-                  </div>
-                </div>
-                <div className="-mt-8 space-y-4">
-                  <p
-                    style={{ animationDelay: "2000ms" }}
-                    className="mx-auto max-w-lg animate-fadeIn text-lg text-slate-700 opacity-0 dark:text-slate-300"
-                  >
-                    {m.jetkvm_description()}
-                  </p>
-                  <div className="animate-fadeIn opacity-0 animation-delay-2300">
-                    <LinkButton
-                      size="LG"
-                      theme="light"
-                      text={m.jetkvm_setup()}
-                      LeadingIcon={LogoLeadingIcon}
-                      textAlign="center"
-                      to="/welcome/mode"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </Container>
-        )}
-      </div>
-    </>
+    <FlowPage
+      title={m.welcome_to_jetkvm()}
+      description={m.welcome_to_jetkvm_description()}
+      sku={sku ?? "jetkvm"}
+      action={<ThemeSwitch />}
+      intro
+    >
+      <LinkButton
+        to="/welcome/password"
+        size="LG"
+        theme="primary"
+        fullWidth
+        textAlign="center"
+        text={m.jetkvm_setup()}
+      />
+    </FlowPage>
   );
 }
 
 WelcomeRoute.loader = loader;
+
+export function WelcomePasswordRoute() {
+  const { sku } = useLoaderData() as DeviceStatus;
+  const actionData = useActionData() as { error?: string } | undefined;
+  const [showPassword, setShowPassword] = useState(false);
+
+  return (
+    <FlowPage
+      title={m.welcome_password_title()}
+      description={m.welcome_password_description()}
+      step={{ current: 0, total: 4 }}
+      sku={sku ?? "jetkvm"}
+      action={<ThemeSwitch />}
+    >
+      <Form method="POST" className="space-y-4">
+        <InputFieldWithLabel
+          size="LG"
+          label={m.auth_mode_local_password()}
+          type={showPassword ? "text" : "password"}
+          name="password"
+          placeholder={m.auth_mode_local_password_set_label()}
+          autoComplete="new-password"
+          autoFocus
+          error={actionData?.error}
+          TrailingElm={
+            <div
+              onClick={() => setShowPassword(!showPassword)}
+              className="pointer-events-auto cursor-pointer text-ink-subtle"
+              role="switch"
+              aria-checked={showPassword}
+            >
+              {showPassword ? <EyeIcon className="size-4" /> : <EyeSlashIcon className="size-4" />}
+            </div>
+          }
+        />
+        <div className="flex flex-col items-center gap-2">
+          <Button
+            size="LG"
+            theme="primary"
+            fullWidth
+            textAlign="center"
+            type="submit"
+            text={m.continue()}
+          />
+          <Button
+            size="SM"
+            theme="subtle"
+            type="submit"
+            name="intent"
+            value="noPassword"
+            text={m.welcome_no_password()}
+          />
+        </div>
+      </Form>
+    </FlowPage>
+  );
+}
+
+WelcomePasswordRoute.loader = loader;
+WelcomePasswordRoute.action = action;

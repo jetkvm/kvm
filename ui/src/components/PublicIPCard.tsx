@@ -1,8 +1,7 @@
-import { LuRefreshCcw } from "react-icons/lu";
+import { ArrowsCounterClockwiseIcon } from "@phosphor-icons/react/ArrowsCounterClockwise";
 import { useCallback, useEffect, useState } from "react";
 
-import { Button } from "@components/Button";
-import { GridCard } from "@components/Card";
+import { SettingsSection } from "@components/SettingsSection";
 import { PublicIP } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
@@ -18,7 +17,7 @@ const TimeAgoLabel = ({ date }: { date: Date }) => {
     return () => clearInterval(interval);
   }, [date]);
 
-  return <span className="text-sm text-slate-600 select-none dark:text-slate-400">{timeAgo}</span>;
+  return <span className="shrink-0 text-sm text-ink-muted select-none">{timeAgo}</span>;
 };
 
 export default function PublicIPCard() {
@@ -54,53 +53,27 @@ export default function PublicIPCard() {
   }, [refreshPublicIPs]);
 
   return (
-    <GridCard>
-      <div className="animate-fadeIn p-4 text-black opacity-0 animation-duration-500 dark:text-white">
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              {m.public_ip_card_header()}
-            </h3>
-
-            <div>
-              <Button
-                size="XS"
-                theme="light"
-                type="button"
-                className="text-red-500"
-                text={m.public_ip_card_refresh()}
-                LeadingIcon={LuRefreshCcw}
-                onClick={refreshPublicIPs}
-              />
-            </div>
-          </div>
-          {publicIPs.length === 0 ? (
-            <div>
-              <div className="space-y-4">
-                <div className="animate-pulse space-y-2">
-                  <div className="h-4 w-1/4 rounded bg-slate-200 dark:bg-slate-700" />
-                  <div className="h-4 w-1/3 rounded bg-slate-200 dark:bg-slate-700" />
-                  <div className="h-4 w-1/2 rounded bg-slate-200 dark:bg-slate-700" />
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="flex gap-x-6 gap-y-2">
-              <div className="flex-1 space-y-2">
-                {publicIPs?.map(ip => (
-                  <div
-                    key={ip.ip}
-                    className="flex justify-between border-slate-800/10 pt-2 dark:border-slate-300/20"
-                  >
-                    <span className="text-sm font-medium">{ip.ip}</span>
-                    {ip.last_updated && <TimeAgoLabel date={new Date(ip.last_updated)} />}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+    <SettingsSection
+      title={m.public_ip_card_header()}
+      action={{
+        text: m.public_ip_card_refresh(),
+        LeadingIcon: ArrowsCounterClockwiseIcon,
+        onClick: refreshPublicIPs,
+      }}
+    >
+      {publicIPs.length === 0 ? (
+        <div className="animate-pulse space-y-2">
+          <div className="h-4 w-1/4 rounded bg-surface-strong" />
+          <div className="h-4 w-1/3 rounded bg-surface-strong" />
         </div>
-      </div>
-    </GridCard>
+      ) : (
+        publicIPs.map(ip => (
+          <div key={ip.ip} className="flex justify-between gap-x-6">
+            <span className="text-sm leading-5 font-medium break-all text-ink">{ip.ip}</span>
+            {ip.last_updated && <TimeAgoLabel date={new Date(ip.last_updated)} />}
+          </div>
+        ))
+      )}
+    </SettingsSection>
   );
 }
