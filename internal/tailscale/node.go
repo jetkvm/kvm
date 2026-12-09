@@ -167,7 +167,18 @@ func LogoutStored(opts NodeOptions) error {
 	if err != nil {
 		return err
 	}
+	node.waitForLoginAttempt(logoutTimeout)
 	return node.Logout()
+}
+
+func (n *Node) waitForLoginAttempt(timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if status := n.Status(); status.Running || status.AuthURL != "" {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func (n *Node) watch(ctx context.Context) {
