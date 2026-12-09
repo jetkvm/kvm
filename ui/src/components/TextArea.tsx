@@ -23,7 +23,6 @@ const TextArea = React.forwardRef<HTMLTextAreaElement, TextAreaProps>(
         <textarea
           ref={ref}
           {...props}
-          id="asd"
           className={clsx(
             "block w-full rounded-sm border-transparent bg-transparent text-black placeholder:text-slate-300 focus:ring-0 disabled:pointer-events-none disabled:bg-slate-50 disabled:text-slate-300 disabled:select-none sm:text-sm dark:text-white dark:placeholder:text-slate-500 dark:disabled:bg-slate-800",
             props.className,
@@ -46,7 +45,7 @@ export const TextAreaWithLabel = React.forwardRef<HTMLTextAreaElement, TextAreaW
     return (
       <div className="space-y-1">
         <FieldLabel label={label} id={id} description={description} />
-        <TextArea ref={ref} {...props} />
+        <TextArea ref={ref} id={id} {...props} />
         {error && <FieldError error={error} />}
       </div>
     );
