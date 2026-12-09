@@ -94,8 +94,8 @@ type UsbGadget struct {
 	absMouseHostLeft        uint8
 	// absMouseRelativeHost can be absMouseRelativeUnknown.
 	absMouseRelativeHost uint8
-	// absMouseFar: a report 3 moved the pointer of the computer, so the
-	// next position is far from it.
+	// absMouseFar: the computer took a pointer lock report after the last
+	// position, so the next position can be far from its pointer.
 	absMouseFar bool
 	// absMouseRelativeActive: the last pointer input was pointer lock.
 	absMouseRelativeActive bool

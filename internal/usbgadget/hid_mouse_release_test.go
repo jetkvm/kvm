@@ -523,6 +523,24 @@ func TestAbsoluteInputReleasesBeforeItMovesWhenAdoptionCouldNotRelease(t *testin
 	expectReports(t, absR, []byte{3, 0, 0, 0}, position(0, 300, 400), []byte{3, 2, 0, 0})
 }
 
+func TestAbsoluteInputAfterPointerLockWithoutMovementReleasesBeforeItMoves(t *testing.T) {
+	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
+	if err := u.RelMouseReport(0, 0, 2); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, []byte{3, 2, 0, 0})
+
+	resume := stallAbsMouse(t, u, absR)
+	if err := u.RelMouseReport(0, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	resume()
+	if err := u.AbsMouseReport(300, 400, 0); err != nil {
+		t.Fatal(err)
+	}
+	expectReports(t, absR, []byte{3, 0, 0, 0}, position(0, 300, 400))
+}
+
 func TestAbsoluteInputAfterPointerLockStaysFarUntilAPositionArrives(t *testing.T) {
 	u, absR, _ := mouseReleaseGadget(t, Devices{AbsoluteMouse: true})
 	if err := u.RelMouseReport(1, 1, 2); err != nil {

@@ -266,7 +266,10 @@ func (u *UsbGadget) absMouseSyncRelativeLocked(dx int8, dy int8) error {
 			return err
 		}
 	}
-	_, err := u.absMouseSendRelativeLocked(buttons, dx, dy)
+	sent, err := u.absMouseSendRelativeLocked(buttons, dx, dy)
+	if sent {
+		u.absMouseFar = true
+	}
 	return err
 }
 
@@ -337,9 +340,6 @@ func (u *UsbGadget) absMouseSendRelativeLocked(buttons uint8, dx int8, dy int8) 
 		return false, err
 	}
 	u.absMouseRelativeHost = buttons
-	if dx != 0 || dy != 0 {
-		u.absMouseFar = true
-	}
 	return true, nil
 }
 
