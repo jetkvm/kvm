@@ -1,5 +1,6 @@
-// Unit checks for the paste helpers: pastes run one after another and a
-// cancel drops the ones not yet finished.
+// Unit checks for the paste helpers: which key events are the client's paste
+// shortcuts and clipboard chords, and pastes that run one after another until
+// a cancel drops the ones not yet finished.
 // Run from ui/: node tests/keyboard-paste.mjs
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -10,9 +11,80 @@ const bundle = await rolldown({
 });
 const { output } = await bundle.generate({ format: "esm" });
 await bundle.close();
-const { createPasteQueue } = await import(
+const { clipboardChord, createPasteQueue, isClientPasteShortcut } = await import(
   `data:text/javascript;base64,${Buffer.from(output[0].code).toString("base64")}`
 );
+
+const key = o => ({
+  key: "",
+  code: "",
+  ctrlKey: false,
+  shiftKey: false,
+  altKey: false,
+  metaKey: false,
+  ...o,
+});
+const ctrlV = key({ key: "v", code: "KeyV", ctrlKey: true });
+const ctrlShiftV = key({ key: "V", code: "KeyV", ctrlKey: true, shiftKey: true });
+const cmdV = key({ key: "v", code: "KeyV", metaKey: true });
+const cmdShiftV = key({ key: "v", code: "KeyV", metaKey: true, shiftKey: true });
+const ctrlShiftC = key({ key: "C", code: "KeyC", ctrlKey: true, shiftKey: true });
+const ctrlAltV = key({ key: "v", code: "KeyV", ctrlKey: true, altKey: true });
+const ctrlC = key({ key: "c", code: "KeyC", ctrlKey: true });
+const plainV = key({ key: "v", code: "KeyV" });
+const dictationCtrlV = key({ key: "v", code: "", ctrlKey: true });
+
+// Each shortcut pastes only when its own switch is on.
+assert.equal(isClientPasteShortcut(ctrlV, true, false), true);
+assert.equal(isClientPasteShortcut(ctrlV, false, true), false);
+assert.equal(isClientPasteShortcut(ctrlShiftV, false, true), true);
+assert.equal(isClientPasteShortcut(ctrlShiftV, true, false), false);
+assert.equal(isClientPasteShortcut(cmdV, true, false), true);
+assert.equal(isClientPasteShortcut(dictationCtrlV, true, false), true);
+
+// What each key does with the clipboard: Ctrl+Shift+C copies and Ctrl+Shift+V
+// pastes through OS Services; a paste switch makes its chord paste with or
+// without OS Services; AltGr combinations and other keys reach the target.
+const events = { ctrlV, ctrlShiftV, cmdV, cmdShiftV, ctrlShiftC, ctrlAltV, ctrlC, plainV };
+const none = Object.fromEntries(Object.keys(events).map(name => [name, null]));
+const cases = [
+  ["no OS Services, switches off", [false, false, false], none],
+  ["no OS Services, Ctrl+V on", [false, true, false], { ...none, ctrlV: "paste", cmdV: "paste" }],
+  [
+    "no OS Services, Ctrl+Shift+V on",
+    [false, false, true],
+    { ...none, ctrlShiftV: "paste", cmdShiftV: "paste" },
+  ],
+  [
+    "OS Services, switches off",
+    [true, false, false],
+    { ...none, ctrlShiftV: "popover", cmdShiftV: "popover", ctrlShiftC: "copy" },
+  ],
+  [
+    "OS Services, Ctrl+V on",
+    [true, true, false],
+    {
+      ...none,
+      ctrlV: "paste",
+      cmdV: "paste",
+      ctrlShiftV: "popover",
+      cmdShiftV: "popover",
+      ctrlShiftC: "copy",
+    },
+  ],
+  [
+    "OS Services, Ctrl+Shift+V on",
+    [true, false, true],
+    { ...none, ctrlShiftV: "paste", cmdShiftV: "paste", ctrlShiftC: "copy" },
+  ],
+];
+for (const [name, [osServices, pasteOnCtrlV, pasteOnCtrlShiftV], expected] of cases) {
+  const settings = { osServices, pasteOnCtrlV, pasteOnCtrlShiftV };
+  const actual = Object.fromEntries(
+    Object.entries(events).map(([event, e]) => [event, clipboardChord(e, settings)]),
+  );
+  assert.deepEqual(actual, expected, name);
+}
 
 const tick = () => new Promise(r => setTimeout(r, 0));
 // A paste whose end the test decides.
@@ -123,4 +195,6 @@ const outcome = promise => {
   assert.equal(first.value, "pending");
 }
 
-console.log("Paste helpers: pastes in order, failures and cancels: OK");
+console.log(
+  "Paste helpers: paste shortcuts, clipboard chords, pastes in order, failures and cancels: OK",
+);

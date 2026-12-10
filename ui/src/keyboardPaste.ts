@@ -1,6 +1,61 @@
 // Helpers for pasting into the target. Free of React and of the device
 // connection, so the unit checks load them on their own.
 
+type KeyLike = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "shiftKey" | "altKey" | "metaKey">;
+
+// A physical key always carries a code. A key event without one was injected
+// by software with a virtual key only.
+function isInjectedKey(e: KeyLike) {
+  return e.code === "" || e.code === "Unidentified";
+}
+
+function isVKey(e: KeyLike) {
+  return e.code === "KeyV" || (isInjectedKey(e) && e.key.toLowerCase() === "v");
+}
+
+// On a device with OS Services, Ctrl+Shift+V and Ctrl+Shift+C (Cmd on macOS)
+// move the clipboard between this browser and the target instead of reaching
+// the target as keystrokes.
+function isClipboardChord(e: KeyLike) {
+  return (
+    (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.code === "KeyV" || e.code === "KeyC")
+  );
+}
+
+// Ctrl+V and Ctrl+Shift+V (Cmd on a Mac) each paste the client clipboard
+// when their switch is on; otherwise the combination reaches the target.
+export function isClientPasteShortcut(e: KeyLike, ctrlV: boolean, ctrlShiftV: boolean) {
+  if (!isVKey(e) || !(e.ctrlKey || e.metaKey) || e.altKey) return false;
+  return e.shiftKey ? ctrlShiftV : ctrlV;
+}
+
+export interface ClipboardKeySettings {
+  osServices: boolean;
+  pasteOnCtrlV: boolean;
+  pasteOnCtrlShiftV: boolean;
+}
+
+// What a key on the video does with the clipboard instead of reaching the
+// target as keys:
+// - "copy": Ctrl+Shift+C on a device with OS Services copies the target's
+//   selection into this browser's clipboard.
+// - "paste": the chord of a paste switch pastes this browser's clipboard: an
+//   OS Services clipboard takes it whole, and without one it is typed.
+// - "popover": Ctrl+Shift+V on a device with OS Services while its paste
+//   switch is off pastes the same way, but without an OS Services clipboard
+//   it opens the paste popover instead of typing.
+export type ClipboardChord = "copy" | "paste" | "popover";
+
+export function clipboardChord(
+  e: KeyLike,
+  { osServices, pasteOnCtrlV, pasteOnCtrlShiftV }: ClipboardKeySettings,
+): ClipboardChord | null {
+  if (osServices && isClipboardChord(e) && e.code === "KeyC") return "copy";
+  if (isClientPasteShortcut(e, pasteOnCtrlV, pasteOnCtrlShiftV)) return "paste";
+  if (osServices && isClipboardChord(e)) return "popover";
+  return null;
+}
+
 export interface PasteQueue {
   // Runs the paste once the ones queued before it have finished. Resolves
   // true when it ran, false when a cancel dropped it before or while it ran.

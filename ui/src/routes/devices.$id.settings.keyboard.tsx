@@ -4,6 +4,7 @@ import { useSettingsStore } from "@hooks/stores";
 import { useJsonRpc } from "@hooks/useJsonRpc";
 import useKeyboardLayout, { loadKeyboardLayout } from "@hooks/useKeyboardLayout";
 import { Checkbox } from "@components/Checkbox";
+import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
 import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
@@ -13,6 +14,8 @@ import { m } from "@localizations/messages.js";
 
 export default function SettingsKeyboardRoute() {
   const { showPressedKeys, setShowPressedKeys } = useSettingsStore();
+  const { pasteOnCtrlV, setPasteOnCtrlV, pasteOnCtrlShiftV, setPasteOnCtrlShiftV } =
+    useSettingsStore();
   const selectedKeyboard = useKeyboardLayout();
   const [layouts, setLayouts] = useState<KeyboardLayoutInfo[]>([]);
 
@@ -78,6 +81,24 @@ export default function SettingsKeyboardRoute() {
           />
         </SettingsItem>
       </div>
+
+      <div className="h-px w-full bg-slate-800/10 dark:bg-slate-300/20" />
+
+      <SettingsItem title={m.paste_section_title()} description={m.paste_section_description()} />
+      <NestedSettingsGroup>
+        <SettingsItem title={m.paste_shortcut_title()} description={m.paste_shortcut_description()}>
+          <Checkbox checked={pasteOnCtrlV} onChange={e => setPasteOnCtrlV(e.target.checked)} />
+        </SettingsItem>
+        <SettingsItem
+          title={m.paste_shortcut_shift_title()}
+          description={m.paste_shortcut_shift_description()}
+        >
+          <Checkbox
+            checked={pasteOnCtrlShiftV}
+            onChange={e => setPasteOnCtrlShiftV(e.target.checked)}
+          />
+        </SettingsItem>
+      </NestedSettingsGroup>
     </div>
   );
 }
