@@ -456,7 +456,7 @@ function ConnectFlow({
   const [url, setUrl] = useState<string | null>(null);
   const selectedHost = hostOf(url ?? defaultAddress);
   const address = addresses.find(option => hostOf(option.url) === selectedHost) ?? addresses[0];
-  const serverName = hostname?.replace(/[^\w-]/g, "-") || "jetkvm";
+  const serverName = hostname?.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "jetkvm";
   const localOnlyThroughCloud =
     throughCloud && addresses.every(option => option.network === "local");
 
