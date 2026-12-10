@@ -1,17 +1,20 @@
 // Unit checks for the paste helpers: which key events are the client's paste
 // shortcuts and clipboard chords, a dictation tool's paste or typed text; the
-// text a field gained and text collected from pieces; and pastes that run one
-// after another until a cancel drops the ones not yet finished.
+// text a field gained and text collected from pieces; the characters a paste
+// skips; and pastes that run one after another until a cancel drops the ones
+// not yet finished.
 // Run from ui/: node tests/keyboard-paste.mjs
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { rolldown } from "rolldown";
 
-const bundle = await rolldown({
-  input: fileURLToPath(new URL("../src/keyboardPaste.ts", import.meta.url)),
-});
-const { output } = await bundle.generate({ format: "esm" });
-await bundle.close();
+async function load(path) {
+  const bundle = await rolldown({ input: fileURLToPath(new URL(path, import.meta.url)) });
+  const { output } = await bundle.generate({ format: "esm" });
+  await bundle.close();
+  return import(`data:text/javascript;base64,${Buffer.from(output[0].code).toString("base64")}`);
+}
+const { missingChars } = await load("../src/keyboardLayouts.ts");
 const {
   clipboardChord,
   collectText,
@@ -20,7 +23,7 @@ const {
   isClientPasteShortcut,
   isInjectedPasteChord,
   isTypedCharacter,
-} = await import(`data:text/javascript;base64,${Buffer.from(output[0].code).toString("base64")}`);
+} = await load("../src/keyboardPaste.ts");
 
 const key = o => ({
   key: "",
@@ -119,6 +122,22 @@ for (const [name, [osServices, pasteOnCtrlV, pasteOnCtrlShiftV], expected] of ca
   );
   assert.deepEqual(actual, expected, name);
 }
+
+// The characters a paste skips are those the device's layout cannot type,
+// each named once; a newline, also a Windows one, is typed as Enter.
+const layout = {
+  id: "test",
+  name: "Test",
+  template: "ansi",
+  keys: {},
+  chars: {
+    H: [{ key: "KeyH", modifiers: ["ShiftLeft"] }],
+    i: [{ key: "KeyI" }],
+    "\n": [{ key: "Enter" }],
+  },
+};
+assert.deepEqual(missingChars(layout, "Hi\r\n€€"), ["€"]);
+assert.deepEqual(missingChars(layout, "Hi\n"), []);
 
 // A field's new text is what was added at its end; a value a tool replaced is
 // new as a whole.
@@ -254,5 +273,5 @@ const outcome = promise => {
 }
 
 console.log(
-  "Paste helpers: paste shortcuts, clipboard chords, injected paste, typed characters, inserted and collected text, pastes in order, cancels: OK",
+  "Paste helpers: paste shortcuts, clipboard chords, injected paste, typed characters, inserted and collected text, skipped characters, pastes in order, cancels: OK",
 );
