@@ -57,7 +57,7 @@ func TestEDIDPresets(t *testing.T) {
 			}
 		}
 		// The EDIDs that JetKVM wrote.
-		if p.EDID != native.DefaultEDID && p.EDID != vertical8x9EDID {
+		if p.EDID != native.DefaultEDID && p.EDID != vertical8x9EDID && p.EDID != portraitEDID {
 			continue
 		}
 		jetkvm++
@@ -77,8 +77,8 @@ func TestEDIDPresets(t *testing.T) {
 			t.Errorf("preset %q has Product Information Data Block % X, want E5 21 30 52 53 00", p.Name, info)
 		}
 	}
-	if jetkvm != 2 {
-		t.Errorf("%d presets are the default or the \"Vertical 8:9\" EDID, want 2", jetkvm)
+	if jetkvm != 3 {
+		t.Errorf("%d presets are the default, the \"Vertical 8:9\" or the portrait EDID, want 3", jetkvm)
 	}
 }
 
