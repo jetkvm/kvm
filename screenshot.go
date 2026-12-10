@@ -24,8 +24,7 @@ const (
 	screenshotMaxWidth  = 1280
 	screenshotMaxHeight = 720
 	// The largest full-size screenshot: JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH and
-	// JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT, the largest capture on either side.
-	// A full-size screenshot is not scaled down.
+	// JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT. Larger captures are scaled down to fit.
 	screenshotFullWidth  = 1920
 	screenshotFullHeight = 1920
 )

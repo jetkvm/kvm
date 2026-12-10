@@ -74,7 +74,7 @@ char *jetkvm_video_log_status();
 // The size of a snapshot when the request gives no maximum.
 #define JETKVM_VIDEO_SNAPSHOT_DEFAULT_WIDTH 1280
 #define JETKVM_VIDEO_SNAPSHOT_DEFAULT_HEIGHT 720
-// The largest snapshot of any request: the largest capture on either side.
+// The largest snapshot of any request; larger captures are scaled down.
 #define JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH 1920
 #define JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT 1920
 #define JETKVM_VIDEO_SNAPSHOT_MAX_BYTES (JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH * JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT)

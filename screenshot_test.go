@@ -125,7 +125,7 @@ func TestAPIScreenshotFullSize(t *testing.T) {
 	if !isScreenshotImage(rec) {
 		t.Fatalf("status %d, %s", rec.Code, rec.Body.String())
 	}
-	// The largest capture is 1920 pixels on either side: nothing is scaled down.
+	// This 1920x1080 capture fits within the full-size limits without scaling.
 	want := native.SnapshotOptions{MaxWidth: 1920, MaxHeight: 1920}
 	if len(fake.requests) != 1 || fake.requests[0] != want {
 		t.Errorf("snapshots %+v, want one %+v", fake.requests, want)
