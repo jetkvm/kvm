@@ -242,6 +242,9 @@ git_check_dev:
 	@command -v gh >/dev/null 2>&1 || { echo "Error: gh CLI not installed"; exit 1; }
 	@gh auth status >/dev/null 2>&1 || { echo "Error: gh CLI not authenticated. Run 'gh auth login'"; exit 1; }
 
+override E2E_ARGS := $(value E2E_ARGS)
+export E2E_ARGS
+
 dev_release: git_check_dev check_r2
 	@case "$$E2E_ARGS" in *[\"\']*) \
 		echo "Error: E2E_ARGS cannot contain quote characters. The value is split at spaces and each word is passed unchanged."; \
