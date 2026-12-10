@@ -93,6 +93,10 @@ The messages are the ones the web UI sends. Any role can watch.
 - It never ends the session of a person. While another session is open, its
   offer gets an error; try again later. A session that starts later takes
   over from it, as from any session, and its connection closes.
+- With `?takeover=1` on the signaling URL, a token with the Control role takes
+  over the open session instead, as a browser that opens the web UI does. The
+  other session closes, and a person who had taken control loses it. Use it for
+  a viewer that a person watches, such as a screen of its own.
 - Each new offer checks the token again. A revoked or expired token, or API
   access turned off, ends the connection.
 

@@ -95,3 +95,47 @@ func TestViewerNeverTakesOverASession(t *testing.T) {
 		t.Fatal("a viewer could not start with no session open")
 	}
 }
+
+// takeover=1 needs the Control role, and lets the viewer start while a
+// session is open.
+func TestViewerTakeover(t *testing.T) {
+	at := setupAPIAccessTest(t)
+	view, control := at.token("view", 0), at.token("control", 0)
+	at.router.GET("/signaling-takeover", signalingAuthMiddleware(), func(c *gin.Context) {
+		v, _ := c.Get(signalingViewerKey)
+		if v.(*apiViewer).takeover {
+			c.String(http.StatusOK, "takeover")
+			return
+		}
+		c.String(http.StatusOK, "watch")
+	})
+	get := func(token, query string) (int, string) {
+		req := httptest.NewRequest(http.MethodGet, "/signaling-takeover"+query, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		at.router.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.String()
+	}
+	if code, body := get(view, "?takeover=1"); code != http.StatusForbidden {
+		t.Errorf("a View token asking to take over: %d %q, want 403", code, body)
+	}
+	if code, body := get(control, "?takeover=1"); code != http.StatusOK || body != "takeover" {
+		t.Errorf("a Control token asking to take over: %d %q", code, body)
+	}
+	if code, body := get(view, ""); code != http.StatusOK || body != "watch" {
+		t.Errorf("a View token watching: %d %q", code, body)
+	}
+
+	previous := currentSession
+	t.Cleanup(func() { currentSession = previous })
+	currentSession = &Session{}
+	if viewerMayStart(&apiViewer{}) == nil {
+		t.Error("a viewer may start while a session is open")
+	}
+	if err := viewerMayStart(&apiViewer{takeover: true}); err != nil {
+		t.Errorf("a viewer asking to take over was refused: %v", err)
+	}
+	if err := viewerMayStart(nil); err != nil {
+		t.Errorf("a person's offer was refused: %v", err)
+	}
+}

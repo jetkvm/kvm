@@ -2,6 +2,7 @@ package kvm
 
 import (
 	"errors"
+	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -12,7 +13,8 @@ import (
 // each data channel that the client opens, so a viewer sends no input and
 // calls no methods. A viewer never takes over a session: while one is open,
 // its offer is refused, and a session that starts later takes over from it as
-// from any session.
+// from any session. A viewer that asks with takeover=1 (Control role) takes
+// over the open session instead, as a browser that opens the page does.
 
 const signalingViewerKey = "signalingViewer"
 
@@ -22,6 +24,7 @@ var errSessionInUse = errors.New("another session is open on this JetKVM; a toke
 type apiViewer struct {
 	name          string
 	authorization string
+	takeover      bool // takes over an open session, as a new browser session does
 }
 
 // stillValid says whether the token can still be used: it is not revoked or
@@ -47,9 +50,23 @@ func signalingAuthMiddleware() gin.HandlerFunc {
 			writeAPIError(c, nil, apiErr)
 			return
 		}
-		c.Set(signalingViewerKey, &apiViewer{name: token.Name, authorization: authorization})
+		takeover := c.Query("takeover") == "1"
+		if takeover && !token.Role.allows(APIRoleControl) {
+			writeAPIError(c, nil, &apiError{Status: http.StatusForbidden, Code: apiErrForbidden, Message: "Taking over a session needs the Control role."})
+			return
+		}
+		c.Set(signalingViewerKey, &apiViewer{name: token.Name, authorization: authorization, takeover: takeover})
 		c.Next()
 	}
+}
+
+// viewerMayStart refuses a viewer's offer while another session is open,
+// unless the viewer asked to take over.
+func viewerMayStart(viewer *apiViewer) error {
+	if viewer != nil && !viewer.takeover && activeSession() != nil {
+		return errSessionInUse
+	}
+	return nil
 }
 
 // takeOverIfIdle makes a viewer's session the current one only if no session

@@ -512,9 +512,9 @@ func handleSessionRequest(
 		}
 	}
 
-	if viewer != nil && activeSession() != nil {
-		_ = wsjson.Write(context.Background(), c, gin.H{"error": errSessionInUse.Error()})
-		return errSessionInUse
+	if err := viewerMayStart(viewer); err != nil {
+		_ = wsjson.Write(context.Background(), c, gin.H{"error": err.Error()})
+		return err
 	}
 
 	session, err := newSession(SessionConfig{
@@ -538,6 +538,9 @@ func handleSessionRequest(
 	}
 	if viewer == nil {
 		takeOverCurrentSession(session)
+	} else if viewer.takeover {
+		takeOverCurrentSession(session)
+		scopedLogger.Info().Str("token", viewer.name).Msg("a token session took over and is watching")
 	} else if !takeOverIfIdle(session) {
 		_ = session.peerConnection.Close()
 		_ = wsjson.Write(context.Background(), c, gin.H{"error": errSessionInUse.Error()})
