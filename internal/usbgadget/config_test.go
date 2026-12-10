@@ -1,6 +1,9 @@
 package usbgadget
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestAudioGadgetConfigFollowsEnabledDevice(t *testing.T) {
 	u := layoutTestGadget(Devices{Audio: false})
@@ -43,11 +46,14 @@ func TestAudioFunctionIsNamedAfterTheProduct(t *testing.T) {
 		"audio":     audio,
 	}}
 	// The kernel drops the last character of a write without a trailing
-	// newline, and its name field holds 31 characters.
+	// newline, and its name field holds 31 bytes.
 	cases := map[string]string{
 		"Wireless MultiMedia Keyboard":         "Wireless MultiMedia Keyboard\n",
 		"A product name longer than the field": "A product name longer than the \n",
 		"":                                     "USB Audio\n",
+		strings.Repeat("A", 29) + "é":          strings.Repeat("A", 29) + "é\n",
+		strings.Repeat("A", 30) + "é":          strings.Repeat("A", 30) + "\n",
+		strings.Repeat("界", 11):                strings.Repeat("界", 10) + "\n",
 	}
 	for product, want := range cases {
 		u.customConfig = Config{Product: product}
