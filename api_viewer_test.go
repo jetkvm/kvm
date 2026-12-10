@@ -1,12 +1,20 @@
 package kvm
 
 import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
 )
 
 // The signaling route takes the login cookie, or an API token for a viewer.
@@ -137,5 +145,131 @@ func TestViewerTakeover(t *testing.T) {
 	}
 	if err := viewerMayStart(nil); err != nil {
 		t.Errorf("a person's offer was refused: %v", err)
+	}
+}
+
+func TestViewerPreservesAPIInput(t *testing.T) {
+	previousSession, previousRun, previousRelease := currentSession, keyboardMacroCurrent, releaseHeldInput
+	t.Cleanup(func() {
+		currentSession, keyboardMacroCurrent, releaseHeldInput = previousSession, previousRun, previousRelease
+	})
+	for _, phase := range []string{"start", "disconnect"} {
+		t.Run(phase, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			// An API macro has no browser session owner.
+			keyboardMacroCurrent = &keyboardMacroRun{ctx: ctx, cancel: cancel}
+			released := false
+			releaseHeldInput = func() { released = true }
+			viewer := &Session{viewOnly: true}
+			if phase == "start" {
+				currentSession = nil
+				if !takeOverIfIdle(viewer) {
+					t.Fatal("viewer could not start while idle")
+				}
+			} else {
+				currentSession = viewer
+				endSessionInput(viewer)
+				if currentSession != nil {
+					t.Fatal("closed viewer kept the session slot")
+				}
+			}
+			if ctx.Err() != nil || released {
+				t.Fatalf("viewer changed API input: macro canceled=%v, input released=%v", ctx.Err() != nil, released)
+			}
+		})
+	}
+}
+
+func TestViewerRejectsMicrophone(t *testing.T) {
+	useSessionTestGlobals(t)
+	for _, tc := range []struct {
+		name     string
+		viewOnly bool
+	}{
+		{"browser microphone", false},
+		{"token viewer", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.GracefulClose()
+			track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{
+				MimeType: webrtc.MimeTypePCMU, ClockRate: 8000,
+			}, "microphone", "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := client.AddTrack(track); err != nil {
+				t.Fatal(err)
+			}
+			offer, err := client.CreateOffer(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gathered := webrtc.GatheringCompletePromise(client)
+			if err := client.SetLocalDescription(offer); err != nil {
+				t.Fatal(err)
+			}
+			<-gathered
+			raw, err := json.Marshal(client.LocalDescription())
+			if err != nil {
+				t.Fatal(err)
+			}
+			server, err := newSession(SessionConfig{ViewOnly: tc.viewOnly})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				_ = server.peerConnection.GracefulClose()
+				waitForSessions(t, 0)
+			}()
+			gathered = webrtc.GatheringCompletePromise(server.peerConnection)
+			if _, err := server.ExchangeOffer(base64.StdEncoding.EncodeToString(raw)); err != nil {
+				t.Fatal(err)
+			}
+			<-gathered
+			if err := client.SetRemoteDescription(*server.peerConnection.LocalDescription()); err != nil {
+				t.Fatal(err)
+			}
+			receivers := server.peerConnection.GetReceivers()
+			if len(receivers) != 1 {
+				t.Fatalf("got %d receivers, want one audio receiver", len(receivers))
+			}
+			closed := make(chan error, 1)
+			if tc.viewOnly {
+				go func() {
+					_, _, err := receivers[0].Read(make([]byte, 1500))
+					closed <- err
+				}()
+			}
+			deadline := time.NewTimer(10 * time.Second)
+			defer deadline.Stop()
+			ticker := time.NewTicker(20 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case err := <-closed:
+					if !errors.Is(err, io.ErrClosedPipe) && !errors.Is(err, io.EOF) {
+						t.Fatalf("viewer receiver did not close: %v", err)
+					}
+					if microphone.state().Sharing {
+						t.Fatal("viewer acquired the host microphone")
+					}
+					return
+				case <-ticker.C:
+					if err := track.WriteSample(media.Sample{Data: make([]byte, 160), Duration: 20 * time.Millisecond}); err != nil {
+						t.Fatal(err)
+					}
+					if !tc.viewOnly && microphone.state().Sharing {
+						return
+					}
+				case <-deadline.C:
+					t.Fatal("microphone was neither accepted by the browser session nor rejected by the viewer")
+				}
+			}
+		})
 	}
 }

@@ -87,18 +87,19 @@ The messages are the ones the web UI sends. Any role can watch.
 
 - The session gets the video and the audio of the connected computer as the
   web UI gets them, without a screenshot for each picture.
-- It only watches. The JetKVM closes each data channel that the client opens,
-  so the session sends no input and calls no methods. Use `POST /api/rpc` for
-  those.
-- It never ends the session of a person. While another session is open, its
+- It receives video and audio only. The JetKVM closes incoming data channels
+  and media tracks, so the session sends no input or microphone audio and
+  calls no methods. Use `POST /api/rpc` for input and method calls.
+- By default, it does not end another session. While another session is open, its
   offer gets an error; try again later. A session that starts later takes
   over from it, as from any session, and its connection closes.
 - With `?takeover=1` on the signaling URL, a token with the Control role takes
   over the open session instead, as a browser that opens the web UI does. The
   other session closes, and a person who had taken control loses it. Use it for
   a viewer that a person watches, such as a screen of its own.
-- Each new offer checks the token again. A revoked or expired token, or API
-  access turned off, ends the connection.
+- Each new offer checks the token again. If the token is revoked or expired,
+  or API access is off, that offer is refused and the signaling connection
+  closes. These changes do not immediately stop an existing video stream.
 
 ## Connect an AI agent
 

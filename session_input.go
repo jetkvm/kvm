@@ -79,7 +79,11 @@ func endSessionInput(s *Session) {
 	if s != currentSession {
 		return
 	}
-	cancelKeyboardMacro()
-	releaseHeldInput()
+	// A viewer owns no host input. API callers can keep using input while
+	// watching, and closing the viewer must not cancel or release it.
+	if !s.viewOnly {
+		cancelKeyboardMacro()
+		releaseHeldInput()
+	}
 	currentSession = nil
 }

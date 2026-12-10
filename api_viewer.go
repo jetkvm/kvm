@@ -10,11 +10,11 @@ import (
 
 // An API token can open the local signaling connection as a viewer: the
 // session gets the video and the audio, and nothing else. The JetKVM closes
-// each data channel that the client opens, so a viewer sends no input and
-// calls no methods. A viewer never takes over a session: while one is open,
-// its offer is refused, and a session that starts later takes over from it as
-// from any session. A viewer that asks with takeover=1 (Control role) takes
-// over the open session instead, as a browser that opens the page does.
+// incoming data channels and media tracks, so a viewer sends no input and
+// calls no methods. By default a viewer does not take over a session: while
+// one is open, its offer is refused. A session that starts later takes over
+// from it as from any session. A viewer that asks with takeover=1 (Control
+// role) takes over the open session, as a browser that opens the page does.
 
 const signalingViewerKey = "signalingViewer"
 
@@ -78,6 +78,5 @@ func takeOverIfIdle(next *Session) bool {
 		return false
 	}
 	currentSession = next
-	cancelKeyboardMacro()
 	return true
 }

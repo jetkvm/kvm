@@ -740,7 +740,13 @@ func newSession(config SessionConfig) (*Session, error) {
 		}
 	})
 
-	peerConnection.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+	peerConnection.OnTrack(func(track *webrtc.TrackRemote, receiver *webrtc.RTPReceiver) {
+		// Media tracks do not use a data channel. Reject incoming tracks as
+		// well, including additional audio tracks in a viewer's offer.
+		if session.viewOnly {
+			_ = receiver.Stop()
+			return
+		}
 		if track.Kind() == webrtc.RTPCodecTypeAudio {
 			go receiveMicrophone(track)
 		}
