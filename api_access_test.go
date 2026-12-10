@@ -535,3 +535,14 @@ func TestAPILastUseIsSavedAtMostHourly(t *testing.T) {
 		t.Fatalf("a call after one more hour saved the config %d times in total", saves)
 	}
 }
+
+// A View token can read the state of the USB connection to the computer.
+func TestUSBStateNeedsOnlyView(t *testing.T) {
+	handler, ok := rpcHandlers["getUSBState"]
+	if !ok {
+		t.Fatal("getUSBState is not in the handler table")
+	}
+	if handler.role() != APIRoleView {
+		t.Fatalf("getUSBState needs the %s role, want view", handler.role())
+	}
+}
