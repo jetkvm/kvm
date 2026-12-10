@@ -119,6 +119,8 @@ message VideoSnapshotRequest {
   int32 crop_height = 4;
   int32 timeout_ms = 5;
   bool fingerprint_only = 6;
+  int32 max_width = 7;
+  int32 max_height = 8;
 }
 
 message VideoSnapshotResponse {

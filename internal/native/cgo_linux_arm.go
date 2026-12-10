@@ -197,6 +197,8 @@ func videoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
 	request.crop_y = C.uint32_t(opts.CropY)
 	request.crop_width = C.uint32_t(opts.CropWidth)
 	request.crop_height = C.uint32_t(opts.CropHeight)
+	request.max_width = C.uint32_t(opts.MaxWidth)
+	request.max_height = C.uint32_t(opts.MaxHeight)
 	request.fingerprint_only = C.bool(opts.FingerprintOnly)
 	request.timeout_ms = C.int(opts.Timeout.Milliseconds())
 	if !opts.FingerprintOnly {

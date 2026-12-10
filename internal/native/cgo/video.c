@@ -652,16 +652,23 @@ static int snapshot_take(int fd, const VIDEO_FRAME_INFO_S *source, uint32_t widt
         crop_h = req->crop_height;
     }
 
+    uint32_t max_w = req->max_width != 0 ? req->max_width : JETKVM_VIDEO_SNAPSHOT_DEFAULT_WIDTH;
+    uint32_t max_h = req->max_height != 0 ? req->max_height : JETKVM_VIDEO_SNAPSHOT_DEFAULT_HEIGHT;
+    if (max_w > JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH)
+        max_w = JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH;
+    if (max_h > JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT)
+        max_h = JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT;
+
     uint32_t out_w = crop_w, out_h = crop_h;
-    if (out_w > JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH)
+    if (out_w > max_w)
     {
-        out_h = out_h * JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH / out_w;
-        out_w = JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH;
+        out_h = out_h * max_w / out_w;
+        out_w = max_w;
     }
-    if (out_h > JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT)
+    if (out_h > max_h)
     {
-        out_w = out_w * JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT / out_h;
-        out_h = JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT;
+        out_w = out_w * max_h / out_h;
+        out_h = max_h;
     }
     out_w &= ~1u;
     out_h &= ~1u;

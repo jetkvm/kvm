@@ -71,13 +71,20 @@ char *jetkvm_video_log_status();
 #define JETKVM_VIDEO_SNAPSHOT_BAD_REGION -2
 #define JETKVM_VIDEO_SNAPSHOT_FAILED -3
 
-#define JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH 1280
-#define JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT 720
+// The size of a snapshot when the request gives no maximum.
+#define JETKVM_VIDEO_SNAPSHOT_DEFAULT_WIDTH 1280
+#define JETKVM_VIDEO_SNAPSHOT_DEFAULT_HEIGHT 720
+// The largest snapshot of any request: the largest capture on either side.
+#define JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH 1920
+#define JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT 1920
 #define JETKVM_VIDEO_SNAPSHOT_MAX_BYTES (JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH * JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT)
 
 typedef struct
 {
     uint32_t crop_x, crop_y, crop_width, crop_height;
+    // The snapshot is scaled down to fit max_width x max_height. 0: the
+    // default size.
+    uint32_t max_width, max_height;
     bool fingerprint_only;
     int timeout_ms;
     uint8_t *out;
