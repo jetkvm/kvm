@@ -48,9 +48,15 @@ import { useEdidSweep } from "@/diagnosis/useEdidSweep";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import OcrOverlay from "@components/OcrOverlay";
 import AgentVideoOverlay from "@components/AgentVideoOverlay";
+import TargetTextInput, { targetTextInputId } from "@components/TargetTextInput";
 import { keys } from "@/keyboardMappings";
 import { missingChars } from "@/keyboardLayouts";
-import { clipboardChord, type ClipboardChord } from "@/keyboardPaste";
+import {
+  clipboardChord,
+  collectText,
+  isTypedCharacter,
+  type ClipboardChord,
+} from "@/keyboardPaste";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
 
@@ -505,6 +511,38 @@ export default function WebRTCVideo({
     [keyboardLayout, pasteText],
   );
 
+  // Text inserted into the hidden text input and characters typed without a
+  // key code arrive in pieces; collected briefly, each batch is typed as one.
+  const collectTypedText = useMemo(() => collectText(typeIntoTarget), [typeIntoTarget]);
+
+  // Text a dictation tool or an IME put into the hidden text input. In OCR
+  // mode the keys land in that field and are not for the target, and while an
+  // agent is watching the target takes no input.
+  const takeInsertedText = useCallback(
+    (text: string) => {
+      if (isOcrMode) return;
+      const agent = useAgentStore.getState();
+      if (agentWatching(agent)) {
+        agent.noteBlockedInput();
+        return;
+      }
+      collectTypedText(text);
+    },
+    [isOcrMode, collectTypedText],
+  );
+
+  const focusTextInput = useCallback(() => {
+    document.getElementById(targetTextInputId)?.focus({ preventScroll: true });
+  }, []);
+
+  // The hidden text input takes the focus once the video plays, unless
+  // another control has it. On a phone the phone keyboard has its own field.
+  useEffect(() => {
+    if (!isPlaying || isPhone) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || active === videoElm.current) focusTextInput();
+  }, [isPlaying, isPhone, focusTextInput]);
+
   // The paste chord whose `paste` event is still to come; see pasteHandler.
   const pendingPasteChord = useRef<ClipboardChord | null>(null);
 
@@ -530,6 +568,12 @@ export default function WebRTCVideo({
         if (!e.repeat) void copyFromGuest();
         return;
       }
+      if (chord === "injected") {
+        // A dictation tool's Ctrl+V keeps its default action: the browser
+        // pastes into the hidden text input, which types the text.
+        pendingPasteChord.current = null;
+        return;
+      }
       if (chord) {
         // A paste chord keeps its default action so the browser fires `paste`
         // (preventDefault would stop it), and the V never reaches the target;
@@ -544,6 +588,10 @@ export default function WebRTCVideo({
       const hidKey = keys[code];
 
       if (hidKey === undefined) {
+        if (isTypedCharacter(e)) {
+          collectTypedText(e.key === "Enter" ? "\n" : e.key);
+          return;
+        }
         console.warn(`Key down not mapped: ${code}`);
         return;
       }
@@ -617,19 +665,21 @@ export default function WebRTCVideo({
       copyFromGuest,
       settings.pasteOnCtrlV,
       settings.pasteOnCtrlShiftV,
+      collectTypedText,
     ],
   );
 
   const keyUpHandler = useCallback(
     async (e: KeyboardEvent) => {
       if (isOcrMode) return; // Let OCR overlay handle keys
-      // The clipboard and paste chords never reached the target on keydown.
+      // The clipboard and paste chords and typed characters never reached the
+      // target on keydown.
       const chord = clipboardChord(e, {
         osServices,
         pasteOnCtrlV: settings.pasteOnCtrlV,
         pasteOnCtrlShiftV: settings.pasteOnCtrlShiftV,
       });
-      if (chord) return;
+      if (chord || isTypedCharacter(e)) return;
       e.preventDefault();
       const agent = useAgentStore.getState();
       if (agentWatching(agent)) {
@@ -782,19 +832,29 @@ export default function WebRTCVideo({
   );
 
   // Pastes this browser's clipboard into the target; inputs and popovers keep
-  // theirs. A paste event reaches the document from a paste chord left to its
-  // default action above, or from the browser's Edit menu. An OS Services
-  // clipboard takes the text whole. Without one the text is typed at once,
-  // except after the Ctrl+Shift+V chord with its paste switch off, which
-  // opens the paste popover so the layout check shows before anything is
-  // typed.
+  // theirs. A paste event comes from a paste chord left to its default action
+  // above, from the browser's Edit or context menu, or from a dictation tool.
+  //
+  // While the video is used the hidden text input holds the focus, so most
+  // pastes land there. One that no paste chord asked for is left to the
+  // browser: that field types it, and the text stays there for a moment
+  // because a dictation tool may read it back to confirm the paste landed
+  // before it restores the clipboard. A paste chord's paste is taken here,
+  // as is any paste on the document itself: an OS Services clipboard takes
+  // the text whole, and without one it is typed at once, except after the
+  // Ctrl+Shift+V chord with its paste switch off, which opens the paste
+  // popover so the layout check shows before anything is typed.
   const pasteHandler = useCallback(
     (e: ClipboardEvent) => {
       if (isOcrMode) return;
       const chord = pendingPasteChord.current;
       pendingPasteChord.current = null;
       const target = e.target as HTMLElement | null;
-      if (isEditableTarget(target) || target?.closest("[data-headlessui-state]")) return;
+      if (target?.id === targetTextInputId) {
+        if (!chord) return;
+      } else if (isEditableTarget(target) || target?.closest("[data-headlessui-state]")) {
+        return;
+      }
       e.preventDefault();
       if (agentWatching(useAgentStore.getState())) return;
       const text = e.clipboardData?.getData("text/plain") ?? "";
@@ -848,6 +908,19 @@ export default function WebRTCVideo({
       videoElmRefValue.addEventListener("keyup", videoKeyUpHandler, { signal });
       videoElmRefValue.addEventListener("mousedown", retryBlockedAudio, { signal });
 
+      // A click on the video must not take the focus from the hidden text
+      // input (its default mousedown action would), so it stays there.
+      if (!isPhone) {
+        videoElmRefValue.addEventListener(
+          "mousedown",
+          e => {
+            e.preventDefault();
+            focusTextInput();
+          },
+          { signal },
+        );
+      }
+
       // We need to know when the video is playing to update state and video size
       videoElmRefValue.addEventListener("playing", onVideoPlaying, { signal });
       // A stream resolution change only fires resize, so the store size would go stale
@@ -864,6 +937,8 @@ export default function WebRTCVideo({
       videoKeyDownHandler,
       videoKeyUpHandler,
       retryBlockedAudio,
+      isPhone,
+      focusTextInput,
       updateVideoSizeStore,
     ],
   );
@@ -1156,6 +1231,7 @@ export default function WebRTCVideo({
                         )}
                       />
                       {audioEnabled && <audio ref={audioElm} autoPlay playsInline hidden />}
+                      <TargetTextInput onText={takeInsertedText} />
                       <OcrOverlay />
                       <AgentVideoOverlay />
                       <VideoTouch

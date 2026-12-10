@@ -1,6 +1,7 @@
 // Unit checks for the paste helpers: which key events are the client's paste
-// shortcuts and clipboard chords, and pastes that run one after another until
-// a cancel drops the ones not yet finished.
+// shortcuts and clipboard chords, a dictation tool's paste or typed text; the
+// text a field gained and text collected from pieces; and pastes that run one
+// after another until a cancel drops the ones not yet finished.
 // Run from ui/: node tests/keyboard-paste.mjs
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -11,9 +12,15 @@ const bundle = await rolldown({
 });
 const { output } = await bundle.generate({ format: "esm" });
 await bundle.close();
-const { clipboardChord, createPasteQueue, isClientPasteShortcut } = await import(
-  `data:text/javascript;base64,${Buffer.from(output[0].code).toString("base64")}`
-);
+const {
+  clipboardChord,
+  collectText,
+  createPasteQueue,
+  insertedText,
+  isClientPasteShortcut,
+  isInjectedPasteChord,
+  isTypedCharacter,
+} = await import(`data:text/javascript;base64,${Buffer.from(output[0].code).toString("base64")}`);
 
 const key = o => ({
   key: "",
@@ -42,11 +49,38 @@ assert.equal(isClientPasteShortcut(ctrlShiftV, true, false), false);
 assert.equal(isClientPasteShortcut(cmdV, true, false), true);
 assert.equal(isClientPasteShortcut(dictationCtrlV, true, false), true);
 
+// A dictation tool's Ctrl+V has no key code; a person's does.
+assert.equal(isInjectedPasteChord(dictationCtrlV), true);
+assert.equal(isInjectedPasteChord(ctrlV), false);
+assert.equal(isInjectedPasteChord(key({ ...dictationCtrlV, shiftKey: true })), false);
+
+// Simulated typing carries a character and no key code.
+assert.equal(isTypedCharacter(key({ key: "a" })), true);
+assert.equal(isTypedCharacter(key({ key: "Enter" })), true);
+assert.equal(isTypedCharacter(key({ key: "😀" })), true);
+assert.equal(isTypedCharacter(key({ key: "Process" })), false);
+assert.equal(isTypedCharacter(key({ key: "a", code: "KeyA" })), false);
+assert.equal(isTypedCharacter(key({ key: "a", ctrlKey: true })), false);
+
 // What each key does with the clipboard: Ctrl+Shift+C copies and Ctrl+Shift+V
 // pastes through OS Services; a paste switch makes its chord paste with or
-// without OS Services; AltGr combinations and other keys reach the target.
-const events = { ctrlV, ctrlShiftV, cmdV, cmdShiftV, ctrlShiftC, ctrlAltV, ctrlC, plainV };
-const none = Object.fromEntries(Object.keys(events).map(name => [name, null]));
+// without OS Services; a dictation tool's Ctrl+V is its own case whatever the
+// switches say; AltGr combinations and other keys reach the target.
+const events = {
+  ctrlV,
+  ctrlShiftV,
+  cmdV,
+  cmdShiftV,
+  ctrlShiftC,
+  ctrlAltV,
+  ctrlC,
+  plainV,
+  dictationCtrlV,
+};
+const none = {
+  ...Object.fromEntries(Object.keys(events).map(name => [name, null])),
+  dictationCtrlV: "injected",
+};
 const cases = [
   ["no OS Services, switches off", [false, false, false], none],
   ["no OS Services, Ctrl+V on", [false, true, false], { ...none, ctrlV: "paste", cmdV: "paste" }],
@@ -84,6 +118,30 @@ for (const [name, [osServices, pasteOnCtrlV, pasteOnCtrlShiftV], expected] of ca
     Object.entries(events).map(([event, e]) => [event, clipboardChord(e, settings)]),
   );
   assert.deepEqual(actual, expected, name);
+}
+
+// A field's new text is what was added at its end; a value a tool replaced is
+// new as a whole.
+assert.equal(insertedText("", "Hello"), "Hello");
+assert.equal(insertedText("Hello", "Hello world"), " world");
+assert.equal(insertedText("Hello world", "Replaced"), "Replaced");
+assert.equal(insertedText("Same", "Same"), "");
+
+// Pieces that arrive close together are handed on once, as one text.
+{
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const batches = [];
+  const collect = collectText(text => batches.push(text), 200);
+  collect("Hel");
+  collect("lo");
+  await sleep(20);
+  collect(" world");
+  assert.deepEqual(batches, []);
+  await sleep(400);
+  assert.deepEqual(batches, ["Hello world"]);
+  collect("\n");
+  await sleep(400);
+  assert.deepEqual(batches, ["Hello world", "\n"]);
 }
 
 const tick = () => new Promise(r => setTimeout(r, 0));
@@ -196,5 +254,5 @@ const outcome = promise => {
 }
 
 console.log(
-  "Paste helpers: paste shortcuts, clipboard chords, pastes in order, failures and cancels: OK",
+  "Paste helpers: paste shortcuts, clipboard chords, injected paste, typed characters, inserted and collected text, pastes in order, cancels: OK",
 );

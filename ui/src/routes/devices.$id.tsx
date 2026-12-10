@@ -48,6 +48,7 @@ import usePhoneLayout from "@hooks/usePhoneLayout";
 import type { VersionInfo as LocalVersion } from "@hooks/useVersion";
 import { useHiddenVideoStreamPause } from "@hooks/useHiddenVideoStreamPause";
 import WebRTCVideo from "@components/WebRTCVideo";
+import { targetTextInputId } from "@components/TargetTextInput";
 import DashboardNavbar from "@components/Header";
 const ConnectionStatsSidebar = lazy(() => import("@components/sidebar/connectionStats"));
 const Terminal = lazy(() => import("@components/Terminal"));
@@ -159,6 +160,13 @@ export default function KvmIdRoute() {
   const settingsHideStatusBar = useSettingsStore(state => state.hideStatusBar);
   const hideHeaderBar = isEmbedMode || settingsHideHeaderBar;
   const isPhone = usePhoneLayout();
+  // The video's fullscreen container: the focus trap below keeps the focus on
+  // the hidden text input inside it, in fullscreen too.
+  const videoContainer = useVideoStore(state => state.containerElement);
+  const focusTrapContainers = useMemo(
+    () => (videoContainer ? [videoContainer] : []),
+    [videoContainer],
+  );
   const hideStatusBar = isEmbedMode || settingsHideStatusBar;
 
   const {
@@ -785,18 +793,22 @@ export default function KvmIdRoute() {
       {!isEmbedMode && !outlet && osServices && <GuestFileTransferStatusCard />}
       {!isEmbedMode && !outlet && osServices && <GuestUpdateStatusCard />}
       <div className="relative h-full">
-        {!hideHeaderBar && (
+        {/* The trap keeps the keyboard focus on the hidden text input inside
+            the video container (see TargetTextInput), so dictation tools and
+            IMEs can insert there; without that container, for example on the
+            failsafe screen, there is nothing to trap. */}
+        {!hideHeaderBar && videoContainer && (
           <FocusTrap
             paused={disableVideoFocusTrap || isPhone}
+            containerElements={focusTrapContainers}
             focusTrapOptions={{
               allowOutsideClick: true,
               escapeDeactivates: false,
-              fallbackFocus: "#videoFocusTrap",
+              initialFocus: `#${targetTextInputId}`,
+              fallbackFocus: `#${targetTextInputId}`,
             }}
           >
-            <div className="absolute top-0">
-              <button className="absolute top-0" tabIndex={-1} id="videoFocusTrap" />
-            </div>
+            <div className="absolute top-0" />
           </FocusTrap>
         )}
 
