@@ -242,7 +242,14 @@ git_check_dev:
 	@command -v gh >/dev/null 2>&1 || { echo "Error: gh CLI not installed"; exit 1; }
 	@gh auth status >/dev/null 2>&1 || { echo "Error: gh CLI not authenticated. Run 'gh auth login'"; exit 1; }
 
+override E2E_ARGS := $(value E2E_ARGS)
+export E2E_ARGS
+
 dev_release: git_check_dev check_r2
+	@case "$$E2E_ARGS" in *[\"\']*) \
+		echo "Error: E2E_ARGS cannot contain quote characters. The value is split at spaces and each word is passed unchanged."; \
+		exit 1;; \
+	esac
 	@if [ -z "$(DEVICE_IP)" ]; then \
 		echo "Error: DEVICE_IP is required"; \
 		echo "Usage: make dev_release DEVICE_IP=<ip> JETKVM_REMOTE_HOST=<host>"; \
@@ -272,12 +279,12 @@ dev_release: git_check_dev check_r2
 	$(MAKE) build_dev VERSION_DEV=$(VERSION_DEV) SKIP_UI_BUILD=1 SKIP_NATIVE_IF_EXISTS=1
 	@echo "Running dev release validation..."
 	cd ui && npx playwright install --with-deps chromium
-	@cd ui && if $(call OTA_ENV,$(VERSION_DEV)) \
+	@cd ui && set -f && if $(call OTA_ENV,$(VERSION_DEV)) \
 		JETKVM_REMOTE_HOST=$(JETKVM_REMOTE_HOST) \
-		npx playwright test --project=ui --project=remote-agent --project=ota-prerelease-unsigned --project=ota-prerelease-rejected --project=ota-specific-version --project=ota-upgrade-from-stable --project=ota-upgrade-to-signed $(E2E_ARGS); then \
+		npx playwright test --project=ui --project=remote-agent --project=ota-prerelease-unsigned --project=ota-prerelease-rejected --project=ota-specific-version --project=ota-upgrade-from-stable --project=ota-upgrade-to-signed $$E2E_ARGS; then \
 		echo "───────────────────────────────────────────────────────"; \
-		if [ -n "$(E2E_ARGS)" ]; then \
-			echo "  The tests passed with E2E_ARGS=$(E2E_ARGS), so not all tests ran."; \
+		if [ -n "$$E2E_ARGS" ]; then \
+			echo "  The tests passed with E2E_ARGS=$$E2E_ARGS, so not all tests ran."; \
 		else \
 			echo "  All tests completed. Everything is tested and ready for release."; \
 		fi; \
