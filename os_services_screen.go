@@ -71,8 +71,8 @@ func osServicesScreenView() (*screenView, error) {
 }
 
 // osServicesScreenshot takes a screenshot with video.snapshot: the crop of
-// opts, at most the size of a hardware screenshot, once the picture is still
-// or settle has passed.
+// opts, at most the default size of a hardware screenshot, once the picture
+// is still or settle has passed.
 func osServicesScreenshot(opts native.SnapshotOptions, settle time.Duration) (*native.Snapshot, error) {
 	s := osServices
 	s.snapshotMu.Lock()

@@ -70,6 +70,21 @@ curl "http://jetkvm.local/api/screenshot?region=640,0,320,180" \
 
 `region` is `x,y,width,height` in pixels of the screenshot.
 
+To get the screen at the size of the capture, add `size=full`. The image is not
+scaled down, so it can be as large as 1920 pixels on either side, for example
+1920 by 1080 pixels. The image is larger and takes a little longer to make:
+
+```sh
+curl "http://jetkvm.local/api/screenshot?size=full" \
+  -H "Authorization: Bearer $JETKVM_TOKEN" \
+  -o full.jpg
+```
+
+`size=full` also works with `region`. The region is then not scaled down
+either. The numbers of `region` are always pixels of the screenshot of at most
+1280 by 720 pixels, also with `size=full`. While OS Services sends the video,
+the image is at most 1280 by 720 pixels, also with `size=full`.
+
 If video capture is off, the JetKVM starts it for the call. That first call can
 take 1 to 3 seconds. Capture stops 30 seconds after the last call.
 

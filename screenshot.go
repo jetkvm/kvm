@@ -19,10 +19,15 @@ const (
 	screenshotStartTimeout = 8 * time.Second
 	screenshotVideoHold    = 30 * time.Second
 	screenshotRegionMin    = 32
-	// The largest screenshot: JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH and
-	// JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT of the native snapshot.
+	// The largest screenshot by default: JETKVM_VIDEO_SNAPSHOT_DEFAULT_WIDTH
+	// and JETKVM_VIDEO_SNAPSHOT_DEFAULT_HEIGHT of the native snapshot.
 	screenshotMaxWidth  = 1280
 	screenshotMaxHeight = 720
+	// The largest full-size screenshot: JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH and
+	// JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT, the largest capture on either side.
+	// A full-size screenshot is not scaled down.
+	screenshotFullWidth  = 1920
+	screenshotFullHeight = 1920
 )
 
 var (
@@ -173,6 +178,18 @@ func parseScreenshotRegion(raw string) (region [4]int, err error) {
 	return region, nil
 }
 
+// parseScreenshotSize gives the largest size of the screenshot for the size
+// parameter: zeros for the default size, or the full size.
+func parseScreenshotSize(raw string) (width, height int, err error) {
+	switch raw {
+	case "":
+		return 0, 0, nil
+	case "full":
+		return screenshotFullWidth, screenshotFullHeight, nil
+	}
+	return 0, 0, errors.New("size must be full, or left out")
+}
+
 func handleAPIScreenshot(c *gin.Context) {
 	token, apiErr := authenticateAPIToken(c.GetHeader("Authorization"))
 	if apiErr != nil {
@@ -187,6 +204,11 @@ func handleAPIScreenshot(c *gin.Context) {
 		writeAPIError(c, nil, &apiError{Status: http.StatusServiceUnavailable, Code: -32603, Message: err.Error()})
 	}
 
+	maxWidth, maxHeight, err := parseScreenshotSize(c.Query("size"))
+	if err != nil {
+		badRequest(err)
+		return
+	}
 	var opts native.SnapshotOptions
 	var view *screenView
 	if raw := c.Query("region"); raw != "" {
@@ -204,6 +226,8 @@ func handleAPIScreenshot(c *gin.Context) {
 			return
 		}
 	}
+	// The region stays in pixels of the screenshot of the default size.
+	opts.MaxWidth, opts.MaxHeight = maxWidth, maxHeight
 	snapshot, err := captureScreenshot(opts)
 	if err == nil && view != nil {
 		err = view.shows(snapshot)
