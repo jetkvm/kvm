@@ -488,15 +488,15 @@ export default function WebRTCVideo({
     (e: KeyboardEvent) => {
       if (isOcrMode) return; // Let OCR overlay handle keys
       retryBlockedAudio();
+      if (!e.repeat) {
+        if (takesClipboardChord(e, guestClipboard)) clipboardChordCodes.current.add(e.code);
+        else clipboardChordCodes.current.delete(e.code);
+      }
       const agent = useAgentStore.getState();
       if (agentWatching(agent)) {
         e.preventDefault();
         if (!e.repeat) agent.noteBlockedInput();
         return;
-      }
-      if (!e.repeat) {
-        if (takesClipboardChord(e, guestClipboard)) clipboardChordCodes.current.add(e.code);
-        else clipboardChordCodes.current.delete(e.code);
       }
       if (clipboardChordCodes.current.has(e.code)) {
         // Ctrl+Shift+V keeps its default action so the browser fires `paste`;
