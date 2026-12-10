@@ -467,10 +467,11 @@ func checkUSBState() {
 
 // rpcGetUSBState returns the state of the USB connection to the computer, as
 // the device controller reports it: "configured" when the computer uses the
-// JetKVM's USB devices, "suspended" while it sleeps, "not attached" with no
-// cable or the computer off, or a state on the way to these. A client that
-// sends keyboard and mouse input over the API reads it to know whether that
-// input can reach the computer.
+// JetKVM's USB devices, "suspended" when the USB connection is suspended,
+// "not attached" when disconnected, or a state on the way to these. This is
+// the USB connection state, not a determination of the computer's power state.
+// A client that sends keyboard and mouse input over the API can use it to
+// check whether the USB connection is ready.
 func rpcGetUSBState() (state string) {
 	return gadget.GetUsbState()
 }
