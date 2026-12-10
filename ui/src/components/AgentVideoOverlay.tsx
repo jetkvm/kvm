@@ -6,8 +6,16 @@ import { useAgentStore, useRTCStore, useVideoStore } from "@hooks/stores";
 
 export default function AgentVideoOverlay() {
   const { videoElement, width, height, clientWidth, clientHeight } = useVideoStore();
-  const { activity, active, pointer, otherTokens, personControl, nudge, setPersonControl } =
-    useAgentStore();
+  const {
+    activity,
+    active,
+    pointer,
+    otherTokens,
+    personControl,
+    videoShown,
+    nudge,
+    setPersonControl,
+  } = useAgentStore();
   const connected = useRTCStore(state => state.peerConnectionState === "connected");
   const { send } = useJsonRpc();
 
@@ -33,7 +41,7 @@ export default function AgentVideoOverlay() {
     };
   }, [videoElement, width, height, clientWidth, clientHeight]);
 
-  if (!box || !connected) return null;
+  if (!videoShown || !box || !connected) return null;
 
   return (
     <div className="pointer-events-none absolute inset-0">

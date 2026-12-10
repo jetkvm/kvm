@@ -1000,6 +1000,19 @@ export default function WebRTCVideo({
       .catch(() => undefined);
   }
 
+  const videoHidden =
+    showDiagnosis ||
+    isVideoLoading ||
+    hdmiError ||
+    hasConnectionIssues ||
+    peerConnectionState !== "connected";
+  const videoShown = !videoHidden && !heldByKvm;
+  const setVideoShown = useAgentStore(state => state.setVideoShown);
+  useEffect(() => {
+    setVideoShown(videoShown);
+    return () => setVideoShown(false);
+  }, [videoShown, setVideoShown]);
+
   const showPointerLockBanner =
     isPointerLockPossible &&
     isFullscreen &&
@@ -1086,12 +1099,7 @@ export default function WebRTCVideo({
                           {
                             "cursor-none": settings.isCursorHidden && !watching,
                             "pointer-events-none": isOcrMode,
-                            "scale-[0.985] opacity-0!":
-                              showDiagnosis ||
-                              isVideoLoading ||
-                              hdmiError ||
-                              hasConnectionIssues ||
-                              peerConnectionState !== "connected",
+                            "scale-[0.985] opacity-0!": videoHidden,
                           },
                         )}
                       />
