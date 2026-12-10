@@ -838,6 +838,16 @@ export default function WebRTCVideo({
           return;
         }
         if (!isRelativeMouseMode && "pointerType" in e && e.pointerType === "touch") return;
+        if (
+          !isRelativeMouseMode &&
+          !document.pointerLockElement &&
+          e instanceof PointerEvent &&
+          e.type === "pointerdown"
+        ) {
+          // Fit mode leaves margins around the picture. Keep receiving the
+          // drag and its release when the mouse moves into those margins.
+          videoElmRefValue.setPointerCapture(e.pointerId);
+        }
         dragInProgressRef.current = e.buttons !== 0;
         sendMouse(e);
       };
@@ -854,6 +864,7 @@ export default function WebRTCVideo({
       videoElmRefValue.addEventListener("mousemove", mouseHandler, { signal });
       videoElmRefValue.addEventListener("pointerdown", mouseHandler, { signal });
       videoElmRefValue.addEventListener("pointerup", mouseHandler, { signal });
+      videoElmRefValue.addEventListener("pointercancel", mouseHandler, { signal });
       videoElmRefValue.addEventListener("wheel", wheelHandler, {
         signal,
         passive: true,
@@ -1105,7 +1116,7 @@ export default function WebRTCVideo({
                         controlsList="nofullscreen"
                         style={videoStyle}
                         className={cx(
-                          "max-h-full max-w-full touch-none object-contain transition-[opacity,scale] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                          "max-h-full touch-none object-contain transition-[opacity,scale] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]",
                           {
                             "cursor-none": settings.isCursorHidden && !watching,
                             "pointer-events-none": isOcrMode,
