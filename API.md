@@ -118,8 +118,8 @@ The role of the token sets the tools that the agent gets.
 | `shell` | Admin | Run commands in a root shell on the JetKVM itself. |
 
 - All coordinates are pixels in the image from `screenshot`.
-- `click`, `move_mouse`, `drag`, and `scroll` need the absolute mouse. With the
-  relative mode in **Settings > Mouse**, they return an error.
+- `click`, `move_mouse`, `drag`, and `scroll` need the absolute mouse. When it is
+  off in **Settings > Hardware**, they return an error.
 - Each tool that changes the screen returns a new screenshot. The JetKVM waits
   until the screen stops changing, for a maximum of 1.2 seconds.
 - With **Screen elements for agents** on in the OS Services settings, each
@@ -403,5 +403,6 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setPersonControl` | `held`: boolean |  |
 | `setSSHKeyState` | `sshKey`: string |  |
 | `setVideoStreamPaused` | `paused`: boolean, `hiddenTab`: boolean |  |
+| `startCloudAdoption` |  | string |
 
 <!-- methods:end -->

@@ -73,7 +73,7 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 				return
 			}
 			session := currentSession
-			if session == nil {
+			if session == nil || session.VideoTrack == nil {
 				return
 			}
 			if err := session.writeVideoFrame(videoClockHardware, frame, pts); err != nil {

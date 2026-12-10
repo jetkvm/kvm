@@ -15,6 +15,7 @@ import {
   useAgentStore,
   useCapability,
   useHidStore,
+  useMouseMode,
   useMouseStore,
   useRTCStore,
   useSettingsStore,
@@ -111,14 +112,16 @@ export default function WebRTCVideo({
 
   const { send: sendRpc } = useJsonRpc();
 
+  const hasRelativeMouse = useMouseStore(s => s.mice.relative);
   const isPointerLockPossible =
+    hasRelativeMouse &&
     window.isSecureContext &&
     "requestPointerLock" in Element.prototype &&
     window.matchMedia("(any-pointer: fine)").matches;
 
   // Store hooks
   const settings = useSettingsStore();
-  const mouseMode = useMouseStore(s => s.mouseMode);
+  const mouseMode = useMouseMode();
   const { handleKeyPress, resetKeyboardState, releaseHeldKeys } = useKeyboard();
   const watching = useAgentStore(agentWatching);
   const dragInProgressRef = useRef(false);
@@ -356,7 +359,8 @@ export default function WebRTCVideo({
   }, []);
 
   useEffect(() => {
-    if (!isPointerLockPossible || !videoElm.current) return;
+    if (!videoElm.current) return;
+    if (!isPointerLockPossible && document.pointerLockElement) document.exitPointerLock();
 
     const handlePointerLockChange = () => {
       const locked = document.pointerLockElement !== null;

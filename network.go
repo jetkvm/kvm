@@ -138,7 +138,7 @@ func initNetwork() error {
 	nc := config.NetworkConfig
 
 	nm := nmlite.NewNetworkManager(context.Background(), networkLogger)
-	networkLogger.Info().Interface("networkConfig", nc).Str("hostname", nc.Hostname.String).Str("domain", nc.Domain.String).Msg("initializing network manager")
+	networkLogger.Info().Interface("networkConfig", nc.Redacted()).Str("hostname", nc.Hostname.String).Str("domain", nc.Domain.String).Msg("initializing network manager")
 	_ = setHostname(nm, nc.Hostname.String, nc.Domain.String)
 	nm.SetOnInterfaceStateChange(networkStateChanged)
 	if err := nm.AddInterface(NetIfName, nc); err != nil {
@@ -201,8 +201,8 @@ func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (re
 	oldDhcpClient := oldConfig.DHCPClient.String
 
 	l := networkLogger.With().
-		Interface("old", oldConfig).
-		Interface("new", newConfig).
+		Interface("old", oldConfig.Redacted()).
+		Interface("new", newConfig.Redacted()).
 		Logger()
 
 	// DHCP client change always requires reboot
@@ -277,7 +277,7 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 
 	l := networkLogger.With().
 		Str("interface", NetIfName).
-		Interface("newConfig", netConfig).
+		Interface("newConfig", netConfig.Redacted()).
 		Logger()
 
 	l.Debug().Msg("setting new config")

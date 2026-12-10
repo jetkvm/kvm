@@ -19,8 +19,6 @@ func unreliableINEndpoint(n int) bool { return n == 6 || n == 8 }
 
 var ErrEndpointLayout = errors.New("the USB controller cannot operate this combination of USB devices; turn a different set of devices on")
 
-var ErrTwoMice = errors.New("only one mouse can be on; turn the absolute mouse or the relative mouse off")
-
 type endpointLayout struct {
 	order       map[string]uint
 	audioStatus bool
@@ -180,18 +178,11 @@ func (u *UsbGadget) externalEnabled() bool {
 	return f != nil && (f.Enabled == nil || f.Enabled())
 }
 
-func (u *UsbGadget) deviceSetError(d Devices, external bool) error {
-	if d.AbsoluteMouse && d.RelativeMouse {
-		return ErrTwoMice
-	}
-	_, err := u.planEndpointLayout(d, external)
-	return err
-}
-
 func (u *UsbGadget) CheckDeviceSet(d Devices, external bool) error {
 	u.configLock.Lock()
 	defer u.configLock.Unlock()
-	return u.deviceSetError(d, external)
+	_, err := u.planEndpointLayout(d, external)
+	return err
 }
 
 func (u *UsbGadget) CheckExternalFunction(external bool) error {
@@ -251,7 +242,7 @@ func (u *UsbGadget) DeviceSetFixes(d Devices, external bool, keep []string) [][]
 				toggles[t].apply(&changed, &changedExternal)
 				fix[i] = toggles[t].change
 			}
-			if u.deviceSetError(changed, changedExternal) == nil {
+			if _, err := u.planEndpointLayout(changed, changedExternal); err == nil {
 				fixes = append(fixes, fix)
 			}
 		}

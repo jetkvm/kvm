@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import { MAX_STEPS_PER_MACRO, MAX_TOTAL_MACROS, MAX_KEYS_PER_STEP } from "@/constants/macros";
+import { MAX_STEPS_PER_MACRO, MAX_TOTAL_MACROS } from "@/constants/macros";
 
 // Define the JsonRpc types for better type checking
 interface JsonRpcResponse {
@@ -196,8 +196,8 @@ export interface MouseMove {
 export type MouseMode = "absolute" | "relative";
 
 export interface MouseState {
-  mouseMode: MouseMode;
-  setMouseMode: (mode: MouseMode) => void;
+  mice: Record<MouseMode, boolean>;
+  setMice: (mice: Record<MouseMode, boolean>) => void;
   mouseX: number;
   mouseY: number;
   mouseMove?: MouseMove;
@@ -206,8 +206,8 @@ export interface MouseState {
 }
 
 export const useMouseStore = create<MouseState>(set => ({
-  mouseMode: "absolute",
-  setMouseMode: mode => set({ mouseMode: mode }),
+  mice: { absolute: true, relative: true },
+  setMice: mice => set({ mice }),
   mouseX: 0,
   mouseY: 0,
   setMouseMove: move => set({ mouseMove: move }),
@@ -429,6 +429,9 @@ export interface SettingsState {
   isCursorHidden: boolean;
   setCursorVisibility: (enabled: boolean) => void;
 
+  mouseMode: MouseMode;
+  setMouseMode: (mode: MouseMode) => void;
+
   debugMode: boolean;
   setDebugMode: (enabled: boolean) => void;
 
@@ -476,6 +479,9 @@ export const useSettingsStore = create(
     set => ({
       isCursorHidden: false,
       setCursorVisibility: (enabled: boolean) => set({ isCursorHidden: enabled }),
+
+      mouseMode: "absolute",
+      setMouseMode: (mode: MouseMode) => set({ mouseMode: mode }),
 
       debugMode: import.meta.env.DEV,
       setDebugMode: (enabled: boolean) => set({ debugMode: enabled }),
@@ -528,6 +534,13 @@ export const useSettingsStore = create(
     },
   ),
 );
+
+export function useMouseMode(): MouseMode {
+  const chosen = useSettingsStore(state => state.mouseMode);
+  const mice = useMouseStore(state => state.mice);
+  const other = chosen === "absolute" ? "relative" : "absolute";
+  return !mice[chosen] && mice[other] ? other : chosen;
+}
 
 export interface RemoteVirtualMediaState {
   source: "HTTP" | "Storage" | "Builtin" | null;
@@ -862,12 +875,14 @@ export const useTerminalStore = create<TerminalState>(set => ({
   setTerminator: (version: string) => set({ terminator: version }),
 }));
 
+export type RFC3339Time = string;
+
 export interface DhcpLease {
   ip?: string;
   netmask?: string;
   broadcast?: string;
-  ttl?: string;
-  mtu?: string;
+  ttl?: number;
+  mtu?: number;
   hostname?: string;
   domain?: string;
   bootp_next_server?: string;
@@ -875,7 +890,6 @@ export interface DhcpLease {
   bootp_file?: string;
   timezone?: string;
   routers?: string[];
-  dns?: string[];
   dns_servers?: string[];
   ntp_servers?: string[];
   lpr_servers?: string[];
@@ -885,13 +899,13 @@ export interface DhcpLease {
   _cookie_servers?: string[];
   _wins_servers?: string[];
   _swap_server?: string;
-  boot_size?: string;
+  bootsize?: number;
   root_path?: string;
   lease?: number; // Go time.Duration, in nanoseconds
-  lease_expiry?: Date;
+  lease_expiry?: RFC3339Time;
   dhcp_type?: string;
   server_id?: string;
-  message?: string;
+  reason?: string;
   tftp?: string;
   bootfile?: string;
   dhcp_client?: string;
@@ -900,9 +914,9 @@ export interface DhcpLease {
 export interface IPv6Address {
   address: string;
   prefix: string;
-  valid_lifetime: string;
-  preferred_lifetime: string;
-  scope: string;
+  valid_lifetime: RFC3339Time | null;
+  preferred_lifetime: RFC3339Time | null;
+  scope: number;
   flags: number;
   flag_secondary?: boolean;
   flag_permanent?: boolean;
@@ -945,9 +959,9 @@ export interface TailscaleStatus {
 export interface NetworkState {
   interface_name?: string;
   mac_address?: string;
-  ipv4?: string;
+  ipv4_address?: string;
   ipv4_addresses?: string[];
-  ipv6?: string;
+  ipv6_address?: string;
   ipv6_addresses?: IPv6Address[];
   ipv6_link_local?: string;
   ipv6_gateway?: string;
@@ -955,8 +969,6 @@ export interface NetworkState {
   hostname?: string;
 
   setNetworkState: (state: NetworkState) => void;
-  setDhcpLease: (lease: NetworkState["dhcp_lease"]) => void;
-  setDhcpLeaseExpiry: (expiry: Date) => void;
 }
 
 export type IPv6Mode =
@@ -1005,19 +1017,9 @@ export interface NetworkSettings {
   time_sync_http_urls?: string[];
 }
 
-export const useNetworkStateStore = create<NetworkState>((set, get) => ({
-  setNetworkState: (state: NetworkState) => set(state),
-  setDhcpLease: (lease: NetworkState["dhcp_lease"]) => set({ dhcp_lease: lease }),
-  setDhcpLeaseExpiry: (expiry: Date) => {
-    const lease = get().dhcp_lease;
-    if (!lease) {
-      console.warn("No lease found");
-      return;
-    }
-
-    lease.lease_expiry = expiry;
-    set({ dhcp_lease: lease });
-  },
+export const useNetworkStateStore = create<NetworkState>(set => ({
+  setNetworkState: (state: NetworkState) =>
+    set(({ setNetworkState }) => ({ ...state, setNetworkState }), true),
 }));
 
 export interface KeySequenceStep {
@@ -1127,18 +1129,6 @@ export const useMacrosStore = create<MacrosState>((set, get) => ({
         throw new Error(
           `Cannot save: macro "${macro.name}" exceeds maximum of ${MAX_STEPS_PER_MACRO} steps`,
         );
-      }
-
-      for (let i = 0; i < macro.steps.length; i++) {
-        const step = macro.steps[i];
-        if (step.keys && step.keys.length > MAX_KEYS_PER_STEP) {
-          console.error(
-            `Cannot save: macro "${macro.name}" step ${i + 1} exceeds maximum of ${MAX_KEYS_PER_STEP} keys`,
-          );
-          throw new Error(
-            `Cannot save: macro "${macro.name}" step ${i + 1} exceeds maximum of ${MAX_KEYS_PER_STEP} keys`,
-          );
-        }
       }
     }
 

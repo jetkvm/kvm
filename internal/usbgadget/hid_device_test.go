@@ -36,16 +36,10 @@ func TestHidDevicePathFollowsFunctionMinor(t *testing.T) {
 	u.kvmGadgetPath = fakeHidGadget(t, map[string]string{
 		"hid.usb0": "242:0\n",
 		"hid.usb1": "not a device number\n",
-		"hid.usb3": "242:2\n",
 	})
 
-	for item, want := range map[string]string{
-		"keyboard": "/dev/hidg0",
-		"wake_hid": "/dev/hidg2",
-	} {
-		if got, err := u.hidDevicePath(item); err != nil || got != want {
-			t.Errorf("hidDevicePath(%q) = %q, %v, want %q", item, got, err, want)
-		}
+	if got, err := u.hidDevicePath("keyboard"); err != nil || got != "/dev/hidg0" {
+		t.Errorf("hidDevicePath(%q) = %q, %v, want %q", "keyboard", got, err, "/dev/hidg0")
 	}
 
 	for name, item := range map[string]string{
@@ -66,7 +60,6 @@ func TestDisabledKeyboardWritesToNoHidNode(t *testing.T) {
 	u.kvmGadgetPath = fakeHidGadget(t, map[string]string{
 		"hid.usb1": "242:0\n",
 		"hid.usb2": "242:1\n",
-		"hid.usb3": "242:2\n",
 	})
 	opened := recordHidOpens(u)
 
@@ -88,7 +81,6 @@ func TestDisabledKeyboardWritesToNoHidNode(t *testing.T) {
 func TestHidReportFailsWithoutItsFunction(t *testing.T) {
 	reports := map[string]func(*UsbGadget) error{
 		"keyboard":       func(u *UsbGadget) error { return u.KeyboardReport(1, []byte{4, 0, 0, 0, 0, 0}) },
-		"wake":           func(u *UsbGadget) error { return u.WakeReport(true) },
 		"absolute mouse": func(u *UsbGadget) error { return u.AbsMouseReport(1, 1, 0) },
 		"relative mouse": func(u *UsbGadget) error {
 			u.enabledDevices = withRelativeMouse(u.enabledDevices)

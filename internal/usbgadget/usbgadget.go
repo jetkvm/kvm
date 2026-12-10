@@ -43,6 +43,7 @@ type Config struct {
 
 var defaultUsbGadgetDevices = Devices{
 	AbsoluteMouse: true,
+	RelativeMouse: true,
 	Keyboard:      true,
 	MassStorage:   true,
 	Audio:         false,
@@ -74,21 +75,18 @@ type UsbGadget struct {
 	// nil uses os.OpenFile; overridden by lifecycle tests without device access.
 	hidOpenFile func(string, int, os.FileMode) (*os.File, error)
 
-	keyboardHidFile         *os.File
-	keyboardLock            sync.Mutex
-	wakeHidFile             *os.File
-	wakeHidLock             sync.Mutex
-	absMouseHidFile         *os.File
-	absMouseLock            sync.Mutex
-	absMousePressed         bool
-	absMouseButtons         uint8
-	absMouseRelativeButtons uint8
-	absMouseRelativeActive  bool
-	absMouseX               int
-	absMouseY               int
-	relMouseHidFile         *os.File
-	relMouseLock            sync.Mutex
-	relMouseButtons         uint8
+	keyboardHidFile *os.File
+	keyboardLock    sync.Mutex
+	absMouseHidFile *os.File
+	absMouseLock    sync.Mutex
+	absMousePressed bool
+	absMouseButtons uint8
+	absMouseX       int
+	absMouseY       int
+	relMouseHidFile *os.File
+	relMouseLock    sync.Mutex
+	relMousePressed bool
+	relMouseButtons uint8
 
 	keyboardState byte          // keyboard latched state (NumLock, CapsLock, ScrollLock, Compose, Kana)
 	keysDownState KeysDownState // keyboard dynamic state (modifier keys and pressed keys)
@@ -175,7 +173,6 @@ func newUsbGadget(name string, configMap map[string]gadgetConfigItem, enabledDev
 		customConfig:         *config,
 		configLock:           sync.Mutex{},
 		keyboardLock:         sync.Mutex{},
-		wakeHidLock:          sync.Mutex{},
 		absMouseLock:         sync.Mutex{},
 		relMouseLock:         sync.Mutex{},
 		txLock:               sync.Mutex{},
@@ -236,10 +233,6 @@ func (u *UsbGadget) Close() error {
 		u.keyboardHidFile.Close()
 		u.keyboardHidFile = nil
 	}
-	if u.wakeHidFile != nil {
-		u.wakeHidFile.Close()
-		u.wakeHidFile = nil
-	}
 	if u.absMouseHidFile != nil {
 		u.absMouseHidFile.Close()
 		u.absMouseHidFile = nil
@@ -259,10 +252,6 @@ func (u *UsbGadget) ResetHIDFiles() {
 	u.keyboardLock.Lock()
 	u.closeKeyboardHidFileLocked()
 	unlockWithLog(&u.keyboardLock, u.log, "keyboardHidFile reset")
-
-	u.wakeHidLock.Lock()
-	u.closeWakeHidFileLocked()
-	unlockWithLog(&u.wakeHidLock, u.log, "wakeHidFile reset")
 
 	u.absMouseLock.Lock()
 	if u.absMouseHidFile != nil {

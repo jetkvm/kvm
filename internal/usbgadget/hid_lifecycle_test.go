@@ -47,7 +47,6 @@ func TestHIDRebindBlocksDescriptorAdmissions(t *testing.T) {
 			defer keyboardMutex.Unlock()
 			return u.keyboardWriteHidFileLocked(0, make([]byte, hidKeyBufferSize))
 		},
-		"wake write":     func(u *UsbGadget) error { return u.wakeWriteHidFile(0) },
 		"absolute mouse": func(u *UsbGadget) error { return u.AbsMouseReport(0, 0, 0) },
 		"absolute wheel": func(u *UsbGadget) error { return u.AbsMouseWheelReport(1, 0) },
 		"relative mouse": func(u *UsbGadget) error { return u.RelMouseReport(0, 0, 0) },
@@ -162,7 +161,7 @@ func TestHIDRebindDrainsTimedOutBackgroundOpen(t *testing.T) {
 		<-resume
 		return file, nil
 	}
-	// Match admission by a real keyboard/wake opener, but shorten its deadline.
+	// Match admission by a real keyboard opener, but shorten its deadline.
 	u.hidLifecycle.RLock()
 	_, err := u.openWithTimeout("test-hid", os.O_RDWR, 0, time.Millisecond)
 	u.hidLifecycle.RUnlock()

@@ -3,6 +3,7 @@ import { LuTriangleAlert } from "react-icons/lu";
 
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useMouseStore } from "@hooks/stores";
+import { useHostMediaStore } from "@hooks/useHostMedia";
 import { m } from "@localizations/messages.js";
 import Card from "@components/Card";
 import { Button } from "@components/Button";
@@ -29,8 +30,8 @@ interface UsbDeviceChoice {
 }
 
 const deviceNames: Partial<Record<keyof UsbDeviceSet, () => string>> = {
-  absolute_mouse: m.mouse_title,
-  relative_mouse: m.mouse_title,
+  absolute_mouse: m.usb_fix_device_absolute_mouse,
+  relative_mouse: m.usb_fix_device_relative_mouse,
   mass_storage: m.usb_fix_device_mass_storage,
   serial_console: m.usb_fix_device_serial_console,
   audio: m.usb_fix_device_audio,
@@ -41,9 +42,16 @@ const deviceNames: Partial<Record<keyof UsbDeviceSet, () => string>> = {
 
 const deviceName = (change: UsbDeviceChange) => deviceNames[change.device]?.() ?? change.device;
 
-export function syncMouseMode(devices: Pick<UsbDeviceConfig, "absolute_mouse" | "relative_mouse">) {
-  if (!devices.absolute_mouse && !devices.relative_mouse) return;
-  useMouseStore.getState().setMouseMode(devices.relative_mouse ? "relative" : "absolute");
+export function syncUsbDevices(
+  devices: Pick<UsbDeviceConfig, "absolute_mouse" | "relative_mouse" | "camera" | "microphone">,
+) {
+  const media = useHostMediaStore.getState();
+  media.setShareDevices(devices.camera || devices.microphone);
+  if (!devices.camera) media.stopCamera();
+  if (!devices.microphone) media.stopMicrophone();
+  useMouseStore
+    .getState()
+    .setMice({ absolute: devices.absolute_mouse, relative: devices.relative_mouse });
 }
 
 export function useUsbDeviceSwitch(onApplied?: (set: UsbDeviceSet) => void) {
@@ -69,7 +77,7 @@ export function useUsbDeviceSwitch(onApplied?: (set: UsbDeviceSet) => void) {
     (set: UsbDeviceSet) => {
       setBusy(false);
       setChoice(null);
-      syncMouseMode(set);
+      syncUsbDevices(set);
       onApplied?.(set);
     },
     [onApplied],

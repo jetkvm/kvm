@@ -80,12 +80,27 @@ export default function SettingsAccessCloudRoute() {
           return;
         }
 
-        const returnTo = new URL(window.location.href);
-        returnTo.pathname = "/adopt";
-        returnTo.search = "";
-        returnTo.hash = "";
-        window.location.href =
-          cloudAppUrl + "/signup?deviceId=" + deviceId + `&returnTo=${returnTo.toString()}`;
+        send("startCloudAdoption", {}, (resp: JsonRpcResponse) => {
+          if ("error" in resp) {
+            notifications.error(
+              m.register_device_error({
+                error: resp.error.data || m.unknown_error(),
+              }),
+            );
+            return;
+          }
+
+          const returnTo = new URL(window.location.href);
+          returnTo.pathname = "/adopt";
+          returnTo.search = "";
+          returnTo.hash = "";
+          returnTo.searchParams.set("state", resp.result as string);
+          window.location.href =
+            cloudAppUrl +
+            "/signup?deviceId=" +
+            deviceId +
+            `&returnTo=${encodeURIComponent(returnTo.toString())}`;
+        });
       });
     },
     [deviceId, send],

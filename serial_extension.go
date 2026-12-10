@@ -2,9 +2,13 @@ package kvm
 
 import (
 	"errors"
+	"os"
+	"strconv"
+	"syscall"
 
 	"github.com/jetkvm/kvm/internal/sync"
 	"go.bug.st/serial"
+	"golang.org/x/sys/unix"
 )
 
 var errSerialPortClosed = errors.New("serial port is not open")
@@ -41,8 +45,33 @@ func newExtensionPort(open func(mode *serial.Mode) (serial.Port, error)) *extens
 }
 
 var extPort = newExtensionPort(func(mode *serial.Mode) (serial.Port, error) {
-	return serial.Open(serialPortPath, mode)
+	return openSerialPort(serialPortPath, mode)
 })
+
+func openSerialPort(path string, mode *serial.Mode) (serial.Port, error) {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+
+	port, err := serial.Open(path, mode)
+	if err != nil {
+		return nil, err
+	}
+	setCloseOnExecFromFd3()
+	return port, nil
+}
+
+func setCloseOnExecFromFd3() {
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		serialLogger.Warn().Err(err).Msg("cannot list descriptors to set close-on-exec")
+		return
+	}
+	for _, e := range entries {
+		if fd, err := strconv.Atoi(e.Name()); err == nil && fd > 2 {
+			unix.CloseOnExec(fd)
+		}
+	}
+}
 
 func (e *extensionPort) activate(extension string) error {
 	e.mu.Lock()

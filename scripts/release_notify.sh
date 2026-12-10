@@ -32,6 +32,16 @@ fi
 stable=true
 [[ "$version" == *-* ]] && stable=false
 
+if ! release_url=$(gh release view "$tag" --repo "$repo" --json isDraft,url \
+        --jq 'if .isDraft then "" else .url end'); then
+    echo "could not read the GitHub release of $tag" >&2
+    exit 1
+fi
+if [[ -z "$release_url" ]]; then
+    echo "the GitHub release of $tag is a draft; publish it, and the comments follow" >&2
+    exit 1
+fi
+
 version_before() {
     local core_a="${1%%-*}" core_b="${2%%-*}"
     if [[ "$core_a" != "$core_b" ]]; then
@@ -93,11 +103,11 @@ mark="<!-- release-notify $version -->"
 posted=0
 for issue in "${order[@]}"; do
     if [[ "$stable" == true ]]; then
-        text="The fix for this issue (${fixed_by[$issue]}) is in release [\`$version\`](https://github.com/$repo/releases/tag/$tag).
+        text="The fix for this issue (${fixed_by[$issue]}) is in release [\`$version\`]($release_url).
 
 To install it, select **Settings > General > Check for Updates** on the JetKVM."
     else
-        text="The fix for this issue (${fixed_by[$issue]}) is in dev release [\`$version\`](https://github.com/$repo/releases/tag/$tag).
+        text="The fix for this issue (${fixed_by[$issue]}) is in dev release [\`$version\`]($release_url).
 
 To install it, turn on **Settings > Advanced > Dev Channel Updates** on the JetKVM, and then select **Settings > General > Check for Updates**."
     fi

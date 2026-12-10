@@ -194,6 +194,7 @@ func (tx *UsbGadgetTransaction) WriteGadgetConfig() {
 	deps := make([]string, 0)
 	deps = append(deps, tx.kvmGadgetPath)
 
+	hasFunction := false
 	for _, val := range tx.orderedConfigItems {
 		key := val.key
 		item := val.item
@@ -203,10 +204,11 @@ func (tx *UsbGadgetTransaction) WriteGadgetConfig() {
 			tx.DisableGadgetItemConfig(item)
 			continue
 		}
+		hasFunction = hasFunction || item.isFunction()
 		deps = tx.writeGadgetItemConfig(item, deps)
 	}
 
-	if !tx.attachAfterCommit {
+	if hasFunction && !tx.attachAfterCommit {
 		tx.WriteUDC()
 	}
 }

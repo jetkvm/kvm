@@ -53,6 +53,8 @@ export async function restoreMedia(page: Page, media: MediaState | null): Promis
   if (media) {
     if (media.source === "HTTP" && media.url) {
       await callJsonRpc(page, "mountWithHTTP", { url: media.url, mode: media.mode });
+    } else if (media.source === "Builtin") {
+      await callJsonRpc(page, "mountBuiltinInstaller", {}, 30_000);
     } else if (media.filename) {
       await callJsonRpc(page, "mountWithStorage", { filename: media.filename, mode: media.mode });
     } else {
@@ -86,7 +88,7 @@ export async function configureTestUSB(
       ...state.devices,
       keyboard: true,
       absolute_mouse: true,
-      relative_mouse: false,
+      relative_mouse: true,
       mass_storage: true,
       ...(state.audio ? { audio } : {}),
     },

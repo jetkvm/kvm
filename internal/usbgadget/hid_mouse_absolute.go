@@ -73,57 +73,29 @@ var absoluteMouseCombinedReportDesc = []byte{
 	0x81, 0x06, //     Input (Data, Var, Rel)
 
 	0xC0, // End Collection
-
-	0x05, 0x01, // Usage Page (Generic Desktop Ctrls)
-	0x09, 0x01, // Usage (Pointer)
-	0xA1, 0x01, // Collection (Application)
-	0x85, 0x03, //     Report ID (3)
-	0x09, 0x01, //     Usage (Pointer)
-	0xA1, 0x00, //     Collection (Physical)
-	0x05, 0x09, //         Usage Page (Button)
-	0x19, 0x01, //         Usage Minimum (0x01)
-	0x29, 0x05, //         Usage Maximum (0x05)
-	0x15, 0x00, //         Logical Minimum (0)
-	0x25, 0x01, //         Logical Maximum (1)
-	0x75, 0x01, //         Report Size (1)
-	0x95, 0x05, //         Report Count (5)
-	0x81, 0x02, //         Input (Data, Var, Abs)
-	0x95, 0x01, //         Report Count (1)
-	0x75, 0x03, //         Report Size (3)
-	0x81, 0x03, //         Input (Cnst, Var, Abs)
-	0x05, 0x01, //         Usage Page (Generic Desktop Ctrls)
-	0x09, 0x30, //         Usage (X)
-	0x09, 0x31, //         Usage (Y)
-	0x15, 0x81, //         Logical Minimum (-127)
-	0x25, 0x7F, //         Logical Maximum (127)
-	0x75, 0x08, //         Report Size (8)
-	0x95, 0x02, //         Report Count (2)
-	0x81, 0x06, //         Input (Data, Var, Rel)
-	0xC0, //     End Collection
-	0xC0, // End Collection
 }
 
-func (u *UsbGadget) absMouseWriteHidFile(data []byte) error {
+func (u *UsbGadget) absMouseWriteHidFile(data []byte) (sent bool, err error) {
 	if u.absMouseHidFile == nil {
 		path, err := u.hidDevicePath("absolute_mouse")
 		if err != nil {
-			return err
+			return false, err
 		}
 		u.absMouseHidFile, err = u.openWithTimeout(path, os.O_RDWR, 0666, 3*time.Second)
 		if err != nil {
-			return fmt.Errorf("failed to open %s: %w", path, err)
+			return false, fmt.Errorf("failed to open %s: %w", path, err)
 		}
 	}
 
-	_, err := u.writeWithTimeout(u.absMouseHidFile, data)
+	n, err := u.writeWithTimeout(u.absMouseHidFile, data)
 	if err != nil {
 		u.logWithSuppression("absMouseWriteHidFile", 100, u.log, err, "failed to write to the absolute mouse")
 		u.absMouseHidFile.Close()
 		u.absMouseHidFile = nil
-		return err
+		return false, err
 	}
 	u.resetLogSuppressionCounter("absMouseWriteHidFile")
-	return nil
+	return n == len(data), nil
 }
 
 func (u *UsbGadget) HasAbsoluteMouse() bool {
@@ -131,10 +103,8 @@ func (u *UsbGadget) HasAbsoluteMouse() bool {
 }
 
 const (
-	absMouseMax              = 32767
-	absMouseMoveStep         = 32
-	absMouseRelativeReportID = 3
-	absMouseButtonMask       = 0x1f
+	absMouseMax      = 32767
+	absMouseMoveStep = 32
 )
 
 func absMouseMoved(position int, steps int8) int {
@@ -151,18 +121,14 @@ func (u *UsbGadget) MoveMouse(dx int8, dy int8) error {
 
 	var err error
 	switch {
-	case u.enabledDevices.AbsoluteMouse:
-		u.absMouseLock.Lock()
-		if u.absMouseRelativeActive {
-			err = u.absMouseWriteHidFile([]byte{absMouseRelativeReportID, u.absMouseRelativeButtons, byte(dx), byte(dy)})
-		} else {
-			err = u.absMouseReportLocked(absMouseMoved(u.absMouseX, dx), absMouseMoved(u.absMouseY, dy), u.absMouseButtons)
-		}
-		u.absMouseLock.Unlock()
 	case u.enabledDevices.RelativeMouse:
 		u.relMouseLock.Lock()
-		err = u.relMouseWriteHidFile([]byte{u.relMouseButtons, byte(dx), byte(dy), 0, 0})
+		err = u.relMouseSendLocked([]byte{u.relMouseButtons, byte(dx), byte(dy), 0, 0})
 		u.relMouseLock.Unlock()
+	case u.enabledDevices.AbsoluteMouse:
+		u.absMouseLock.Lock()
+		err = u.absMouseReportLocked(absMouseMoved(u.absMouseX, dx), absMouseMoved(u.absMouseY, dy), u.absMouseButtons)
+		u.absMouseLock.Unlock()
 	default:
 		return nil
 	}
@@ -180,6 +146,9 @@ func (u *UsbGadget) AbsMouseReport(x int, y int, buttons uint8) error {
 	if !u.enabledDevices.AbsoluteMouse {
 		return nil
 	}
+	if err := u.dropRelMouseButtons(); err != nil {
+		return err
+	}
 
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
@@ -187,51 +156,13 @@ func (u *UsbGadget) AbsMouseReport(x int, y int, buttons uint8) error {
 	if err := u.absMouseReportLocked(x, y, buttons); err != nil {
 		return err
 	}
-	u.absMouseRelativeActive = false
 
 	u.resetUserInputTime()
-	return nil
-}
-
-func (u *UsbGadget) absMouseRelativeReport(mx int8, my int8, buttons uint8) error {
-	if !u.enabledDevices.AbsoluteMouse {
-		return nil
-	}
-
-	u.absMouseLock.Lock()
-	defer u.absMouseLock.Unlock()
-
-	if u.absMouseButtons != 0 {
-		if err := u.absMouseReportLocked(u.absMouseX, u.absMouseY, 0); err != nil {
-			return err
-		}
-	}
-	buttons &= absMouseButtonMask
-	if err := u.absMouseWriteHidFile([]byte{absMouseRelativeReportID, buttons, byte(mx), byte(my)}); err != nil {
-		return err
-	}
-	u.absMouseRelativeButtons = buttons
-	u.absMouseRelativeActive = true
-	u.resetUserInputTime()
-	return nil
-}
-
-func (u *UsbGadget) releaseAbsMouseRelativeButtonsLocked() error {
-	if u.absMouseRelativeButtons == 0 {
-		return nil
-	}
-	if err := u.absMouseWriteHidFile([]byte{absMouseRelativeReportID, 0, 0, 0}); err != nil {
-		return err
-	}
-	u.absMouseRelativeButtons = 0
 	return nil
 }
 
 func (u *UsbGadget) absMouseReportLocked(x int, y int, buttons uint8) error {
-	if err := u.releaseAbsMouseRelativeButtonsLocked(); err != nil {
-		return err
-	}
-	err := u.absMouseWriteHidFile([]byte{
+	sent, err := u.absMouseWriteHidFile([]byte{
 		1,            // Report ID 1
 		buttons,      // Buttons
 		byte(x),      // X Low Byte
@@ -244,7 +175,7 @@ func (u *UsbGadget) absMouseReportLocked(x int, y int, buttons uint8) error {
 	}
 
 	u.absMouseButtons, u.absMouseX, u.absMouseY = buttons, x, y
-	if pressed := buttons != 0; pressed != u.absMousePressed {
+	if pressed := buttons != 0; sent && pressed != u.absMousePressed {
 		u.absMousePressed = pressed
 		updateHidHandover(func(h *hidHandover) {
 			h.AbsPressed, h.AbsX, h.AbsY = pressed, x, y
@@ -257,6 +188,10 @@ func (u *UsbGadget) releaseAbsMouseButtons() error {
 	u.hidLifecycle.RLock()
 	defer u.hidLifecycle.RUnlock()
 
+	return u.dropAbsMouseButtons()
+}
+
+func (u *UsbGadget) dropAbsMouseButtons() error {
 	if !u.enabledDevices.AbsoluteMouse {
 		return nil
 	}
@@ -264,10 +199,8 @@ func (u *UsbGadget) releaseAbsMouseButtons() error {
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
 
-	if err := u.releaseAbsMouseRelativeButtonsLocked(); err != nil {
-		return err
-	}
-	if u.absMouseButtons == 0 {
+	u.absMouseButtons = 0
+	if !u.absMousePressed {
 		return nil
 	}
 	return u.absMouseReportLocked(u.absMouseX, u.absMouseY, 0)
@@ -289,7 +222,7 @@ func (u *UsbGadget) AbsMouseWheelReport(wheelY int8, wheelX int8) error {
 		return nil
 	}
 
-	err := u.absMouseWriteHidFile([]byte{
+	_, err := u.absMouseWriteHidFile([]byte{
 		2,            // Report ID 2
 		byte(wheelY), // Wheel Y (signed)
 		byte(wheelX), // Wheel X / AC Pan (signed)

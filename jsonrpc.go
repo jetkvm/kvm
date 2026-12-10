@@ -89,8 +89,10 @@ func writeJSONRPCEvent(event string, params any, session *Session) {
 	}
 
 	requestString := string(requestBytes)
+	// Event payloads can hold secrets, such as the guest clipboard, so only
+	// the event name is logged.
 	scopedLogger := jsonRpcLogger.With().
-		Str("data", requestString).
+		Str("event", event).
 		Logger()
 
 	scopedLogger.Trace().Msg("sending JSONRPC event")
@@ -107,7 +109,7 @@ func onRPCMessage(message webrtc.DataChannelMessage, session *Session) {
 	err := json.Unmarshal(message.Data, &request)
 	if err != nil {
 		jsonRpcLogger.Warn().
-			Str("data", string(message.Data)).
+			Int("bytes", len(message.Data)).
 			Err(err).
 			Msg("Error unmarshalling JSONRPC request")
 
@@ -123,9 +125,10 @@ func onRPCMessage(message webrtc.DataChannelMessage, session *Session) {
 		return
 	}
 
+	// Params and results can hold secrets (passwords, private keys, proxy
+	// credentials, clipboard text), so only the method and id are logged.
 	scopedLogger := jsonRpcLogger.With().
 		Str("method", request.Method).
-		Interface("params", request.Params).
 		Interface("id", request.ID).Logger()
 
 	scopedLogger.Trace().Msg("Received RPC request")
@@ -184,7 +187,7 @@ func onRPCMessage(message webrtc.DataChannelMessage, session *Session) {
 		return
 	}
 
-	scopedLogger.Trace().Dur("duration", time.Since(t)).Interface("result", result).Msg("RPC handler returned")
+	scopedLogger.Trace().Dur("duration", time.Since(t)).Msg("RPC handler returned")
 
 	response := JSONRPCResponse{
 		JSONRPC: "2.0",
@@ -421,10 +424,11 @@ func rpcSetAudioConfig(params AudioConfig) error {
 	return nil
 }
 
+var devModeFile = "/userdata/jetkvm/devmode.enable"
+
 const (
-	devModeFile = "/userdata/jetkvm/devmode.enable"
-	sshKeyDir   = "/userdata/dropbear/.ssh"
-	sshKeyFile  = "/userdata/dropbear/.ssh/authorized_keys"
+	sshKeyDir  = "/userdata/dropbear/.ssh"
+	sshKeyFile = "/userdata/dropbear/.ssh/authorized_keys"
 )
 
 type DevModeState struct {
@@ -547,10 +551,8 @@ func rpcSetDevModeState(enabled bool) error {
 		}
 	}
 
-	cmd := exec.Command("dropbear.sh")
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		logger.Warn().Err(err).Bytes("output", output).Msg("Failed to start/stop SSH")
+	if err := exec.Command("dropbear.sh").Run(); err != nil {
+		logger.Warn().Err(err).Msg("Failed to start/stop SSH")
 		return fmt.Errorf("failed to start/stop SSH, you may need to reboot for changes to take effect")
 	}
 
@@ -958,7 +960,7 @@ func rpcGetATXState() (ATXState, error) {
 }
 
 func rpcSendCustomCommand(command string) error {
-	logger.Debug().Str("Command", command).Msg("JSONRPC: Sending custom serial command")
+	logger.Debug().Msg("JSONRPC: Sending custom serial command")
 	err := sendCustomCommand(command)
 	if err != nil {
 		return fmt.Errorf("failed to send custom command in jsonrpc: %w", err)
@@ -1222,7 +1224,13 @@ func setKeyboardMacros(params KeyboardMacrosParams) (any, error) {
 			SortOrder: sortOrder,
 		}
 
-		if err := macro.Validate(); err != nil {
+		var stored []KeyboardMacroStep
+		for _, old := range config.KeyboardMacros {
+			if old.ID == id {
+				stored = old.Steps
+			}
+		}
+		if err := macro.Validate(stored); err != nil {
 			return nil, fmt.Errorf("invalid macro at index %d: %w", i, err)
 		}
 
@@ -1660,6 +1668,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"getCameraState":             {Func: rpcGetCameraState},
 	"getMicrophoneState":         {Func: rpcGetMicrophoneState},
 	"setCloudUrl":                {Func: rpcSetCloudUrl, Params: []string{"apiUrl", "appUrl"}},
+	"startCloudAdoption":         {Func: rpcStartCloudAdoption, Role: APIRoleWebUI},
 	"getKeyboardLayout":          {Func: rpcGetKeyboardLayout, Role: APIRoleView},
 	"setKeyboardLayout":          {Func: rpcSetKeyboardLayout, Params: []string{"layout"}},
 	"getKeyboardLayouts":         {Func: keyboard.Layouts, Role: APIRoleView},

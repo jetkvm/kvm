@@ -10,6 +10,7 @@ import PublicIPCard from "@components/PublicIPCard";
 import {
   NetworkSettings,
   NetworkState,
+  RFC3339Time,
   useCapability,
   useNetworkStateStore,
   useRTCStore,
@@ -58,7 +59,7 @@ const resolveOnRtcReady = () => {
   });
 };
 
-export function LifeTimeLabel({ lifetime }: Readonly<{ lifetime: string }>) {
+export function LifeTimeLabel({ lifetime }: Readonly<{ lifetime: RFC3339Time }>) {
   const [remaining, setRemaining] = useState<string | null>(null);
 
   // rrecalculate remaining time every 30 seconds
@@ -70,10 +71,6 @@ export function LifeTimeLabel({ lifetime }: Readonly<{ lifetime: string }>) {
     }, 1000 * 30);
     return () => clearInterval(interval);
   }, [lifetime]);
-
-  if (lifetime == "") {
-    return <strong>{m.not_applicable()}</strong>;
-  }
 
   return (
     <>
@@ -377,6 +374,11 @@ export default function SettingsNetworkRoute() {
   const ipv6mode = watch("ipv6_mode");
   const domain = watch("domain");
   const timeSyncMode = watch("time_sync_mode");
+  const ipv6CardHidden =
+    ipv6mode === "disabled" ||
+    (ipv6mode !== "static" &&
+      !networkState.ipv6_link_local &&
+      !networkState.ipv6_addresses?.length);
 
   const onDhcpLeaseRenew = () => {
     send("renewDHCPLease", {}, resp => {
@@ -679,7 +681,7 @@ export default function SettingsNetworkRoute() {
                     />
                   </SettingsItem>
 
-                  <div className="space-y-4">
+                  <div className="space-y-4" hidden={ipv6CardHidden}>
                     <AutoHeight>
                       {!networkState ? (
                         <GridCard>

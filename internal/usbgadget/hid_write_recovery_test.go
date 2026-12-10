@@ -154,7 +154,6 @@ func newTestGadgetWithKeyboard(t *testing.T, w *os.File) *UsbGadget {
 			"hid.usb0": "242:0\n",
 			"hid.usb1": "242:1\n",
 			"hid.usb2": "242:2\n",
-			"hid.usb3": "242:3\n",
 		}),
 	}
 }
