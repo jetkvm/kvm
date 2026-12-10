@@ -597,7 +597,10 @@ export default function WebRTCVideo({
       if (osServices && isClipboardChord(e)) return;
       e.preventDefault();
       const agent = useAgentStore.getState();
-      if (agentWatching(agent)) return;
+      if (agentWatching(agent)) {
+        lastKeyDownRef.current = null;
+        return;
+      }
       const code = getAdjustedKeyCode(e);
       const hidKey = keys[code];
 
