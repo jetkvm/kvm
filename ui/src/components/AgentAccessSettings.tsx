@@ -115,8 +115,7 @@ const agentClients: (AgentClient & { maker: string; defaultName: string })[] = [
     },
     instruction: "Run these commands in your terminal.",
     fields: (deviceUrl, secret, serverName) => {
-      const name = serverName.replace(/-/g, "_").toUpperCase();
-      const variable = `${/^\d/.test(name) ? "_" : ""}${name}_TOKEN`;
+      const variable = `JETKVM_TOKEN_${serverName.replace(/-/g, "_").toUpperCase()}`;
       return [
         {
           text: `export ${variable}=${secret}\ncodex mcp add ${serverName} --url ${deviceUrl}/api/mcp --bearer-token-env-var ${variable}`,
