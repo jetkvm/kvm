@@ -114,11 +114,15 @@ const agentClients: (AgentClient & { maker: string; defaultName: string })[] = [
       connected: "Codex is connected",
     },
     instruction: "Run these commands in your terminal.",
-    fields: (deviceUrl, secret, serverName) => [
-      {
-        text: `export JETKVM_TOKEN=${secret}\ncodex mcp add ${serverName} --url ${deviceUrl}/api/mcp --bearer-token-env-var JETKVM_TOKEN`,
-      },
-    ],
+    fields: (deviceUrl, secret, serverName) => {
+      const name = serverName.replace(/-/g, "_").toUpperCase();
+      const variable = `${/^\d/.test(name) ? "JETKVM_" : ""}${name}_TOKEN`;
+      return [
+        {
+          text: `export ${variable}=${secret}\ncodex mcp add ${serverName} --url ${deviceUrl}/api/mcp --bearer-token-env-var ${variable}`,
+        },
+      ];
+    },
   },
   {
     id: "other",

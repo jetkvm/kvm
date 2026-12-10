@@ -532,7 +532,7 @@ export default function WebRTCVideo({
               lastKeyDownRef.current.time === controlLeftDownTime
             ) {
               lastKeyDownRef.current = null;
-              handleKeyPress(keys.ControlLeft, true);
+              if (!agentWatching(useAgentStore.getState())) handleKeyPress(keys.ControlLeft, true);
             }
           }, altGrSyntheticThresholdMs);
           return;
