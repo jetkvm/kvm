@@ -34,6 +34,8 @@ func setupAPIAccessTest(t *testing.T) *apiAccessTest {
 	t.Helper()
 
 	previousConfig, previousPath, previousNow := config, configPath, apiNow
+	previousRelease := releaseHeldInput
+	releaseHeldInput = func() {}
 	previousHandlers := make(map[string]RPCHandler, len(rpcHandlers))
 	for name, handler := range rpcHandlers {
 		previousHandlers[name] = handler
@@ -45,6 +47,7 @@ func setupAPIAccessTest(t *testing.T) *apiAccessTest {
 	lastHumanInput.Store(nil)
 	t.Cleanup(func() {
 		config, configPath, apiNow = previousConfig, previousPath, previousNow
+		releaseHeldInput = previousRelease
 		rpcHandlers = previousHandlers
 		lastHumanInput.Store(nil)
 		apiLastUsed = map[string]time.Time{}
