@@ -483,6 +483,7 @@ export default function WebRTCVideo({
       .catch(() => {});
   }, [audioAutoplayBlocked]);
 
+  const clipboardChordCodes = useRef(new Set<string>());
   const keyDownHandler = useCallback(
     (e: KeyboardEvent) => {
       if (isOcrMode) return; // Let OCR overlay handle keys
@@ -493,7 +494,11 @@ export default function WebRTCVideo({
         if (!e.repeat) agent.noteBlockedInput();
         return;
       }
-      if (takesClipboardChord(e, guestClipboard)) {
+      if (!e.repeat) {
+        if (takesClipboardChord(e, guestClipboard)) clipboardChordCodes.current.add(e.code);
+        else clipboardChordCodes.current.delete(e.code);
+      }
+      if (clipboardChordCodes.current.has(e.code)) {
         // Ctrl+Shift+V keeps its default action so the browser fires `paste`;
         // Ctrl+Shift+C is handled here. Neither chord reaches the target, and
         // a held chord transfers once: cancelling the repeat also cancels the
@@ -585,7 +590,7 @@ export default function WebRTCVideo({
     async (e: KeyboardEvent) => {
       if (isOcrMode) return; // Let OCR overlay handle keys
       // The clipboard chords never reached the target on keydown.
-      if (takesClipboardChord(e, guestClipboard)) return;
+      if (clipboardChordCodes.current.delete(e.code)) return;
       e.preventDefault();
       const agent = useAgentStore.getState();
       if (agentWatching(agent)) {
@@ -628,7 +633,7 @@ export default function WebRTCVideo({
       console.debug(`Key up: ${hidKey}`);
       handleKeyPress(hidKey, false);
     },
-    [handleKeyPress, isOcrMode, isWindowsClient, guestClipboard],
+    [handleKeyPress, isOcrMode, isWindowsClient],
   );
 
   const videoKeyUpHandler = useCallback((e: KeyboardEvent) => {
