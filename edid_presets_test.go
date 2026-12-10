@@ -70,10 +70,11 @@ func TestEDIDPresets(t *testing.T) {
 			t.Errorf("preset %q has manufacturer ID %q, want \"CID\"", p.Name, id)
 		}
 		info := edidProductInfo(raw)
-		if len(info) < 5 || !bytes.Equal(info[:5], []byte{0x21, 0x30, 0x52, 0x53, 0x00}) {
-			t.Errorf("preset %q has Product Information Data Block % X, want 21 30 52 53 00 and a name", p.Name, info)
-		} else if got := string(info[5:]); got != name {
-			t.Errorf("preset %q has %q in the Product Information Data Block, want the product name %q", p.Name, got, name)
+		if len(info) > 6 {
+			t.Errorf("preset %q has a product name %q in the Product Information Data Block", p.Name, info[6:])
+		}
+		if !bytes.Equal(info, []byte{0xE5, 0x21, 0x30, 0x52, 0x53, 0x00}) {
+			t.Errorf("preset %q has Product Information Data Block % X, want E5 21 30 52 53 00", p.Name, info)
 		}
 	}
 	if jetkvm != 2 {
@@ -81,9 +82,9 @@ func TestEDIDPresets(t *testing.T) {
 	}
 }
 
-// edidProductInfo returns the payload of the CTA-861 Product Information Data
-// Block (extended tag 0x21) in the first extension block, from the extended
-// tag on, or nil.
+// edidProductInfo returns the CTA-861 Product Information Data Block
+// (extended tag 0x21) in the first extension block, from its header byte on,
+// or nil.
 func edidProductInfo(raw []byte) []byte {
 	if len(raw) < 256 || raw[128] != 0x02 {
 		return nil
@@ -95,7 +96,7 @@ func edidProductInfo(raw []byte) []byte {
 			return nil
 		}
 		if tag == 7 && length >= 1 && cta[offset+1] == 0x21 {
-			return cta[offset+1 : offset+1+length]
+			return cta[offset : offset+1+length]
 		}
 	}
 	return nil

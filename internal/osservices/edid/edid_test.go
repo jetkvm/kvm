@@ -398,12 +398,14 @@ func TestPreferredTimingAndModeSet(t *testing.T) {
 					}
 					hdmi = true
 				case tag == 7 && length >= 1 && payload[0] == 0x21:
-					// BuildJet's OUI 30-52-53 for the vendor ID CID, version
-					// 0, then the monitor name.
-					if length < 5 || !bytes.Equal(payload[1:5], []byte{0x30, 0x52, 0x53, 0x00}) {
-						t.Errorf("Product Information Data Block % X", payload)
-					} else if name := string(payload[5:]); name != "JetKVM Guest" || name != monitorName(e) {
-						t.Errorf("product name %q, monitor name %q, want both \"JetKVM Guest\"", name, monitorName(e))
+					// BuildJet's OUI 30-52-53 for the vendor ID CID and
+					// version 0. The monitor name stays in the base block.
+					block := cta[offset : offset+1+length]
+					if length > 5 {
+						t.Errorf("Product Information Data Block holds a product name %q", payload[5:])
+					}
+					if !bytes.Equal(block, []byte{0xE5, 0x21, 0x30, 0x52, 0x53, 0x00}) {
+						t.Errorf("Product Information Data Block % X, want E5 21 30 52 53 00", block)
 					}
 					productInfo = true
 				default:

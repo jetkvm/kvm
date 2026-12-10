@@ -178,8 +178,9 @@ var hdmiVSDBPayload = [...]byte{0x03, 0x0C, 0x00, 0x10, 0x00, 0x00, 600 / 5}
 
 // productInfoPayload is the Product Information Data Block: its extended tag
 // 0x21, the IEEE OUI that the vendor ID CID refers to (BuildJet, 30-52-53),
-// version 0, and the monitor name.
-const productInfoPayload = "\x21\x30\x52\x53\x00" + productName
+// and version 0. It holds no product name: decoders do not agree on the
+// length of that field, and the base block holds the monitor name.
+var productInfoPayload = [...]byte{0x21, 0x30, 0x52, 0x53, 0x00}
 
 // ErrUnsupportedSize is the error Build returns for a size that the guest
 // display does not offer.
@@ -430,7 +431,7 @@ func buildCTA(cta []byte, preferred int) {
 
 	cta[offset] = byte(ctaExtendedBlock<<5 | len(productInfoPayload))
 	offset++
-	offset += copy(cta[offset:], productInfoPayload)
+	offset += copy(cta[offset:], productInfoPayload[:])
 
 	// Detailed timings start after the data blocks: the modes without a VIC,
 	// except the preferred one, which the base block carries.
