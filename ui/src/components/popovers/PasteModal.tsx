@@ -7,8 +7,8 @@ import { cx } from "@/cva.config";
 import { m } from "@localizations/messages.js";
 import { useHidStore, useSettingsStore, useUiStore } from "@hooks/stores";
 import useGuestClipboard, { clipboardShortcut } from "@hooks/useGuestClipboard";
-import useKeyboard from "@hooks/useKeyboard";
 import useKeyboardLayout from "@hooks/useKeyboardLayout";
+import usePaste from "@hooks/usePaste";
 import { missingChars } from "@/keyboardLayouts";
 import notifications from "@/notifications";
 import { Button } from "@components/Button";
@@ -26,7 +26,7 @@ export default function PasteModal() {
   const [hideText, setHideText] = useState(false);
   const { setDisableVideoFocusTrap, pendingPasteText, setPendingPasteText } = useUiStore();
 
-  const { pasteText, cancelExecuteMacro } = useKeyboard();
+  const { pasteText, cancelPaste } = usePaste();
   const { osServices, guestClipboard, pasteViaGuest } = useGuestClipboard();
 
   const [delayValue, setDelayValue] = useState(defaultDelay);
@@ -48,9 +48,9 @@ export default function PasteModal() {
   );
 
   const onCancelPasteMode = useCallback(() => {
-    void cancelExecuteMacro();
+    void cancelPaste();
     setDisableVideoFocusTrap(false);
-  }, [setDisableVideoFocusTrap, cancelExecuteMacro]);
+  }, [setDisableVideoFocusTrap, cancelPaste]);
 
   // A clipboard chord on the video with no OS Services clipboard hands its
   // text here, so the layout check is visible before anything is typed.
@@ -64,7 +64,8 @@ export default function PasteModal() {
     const text = textValue;
 
     try {
-      // An OS Services clipboard pastes the text whole; without one it is typed.
+      // An OS Services clipboard pastes the text whole; without one it is typed,
+      // after any paste still being typed.
       if ((await pasteViaGuest(text)) !== "unavailable") return;
       await pasteText(text, delay);
     } catch (error) {
