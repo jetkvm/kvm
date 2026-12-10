@@ -1,7 +1,9 @@
 package kvm
 
 import (
+	"bytes"
 	"encoding/hex"
+	"strings"
 	"testing"
 
 	"github.com/jetkvm/kvm/internal/native"
@@ -21,6 +23,7 @@ func TestEDIDPresets(t *testing.T) {
 
 	names := map[string]bool{}
 	edids := map[string]bool{}
+	jetkvm := 0
 	for _, p := range presets {
 		if p.Name == "" {
 			t.Errorf("preset %q has no name", p.EDID[:16])
@@ -37,10 +40,88 @@ func TestEDIDPresets(t *testing.T) {
 		}
 		if len(raw)%128 != 0 || len(raw) == 0 {
 			t.Errorf("preset %q is %d bytes, want a multiple of 128", p.Name, len(raw))
+			continue
 		}
 		if edids[p.EDID] {
 			t.Errorf("preset %q duplicates another preset's EDID", p.Name)
 		}
 		edids[p.EDID] = true
+
+		for start := 0; start < len(raw); start += 128 {
+			var sum byte
+			for _, b := range raw[start : start+128] {
+				sum += b
+			}
+			if sum != 0 {
+				t.Errorf("preset %q block %d sums to 0x%02X, want 0", p.Name, start/128, sum)
+			}
+		}
+		// The EDIDs that JetKVM wrote.
+		if p.EDID != native.DefaultEDID && p.EDID != vertical8x9EDID {
+			continue
+		}
+		jetkvm++
+		name := edidProductName(raw)
+		// OS Services on the host finds the KVM display by this prefix.
+		if !strings.HasPrefix(name, "JetKVM") {
+			t.Errorf("preset %q has product name %q, want one that starts with JetKVM", p.Name, name)
+		}
+		if id := edidManufacturerID(raw); id != "CID" {
+			t.Errorf("preset %q has manufacturer ID %q, want \"CID\"", p.Name, id)
+		}
+		info := edidProductInfo(raw)
+		if len(info) > 6 {
+			t.Errorf("preset %q has a product name %q in the Product Information Data Block", p.Name, info[6:])
+		}
+		if !bytes.Equal(info, []byte{0xE5, 0x21, 0x30, 0x52, 0x53, 0x00}) {
+			t.Errorf("preset %q has Product Information Data Block % X, want E5 21 30 52 53 00", p.Name, info)
+		}
 	}
+	if jetkvm != 2 {
+		t.Errorf("%d presets are the default or the \"Vertical 8:9\" EDID, want 2", jetkvm)
+	}
+}
+
+// edidProductInfo returns the CTA-861 Product Information Data Block
+// (extended tag 0x21) in the first extension block, from its header byte on,
+// or nil.
+func edidProductInfo(raw []byte) []byte {
+	if len(raw) < 256 || raw[128] != 0x02 {
+		return nil
+	}
+	cta := raw[128:256]
+	for offset := 4; offset < int(cta[2]); offset += 1 + int(cta[offset]&0x1F) {
+		tag, length := cta[offset]>>5, int(cta[offset]&0x1F)
+		if offset+1+length > int(cta[2]) {
+			return nil
+		}
+		if tag == 7 && length >= 1 && cta[offset+1] == 0x21 {
+			return cta[offset : offset+1+length]
+		}
+	}
+	return nil
+}
+
+// edidManufacturerID decodes bytes 8-9 of an EDID: three 5-bit letters,
+// big-endian.
+func edidManufacturerID(raw []byte) string {
+	id := uint16(raw[8])<<8 | uint16(raw[9])
+	return string([]byte{
+		byte('A' - 1 + (id>>10)&0x1F),
+		byte('A' - 1 + (id>>5)&0x1F),
+		byte('A' - 1 + id&0x1F),
+	})
+}
+
+// edidProductName returns the text of the product name descriptor (tag 0xFC)
+// in the base block, or "".
+func edidProductName(raw []byte) string {
+	for offset := 54; offset < 126; offset += 18 {
+		d := raw[offset : offset+18]
+		if d[0] == 0 && d[1] == 0 && d[2] == 0 && d[3] == 0xFC {
+			name, _, _ := strings.Cut(string(d[5:]), "\n")
+			return name
+		}
+	}
+	return ""
 }
