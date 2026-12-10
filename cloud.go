@@ -449,7 +449,7 @@ func runWebsocketClient() error {
 	wsResetMetrics(true, "cloud", wsURL.Host)
 
 	// we don't have a source for the cloud connection
-	return handleWebRTCSignalWsMessages(c, true, wsURL.Host, connectionId, "", "", scopedLogger)
+	return handleWebRTCSignalWsMessages(c, true, wsURL.Host, connectionId, nil, nil, "", scopedLogger)
 }
 
 func authenticateSession(ctx context.Context, c *websocket.Conn, req WebRTCSessionRequest) error {
@@ -490,6 +490,7 @@ func handleSessionRequest(
 	isCloudConnection bool,
 	source string,
 	scopedLogger *zerolog.Logger,
+	viewer *apiViewer,
 ) error {
 	var sourceType string
 	if isCloudConnection {
@@ -511,6 +512,11 @@ func handleSessionRequest(
 		}
 	}
 
+	if viewer != nil && activeSession() != nil {
+		_ = wsjson.Write(context.Background(), c, gin.H{"error": errSessionInUse.Error()})
+		return errSessionInUse
+	}
+
 	session, err := newSession(SessionConfig{
 		ws:         c,
 		IsCloud:    isCloudConnection,
@@ -518,6 +524,7 @@ func handleSessionRequest(
 		ICEServers: req.ICEServers,
 		Logger:     scopedLogger,
 		MDNSMode:   config.NetworkConfig.MDNSMode.String,
+		ViewOnly:   viewer != nil,
 	})
 	if err != nil {
 		_ = wsjson.Write(context.Background(), c, gin.H{"error": err})
@@ -529,7 +536,15 @@ func handleSessionRequest(
 		_ = wsjson.Write(context.Background(), c, gin.H{"error": err})
 		return err
 	}
-	takeOverCurrentSession(session)
+	if viewer == nil {
+		takeOverCurrentSession(session)
+	} else if !takeOverIfIdle(session) {
+		_ = session.peerConnection.Close()
+		_ = wsjson.Write(context.Background(), c, gin.H{"error": errSessionInUse.Error()})
+		return errSessionInUse
+	} else {
+		scopedLogger.Info().Str("token", viewer.name).Msg("a token session is watching")
+	}
 
 	cloudLogger.Info().Interface("session", session).Msg("new session accepted")
 	cloudLogger.Trace().Interface("session", session).Msg("new session accepted")

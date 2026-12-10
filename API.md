@@ -79,6 +79,23 @@ OS Services. A release of OS Services that cannot send screenshots also gives
 status 503. To get screenshots in that case, turn off **Video** in the OS
 Services settings.
 
+## Watch the video
+
+A token can also open the WebRTC signaling connection of the web UI,
+`GET /webrtc/signaling/client`, with the token in the `Authorization` header.
+The messages are the ones the web UI sends. Any role can watch.
+
+- The session gets the video and the audio of the connected computer as the
+  web UI gets them, without a screenshot for each picture.
+- It only watches. The JetKVM closes each data channel that the client opens,
+  so the session sends no input and calls no methods. Use `POST /api/rpc` for
+  those.
+- It never ends the session of a person. While another session is open, its
+  offer gets an error; try again later. A session that starts later takes
+  over from it, as from any session, and its connection closes.
+- Each new offer checks the token again. A revoked or expired token, or API
+  access turned off, ends the connection.
+
 ## Connect an AI agent
 
 `/api/mcp` is an MCP server with the Streamable HTTP transport. An agent can see

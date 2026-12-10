@@ -57,6 +57,8 @@ type Session struct {
 
 	paste *pasteRun
 
+	viewOnly bool // an API token session: video and audio only, no data channels
+
 	codecMimeType string
 
 	local     bool
@@ -186,6 +188,7 @@ type SessionConfig struct {
 	ws         *websocket.Conn
 	Logger     *zerolog.Logger
 	MDNSMode   string
+	ViewOnly   bool // an API token session: video and audio only
 }
 
 // negotiateAudioCodec returns the audio MIME type to use, or "" if the browser
@@ -649,6 +652,7 @@ func newSession(config SessionConfig) (*Session, error) {
 		videoTap:       videoTap,
 		done:           make(chan struct{}),
 		rpcQueue:       make(chan webrtc.DataChannelMessage, 256),
+		viewOnly:       config.ViewOnly,
 	}
 	if !config.IsCloud {
 		session.local = true
@@ -688,6 +692,11 @@ func newSession(config SessionConfig) (*Session, error) {
 		}()
 
 		scopedLogger.Info().Str("label", d.Label()).Uint16("id", *d.ID()).Msg("New DataChannel")
+		if session.viewOnly {
+			scopedLogger.Info().Str("label", d.Label()).Msg("closing a data channel of a view-only session")
+			_ = d.Close()
+			return
+		}
 
 		switch d.Label() {
 		case "hidrpc":
