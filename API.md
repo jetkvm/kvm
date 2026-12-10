@@ -308,6 +308,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `deleteStorageFile` | `filename`: string |  |
 | `deregisterDevice` |  |  |
 | `factoryReset` |  |  |
+| `generateWireguardKey` |  | string |
 | `getAudioConfig` |  | object |
 | `getAutoUpdateState` |  | boolean |
 | `getBacklightSettings` |  | object |
@@ -344,10 +345,13 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getVideoCodecPreference` |  | string |
 | `getVideoLogStatus` |  | string |
 | `getVideoSleepMode` |  | object |
+| `getWireguardSettings` |  | object |
+| `getWireguardStatus` |  | object |
 | `guestFileDrop` | `drop`: object | object |
 | `guestUpdateStart` |  |  |
 | `loginTailscale` | `authKey`: string |  |
 | `logoutTailscale` |  |  |
+| `parseWireguardConfig` | `text`: string | object |
 | `reboot` | `force`: boolean |  |
 | `renewDHCPLease` |  |  |
 | `retryTailscaleCertificate` |  |  |
@@ -384,6 +388,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setVideoCodecPreference` | `codec`: string |  |
 | `setVideoSleepMode` | `duration`: number |  |
 | `setWakeOnLanDevices` | `params`: object |  |
+| `setWireguardSettings` | `settings`: object |  |
 | `startStorageFileUpload` | `filename`: string, `size`: number | object |
 | `switchTailscaleToBuiltin` |  |  |
 | `testMqttConnection` | `settings`: object | object |

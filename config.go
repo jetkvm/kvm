@@ -17,6 +17,7 @@ import (
 	"github.com/jetkvm/kvm/internal/network/types"
 	"github.com/jetkvm/kvm/internal/sync"
 	"github.com/jetkvm/kvm/internal/usbgadget"
+	"github.com/jetkvm/kvm/internal/wireguard"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
@@ -131,6 +132,7 @@ type Config struct {
 	HideDisplayWhenIdle  bool                 `json:"host_display_disable_when_idle"`
 	NativeMaxRestart     uint                 `json:"native_max_restart_attempts"`
 	MqttConfig           *MQTTConfig          `json:"mqtt_config"`
+	WireguardConfig      *wireguard.Config    `json:"wireguard_config"`
 	AudioEnabled         bool                 `json:"audio_enabled"`
 	OSServices           *OSServicesConfig    `json:"os_services"`
 	APIAccess            APIAccessConfig      `json:"api_access"`
@@ -229,6 +231,7 @@ func getDefaultConfig() Config {
 			EnableActions:     true,
 			DebounceMs:        500,
 		},
+		WireguardConfig: defaultWireguardConfig(),
 	}
 }
 
@@ -318,6 +321,10 @@ func LoadConfig() {
 
 	if loadedConfig.MqttConfig == nil {
 		loadedConfig.MqttConfig = getDefaultConfig().MqttConfig
+	}
+
+	if loadedConfig.WireguardConfig == nil {
+		loadedConfig.WireguardConfig = defaultWireguardConfig()
 	}
 
 	if _, err := keyboard.GetLayout(loadedConfig.KeyboardLayout); err != nil {
@@ -424,6 +431,11 @@ func redactConfigForDiagnostics(c *Config) Config {
 		mqttConfig := *redacted.MqttConfig
 		mqttConfig.Password = ""
 		redacted.MqttConfig = &mqttConfig
+	}
+
+	if redacted.WireguardConfig != nil {
+		wireguardConfig := redacted.WireguardConfig.Masked()
+		redacted.WireguardConfig = &wireguardConfig
 	}
 
 	redacted.NetworkConfig = redacted.NetworkConfig.Redacted()

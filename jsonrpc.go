@@ -23,6 +23,7 @@ import (
 	"github.com/jetkvm/kvm/internal/logging"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/jetkvm/kvm/internal/utils"
+	"github.com/jetkvm/kvm/internal/wireguard"
 )
 
 type JSONRPCRequest struct {
@@ -451,6 +452,8 @@ type SSHKeyState struct {
 // Tailscale card (Network page), each shown only when reported.
 // storage_download: the device can download an image from a URL into its
 // storage (startStorageDownload); the mount page hides the control without it.
+// wireguard: the WireGuard settings page; reported only when the kernel
+// has WireGuard.
 func rpcGetDeviceCapabilities() ([]string, error) {
 	capabilities := []string{
 		"shell", "extensions", "usb_serial", "custom_edid", "upload_channel", "video_during_update",
@@ -460,6 +463,9 @@ func rpcGetDeviceCapabilities() ([]string, error) {
 	}
 	if osServices != nil {
 		capabilities = append(capabilities, "os_services")
+	}
+	if wireguard.Supported() {
+		capabilities = append(capabilities, "wireguard")
 	}
 	return capabilities, nil
 }
@@ -1697,4 +1703,9 @@ var rpcHandlers = map[string]RPCHandler{
 	"setPersonControl":           {Func: rpcSetPersonControl, Params: []string{"held"}, Role: APIRoleWebUI},
 	"createApiToken":             {Func: rpcCreateAPIToken, Params: []string{"name", "role", "client"}, OptionalParams: []string{"expiresInDays"}, Role: APIRoleWebUI},
 	"revokeApiToken":             {Func: rpcRevokeAPIToken, Params: []string{"id"}, Role: APIRoleWebUI},
+	"getWireguardSettings":       {Func: rpcGetWireguardSettings},
+	"setWireguardSettings":       {Func: rpcSetWireguardSettings, Params: []string{"settings"}},
+	"generateWireguardKey":       {Func: rpcGenerateWireguardKey},
+	"getWireguardStatus":         {Func: rpcGetWireguardStatus},
+	"parseWireguardConfig":       {Func: rpcParseWireguardConfig, Params: []string{"text"}},
 }
