@@ -552,7 +552,7 @@ export function useMouseMode(): MouseMode {
 }
 
 export interface RemoteVirtualMediaState {
-  source: "HTTP" | "Storage" | "Builtin" | null;
+  source: "HTTP" | "Storage" | "Builtin" | "Network" | null;
   mode: "CDROM" | "Disk" | null;
   filename: string | null;
   url: string | null;
@@ -564,7 +564,7 @@ export interface MountMediaState {
   remoteVirtualMediaState: RemoteVirtualMediaState | null;
   setRemoteVirtualMediaState: (state: MountMediaState["remoteVirtualMediaState"]) => void;
 
-  modalView: "mode" | "url" | "device" | "upload" | "download" | "error" | null;
+  modalView: "mode" | "url" | "device" | "network" | "upload" | "download" | "error" | null;
   setModalView: (view: MountMediaState["modalView"]) => void;
 
   isMountMediaDialogOpen: boolean;
@@ -856,7 +856,8 @@ export type Capability =
   | "log_level" // default log level can be changed
   | "tailscale" // Tailscale client
   | "os_services" // USB link to the OS Services sender on the remote host (clipboard, file drop, shell)
-  | "storage_download"; // device downloads an image from a URL into its storage
+  | "storage_download" // device downloads an image from a URL into its storage
+  | "network_media"; // virtual media can be mounted from an SMB share
 
 export const useDeviceStore = create<DeviceState>(set => ({
   appVersion: null,

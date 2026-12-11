@@ -232,6 +232,8 @@ const (
 	Storage VirtualMediaSource = "Storage"
 	// Builtin is a disc the firmware makes: the OS Services installer.
 	Builtin VirtualMediaSource = "Builtin"
+	// Network is an image on a network file share.
+	Network VirtualMediaSource = "Network"
 )
 
 type VirtualMediaMode string
@@ -262,6 +264,9 @@ func unmountImageLocked() error {
 	virtualMediaStateMutex.Lock()
 	defer virtualMediaStateMutex.Unlock()
 
+	if networkImageReader != nil { // first, so a read stuck on the share cannot hold up the eject
+		networkImageReader.Close() // stays set: a read after a failed eject gets an error
+	}
 	if err := ejectMassStorageImage(); err != nil {
 		return fmt.Errorf("failed to unmount image: %w", err)
 	}
@@ -271,6 +276,7 @@ func unmountImageLocked() error {
 		nbdDevice.Close()
 		nbdDevice = nil
 	}
+	networkImageReader = nil
 	currentVirtualMediaState = nil
 	return nil
 }

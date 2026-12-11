@@ -318,6 +318,9 @@ func (m *MQTTManager) publishHADiscovery() {
 		// Build options list, including currently mounted URL image if applicable
 		vmOptions := getAvailableImages()
 		virtualMediaStateMutex.RLock()
+		if currentVirtualMediaState != nil && currentVirtualMediaState.Source == Network {
+			vmOptions = append(vmOptions, currentVirtualMediaState.Filename)
+		}
 		if currentVirtualMediaState != nil && currentVirtualMediaState.Source == HTTP {
 			imageName := currentVirtualMediaState.URL
 			if parsed, err := url.Parse(currentVirtualMediaState.URL); err == nil {
