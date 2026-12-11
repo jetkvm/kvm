@@ -31,6 +31,7 @@ import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useHostMediaStore } from "@hooks/useHostMedia";
 import VirtualKeyboard from "@components/VirtualKeyboard";
 import VideoTouch from "@components/VideoTouch";
+import TypingField from "@components/TypingField";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import Actionbar from "@components/ActionBar";
 import MacroBar from "@components/MacroBar";
@@ -223,8 +224,10 @@ export default function WebRTCVideo({
   const isWindowsClient = useMemo(() => isWindows(), []);
   const isMacClient = useMemo(() => isMac(), []);
   const keyboardLayout = useKeyboardLayout();
+  const [fullscreenField, setFullscreenField] = useState<HTMLTextAreaElement | null>(null);
   const typing = useTypeByCharacter({
-    field: isOcrMode || watching ? null : typingField,
+    field:
+      isOcrMode || watching ? null : typingField && isFullscreen ? fullscreenField : typingField,
     macClient: isMacClient,
     layout: keyboardLayout,
     typeText,
@@ -1126,6 +1129,7 @@ export default function WebRTCVideo({
                         )}
                       />
                       {audioEnabled && <audio ref={audioElm} autoPlay playsInline hidden />}
+                      {typingField && isFullscreen && <TypingField ref={setFullscreenField} />}
                       {typingField && (
                         <div
                           role="status"

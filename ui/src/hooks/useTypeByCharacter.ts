@@ -102,9 +102,13 @@ export default function useTypeByCharacter({
         field.setSelectionRange(field.value.length, field.value.length);
       }
       textKeys.current.add(e.code);
+      if (e.defaultPrevented && !e.isComposing && Array.from(e.key).length === 1) {
+        releaseHeld();
+        void sendText(e.key);
+      }
       return true;
     },
-    [enabled, field, macClient],
+    [enabled, field, macClient, releaseHeld, sendText],
   );
 
   const beforePress = useCallback(

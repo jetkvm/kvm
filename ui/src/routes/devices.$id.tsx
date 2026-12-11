@@ -48,6 +48,7 @@ import usePhoneLayout from "@hooks/usePhoneLayout";
 import type { VersionInfo as LocalVersion } from "@hooks/useVersion";
 import { useHiddenVideoStreamPause } from "@hooks/useHiddenVideoStreamPause";
 import WebRTCVideo from "@components/WebRTCVideo";
+import TypingField from "@components/TypingField";
 import DashboardNavbar from "@components/Header";
 const ConnectionStatsSidebar = lazy(() => import("@components/sidebar/connectionStats"));
 const Terminal = lazy(() => import("@components/Terminal"));
@@ -768,18 +769,7 @@ export default function KvmIdRoute() {
     failsafeReason,
   ]);
 
-  const typingTextField = !isPhone && typeByCharacter && (
-    <textarea
-      ref={setTypingField}
-      aria-hidden
-      tabIndex={-1}
-      autoComplete="off"
-      autoCorrect="off"
-      autoCapitalize="off"
-      spellCheck={false}
-      className="pointer-events-none absolute top-0 left-0 h-px w-px resize-none opacity-0"
-    />
-  );
+  const typingTextField = !isPhone && typeByCharacter && <TypingField ref={setTypingField} />;
 
   return (
     <>

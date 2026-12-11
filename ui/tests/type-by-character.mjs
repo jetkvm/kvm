@@ -29,6 +29,7 @@ const bundle = await rolldown({
           const layout = {
             keys: { KeyA: [], KeyC: [], KeyY: [], KeyZ: [], Digit1: [], Digit7: [], Slash: [] },
             chars: {
+              " ": [{ key: "Space" }],
               "/": [{ key: "Slash" }],
               "1": [{ key: "Digit1" }],
               B: [{ key: "KeyB", modifiers: ["ShiftLeft"] }],
@@ -107,7 +108,12 @@ try {
   page.on("pageerror", error => console.error(error));
   await page.setContent('<button id="video">video</button><div id="root"></div>');
   await page.addScriptTag({ content: output[0].code });
-  await page.evaluate(() => window.mount());
+  await page.evaluate(() => {
+    document.getElementById("video").addEventListener("keydown", e => {
+      if (e.code === "Space") e.preventDefault();
+    });
+    window.mount();
+  });
   const cdp = await page.context().newCDPSession(page);
 
   const key = (type, code, key, modifiers = 0, text, autoRepeat = false) =>
@@ -337,6 +343,12 @@ try {
       () => key("up", "KeyY", "z"),
     ],
     [["text", "z"]],
+  );
+
+  await run(
+    "Space is typed when the video element has focus and cancels the key",
+    [() => key("down", "Space", " ", 0, " "), () => key("up", "Space", " ")],
+    [["text", " "]],
   );
 
   await run(
