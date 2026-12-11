@@ -1,0 +1,230 @@
+.vk-key[data-enter] .vk-cap {
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 16.667% 100%, 16.667% 50%, 0 50%);
+}
+
+.vk-key[data-enter] .vk-main {
+  margin-bottom: 45%;
+  margin-left: 15%;
+}
+
+[data-vk-theme] {
+  --vk-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .9 0 0 0 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  --vk-wall-t: 0.05;
+  --vk-wall-s: 0.12;
+  --vk-wall-b: 0.2;
+  --vk-travel: 0.06;
+  --vk-well: 0.07;
+  --vk-sculpt: 0.004;
+  --vk-spring: cubic-bezier(0.3, 1.5, 0.5, 1);
+  --vk-jitter: 1;
+  --vk-glare: 0.2;
+  position: relative;
+  container-type: inline-size;
+}
+
+.vk-case[data-vk-theme] {
+  margin: 0 6px 22px;
+  box-shadow:
+    var(--vk-case-edge, 0 0 transparent),
+    0 3px 0 var(--vk-lip-1),
+    0 9px 0 var(--vk-lip-2),
+    0 10px 0 var(--vk-lip-3),
+    0 12px 3px rgb(0 0 0 / 0.35),
+    0 26px 28px -10px rgb(0 0 0 / 0.5);
+  transform: perspective(1500px) rotateX(9deg);
+  transform-origin: 50% 100%;
+}
+
+[data-vk-theme] .vk-light {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(90% 70% at 22% -5%, rgb(255 255 255 / var(--vk-glare)), transparent 70%),
+    linear-gradient(170deg, transparent 55%, rgb(40 30 10 / 0.1));
+  pointer-events: none;
+}
+
+[data-vk-theme] .vk-key {
+  --vk-wt: calc(var(--vk-wall-t) - (var(--vk-row) - 2.5) * var(--vk-sculpt));
+  --vk-wb: calc(var(--vk-wall-b) + (var(--vk-row) - 2.5) * var(--vk-sculpt) * 3);
+}
+
+[data-vk-theme] .vk-board {
+  isolation: isolate;
+}
+
+[data-vk-theme] .vk-key::before,
+[data-vk-theme] .vk-key::after {
+  position: absolute;
+  inset: calc(var(--u) * var(--vk-well) * -1);
+  content: "";
+  pointer-events: none;
+}
+
+[data-vk-theme] .vk-key::before {
+  z-index: -2;
+  box-shadow:
+    0 calc(var(--u) * 0.035) 0 var(--vk-well-low),
+    0 calc(var(--u) * -0.035) 0 var(--vk-well-high);
+}
+
+[data-vk-theme] .vk-key::after {
+  z-index: -1;
+  background: var(--vk-well-floor);
+}
+
+[data-vk-theme] .vk-cap {
+  box-sizing: border-box;
+  border-style: solid;
+  border-width: calc(var(--u) * var(--vk-wt)) calc(var(--u) * var(--vk-wall-s))
+    calc(var(--u) * var(--vk-wb));
+  border-color: var(--wall-t) var(--wall-r) var(--wall-b) var(--wall-l);
+  border-radius: calc(var(--u) * 0.1);
+  background: var(--wall-l);
+  box-shadow: 0 calc(var(--u) * 0.03) calc(var(--u) * 0.05) rgb(0 0 0 / 0.55);
+  color: var(--vk-ink);
+  font-family: var(--vk-font);
+  transition:
+    border-width 160ms var(--vk-spring),
+    filter 120ms ease-out,
+    box-shadow 120ms ease-out;
+}
+
+[data-vk-theme] .vk-key[data-down] .vk-cap {
+  border-top-width: calc(var(--u) * (var(--vk-wt) + var(--vk-travel)));
+  border-bottom-width: calc(var(--u) * (var(--vk-wb) - var(--vk-travel)));
+  box-shadow: 0 calc(var(--u) * 0.01) calc(var(--u) * 0.02) rgb(0 0 0 / 0.55);
+  filter: brightness(0.92);
+  transition:
+    border-width 35ms ease-out,
+    filter 35ms ease-out,
+    box-shadow 35ms ease-out;
+}
+
+[data-vk-theme] .vk-shift,
+[data-vk-theme] .vk-main,
+[data-vk-theme] .vk-altgr {
+  translate: calc(var(--u) * var(--vk-jx) * var(--vk-jitter) * 0.012)
+    calc(var(--u) * (var(--vk-jy) * var(--vk-jitter) * 0.012 + var(--vk-press, 0)));
+  rotate: calc(var(--vk-jr) * var(--vk-jitter) * 0.6deg);
+}
+
+[data-vk-theme] .vk-key[data-enter] :is(.vk-top, .vk-shift, .vk-main, .vk-altgr) {
+  transition:
+    clip-path 160ms var(--vk-spring),
+    translate 160ms var(--vk-spring);
+}
+
+[data-vk-theme] .vk-key[data-enter][data-down] {
+  --vk-press: var(--vk-travel);
+}
+
+[data-vk-theme] .vk-key[data-enter][data-down] :is(.vk-top, .vk-shift, .vk-main, .vk-altgr) {
+  transition:
+    clip-path 35ms ease-out,
+    translate 35ms ease-out;
+}
+
+[data-vk-theme] .vk-top {
+  border-radius: calc(var(--u) * 0.07);
+  background: var(--top-shade), var(--top);
+  box-shadow: 0 0 0 calc(var(--u) * 0.012) var(--top-rim);
+}
+
+[data-vk-theme] .vk-shine {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(
+        112deg,
+        transparent 30%,
+        rgb(255 255 255 / calc(var(--vk-shine) * var(--vk-gloss, 0.5))) 47%,
+        transparent 64%
+      )
+      center / calc(var(--u) * 0.9) 100% no-repeat,
+    radial-gradient(
+        closest-side,
+        rgb(70 50 20 / calc(var(--vk-shine) * var(--vk-grease, 0.1))),
+        transparent
+      )
+      center / calc(var(--u) * 0.9) 100% no-repeat;
+  mask-image: radial-gradient(
+    calc(var(--u) * 0.5) calc(var(--u) * 0.4) at 50% 48%,
+    #000 30%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+[data-vk-theme] .vk-main {
+  overflow: visible;
+  padding: 0;
+  white-space: pre-line;
+}
+
+[data-vk-theme] .vk-key[data-enter] .vk-cap {
+  border: 0;
+  background: linear-gradient(
+    180deg,
+    var(--wall-t),
+    var(--wall-l) 12%,
+    var(--wall-r) 80%,
+    var(--wall-b) 92%
+  );
+  box-shadow: none;
+  filter: drop-shadow(0 calc(var(--u) * 0.03) calc(var(--u) * 0.03) rgb(0 0 0 / 0.5));
+}
+
+[data-vk-theme] .vk-key[data-enter] .vk-top {
+  --t: calc(var(--u) * var(--vk-wt));
+  --s: calc(var(--u) * var(--vk-wall-s));
+  --b: calc(var(--u) * var(--vk-wb));
+  border-radius: 0;
+  box-shadow: none;
+  clip-path: polygon(
+    var(--s) var(--t),
+    calc(100% - var(--s)) var(--t),
+    calc(100% - var(--s)) calc(100% - var(--b)),
+    calc(16.667% + var(--s)) calc(100% - var(--b)),
+    calc(16.667% + var(--s)) calc(50% - var(--b)),
+    var(--s) calc(50% - var(--b))
+  );
+}
+
+[data-vk-theme] .vk-key[data-enter][data-down] .vk-top {
+  --t: calc(var(--u) * (var(--vk-wt) + var(--vk-travel)));
+  --b: calc(var(--u) * (var(--vk-wb) - var(--vk-travel)));
+}
+
+[data-vk-theme] .vk-key[data-enter] .vk-main {
+  margin: 0;
+}
+
+[data-vk-theme] .vk-bezel {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+[data-vk-theme] .vk-boards {
+  gap: 1.5cqw;
+}
+
+[data-vk-theme] .vk-locks {
+  display: grid;
+  width: calc((100% - 1.5cqw) / 6);
+  grid-template-columns: repeat(3, 1fr);
+}
+
+[data-vk-theme] .vk-lock {
+  position: relative;
+  white-space: pre-line;
+}
+
+[data-vk-theme] .vk-lock::after {
+  position: absolute;
+  content: "";
+}

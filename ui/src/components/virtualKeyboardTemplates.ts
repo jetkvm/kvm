@@ -127,8 +127,6 @@ export const shortLabels: Record<string, string> = {
   Delete: "Del",
 };
 
-export const enterClip = "polygon(0 0, 100% 0, 100% 100%, 16.667% 100%, 16.667% 50%, 0 50%)";
-
 export interface KeyFace {
   main: string;
   shift?: string;
@@ -145,6 +143,7 @@ export function keyFace(
   code: string,
   layer: number,
   capsLock: boolean,
+  printed = false,
 ): KeyFace {
   const legends = layout?.keys[code];
   if (!legends || code === "Space") {
@@ -158,7 +157,7 @@ export function keyFace(
   const dead = !!main && !!layout?.dead?.[code]?.includes(main);
   if (layer !== 0) return { main, dead };
   return {
-    main,
+    main: printed && isLetter ? legends[1] : main,
     shift: !isLetter && legends[1] && legends[1] !== main ? legends[1] : undefined,
     altGr: legends[2] || undefined,
     dead,

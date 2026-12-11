@@ -45,7 +45,7 @@ import { useEdidSweep } from "@/diagnosis/useEdidSweep";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import OcrOverlay from "@components/OcrOverlay";
 import AgentVideoOverlay from "@components/AgentVideoOverlay";
-import { keys } from "@/keyboardMappings";
+import { eventKeyCode, isEditableTarget, keys } from "@/keyboardMappings";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
 
@@ -63,14 +63,6 @@ const sourceSwitchTimeoutMs = 45_000;
 function isClipboardChord(e: KeyboardEvent) {
   return (
     (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.code === "KeyV" || e.code === "KeyC")
-  );
-}
-
-function isEditableTarget(target: EventTarget | null) {
-  const element = target as HTMLElement | null;
-  return (
-    !!element &&
-    (element.isContentEditable || element.tagName === "INPUT" || element.tagName === "TEXTAREA")
   );
 }
 
@@ -457,32 +449,6 @@ export default function WebRTCVideo({
 
   const mouseWheelHandler = useMemo(() => getMouseWheelHandler(), [getMouseWheelHandler]);
 
-  function getAdjustedKeyCode(e: KeyboardEvent) {
-    const key = e.key;
-    let code = e.code;
-
-    if (code == "IntlBackslash" && ["`", "~"].includes(key)) {
-      code = "Backquote";
-    } else if (code == "Backquote" && ["§", "±"].includes(key)) {
-      code = "IntlBackslash";
-    }
-    // For Japanese 106/109
-    else if (code === "IntlYen") {
-      code = "Yen";
-    } else if (code === "IntlRo") {
-      code = "KeyRO";
-    } else if (code === "Convert") {
-      code = "Henkan";
-    } else if (code === "NonConvert") {
-      code = "Muhenkan";
-    } else if (key === "Shift" && code === "") {
-      // Microsoft IME fix
-      code = "ShiftRight";
-    }
-
-    return code;
-  }
-
   // A click or key on the video is a user gesture: use it to start audio when
   // the autoplay policy blocked it, instead of asking for a second click.
   const retryBlockedAudio = useCallback(() => {
@@ -513,7 +479,7 @@ export default function WebRTCVideo({
         return;
       }
       e.preventDefault();
-      const code = getAdjustedKeyCode(e);
+      const code = eventKeyCode(e);
       const hidKey = keys[code];
 
       if (hidKey === undefined) {
@@ -599,7 +565,7 @@ export default function WebRTCVideo({
       e.preventDefault();
       const agent = useAgentStore.getState();
       if (agentWatching(agent)) return;
-      const code = getAdjustedKeyCode(e);
+      const code = eventKeyCode(e);
       const hidKey = keys[code];
 
       if (hidKey === undefined) {

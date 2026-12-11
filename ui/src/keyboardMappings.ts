@@ -289,3 +289,37 @@ export function decodeModifiers(modifier: number) {
     isAltGrActive: (modifier & modifiers.AltGr) !== 0,
   };
 }
+
+export function eventKeyCode(e: KeyboardEvent) {
+  const key = e.key;
+  let code = e.code;
+
+  if (code == "IntlBackslash" && ["`", "~"].includes(key)) {
+    code = "Backquote";
+  } else if (code == "Backquote" && ["§", "±"].includes(key)) {
+    code = "IntlBackslash";
+  }
+  // For Japanese 106/109
+  else if (code === "IntlYen") {
+    code = "Yen";
+  } else if (code === "IntlRo") {
+    code = "KeyRO";
+  } else if (code === "Convert") {
+    code = "Henkan";
+  } else if (code === "NonConvert") {
+    code = "Muhenkan";
+  } else if (key === "Shift" && code === "") {
+    // Microsoft IME fix
+    code = "ShiftRight";
+  }
+
+  return code;
+}
+
+export function isEditableTarget(target: EventTarget | null) {
+  const element = target as HTMLElement | null;
+  return (
+    !!element &&
+    (element.isContentEditable || element.tagName === "INPUT" || element.tagName === "TEXTAREA")
+  );
+}

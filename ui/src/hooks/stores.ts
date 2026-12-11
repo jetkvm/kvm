@@ -448,7 +448,29 @@ export interface SettingsState {
 
   hideStatusBar: boolean;
   setHideStatusBar: (hide: boolean) => void;
+
+  keyboardTheme: string;
+  setKeyboardTheme: (theme: string) => void;
+
+  keyboardSound: boolean;
+  setKeyboardSound: (enabled: boolean) => void;
 }
+
+interface KeyWearState {
+  presses: Record<string, number>;
+  press: (code: string) => void;
+}
+
+export const useKeyWearStore = create(
+  persist<KeyWearState>(
+    set => ({
+      presses: {},
+      press: code =>
+        set(state => ({ presses: { ...state.presses, [code]: (state.presses[code] ?? 0) + 1 } })),
+    }),
+    { name: "keyWear", storage: createJSONStorage(() => localStorage) },
+  ),
+);
 
 export const useSettingsStore = create(
   persist<SettingsState>(
@@ -497,6 +519,12 @@ export const useSettingsStore = create(
 
       hideStatusBar: false,
       setHideStatusBar: (hide: boolean) => set({ hideStatusBar: hide }),
+
+      keyboardTheme: "default",
+      setKeyboardTheme: (theme: string) => set({ keyboardTheme: theme }),
+
+      keyboardSound: true,
+      setKeyboardSound: (enabled: boolean) => set({ keyboardSound: enabled }),
     }),
     {
       name: "settings",
