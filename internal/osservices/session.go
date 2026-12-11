@@ -483,6 +483,8 @@ type Session struct {
 	senderInfoValid bool
 	senderVersion   string
 	displays        []string
+	// The capture_display of the last session.config.
+	configDisplay   string
 	fingerprint     string
 	sessionMessages uint32
 	serviceFaulted  [serviceCount]bool
@@ -592,6 +594,10 @@ type Session struct {
 	videoPTSUS          uint64
 	VideoCounters       VideoCounters
 
+	// The KVM's HDMI input has no source (HDMISource).
+	hdmiAbsent bool
+	hdmiSeenMS int64
+
 	Counters      Counters
 	LastEndReason string
 }
@@ -622,6 +628,7 @@ func New(p Platform, settings Settings) *Session {
 	s.reader, _ = p.(AccessibilityPlatform)
 	// A STATUS before the first RESET has a token too.
 	s.fillToken(s.token[:])
+	s.hdmiSeenMS = s.nowMS()
 	return s
 }
 
@@ -728,7 +735,23 @@ func (s *Session) sendMessage(service, kind uint16, payload []byte) bool {
 	return true
 }
 
+// captureDisplay is the display session.config names: the user's choice, or
+// with no choice and no HDMI source the first display of session.info.
+func (s *Session) captureDisplay() string {
+	if s.hdmiAbsent && len(s.displays) != 0 && s.settings.CaptureDisplay == "" {
+		return s.displays[0]
+	}
+	return s.settings.CaptureDisplay
+}
+
+func (s *Session) updateCaptureDisplay() {
+	if s.link == linkOpen && s.captureDisplay() != s.configDisplay {
+		s.sendSessionConfig()
+	}
+}
+
 func (s *Session) sendSessionConfig() bool {
+	s.configDisplay = s.captureDisplay()
 	config, err := json.Marshal(struct {
 		TerminalEnabled bool   `json:"terminal_enabled"`
 		FilesEnabled    bool   `json:"files_enabled"`
@@ -743,7 +766,7 @@ func (s *Session) sendSessionConfig() bool {
 		// This KVM takes the snapshot flag in video.capabilities
 		// (videoFlagSnapshot).
 		VideoSnapshot bool `json:"video_snapshot"`
-	}{s.settings.TerminalEnabled, s.settings.FilesEnabled, s.settings.CaptureDisplay, true, true,
+	}{s.settings.TerminalEnabled, s.settings.FilesEnabled, s.configDisplay, true, true,
 		s.settings.AccessibilityEnabled, true})
 	if err != nil {
 		s.endSession("session.config: " + err.Error())
@@ -898,6 +921,7 @@ func (s *Session) handleSessionInfo(payload []byte) {
 	if changed {
 		s.notifyState()
 	}
+	s.updateCaptureDisplay()
 }
 
 func (s *Session) handleSession(payload []byte) {
@@ -1361,7 +1385,7 @@ func (s *Session) ApplySettings(settings Settings) {
 	if previous.TerminalEnabled != settings.TerminalEnabled ||
 		previous.FilesEnabled != settings.FilesEnabled ||
 		previous.AccessibilityEnabled != settings.AccessibilityEnabled ||
-		previous.CaptureDisplay != settings.CaptureDisplay {
+		s.captureDisplay() != s.configDisplay {
 		if !s.sendSessionConfig() {
 			return
 		}
