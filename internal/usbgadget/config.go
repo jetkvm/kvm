@@ -1,8 +1,10 @@
 package usbgadget
 
 import (
+	"cmp"
 	"fmt"
 	"os/exec"
+	"unicode/utf8"
 )
 
 type gadgetConfigItem struct {
@@ -104,6 +106,21 @@ func (u *UsbGadget) loadGadgetConfig() {
 	u.configMap["base_info"].attrs["manufacturer"] = u.customConfig.Manufacturer
 	u.configMap["base_info"].attrs["product"] = u.customConfig.Product
 	u.configMap["base_info"].configAttrs["configuration"] = u.customConfig.Configuration
+	u.configMap["audio"].attrs["function_name"] = audioFunctionName(u.customConfig.Product) + "\n"
+}
+
+// audioFunctionName fits the product name into the audio function's 31-byte
+// field without splitting a UTF-8 character.
+func audioFunctionName(product string) string {
+	name := cmp.Or(product, "USB Audio")
+	if len(name) > 31 {
+		end := 31
+		for !utf8.RuneStart(name[end]) {
+			end--
+		}
+		name = name[:end]
+	}
+	return name
 }
 
 func (u *UsbGadget) SetGadgetConfig(config *Config) {
