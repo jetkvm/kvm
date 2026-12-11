@@ -77,7 +77,6 @@ char *jetkvm_video_log_status();
 // The largest snapshot of any request; larger captures are scaled down.
 #define JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH 1920
 #define JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT 1920
-#define JETKVM_VIDEO_SNAPSHOT_MAX_BYTES (JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH * JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT)
 
 typedef struct
 {
@@ -89,6 +88,26 @@ typedef struct
     int timeout_ms;
     uint8_t *out;
 } jetkvm_video_snapshot_request_t;
+
+// The largest width and height of the snapshot of a request.
+static inline uint32_t jetkvm_video_snapshot_max_width(const jetkvm_video_snapshot_request_t *request)
+{
+    uint32_t width = request->max_width != 0 ? request->max_width : JETKVM_VIDEO_SNAPSHOT_DEFAULT_WIDTH;
+    return width > JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH ? JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH : width;
+}
+
+static inline uint32_t jetkvm_video_snapshot_max_height(const jetkvm_video_snapshot_request_t *request)
+{
+    uint32_t height = request->max_height != 0 ? request->max_height : JETKVM_VIDEO_SNAPSHOT_DEFAULT_HEIGHT;
+    return height > JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT ? JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT : height;
+}
+
+// The size of the out buffer of a request: a snapshot of the default size
+// needs no more than it did before a request could ask for a larger one.
+static inline uint32_t jetkvm_video_snapshot_max_bytes(const jetkvm_video_snapshot_request_t *request)
+{
+    return jetkvm_video_snapshot_max_width(request) * jetkvm_video_snapshot_max_height(request);
+}
 
 typedef struct
 {
