@@ -57,6 +57,8 @@ type Session struct {
 
 	paste *pasteRun
 
+	viewOnly bool // an API token session: video and audio only, no data channels
+
 	codecMimeType string
 
 	local     bool
@@ -186,6 +188,7 @@ type SessionConfig struct {
 	ws         *websocket.Conn
 	Logger     *zerolog.Logger
 	MDNSMode   string
+	ViewOnly   bool // an API token session: video and audio only
 }
 
 // negotiateAudioCodec returns the audio MIME type to use, or "" if the browser
@@ -649,6 +652,7 @@ func newSession(config SessionConfig) (*Session, error) {
 		videoTap:       videoTap,
 		done:           make(chan struct{}),
 		rpcQueue:       make(chan webrtc.DataChannelMessage, 256),
+		viewOnly:       config.ViewOnly,
 	}
 	if !config.IsCloud {
 		session.local = true
@@ -688,6 +692,11 @@ func newSession(config SessionConfig) (*Session, error) {
 		}()
 
 		scopedLogger.Info().Str("label", d.Label()).Uint16("id", *d.ID()).Msg("New DataChannel")
+		if session.viewOnly {
+			scopedLogger.Info().Str("label", d.Label()).Msg("closing a data channel of a view-only session")
+			_ = d.Close()
+			return
+		}
 
 		switch d.Label() {
 		case "hidrpc":
@@ -731,7 +740,13 @@ func newSession(config SessionConfig) (*Session, error) {
 		}
 	})
 
-	peerConnection.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
+	peerConnection.OnTrack(func(track *webrtc.TrackRemote, receiver *webrtc.RTPReceiver) {
+		// Media tracks do not use a data channel. Reject incoming tracks as
+		// well, including additional audio tracks in a viewer's offer.
+		if session.viewOnly {
+			_ = receiver.Stop()
+			return
+		}
 		if track.Kind() == webrtc.RTPCodecTypeAudio {
 			go receiveMicrophone(track)
 		}
@@ -796,7 +811,7 @@ func newSession(config SessionConfig) (*Session, error) {
 				onActiveSessionsChanged()
 				if decrActiveSessions() == 0 {
 					scopedLogger.Info().Msg("last session disconnected, stopping video stream")
-					onLastSessionDisconnected()
+					onLastSessionDisconnected(session)
 				}
 				if mqttManager != nil {
 					mqttManager.publishSessionsState()
@@ -879,9 +894,12 @@ func onSessionConnected(session *Session) {
 	}
 }
 
-func onLastSessionDisconnected() {
-	// Safety net: ensure all keys are released when the last session disconnects
-	_ = rpcKeyboardReport(0, keyboardClearStateKeys)
+func onLastSessionDisconnected(last *Session) {
+	// Safety net: ensure all keys are released when the last session
+	// disconnects. A viewer owns no keys; the ones held are an API call's.
+	if !last.viewOnly {
+		_ = rpcKeyboardReport(0, keyboardClearStateKeys)
+	}
 	// The closing session already released its own audio capture. A replacement
 	// may have connected since the zero-session decision, so do not stop its audio.
 	stopNativeVideo()

@@ -216,11 +216,13 @@ func setupRouter() *gin.Engine {
 		logging.AttachSSEHandler(developerModeRouter)
 	}
 
+	// The signaling route takes the login cookie or an API token (a viewer).
+	r.GET(localSignalingPath, signalingAuthMiddleware(), handleLocalWebRTCSignal)
+
 	// Protected routes (allows both password and noPassword modes)
 	protected := r.Group("/")
 	protected.Use(protectedMiddleware())
 	{
-		protected.GET(localSignalingPath, handleLocalWebRTCSignal)
 		protected.GET("/webrtc/stats", handleWebRTCStats)
 		protected.GET(cameraSocketPath, handleCameraSocket)
 		protected.POST("/cloud/register", jsonBodyMiddleware(), handleCloudRegister)
@@ -301,9 +303,17 @@ func handleLocalWebRTCSignal(c *gin.Context) {
 		return
 	}
 
+	// Each new session request checks that the connection is still allowed:
+	// its login cookie is still the device's, or its API token still works.
 	localAuthToken, _ := c.Cookie(localAuthCookieName(c.Request))
+	stillAuthorized := func() bool { return localSignalingTokenValid(localAuthToken) }
+	var viewer *apiViewer
+	if v, ok := c.Get(signalingViewerKey); ok {
+		viewer = v.(*apiViewer)
+		stillAuthorized = viewer.stillValid
+	}
 	externalIP := externalIPFromHost(c.Request.Host, ownIPAddrs())
-	err = handleWebRTCSignalWsMessages(wsCon, false, source, connectionID, localAuthToken, externalIP, &scopedLogger)
+	err = handleWebRTCSignalWsMessages(wsCon, false, source, connectionID, stillAuthorized, viewer, externalIP, &scopedLogger)
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("websocket session ended with error")
 	}
@@ -343,7 +353,8 @@ func handleWebRTCSignalWsMessages(
 	isCloudConnection bool,
 	source string,
 	connectionID string,
-	localAuthToken string,
+	stillAuthorized func() bool, // local connections only
+	viewer *apiViewer, // set for a connection with an API token
 	localExternalIP string,
 	scopedLogger *zerolog.Logger,
 ) error {
@@ -426,6 +437,8 @@ func handleWebRTCSignalWsMessages(
 		}()
 	}
 
+	// The session that this connection started last.
+	var accepted *Session
 	for {
 		typ, msg, err := wsCon.Read(runCtx)
 		if err != nil {
@@ -464,7 +477,7 @@ func handleWebRTCSignalWsMessages(
 
 		if message.Type == "offer" {
 			l.Info().Msg("new session request received")
-			if !isCloudConnection && !localSignalingTokenValid(localAuthToken) {
+			if !isCloudConnection && !stillAuthorized() {
 				l.Info().Msg("local login of this signaling connection is not valid, closing it")
 				_ = wsCon.Close(signalingStatusSessionExpired, "session expired")
 				return nil
@@ -485,7 +498,11 @@ func handleWebRTCSignalWsMessages(
 
 			metricConnectionSessionRequestCount.WithLabelValues(sourceType, source).Inc()
 			metricConnectionLastSessionRequestTimestamp.WithLabelValues(sourceType, source).SetToCurrentTime()
-			err = handleSessionRequest(runCtx, wsCon, req, isCloudConnection, source, &l)
+			var session *Session
+			session, err = handleSessionRequest(runCtx, wsCon, req, isCloudConnection, source, &l, viewer)
+			if session != nil {
+				accepted = session
+			}
 			if err != nil {
 				l.Warn().Str("error", err.Error()).Msg("error starting new session")
 				continue
@@ -507,13 +524,15 @@ func handleWebRTCSignalWsMessages(
 
 			l.Info().Str("data", fmt.Sprintf("%v", candidate)).Msg("unmarshalled incoming ICE candidate")
 
-			if currentSession == nil {
-				l.Warn().Msg("no current session, skipping incoming ICE candidate")
+			// A candidate belongs to the session that this connection
+			// started, and only while that session is the current one.
+			if accepted == nil || accepted != activeSession() {
+				l.Warn().Msg("this connection has no current session, skipping incoming ICE candidate")
 				continue
 			}
 
 			l.Info().Str("data", fmt.Sprintf("%v", candidate)).Msg("adding incoming ICE candidate to current session")
-			if err = currentSession.peerConnection.AddICECandidate(candidate); err != nil {
+			if err = accepted.peerConnection.AddICECandidate(candidate); err != nil {
 				l.Warn().Str("error", err.Error()).Msg("failed to add incoming ICE candidate to our peer connection")
 			}
 		}
