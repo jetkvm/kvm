@@ -112,9 +112,6 @@ export default function SettingsKeyboardRoute() {
             options={targetSystems}
           />
         </SettingsItem>
-        <p className="text-xs text-slate-600 dark:text-slate-400">
-          {m.keyboard_layout_long_description()}
-        </p>
       </div>
 
       <div className="space-y-4">
