@@ -62,6 +62,8 @@ type osServicesService struct {
 	stateSignal chan struct{}
 	// The source last logged; guarded by link.Mu.
 	lastSource osservices.VideoSource
+	// Read by the ticker only.
+	hdmi hdmiSource
 
 	// Guarded by link.Mu.
 	clipboardWaits map[uint32]chan clipboardResult
@@ -219,9 +221,11 @@ func (s *osServicesService) ticker() {
 	t := time.NewTicker(osServicesTick)
 	defer t.Stop()
 	for range t.C {
+		hdmiPresent := s.hdmi.read()
 		s.link.Mu.Lock()
 		s.session.Tick()
 		s.video.tick(s.session)
+		s.session.HDMISource(hdmiPresent)
 		if source := s.session.Source(); source != s.lastSource {
 			s.lastSource = source
 			osServicesLogger.Info().Str("session", s.session.String()).Bool("owned", s.video.owned.Load()).
