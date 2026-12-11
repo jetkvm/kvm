@@ -675,7 +675,7 @@ To add a layout:
 
 1. Find the layout on kbdlayout.info and note its name in the URL (for example `kbdpl1` for Polish (Programmers)).
 2. Add a line to `sources` in _cmd/keyboard-layouts/main.go_: the layout id (for example `pl-PL`), the kbdlayout.info name, the key shape (`ansi`, `iso` or `jis`), the name shown in the UI, the xkb layout (for example `pl` or `ca:multix`) and the Apple layout (the part after `com.apple.keylayout.`, for example `PolishPro`). Leave the Apple layout empty when macOS has no matching layout.
-3. On Linux, run `go run ./cmd/keyboard-layouts -read linux -only pl-PL`. On a Mac, run `go run ./cmd/keyboard-layouts -read macos -only pl-PL`. Each run reads all the layouts of that system into its table and writes the files of `pl-PL`.
+3. On Linux, run `go run ./cmd/keyboard-layouts -read linux`. On a Mac, run `go run ./cmd/keyboard-layouts -read macos`. Each run reads all the layouts of that system into its table. Then run `go run ./cmd/keyboard-layouts` to write the layout files.
 4. Run `go test ./internal/keyboard/ ./cmd/keyboard-layouts/`. The tests type every character of every file on the table of its system and check that the files match the tables.
 
 When one character is on more than one key in the same layer, typing uses a letter key first, then the first key in row order. If Linux and Windows agree on a different key, set it in the `prefer` map of that source line.

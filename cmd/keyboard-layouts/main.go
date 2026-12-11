@@ -113,13 +113,14 @@ func main() {
 	outDir := flag.String("out", "internal/keyboard/layouts", "directory for the layout files")
 	tableDir := flag.String("tables", "cmd/keyboard-layouts", "directory of the Linux and macOS tables and their readers")
 	only := flag.String("only", "", "generate only this layout id")
-	read := flag.String("read", "", "run the reader of this system (linux or macos) and write its table first")
+	read := flag.String("read", "", "run the reader of this system (linux or macos), write its table and stop")
 	flag.Parse()
 
 	if *read != "" {
 		if err := runReader(*tableDir, *read); err != nil {
 			log.Fatal(err)
 		}
+		return
 	}
 	for _, src := range sources {
 		if *only != "" && src.id != *only {
@@ -189,19 +190,33 @@ func runReader(tableDir, name string) error {
 			continue
 		}
 		args := append([]string{}, sys.reader[1:]...)
+		var ids []string
 		for _, src := range sources {
 			if id := sys.id(src); id != "" {
-				args = append(args, id)
+				ids = append(ids, id)
 			}
 		}
-		cmd := exec.Command(sys.reader[0], args...)
+		cmd := exec.Command(sys.reader[0], append(args, ids...)...)
 		cmd.Dir = tableDir
 		cmd.Stderr = os.Stderr
 		out, err := cmd.Output()
 		if err != nil {
 			return fmt.Errorf("%s reader: %w", name, err)
 		}
-		return os.WriteFile(filepath.Join(tableDir, sys.table), out, 0o644)
+		var dump systemDump
+		if err := json.Unmarshal(out, &dump); err != nil {
+			return fmt.Errorf("%s reader: %w", name, err)
+		}
+		for _, id := range ids {
+			if _, ok := dump.Layouts[id]; !ok {
+				return fmt.Errorf("%s reader: no layout %q", name, id)
+			}
+		}
+		path := filepath.Join(tableDir, sys.table)
+		if err := os.WriteFile(path+".new", out, 0o644); err != nil {
+			return err
+		}
+		return os.Rename(path+".new", path)
 	}
 	return fmt.Errorf("no reader for %q", name)
 }

@@ -1,5 +1,6 @@
 import ctypes
 import json
+import os
 import sys
 import unicodedata
 
@@ -52,6 +53,9 @@ DEAD_LEGENDS = {
     "dead_breve": "˘", "dead_abovedot": "˙", "dead_diaeresis": "¨", "dead_abovering": "˚", "dead_doubleacute": "˝",
     "dead_caron": "ˇ", "dead_cedilla": "¸", "dead_ogonek": "˛", "dead_currency": "¤",
 }
+
+for name in ("XCOMPOSEFILE", "XDG_CONFIG_HOME", "HOME"):
+    os.environ.pop(name, None)
 
 ctx = xkb.xkb_context_new(0)
 compose_table = xkb.xkb_compose_table_new_from_locale(ctx, b"en_US.UTF-8", 0)
