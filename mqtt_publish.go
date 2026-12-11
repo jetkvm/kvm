@@ -416,9 +416,8 @@ func (m *MQTTManager) publishUpdateState() {
 		// Use the version that is being installed, or else the last known latest
 		// version, and only update progress.
 		if installing := installingAppVersion(); installing != "" {
-			lastKnownLatestVersion = installing
-		}
-		if lastKnownLatestVersion != "" {
+			updatePayload.LatestVersion = installing
+		} else if lastKnownLatestVersion != "" {
 			updatePayload.LatestVersion = lastKnownLatestVersion
 		}
 		updatePayload.InProgress = true
