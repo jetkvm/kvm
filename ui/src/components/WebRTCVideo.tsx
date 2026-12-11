@@ -1017,16 +1017,10 @@ export default function WebRTCVideo({
     isPointerLockPossible &&
     isFullscreen &&
     !isPointerLockActive &&
-    isPlaying &&
+    videoShown &&
     videoWidth > 0 &&
     videoHeight > 0 &&
-    !hdmiError &&
-    !watching &&
-    !showSourceSwitchOverlay &&
-    !updatePausesVideo &&
-    !downloadPausesVideo &&
-    !hasConnectionIssues &&
-    peerConnectionState === "connected";
+    !watching;
   const [pointerLockOfferEnded, setPointerLockOfferEnded] = useState(false);
   useEffect(() => {
     if (!offersPointerLock) return;
