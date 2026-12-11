@@ -344,8 +344,9 @@ func mcpTypeText(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	if utf8.RuneCountInString(text) > mcpMaxTypeText {
 		return nil, fmt.Errorf("text must have at most %d characters. Send the rest in a second call", mcpMaxTypeText)
 	}
-	name := fmt.Sprintf("%s layout for %s", config.KeyboardLayout, keyboardTargetSystem())
-	layout, err := currentKeyboardLayout()
+	system := keyboardTargetSystem()
+	name := fmt.Sprintf("%s layout for %s", config.KeyboardLayout, system)
+	layout, err := keyboard.GetLayout(config.KeyboardLayout, system)
 	if err != nil {
 		return nil, err
 	}

@@ -106,7 +106,7 @@ export default function SettingsKeyboardRoute() {
             size="SM"
             label=""
             fullWidth
-            disabled={!!reportedSystem}
+            disabled={!!reportedSystem || targetSystem === null}
             value={reportedSystem ?? targetSystem ?? ""}
             onChange={onTargetSystemChange}
             options={targetSystems}

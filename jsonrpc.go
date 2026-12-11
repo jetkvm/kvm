@@ -1157,8 +1157,10 @@ func rpcSetKeyboardTargetSystem(system string) error {
 	if !slices.Contains(keyboard.Systems, system) {
 		return fmt.Errorf("unknown target system %q", system)
 	}
+	previous := config.KeyboardTargetSystem
 	config.KeyboardTargetSystem = system
 	if err := SaveConfig(); err != nil {
+		config.KeyboardTargetSystem = previous
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 	return nil
