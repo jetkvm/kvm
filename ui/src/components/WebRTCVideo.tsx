@@ -527,7 +527,7 @@ export default function WebRTCVideo({
       }
       const code = getAdjustedKeyCode(e);
       const hidKey = typing.hidKey(e, code, true);
-      if (typing.keyDown(e, hidKey)) return;
+      if (typing.keyDown(e)) return;
       e.preventDefault();
 
       if (hidKey === undefined) {

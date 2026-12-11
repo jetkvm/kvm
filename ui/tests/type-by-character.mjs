@@ -53,7 +53,7 @@ const bundle = await rolldown({
             useEffect(() => {
               const down = e => {
                 const hidKey = typing.hidKey(e, e.code, true);
-                if (typing.keyDown(e, hidKey)) return;
+                if (typing.keyDown(e)) return;
                 e.preventDefault();
                 if (hidKey === undefined || typing.beforePress(hidKey)) return;
                 handleKeyPress(hidKey, true);
@@ -313,6 +313,30 @@ try {
       () => key("up", "KeyE", "e"),
     ],
     [["text", "é"]],
+  );
+
+  await run(
+    "a character that the browser reports after the key event is typed once",
+    [
+      () => key("down", "KeyY", "z"),
+      () => page.waitForTimeout(30),
+      () => cdp.send("Input.insertText", { text: "z" }),
+      () => key("up", "KeyY", "z"),
+    ],
+    [["text", "z"]],
+  );
+
+  await run(
+    "a held key that the browser does not repeat as text sends nothing more",
+    [
+      () => key("down", "KeyY", "z", 0, "z"),
+      () => key("down", "KeyY", "z", 0, undefined, true),
+      () => page.waitForTimeout(30),
+      () => key("down", "KeyY", "z", 0, undefined, true),
+      () => page.waitForTimeout(30),
+      () => key("up", "KeyY", "z"),
+    ],
+    [["text", "z"]],
   );
 
   await run(

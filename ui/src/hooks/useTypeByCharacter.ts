@@ -41,8 +41,7 @@ export default function useTypeByCharacter({
   const capture = useTextCapture(input, layout, typeText, false);
   const { take, sendText, reset, compositionStart, compositionEnd, skipped } = capture;
   const held = useRef(new Map<number, boolean>());
-  const textKeys = useRef(new Map<string, number | null>());
-  const waiting = useRef<{ code: string; hidKey: number } | null>(null);
+  const textKeys = useRef(new Set<string>());
   const byPosition = useRef(new Map<string, number>());
 
   const hidKey = useCallback(
@@ -85,7 +84,6 @@ export default function useTypeByCharacter({
   }, [handleKeyPress]);
 
   const onInput = useCallback(() => {
-    waiting.current = null;
     const text = take();
     if (!text) return;
     releaseHeld();
@@ -93,7 +91,7 @@ export default function useTypeByCharacter({
   }, [releaseHeld, sendText, take]);
 
   const keyDown = useCallback(
-    (e: KeyboardEvent, hidKey: number | undefined) => {
+    (e: KeyboardEvent) => {
       if (!enabled) return false;
       if (!makesText(e, macClient)) {
         textKeys.current.delete(e.code);
@@ -103,27 +101,10 @@ export default function useTypeByCharacter({
         field.focus({ preventScroll: true });
         field.setSelectionRange(field.value.length, field.value.length);
       }
-      if (e.repeat && textKeys.current.get(e.code)) {
-        e.preventDefault();
-        return true;
-      }
-      textKeys.current.set(e.code, null);
-      if (hidKey === undefined || e.key === "Dead" || e.key === "Process" || e.isComposing) {
-        return true;
-      }
-      const pending = { code: e.code, hidKey };
-      waiting.current = pending;
-      setTimeout(() => {
-        if (waiting.current !== pending) return;
-        waiting.current = null;
-        if (!textKeys.current.has(pending.code)) return;
-        pressHeld();
-        handleKeyPress(pending.hidKey, true);
-        textKeys.current.set(pending.code, pending.hidKey);
-      }, 0);
+      textKeys.current.add(e.code);
       return true;
     },
-    [enabled, field, handleKeyPress, macClient, pressHeld],
+    [enabled, field, macClient],
   );
 
   const beforePress = useCallback(
@@ -143,19 +124,14 @@ export default function useTypeByCharacter({
   const keyUp = useCallback(
     (e: KeyboardEvent, hidKey: number | undefined) => {
       if (!enabled) return false;
-      if (textKeys.current.has(e.code)) {
-        const pressed = textKeys.current.get(e.code);
-        textKeys.current.delete(e.code);
-        if (pressed) handleKeyPress(pressed, false);
-        return true;
-      }
+      if (textKeys.current.delete(e.code)) return true;
       if (hidKey === keys.CapsLock) return true;
       if (hidKey === undefined || !held.current.has(hidKey)) return false;
       const down = held.current.get(hidKey);
       held.current.delete(hidKey);
       return !down;
     },
-    [enabled, handleKeyPress],
+    [enabled],
   );
 
   useEffect(() => {
@@ -163,7 +139,6 @@ export default function useTypeByCharacter({
       held.current.clear();
       textKeys.current.clear();
       byPosition.current.clear();
-      waiting.current = null;
     };
     window.addEventListener("blur", forget);
     document.addEventListener("visibilitychange", forget);
@@ -178,8 +153,6 @@ export default function useTypeByCharacter({
     const sent = textKeys.current;
     const modifiers = held.current;
     return () => {
-      waiting.current = null;
-      for (const hidKey of sent.values()) if (hidKey) handleKeyPress(hidKey, false);
       for (const [hidKey, down] of modifiers) if (down) handleKeyPress(hidKey, false);
       sent.clear();
       modifiers.clear();
