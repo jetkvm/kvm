@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -13,8 +14,9 @@ import (
 // incoming data channels and media tracks, so a viewer sends no input and
 // calls no methods. By default a viewer does not take over a session: while
 // one is open, its offer is refused. A session that starts later takes over
-// from it as from any session. A viewer that asks with takeover=1 (Control
+// from it as from any session. A viewer that asks with takeover=1 (Admin
 // role) takes over the open session, as a browser that opens the page does.
+// A session ends within a second once its token stops working.
 
 const signalingViewerKey = "signalingViewer"
 
@@ -22,16 +24,36 @@ var errSessionInUse = errors.New("another session is open on this JetKVM; a toke
 
 // apiViewer is the token that a signaling connection came in with.
 type apiViewer struct {
-	name          string
-	authorization string
-	takeover      bool // takes over an open session, as a new browser session does
+	token    *APIToken
+	takeover bool // takes over an open session, as a new browser session does
 }
 
 // stillValid says whether the token can still be used: it is not revoked or
 // expired, and API access is on.
 func (v *apiViewer) stillValid() bool {
-	_, apiErr := authenticateAPIToken(v.authorization)
-	return apiErr == nil
+	return apiAccessError(v.token) == nil
+}
+
+// watch ends the viewer's session once its token stops working, as the
+// terminal and serial streams of a token end.
+func (v *apiViewer) watch(session *Session) {
+	ticker := time.NewTicker(apiStreamWatch)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-session.done:
+			return
+		case <-ticker.C:
+		}
+		if apiErr := apiAccessError(v.token); apiErr != nil {
+			apiLogger.Info().Str("token", v.token.Name).Msg("ending a token session: " + apiErr.Message)
+			if session.signaling != nil {
+				_ = session.signaling.Close(signalingStatusSessionExpired, "token not valid")
+			}
+			_ = session.peerConnection.Close()
+			return
+		}
+	}
 }
 
 // signalingAuthMiddleware lets a signaling connection in with the login
@@ -51,11 +73,13 @@ func signalingAuthMiddleware() gin.HandlerFunc {
 			return
 		}
 		takeover := c.Query("takeover") == "1"
-		if takeover && !token.Role.allows(APIRoleControl) {
-			writeAPIError(c, nil, &apiError{Status: http.StatusForbidden, Code: apiErrForbidden, Message: "Taking over a session needs the Control role."})
+		// Taking over ends a person's session and their control, which only
+		// an Admin token may do.
+		if takeover && !token.Role.allows(APIRoleAdmin) {
+			writeAPIError(c, nil, &apiError{Status: http.StatusForbidden, Code: apiErrForbidden, Message: "Taking over a session needs the Admin role."})
 			return
 		}
-		c.Set(signalingViewerKey, &apiViewer{name: token.Name, authorization: authorization, takeover: takeover})
+		c.Set(signalingViewerKey, &apiViewer{token: token, takeover: takeover})
 		c.Next()
 	}
 }

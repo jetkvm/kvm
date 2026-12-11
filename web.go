@@ -437,6 +437,8 @@ func handleWebRTCSignalWsMessages(
 		}()
 	}
 
+	// The session that this connection started last.
+	var accepted *Session
 	for {
 		typ, msg, err := wsCon.Read(runCtx)
 		if err != nil {
@@ -496,7 +498,11 @@ func handleWebRTCSignalWsMessages(
 
 			metricConnectionSessionRequestCount.WithLabelValues(sourceType, source).Inc()
 			metricConnectionLastSessionRequestTimestamp.WithLabelValues(sourceType, source).SetToCurrentTime()
-			err = handleSessionRequest(runCtx, wsCon, req, isCloudConnection, source, &l, viewer)
+			var session *Session
+			session, err = handleSessionRequest(runCtx, wsCon, req, isCloudConnection, source, &l, viewer)
+			if session != nil {
+				accepted = session
+			}
 			if err != nil {
 				l.Warn().Str("error", err.Error()).Msg("error starting new session")
 				continue
@@ -518,13 +524,15 @@ func handleWebRTCSignalWsMessages(
 
 			l.Info().Str("data", fmt.Sprintf("%v", candidate)).Msg("unmarshalled incoming ICE candidate")
 
-			if currentSession == nil {
-				l.Warn().Msg("no current session, skipping incoming ICE candidate")
+			// A candidate belongs to the session that this connection
+			// started, and only while that session is the current one.
+			if accepted == nil || accepted != activeSession() {
+				l.Warn().Msg("this connection has no current session, skipping incoming ICE candidate")
 				continue
 			}
 
 			l.Info().Str("data", fmt.Sprintf("%v", candidate)).Msg("adding incoming ICE candidate to current session")
-			if err = currentSession.peerConnection.AddICECandidate(candidate); err != nil {
+			if err = accepted.peerConnection.AddICECandidate(candidate); err != nil {
 				l.Warn().Str("error", err.Error()).Msg("failed to add incoming ICE candidate to our peer connection")
 			}
 		}

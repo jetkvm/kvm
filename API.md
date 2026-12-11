@@ -93,13 +93,15 @@ The messages are the ones the web UI sends. Any role can watch.
 - By default, it does not end another session. While another session is open, its
   offer gets an error; try again later. A session that starts later takes
   over from it, as from any session, and its connection closes.
-- With `?takeover=1` on the signaling URL, a token with the Control role takes
+- With `?takeover=1` on the signaling URL, a token with the Admin role takes
   over the open session instead, as a browser that opens the web UI does. The
   other session closes, and a person who had taken control loses it. Use it for
   a viewer that a person watches, such as a screen of its own.
-- Each new offer checks the token again. If the token is revoked or expired,
-  or API access is off, that offer is refused and the signaling connection
-  closes. These changes do not immediately stop an existing video stream.
+- A session starts, ends, or takes over from another token session without
+  a change to the input of `/api/rpc` calls: a macro keeps running, and keys
+  stay held.
+- When the token is revoked or expires, or API access is turned off, the
+  session ends within a second.
 
 ## Connect an AI agent
 

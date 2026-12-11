@@ -811,7 +811,7 @@ func newSession(config SessionConfig) (*Session, error) {
 				onActiveSessionsChanged()
 				if decrActiveSessions() == 0 {
 					scopedLogger.Info().Msg("last session disconnected, stopping video stream")
-					onLastSessionDisconnected()
+					onLastSessionDisconnected(session)
 				}
 				if mqttManager != nil {
 					mqttManager.publishSessionsState()
@@ -894,9 +894,12 @@ func onSessionConnected(session *Session) {
 	}
 }
 
-func onLastSessionDisconnected() {
-	// Safety net: ensure all keys are released when the last session disconnects
-	_ = rpcKeyboardReport(0, keyboardClearStateKeys)
+func onLastSessionDisconnected(last *Session) {
+	// Safety net: ensure all keys are released when the last session
+	// disconnects. A viewer owns no keys; the ones held are an API call's.
+	if !last.viewOnly {
+		_ = rpcKeyboardReport(0, keyboardClearStateKeys)
+	}
 	// The closing session already released its own audio capture. A replacement
 	// may have connected since the zero-session decision, so do not stop its audio.
 	stopNativeVideo()

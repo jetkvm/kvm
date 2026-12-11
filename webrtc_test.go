@@ -121,7 +121,7 @@ func TestLastSessionDisconnectedPreservesReplacementAudio(t *testing.T) {
 	audioStopped = stopped
 	audioMu.Unlock()
 
-	onLastSessionDisconnected()
+	onLastSessionDisconnected(&Session{})
 
 	audioMu.Lock()
 	if canceled {

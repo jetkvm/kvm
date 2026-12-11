@@ -182,7 +182,8 @@ func (s *Session) recordLocalAuthActivity() {
 }
 
 func (s *Session) endForExpiredLogin() {
-	if !s.local {
+	// A viewer came in with an API token, not with the login.
+	if !s.local || s.viewOnly {
 		return
 	}
 	go func() {

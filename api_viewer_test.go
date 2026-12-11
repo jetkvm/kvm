@@ -29,7 +29,7 @@ func TestSignalingTakesCookieOrToken(t *testing.T) {
 			c.String(http.StatusOK, "person")
 			return
 		}
-		c.String(http.StatusOK, "viewer "+v.(*apiViewer).name)
+		c.String(http.StatusOK, "viewer "+v.(*apiViewer).token.Name)
 	})
 	get := func(set func(*http.Request)) (int, string) {
 		req := httptest.NewRequest(http.MethodGet, "/signaling-test", nil)
@@ -69,19 +69,71 @@ func TestSignalingTakesCookieOrToken(t *testing.T) {
 	}
 }
 
-// A viewer's next session request is refused once its token stops working.
+// Once its token stops working, a viewer's next session request is refused
+// and its open session ends.
 func TestViewerStopsWithItsToken(t *testing.T) {
 	at := setupAPIAccessTest(t)
-	view := at.token("view", 0)
-	viewer := &apiViewer{name: "test-view", authorization: "Bearer " + view}
+	token, apiErr := authenticateAPIToken("Bearer " + at.token("view", 0))
+	if apiErr != nil {
+		t.Fatal(apiErr.Message)
+	}
+	viewer := &apiViewer{token: token}
 	if !viewer.stillValid() {
 		t.Fatal("a working token is not valid")
 	}
-	if err := rpcRevokeAPIToken(config.APIAccess.Tokens[0].ID); err != nil {
+	peer, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	session := &Session{viewOnly: true, peerConnection: peer, done: make(chan struct{})}
+	defer session.close()
+	watched := make(chan struct{})
+	go func() {
+		viewer.watch(session)
+		close(watched)
+	}()
+
+	if err := rpcRevokeAPIToken(token.ID); err != nil {
 		t.Fatal(err)
 	}
 	if viewer.stillValid() {
 		t.Fatal("a revoked token is still valid")
+	}
+	select {
+	case <-watched:
+	case <-time.After(5 * apiStreamWatch):
+		t.Fatal("the session of a revoked token stayed open")
+	}
+	if state := peer.ConnectionState(); state != webrtc.PeerConnectionStateClosed {
+		t.Fatalf("the session of a revoked token is %s, want closed", state)
+	}
+}
+
+// A browser login that runs out does not end a viewer: it came in with a
+// token.
+func TestViewerOutlivesTheLogin(t *testing.T) {
+	for _, viewOnly := range []bool{false, true} {
+		peer, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer peer.Close()
+		session := &Session{local: true, viewOnly: viewOnly, peerConnection: peer}
+		session.endForExpiredLogin()
+		deadline := time.Now().Add(2 * time.Second)
+		for !viewOnly && peer.ConnectionState() != webrtc.PeerConnectionStateClosed {
+			if time.Now().After(deadline) {
+				t.Fatal("an expired login left the browser session open")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if viewOnly {
+			time.Sleep(100 * time.Millisecond)
+			if peer.ConnectionState() == webrtc.PeerConnectionStateClosed {
+				t.Fatal("an expired login closed a viewer")
+			}
+		}
 	}
 }
 
@@ -104,11 +156,11 @@ func TestViewerNeverTakesOverASession(t *testing.T) {
 	}
 }
 
-// takeover=1 needs the Control role, and lets the viewer start while a
-// session is open.
+// takeover=1 needs the Admin role, as it can end a person's control, and lets
+// the viewer start while a session is open.
 func TestViewerTakeover(t *testing.T) {
 	at := setupAPIAccessTest(t)
-	view, control := at.token("view", 0), at.token("control", 0)
+	view, control, admin := at.token("view", 0), at.token("control", 0), at.token("admin", 0)
 	at.router.GET("/signaling-takeover", signalingAuthMiddleware(), func(c *gin.Context) {
 		v, _ := c.Get(signalingViewerKey)
 		if v.(*apiViewer).takeover {
@@ -127,8 +179,11 @@ func TestViewerTakeover(t *testing.T) {
 	if code, body := get(view, "?takeover=1"); code != http.StatusForbidden {
 		t.Errorf("a View token asking to take over: %d %q, want 403", code, body)
 	}
-	if code, body := get(control, "?takeover=1"); code != http.StatusOK || body != "takeover" {
-		t.Errorf("a Control token asking to take over: %d %q", code, body)
+	if code, body := get(control, "?takeover=1"); code != http.StatusForbidden {
+		t.Errorf("a Control token asking to take over: %d %q, want 403", code, body)
+	}
+	if code, body := get(admin, "?takeover=1"); code != http.StatusOK || body != "takeover" {
+		t.Errorf("an Admin token asking to take over: %d %q", code, body)
 	}
 	if code, body := get(view, ""); code != http.StatusOK || body != "watch" {
 		t.Errorf("a View token watching: %d %q", code, body)
@@ -148,34 +203,63 @@ func TestViewerTakeover(t *testing.T) {
 	}
 }
 
+// A viewer owns no host input: starting one, closing one, and one taking
+// over from another leave a macro and held keys of API calls alone. A viewer
+// that takes over from a person ends that person's input, as a browser does.
 func TestViewerPreservesAPIInput(t *testing.T) {
 	previousSession, previousRun, previousRelease := currentSession, keyboardMacroCurrent, releaseHeldInput
 	t.Cleanup(func() {
 		currentSession, keyboardMacroCurrent, releaseHeldInput = previousSession, previousRun, previousRelease
 	})
-	for _, phase := range []string{"start", "disconnect"} {
-		t.Run(phase, func(t *testing.T) {
+	open := func(viewOnly bool) *Session {
+		peer, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = peer.Close() })
+		return &Session{viewOnly: viewOnly, peerConnection: peer}
+	}
+	for _, tc := range []struct {
+		phase string
+		act   func(viewer *Session)
+		ends  bool // the macro is canceled and held input released
+	}{
+		{"start", func(viewer *Session) {
+			currentSession = nil
+			if !takeOverIfIdle(viewer) {
+				t.Fatal("viewer could not start while idle")
+			}
+		}, false},
+		{"disconnect", func(viewer *Session) {
+			currentSession = viewer
+			endSessionInput(viewer)
+			if currentSession != nil {
+				t.Fatal("closed viewer kept the session slot")
+			}
+		}, false},
+		{"takeover while idle", func(viewer *Session) {
+			currentSession = nil
+			takeOverCurrentSession(viewer)
+		}, false},
+		{"takeover from a viewer", func(viewer *Session) {
+			currentSession = open(true)
+			takeOverCurrentSession(viewer)
+		}, false},
+		{"takeover from a person", func(viewer *Session) {
+			currentSession = open(false)
+			takeOverCurrentSession(viewer)
+		}, true},
+	} {
+		t.Run(tc.phase, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			// An API macro has no browser session owner.
 			keyboardMacroCurrent = &keyboardMacroRun{ctx: ctx, cancel: cancel}
 			released := false
 			releaseHeldInput = func() { released = true }
-			viewer := &Session{viewOnly: true}
-			if phase == "start" {
-				currentSession = nil
-				if !takeOverIfIdle(viewer) {
-					t.Fatal("viewer could not start while idle")
-				}
-			} else {
-				currentSession = viewer
-				endSessionInput(viewer)
-				if currentSession != nil {
-					t.Fatal("closed viewer kept the session slot")
-				}
-			}
-			if ctx.Err() != nil || released {
-				t.Fatalf("viewer changed API input: macro canceled=%v, input released=%v", ctx.Err() != nil, released)
+			tc.act(open(true))
+			if canceled := ctx.Err() != nil; canceled != tc.ends || released != tc.ends {
+				t.Fatalf("macro canceled=%v, input released=%v, want both %v", canceled, released, tc.ends)
 			}
 		})
 	}
@@ -225,6 +309,11 @@ func TestViewerRejectsMicrophone(t *testing.T) {
 			defer func() {
 				_ = server.peerConnection.GracefulClose()
 				waitForSessions(t, 0)
+				// The microphone is let go after the session count drops;
+				// the next case must not find it shared.
+				for deadline := time.Now().Add(5 * time.Second); microphone.state().Sharing && time.Now().Before(deadline); {
+					time.Sleep(10 * time.Millisecond)
+				}
 			}()
 			gathered = webrtc.GatheringCompletePromise(server.peerConnection)
 			if _, err := server.ExchangeOffer(base64.StdEncoding.EncodeToString(raw)); err != nil {

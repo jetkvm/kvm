@@ -56,13 +56,20 @@ func takeOverCurrentSession(next *Session) {
 	if prev != nil {
 		prev.retireInput()
 	}
-	cancelKeyboardMacro()
+	// A viewer owns no host input. One that starts while no session is open,
+	// or in place of another viewer, leaves the input of API calls alone.
+	amongViewers := next.viewOnly && (prev == nil || prev.viewOnly)
+	if !amongViewers {
+		cancelKeyboardMacro()
+	}
 	if prev == nil {
 		return
 	}
 	releasePersonControl(prev)
 	writeJSONRPCEvent("otherSessionConnected", nil, prev)
-	releaseHeldInput()
+	if !amongViewers {
+		releaseHeldInput()
+	}
 	peerConn := prev.peerConnection
 	go func() {
 		time.Sleep(1 * time.Second)
