@@ -3,10 +3,12 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/jetkvm/kvm/internal/keyboard"
@@ -40,6 +42,32 @@ func loadDump(tableDir string, sys system) (*systemDump, error) {
 	}
 	dumps.Store(path, &dump)
 	return &dump, nil
+}
+
+func tableSection[V any](name string, entries map[string]V) string {
+	if len(entries) == 0 {
+		return fmt.Sprintf("      %s: {}", jsonString(name))
+	}
+	lines := make([]string, 0, len(entries))
+	for _, key := range slices.Sorted(maps.Keys(entries)) {
+		lines = append(lines, fmt.Sprintf("        %s: %s", jsonString(key), jsonString(entries[key])))
+	}
+	return fmt.Sprintf("      %s: {\n%s\n      }", jsonString(name), strings.Join(lines, ",\n"))
+}
+
+func formatDump(dump *systemDump) []byte {
+	layouts := make([]string, 0, len(dump.Layouts))
+	for _, id := range slices.Sorted(maps.Keys(dump.Layouts)) {
+		table := dump.Layouts[id]
+		sections := []string{
+			tableSection("keys", table.Keys),
+			tableSection("dead", table.Dead),
+			tableSection("pairs", table.Pairs),
+		}
+		layouts = append(layouts, fmt.Sprintf("    %s: {\n%s\n    }", jsonString(id), strings.Join(sections, ",\n")))
+	}
+	return []byte(fmt.Sprintf("{\n  \"source\": %s,\n  \"layouts\": {\n%s\n  }\n}\n",
+		jsonString(dump.Source), strings.Join(layouts, ",\n")))
 }
 
 func strokeName(key string, layer int) string {

@@ -213,7 +213,7 @@ func runReader(tableDir, name string) error {
 			}
 		}
 		path := filepath.Join(tableDir, sys.table)
-		if err := os.WriteFile(path+".new", out, 0o644); err != nil {
+		if err := os.WriteFile(path+".new", formatDump(&dump), 0o644); err != nil {
 			return err
 		}
 		return os.Rename(path+".new", path)

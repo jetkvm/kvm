@@ -229,3 +229,19 @@ func TestSystemFilesAreGenerated(t *testing.T) {
 		}
 	}
 }
+
+func TestTablesAreInTheGeneratorFormat(t *testing.T) {
+	for _, sys := range systems {
+		got, err := os.ReadFile(sys.table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dump, err := loadDump(".", sys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, formatDump(dump)) {
+			t.Errorf("%s is not in the format that -read writes", sys.table)
+		}
+	}
+}

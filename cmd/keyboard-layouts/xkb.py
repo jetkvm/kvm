@@ -154,5 +154,5 @@ def version():
 
 
 result = {"source": f"xkeyboard-config {version()}", "layouts": {spec: read(spec) for spec in sys.argv[1:]}}
-json.dump(result, sys.stdout, ensure_ascii=False, sort_keys=True, indent=1)
+json.dump(result, sys.stdout, ensure_ascii=False)
 sys.stdout.write("\n")

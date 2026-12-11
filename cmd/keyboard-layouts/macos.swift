@@ -94,6 +94,6 @@ for id in CommandLine.arguments.dropFirst() {
 let version = ProcessInfo.processInfo.operatingSystemVersion
 let source = "macOS \(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
 let json = try! JSONSerialization.data(
-  withJSONObject: ["source": source, "layouts": layouts], options: [.sortedKeys, .prettyPrinted, .withoutEscapingSlashes])
+  withJSONObject: ["source": source, "layouts": layouts], options: [.withoutEscapingSlashes])
 FileHandle.standardOutput.write(json)
 FileHandle.standardOutput.write("\n".data(using: .utf8)!)
