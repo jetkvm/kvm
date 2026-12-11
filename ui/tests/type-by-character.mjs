@@ -77,13 +77,17 @@ const bundle = await rolldown({
 
           function Page() {
             const [field, setField] = useState(null);
+            const [second, setSecond] = useState(null);
             const [attached, setAttached] = useState(true);
+            const [useSecond, setUseSecond] = useState(false);
             window.attach = on => flushSync(() => setAttached(on));
+            window.useSecond = on => flushSync(() => setUseSecond(on));
             return createElement(
               "div",
               null,
               createElement("textarea", { ref: setField }),
-              createElement(Video, { field: attached ? field : null }),
+              createElement("textarea", { ref: setSecond }),
+              createElement(Video, { field: attached ? (useSecond ? second : field) : null }),
             );
           }
 
@@ -379,6 +383,27 @@ try {
       [0x04, true],
       [0x04, false],
       [C, false],
+    ],
+  );
+
+  await run(
+    "a Shift held while the text field changes to another one still selects",
+    [
+      () => key("down", "ShiftLeft", "Shift", shift),
+      () => page.evaluate(() => window.useSecond(true)),
+      () => key("down", "ArrowLeft", "ArrowLeft", shift),
+      () => key("up", "ArrowLeft", "ArrowLeft", shift),
+      () => key("up", "ShiftLeft", "Shift"),
+      () => key("down", "KeyY", "z", 0, "z"),
+      () => key("up", "KeyY", "z"),
+      () => page.evaluate(() => window.useSecond(false)),
+    ],
+    [
+      [S, true],
+      [0x50, true],
+      [0x50, false],
+      [S, false],
+      ["text", "z"],
     ],
   );
 

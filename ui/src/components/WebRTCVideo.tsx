@@ -225,9 +225,9 @@ export default function WebRTCVideo({
   const isMacClient = useMemo(() => isMac(), []);
   const keyboardLayout = useKeyboardLayout();
   const [fullscreenField, setFullscreenField] = useState<HTMLTextAreaElement | null>(null);
+  const activeTypingField = isFullscreen ? fullscreenField : typingField;
   const typing = useTypeByCharacter({
-    field:
-      isOcrMode || watching ? null : typingField && isFullscreen ? fullscreenField : typingField,
+    field: isOcrMode || watching ? null : activeTypingField,
     macClient: isMacClient,
     layout: keyboardLayout,
     typeText,
@@ -767,7 +767,7 @@ export default function WebRTCVideo({
   // request to paste this browser's clipboard into the target.
   const pasteHandler = useCallback(
     (e: ClipboardEvent) => {
-      if (isOcrMode || (isEditableTarget(e.target) && e.target !== typingField)) return;
+      if (isOcrMode || (isEditableTarget(e.target) && e.target !== activeTypingField)) return;
       e.preventDefault();
       if (agentWatching(useAgentStore.getState())) return;
       const text = e.clipboardData?.getData("text/plain") ?? "";
@@ -781,7 +781,7 @@ export default function WebRTCVideo({
         if (result === "unavailable") setPendingPasteText(text);
       });
     },
-    [isOcrMode, pasteViaGuest, setPendingPasteText, typingField],
+    [activeTypingField, isOcrMode, pasteViaGuest, setPendingPasteText],
   );
 
   // Setup Keyboard Events
@@ -1129,7 +1129,7 @@ export default function WebRTCVideo({
                         )}
                       />
                       {audioEnabled && <audio ref={audioElm} autoPlay playsInline hidden />}
-                      {typingField && isFullscreen && <TypingField ref={setFullscreenField} />}
+                      {typingField && <TypingField ref={setFullscreenField} />}
                       {typingField && (
                         <div
                           role="status"

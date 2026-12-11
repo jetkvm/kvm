@@ -153,16 +153,17 @@ export default function useTypeByCharacter({
   }, []);
 
   useEffect(() => {
-    if (!field) return;
+    if (!enabled) return;
     const sent = textKeys.current;
     const modifiers = held.current;
     return () => {
       for (const [hidKey, down] of modifiers) if (down) handleKeyPress(hidKey, false);
       sent.clear();
       modifiers.clear();
-      compositionEnd();
     };
-  }, [compositionEnd, field, handleKeyPress]);
+  }, [enabled, handleKeyPress]);
+
+  useEffect(() => () => compositionEnd(), [compositionEnd, field]);
 
   useEffect(() => {
     input.current = field;
