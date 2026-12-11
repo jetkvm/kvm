@@ -106,6 +106,8 @@ func (s *grpcServer) VideoSnapshot(ctx context.Context, req *pb.VideoSnapshotReq
 		CropY:           int(req.CropY),
 		CropWidth:       int(req.CropWidth),
 		CropHeight:      int(req.CropHeight),
+		MaxWidth:        int(req.MaxWidth),
+		MaxHeight:       int(req.MaxHeight),
 		Timeout:         time.Duration(req.TimeoutMs) * time.Millisecond,
 		FingerprintOnly: req.FingerprintOnly,
 	})

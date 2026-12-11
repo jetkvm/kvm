@@ -71,17 +71,43 @@ char *jetkvm_video_log_status();
 #define JETKVM_VIDEO_SNAPSHOT_BAD_REGION -2
 #define JETKVM_VIDEO_SNAPSHOT_FAILED -3
 
-#define JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH 1280
-#define JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT 720
-#define JETKVM_VIDEO_SNAPSHOT_MAX_BYTES (JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH * JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT)
+// The size of a snapshot when the request gives no maximum.
+#define JETKVM_VIDEO_SNAPSHOT_DEFAULT_WIDTH 1280
+#define JETKVM_VIDEO_SNAPSHOT_DEFAULT_HEIGHT 720
+// The largest snapshot of any request; larger captures are scaled down.
+#define JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH 1920
+#define JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT 1920
 
 typedef struct
 {
     uint32_t crop_x, crop_y, crop_width, crop_height;
+    // The snapshot is scaled down to fit max_width x max_height. 0: the
+    // default size.
+    uint32_t max_width, max_height;
     bool fingerprint_only;
     int timeout_ms;
     uint8_t *out;
 } jetkvm_video_snapshot_request_t;
+
+// The largest width and height of the snapshot of a request.
+static inline uint32_t jetkvm_video_snapshot_max_width(const jetkvm_video_snapshot_request_t *request)
+{
+    uint32_t width = request->max_width != 0 ? request->max_width : JETKVM_VIDEO_SNAPSHOT_DEFAULT_WIDTH;
+    return width > JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH ? JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH : width;
+}
+
+static inline uint32_t jetkvm_video_snapshot_max_height(const jetkvm_video_snapshot_request_t *request)
+{
+    uint32_t height = request->max_height != 0 ? request->max_height : JETKVM_VIDEO_SNAPSHOT_DEFAULT_HEIGHT;
+    return height > JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT ? JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT : height;
+}
+
+// The size of the out buffer of a request: a snapshot of the default size
+// needs no more than it did before a request could ask for a larger one.
+static inline uint32_t jetkvm_video_snapshot_max_bytes(const jetkvm_video_snapshot_request_t *request)
+{
+    return jetkvm_video_snapshot_max_width(request) * jetkvm_video_snapshot_max_height(request);
+}
 
 typedef struct
 {

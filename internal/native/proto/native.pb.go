@@ -678,6 +678,8 @@ type VideoSnapshotRequest struct {
 	CropHeight      int32                  `protobuf:"varint,4,opt,name=crop_height,json=cropHeight,proto3" json:"crop_height,omitempty"`
 	TimeoutMs       int32                  `protobuf:"varint,5,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
 	FingerprintOnly bool                   `protobuf:"varint,6,opt,name=fingerprint_only,json=fingerprintOnly,proto3" json:"fingerprint_only,omitempty"`
+	MaxWidth        int32                  `protobuf:"varint,7,opt,name=max_width,json=maxWidth,proto3" json:"max_width,omitempty"`
+	MaxHeight       int32                  `protobuf:"varint,8,opt,name=max_height,json=maxHeight,proto3" json:"max_height,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -752,6 +754,20 @@ func (x *VideoSnapshotRequest) GetFingerprintOnly() bool {
 		return x.FingerprintOnly
 	}
 	return false
+}
+
+func (x *VideoSnapshotRequest) GetMaxWidth() int32 {
+	if x != nil {
+		return x.MaxWidth
+	}
+	return 0
+}
+
+func (x *VideoSnapshotRequest) GetMaxHeight() int32 {
+	if x != nil {
+		return x.MaxHeight
+	}
+	return 0
 }
 
 type VideoSnapshotResponse struct {
@@ -2564,7 +2580,7 @@ const file_internal_native_proto_native_proto_rawDesc = "" +
 	"\x14VideoGetEDIDResponse\x12\x12\n" +
 	"\x04edid\x18\x01 \x01(\tR\x04edid\"0\n" +
 	"\x16VideoLogStatusResponse\x12\x16\n" +
-	"\x06status\x18\x01 \x01(\tR\x06status\"\xce\x01\n" +
+	"\x06status\x18\x01 \x01(\tR\x06status\"\x8a\x02\n" +
 	"\x14VideoSnapshotRequest\x12\x15\n" +
 	"\x06crop_x\x18\x01 \x01(\x05R\x05cropX\x12\x15\n" +
 	"\x06crop_y\x18\x02 \x01(\x05R\x05cropY\x12\x1d\n" +
@@ -2574,7 +2590,10 @@ const file_internal_native_proto_native_proto_rawDesc = "" +
 	"cropHeight\x12\x1d\n" +
 	"\n" +
 	"timeout_ms\x18\x05 \x01(\x05R\ttimeoutMs\x12)\n" +
-	"\x10fingerprint_only\x18\x06 \x01(\bR\x0ffingerprintOnly\"\xc3\x01\n" +
+	"\x10fingerprint_only\x18\x06 \x01(\bR\x0ffingerprintOnly\x12\x1b\n" +
+	"\tmax_width\x18\a \x01(\x05R\bmaxWidth\x12\x1d\n" +
+	"\n" +
+	"max_height\x18\b \x01(\x05R\tmaxHeight\"\xc3\x01\n" +
 	"\x15VideoSnapshotResponse\x12\x12\n" +
 	"\x04jpeg\x18\x01 \x01(\fR\x04jpeg\x12!\n" +
 	"\fsource_width\x18\x02 \x01(\x05R\vsourceWidth\x12#\n" +

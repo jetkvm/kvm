@@ -543,7 +543,7 @@ static int snapshot_encode(const jetkvm_video_snapshot_request_t *req, jetkvm_vi
         attr.stVencAttr.u32VirWidth = vir_w;
         attr.stVencAttr.u32VirHeight = vir_h;
         attr.stVencAttr.u32StreamBufCnt = 1;
-        attr.stVencAttr.u32BufSize = JETKVM_VIDEO_SNAPSHOT_MAX_BYTES;
+        attr.stVencAttr.u32BufSize = jetkvm_video_snapshot_max_bytes(req);
         attr.stVencAttr.enMirror = MIRROR_NONE;
         attr.stVencAttr.stAttrJpege.enReceiveMode = VENC_PIC_RECEIVE_SINGLE;
 
@@ -607,7 +607,7 @@ static int snapshot_encode(const jetkvm_video_snapshot_request_t *req, jetkvm_vi
         goto done;
     }
     void *data = RK_MPI_MB_Handle2VirAddr(pack.pMbBlk);
-    if (data != NULL && pack.u32Len <= JETKVM_VIDEO_SNAPSHOT_MAX_BYTES)
+    if (data != NULL && pack.u32Len <= jetkvm_video_snapshot_max_bytes(req))
     {
         memcpy(req->out, data, pack.u32Len);
         res->len = pack.u32Len;
@@ -652,16 +652,19 @@ static int snapshot_take(int fd, const VIDEO_FRAME_INFO_S *source, uint32_t widt
         crop_h = req->crop_height;
     }
 
+    uint32_t max_w = jetkvm_video_snapshot_max_width(req);
+    uint32_t max_h = jetkvm_video_snapshot_max_height(req);
+
     uint32_t out_w = crop_w, out_h = crop_h;
-    if (out_w > JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH)
+    if (out_w > max_w)
     {
-        out_h = out_h * JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH / out_w;
-        out_w = JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH;
+        out_h = out_h * max_w / out_w;
+        out_w = max_w;
     }
-    if (out_h > JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT)
+    if (out_h > max_h)
     {
-        out_w = out_w * JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT / out_h;
-        out_h = JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT;
+        out_w = out_w * max_h / out_h;
+        out_h = max_h;
     }
     out_w &= ~1u;
     out_h &= ~1u;

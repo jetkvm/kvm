@@ -13,6 +13,11 @@ type SnapshotOptions struct {
 	CropHeight int
 	Timeout    time.Duration
 
+	// The snapshot is scaled down to fit MaxWidth x MaxHeight. 0: the
+	// default of 1280x720.
+	MaxWidth  int
+	MaxHeight int
+
 	FingerprintOnly bool
 }
 
