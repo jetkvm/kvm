@@ -158,8 +158,9 @@ export default function useTypeByCharacter({
       for (const [hidKey, down] of modifiers) if (down) handleKeyPress(hidKey, false);
       sent.clear();
       modifiers.clear();
+      compositionEnd();
     };
-  }, [field, handleKeyPress]);
+  }, [compositionEnd, field, handleKeyPress]);
 
   useEffect(() => {
     input.current = field;

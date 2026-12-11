@@ -226,6 +226,21 @@ try {
     ],
   );
 
+  await run(
+    "a composition that ends while the field is away does not block later text",
+    [
+      () => key("down", "BracketLeft", "Dead"),
+      () => cdp.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 }),
+      () => key("up", "BracketLeft", "Dead"),
+      () => page.evaluate(() => window.attach(false)),
+      () => cdp.send("Input.insertText", { text: "é" }),
+      () => page.evaluate(() => window.attach(true)),
+      () => key("down", "KeyA", "a", 0, "a"),
+      () => key("up", "KeyA", "a"),
+    ],
+    [["text", "a"]],
+  );
+
   console.log("Type by character: layout differences, selection, shortcuts, dead keys: OK");
 } finally {
   await browser.close();
