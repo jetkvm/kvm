@@ -226,6 +226,27 @@ func (s *Session) DisplayStatus(presented, owned bool) {
 	}
 }
 
+// A change of the capture display restarts the sender's stream, so +5 V from
+// the target's HDMI output counts as gone only after this long.
+const hdmiAbsentMS = 3000
+
+// HDMISource reports, every tick, whether the target's HDMI output supplies
+// +5 V to the KVM's HDMI input. Without it the target never sees the KVM
+// display. While the user has picked no capture display, session.config then
+// names the first display of the sender's session.info, and the sender
+// captures that display of the target.
+func (s *Session) HDMISource(present bool) {
+	now := s.nowMS()
+	if present {
+		s.hdmiSeenMS = now
+	}
+	absent := now-s.hdmiSeenMS >= hdmiAbsentMS
+	if absent != s.hdmiAbsent {
+		s.hdmiAbsent = absent
+		s.updateCaptureDisplay()
+	}
+}
+
 // DisplayHeld reports, every tick, whether the platform holds display
 // handovers. A registration is answered with video disabled meanwhile, and a
 // switch's timeout starts again when the hold ends.
