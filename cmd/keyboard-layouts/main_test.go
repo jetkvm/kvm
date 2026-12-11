@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"unicode/utf16"
@@ -113,5 +117,84 @@ func TestConvertDropsKeysOffTemplate(t *testing.T) {
 func TestConvertRejectsUTF8(t *testing.T) {
 	if _, err := convert(source{template: "iso"}, []byte(testKLC)); err == nil {
 		t.Error("convert accepted a UTF-8 file")
+	}
+}
+
+func replay(table systemTable, strokes []keyboard.Stroke) (string, bool) {
+	var out, pending string
+	for _, stroke := range strokes {
+		name := strokeName(stroke.Key, strokeLayer(stroke))
+		if pending != "" {
+			result, ok := table.Pairs[pending][name]
+			if !ok {
+				return out, false
+			}
+			out += result
+			pending = ""
+			continue
+		}
+		key, layer := stroke.Key, strokeLayer(stroke)
+		legends := table.Keys[key]
+		if layer >= len(legends) || legends[layer] == "" {
+			return out, false
+		}
+		if table.dead(key, layer) {
+			pending = name
+			continue
+		}
+		out += legends[layer]
+	}
+	return out, pending == ""
+}
+
+func TestLayoutsTypeOnTheirSystems(t *testing.T) {
+	for _, sys := range systems {
+		dump, err := loadDump(".", sys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, src := range sources {
+			id := sys.id(src)
+			if id == "" {
+				continue
+			}
+			layout, err := keyboard.GetLayout(src.id, sys.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			table := dump.Layouts[id]
+			for char, strokes := range layout.Chars {
+				if strokes[0].Key == "Enter" || strokes[0].Key == "Tab" || strokes[0].Key == "Backspace" {
+					continue
+				}
+				if got, ok := replay(table, strokes); !ok || got != char {
+					t.Errorf("%s on %s (%s): %q types %q (complete %v) with %v", src.id, sys.name, id, char, got, ok, strokes)
+				}
+			}
+		}
+	}
+}
+
+func TestSystemFilesAreGenerated(t *testing.T) {
+	for _, sys := range systems {
+		for _, src := range sources {
+			windows, err := os.ReadFile(filepath.Join("../../internal/keyboard/layouts", src.id+".json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := systemFile(".", sys, src, windows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(filepath.Join("../../internal/keyboard/layouts", sys.name, src.id+".json"))
+			if errors.Is(err, os.ErrNotExist) {
+				got = nil
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Errorf("%s on %s: the layout file is not what the generator writes from %s; run go run ./cmd/keyboard-layouts", src.id, sys.name, sys.table)
+			}
+		}
 	}
 }

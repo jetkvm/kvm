@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,6 +22,7 @@ import (
 	"github.com/jetkvm/kvm/internal/hidrpc"
 	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/logging"
+	"github.com/jetkvm/kvm/internal/osservices"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/jetkvm/kvm/internal/utils"
 )
@@ -1132,12 +1134,38 @@ func rpcGetKeyboardLayout() (string, error) {
 	return config.KeyboardLayout, nil
 }
 
+func keyboardTargetSystem() string {
+	if target := osServicesClipboardOS(); target != osservices.OSUnknown {
+		return target.String()
+	}
+	return config.KeyboardTargetSystem
+}
+
+func currentKeyboardLayout() (*keyboard.Layout, error) {
+	return keyboard.GetLayout(config.KeyboardLayout, keyboardTargetSystem())
+}
+
 func rpcGetKeyboardLayoutData() (*keyboard.Layout, error) {
-	return keyboard.GetLayout(config.KeyboardLayout)
+	return currentKeyboardLayout()
+}
+
+func rpcGetKeyboardTargetSystem() (string, error) {
+	return config.KeyboardTargetSystem, nil
+}
+
+func rpcSetKeyboardTargetSystem(system string) error {
+	if !slices.Contains(keyboard.Systems, system) {
+		return fmt.Errorf("unknown target system %q", system)
+	}
+	config.KeyboardTargetSystem = system
+	if err := SaveConfig(); err != nil {
+		return fmt.Errorf("failed to save config: %w", err)
+	}
+	return nil
 }
 
 func rpcSetKeyboardLayout(layout string) error {
-	if _, err := keyboard.GetLayout(layout); err != nil {
+	if _, err := keyboard.GetLayout(layout, keyboard.SystemWindows); err != nil {
 		return err
 	}
 	config.KeyboardLayout = layout
@@ -1454,7 +1482,7 @@ func rpcTypeText(session *Session, request hidrpc.TypeText, admission uint64) er
 	if session != nil && !session.acceptsInput() {
 		return errSessionInputRetired
 	}
-	layout, err := keyboard.GetLayout(config.KeyboardLayout)
+	layout, err := currentKeyboardLayout()
 	if err != nil {
 		return err
 	}
@@ -1673,6 +1701,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"setKeyboardLayout":          {Func: rpcSetKeyboardLayout, Params: []string{"layout"}},
 	"getKeyboardLayouts":         {Func: keyboard.Layouts, Role: APIRoleView},
 	"getKeyboardLayoutData":      {Func: rpcGetKeyboardLayoutData, Role: APIRoleView},
+	"getKeyboardTargetSystem":    {Func: rpcGetKeyboardTargetSystem, Role: APIRoleView},
+	"setKeyboardTargetSystem":    {Func: rpcSetKeyboardTargetSystem, Params: []string{"system"}},
 	"getKeyboardMacros":          {Func: getKeyboardMacros, Role: APIRoleControl},
 	"setKeyboardMacros":          {Func: setKeyboardMacros, Params: []string{"params"}},
 	"runKeyboardMacro":           {Func: rpcRunKeyboardMacro, Params: []string{"macro"}, Role: APIRoleControl},

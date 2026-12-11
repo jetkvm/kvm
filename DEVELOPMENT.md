@@ -662,12 +662,21 @@ If you enable the [Sherlock](https://inlang.com/m/r7kp499g/app-inlang-ideExtensi
 
 ### Adding a keyboard layout
 
-Keyboard layouts are JSON files in _internal/keyboard/layouts_. The device serves them to the UI, which uses them for paste, macros and the virtual keyboard. Do not edit the files by hand. Generate them from the Windows layout data on [kbdlayout.info](https://kbdlayout.info):
+Keyboard layouts are JSON files in _internal/keyboard/layouts_. The device serves them to the UI, which uses them for paste, macros, the virtual keyboard and Type by character. Do not edit the files by hand.
+
+Each layout has one file from the Windows layout data on [kbdlayout.info](https://kbdlayout.info). When Linux or macOS types the layout differently, the layout also has a file in _layouts/linux_ or _layouts/macos_. The device uses the file of the target system that is set in **Settings > Keyboard**, or the system that OS Services reports.
+
+The Linux and macOS files come from two tables in _cmd/keyboard-layouts_:
+
+- _linux.json_: read by _xkb.py_ from xkeyboard-config with libxkbcommon (pc105, the en_US.UTF-8 Compose table). Run it on Linux with `libxkbcommon` and `xkb-data` installed.
+- _macos.json_: read by _macos.swift_ from the Apple layouts with `UCKeyTranslate` (ANSI keyboard type). Run it on a Mac.
+
+To add a layout:
 
 1. Find the layout on kbdlayout.info and note its name in the URL (for example `kbdpl1` for Polish (Programmers)).
-2. Add a line to `sources` in _cmd/keyboard-layouts/main.go_: the layout id (for example `pl-PL`), the kbdlayout.info name, the key shape (`ansi`, `iso` or `jis`) and the name shown in the UI.
-3. Run `go run ./cmd/keyboard-layouts -only pl-PL` from the repository root. The tool downloads the KLC file and writes _internal/keyboard/layouts/pl-PL.json_.
-4. Run `go test ./internal/keyboard/`.
+2. Add a line to `sources` in _cmd/keyboard-layouts/main.go_: the layout id (for example `pl-PL`), the kbdlayout.info name, the key shape (`ansi`, `iso` or `jis`), the name shown in the UI, the xkb layout (for example `pl` or `ca:multix`) and the Apple layout (the part after `com.apple.keylayout.`, for example `PolishPro`). Leave the Apple layout empty when macOS has no matching layout.
+3. On Linux, run `go run ./cmd/keyboard-layouts -read linux -only pl-PL`. On a Mac, run `go run ./cmd/keyboard-layouts -read macos -only pl-PL`. Each run reads all the layouts of that system into its table and writes the files of `pl-PL`.
+4. Run `go test ./internal/keyboard/ ./cmd/keyboard-layouts/`. The tests type every character of every file on the table of its system and check that the files match the tables.
 
 When one character is on more than one key in the same layer, typing uses a letter key first, then the first key in row order. If Linux and Windows agree on a different key, set it in the `prefer` map of that source line.
 

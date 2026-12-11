@@ -14,8 +14,22 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-//go:embed layouts/*.json
+//go:embed layouts
 var layoutFiles embed.FS
+
+const (
+	SystemWindows = "windows"
+	SystemLinux   = "linux"
+	SystemMacOS   = "macos"
+)
+
+var Systems = []string{SystemWindows, SystemLinux, SystemMacOS}
+
+var systemDirs = map[string]string{
+	SystemWindows: "layouts",
+	SystemLinux:   "layouts/linux",
+	SystemMacOS:   "layouts/macos",
+}
 
 const (
 	LayerNormal = iota
@@ -33,7 +47,7 @@ var LayoutKeys = []string{
 	"Space",
 }
 
-var typingOrder = func() []string {
+var TypingOrder = func() []string {
 	isLetter := func(key string) bool { return len(key) == 4 && strings.HasPrefix(key, "Key") }
 	order := slices.Clone(LayoutKeys)
 	slices.SortStableFunc(order, func(a, b string) int {
@@ -90,46 +104,67 @@ type LayoutInfo struct {
 	Name string `json:"name"`
 }
 
-var loadLayouts = sync.OnceValues(func() (map[string]*Layout, error) {
-	entries, err := layoutFiles.ReadDir("layouts")
-	if err != nil {
-		return nil, err
-	}
-	layouts := make(map[string]*Layout, len(entries))
-	for _, entry := range entries {
-		data, err := layoutFiles.ReadFile(path.Join("layouts", entry.Name()))
+var loadLayouts = sync.OnceValues(func() (map[string]map[string]*Layout, error) {
+	systems := make(map[string]map[string]*Layout, len(Systems))
+	for _, system := range Systems {
+		entries, err := layoutFiles.ReadDir(systemDirs[system])
 		if err != nil {
 			return nil, err
 		}
-		id := strings.TrimSuffix(entry.Name(), ".json")
-		layout, err := ParseLayout(id, data)
-		if err != nil {
-			return nil, err
+		layouts := map[string]*Layout{}
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			data, err := layoutFiles.ReadFile(path.Join(systemDirs[system], entry.Name()))
+			if err != nil {
+				return nil, err
+			}
+			id := strings.TrimSuffix(entry.Name(), ".json")
+			layout, err := ParseLayout(id, data)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", system, err)
+			}
+			layouts[id] = layout
 		}
-		layouts[id] = layout
+		systems[system] = layouts
 	}
-	return layouts, nil
+	for system, layouts := range systems {
+		for id := range layouts {
+			if _, ok := systems[SystemWindows][id]; !ok {
+				return nil, fmt.Errorf("%s layout %s has no Windows layout", system, id)
+			}
+		}
+	}
+	return systems, nil
 })
 
 func Layouts() ([]LayoutInfo, error) {
-	layouts, err := loadLayouts()
+	systems, err := loadLayouts()
 	if err != nil {
 		return nil, err
 	}
-	infos := make([]LayoutInfo, 0, len(layouts))
-	for _, layout := range layouts {
+	infos := make([]LayoutInfo, 0, len(systems[SystemWindows]))
+	for _, layout := range systems[SystemWindows] {
 		infos = append(infos, LayoutInfo{ID: layout.ID, Name: layout.Name})
 	}
 	slices.SortFunc(infos, func(a, b LayoutInfo) int { return strings.Compare(a.ID, b.ID) })
 	return infos, nil
 }
 
-func GetLayout(id string) (*Layout, error) {
-	layouts, err := loadLayouts()
+func GetLayout(id, system string) (*Layout, error) {
+	systems, err := loadLayouts()
 	if err != nil {
 		return nil, err
 	}
-	layout, ok := layouts[id]
+	layouts, ok := systems[system]
+	if !ok {
+		return nil, fmt.Errorf("unknown target system %q", system)
+	}
+	if layout, ok := layouts[id]; ok {
+		return layout, nil
+	}
+	layout, ok := systems[SystemWindows][id]
 	if !ok {
 		return nil, fmt.Errorf("unknown keyboard layout %q", id)
 	}
@@ -225,7 +260,7 @@ func (f *LayoutFile) chars() map[string][]Stroke {
 	var deadStrokes []deadStroke
 
 	for layer := range layerCount {
-		for _, key := range typingOrder {
+		for _, key := range TypingOrder {
 			legend, dead := f.legend(key, layer)
 			if legend == "" {
 				continue

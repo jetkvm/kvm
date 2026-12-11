@@ -49,7 +49,7 @@ func TestEmbeddedLayoutsLoad(t *testing.T) {
 		t.Errorf("got %d layouts, want 21", len(infos))
 	}
 	for _, info := range infos {
-		layout, err := GetLayout(info.ID)
+		layout, err := GetLayout(info.ID, SystemWindows)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,7 +64,7 @@ func TestEmbeddedLayoutsLoad(t *testing.T) {
 }
 
 func TestGetLayoutUnknown(t *testing.T) {
-	if _, err := GetLayout("xx-XX"); err == nil {
+	if _, err := GetLayout("xx-XX", SystemWindows); err == nil {
 		t.Error("GetLayout(xx-XX) returned no error")
 	}
 }
@@ -87,7 +87,7 @@ func TestLayoutsTypeLikeTheirHosts(t *testing.T) {
 		"pl-PL": {"ą": "KeyA+AG", "ń": "KeyN+AG", "~": "Backquote+S Space", "`": "Backquote"},
 	}
 	for id, want := range tests {
-		layout, err := GetLayout(id)
+		layout, err := GetLayout(id, SystemWindows)
 		if err != nil {
 			t.Fatal(err)
 		}

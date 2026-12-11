@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/jetkvm/kvm/internal/hidrpc"
-	"github.com/jetkvm/kvm/internal/keyboard"
 )
 
 const maxPasteBytes = 1 << 20
@@ -142,7 +141,7 @@ func (p *pasteRun) typeText(session *Session) error {
 			_ = session.input(func() error { return rpcKeyboardReport(held, make([]byte, hidrpc.HidKeyBufferSize)) })
 		}()
 	}
-	layout, err := keyboard.GetLayout(config.KeyboardLayout)
+	layout, err := currentKeyboardLayout()
 	if err != nil {
 		hidRPCLogger.Warn().Err(err).Msg("failed to load the keyboard layout for paste")
 		return err

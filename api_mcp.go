@@ -344,8 +344,8 @@ func mcpTypeText(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	if utf8.RuneCountInString(text) > mcpMaxTypeText {
 		return nil, fmt.Errorf("text must have at most %d characters. Send the rest in a second call", mcpMaxTypeText)
 	}
-	name := config.KeyboardLayout
-	layout, err := keyboard.GetLayout(name)
+	name := fmt.Sprintf("%s layout for %s", config.KeyboardLayout, keyboardTargetSystem())
+	layout, err := currentKeyboardLayout()
 	if err != nil {
 		return nil, err
 	}
@@ -354,13 +354,13 @@ func mcpTypeText(token *APIToken, args mcpArgs) (*mcpResult, error) {
 		for i, char := range missing {
 			quoted[i] = strconv.Quote(char)
 		}
-		return nil, fmt.Errorf("the keyboard layout cannot type %s (JetKVM keyboard layout: %s)", strings.Join(quoted, ", "), name)
+		return nil, fmt.Errorf("the keyboard layout cannot type %s (JetKVM keyboard: %s)", strings.Join(quoted, ", "), name)
 	}
 	reportAPIActivity(token, fmt.Sprintf("Typed \u201c%s\u201d", mcpActionText(text)), nil, false)
 	if err := executeTokenKeyboardMacro(token, layout.TextSteps(text, 0, mcpTypeDelayMs)); err != nil {
 		return nil, err
 	}
-	return mcpAfterAction(fmt.Sprintf("Typed %d character(s) with the %s layout.", len([]rune(text)), name))
+	return mcpAfterAction(fmt.Sprintf("Typed %d character(s) with the %s.", len([]rune(text)), name))
 }
 
 func mcpActionText(text string) string {
