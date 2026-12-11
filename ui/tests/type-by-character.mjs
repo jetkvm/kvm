@@ -43,10 +43,10 @@ const bundle = await rolldown({
           const typeText = async text => window.sent.push(["text", text]);
           const handleKeyPress = (key, press) => window.sent.push([key, press]);
 
-          function Video({ field }) {
+          function Video({ field, macClient }) {
             const typing = useTypeByCharacter({
               field,
-              macClient: false,
+              macClient,
               layout,
               typeText,
               handleKeyPress,
@@ -80,6 +80,8 @@ const bundle = await rolldown({
             const [second, setSecond] = useState(null);
             const [attached, setAttached] = useState(true);
             const [useSecond, setUseSecond] = useState(false);
+            const [macClient, setMacClient] = useState(false);
+            window.macClient = on => flushSync(() => setMacClient(on));
             window.attach = on => flushSync(() => setAttached(on));
             window.useSecond = on => flushSync(() => setUseSecond(on));
             return createElement(
@@ -87,7 +89,10 @@ const bundle = await rolldown({
               null,
               createElement("textarea", { ref: setField }),
               createElement("textarea", { ref: setSecond }),
-              createElement(Video, { field: attached ? (useSecond ? second : field) : null }),
+              createElement(Video, {
+                field: attached ? (useSecond ? second : field) : null,
+                macClient,
+              }),
             );
           }
 
@@ -406,6 +411,63 @@ try {
       ["text", "z"],
     ],
   );
+
+  await run(
+    "a Shift that is still held after the window lost focus is pressed for the next key",
+    [
+      () => key("down", "ShiftLeft", "Shift", shift),
+      () => page.evaluate(() => window.dispatchEvent(new Event("blur"))),
+      () => key("down", "ArrowLeft", "ArrowLeft", shift),
+      () => key("up", "ArrowLeft", "ArrowLeft", shift),
+      () => key("up", "ShiftLeft", "Shift"),
+      () => key("down", "ArrowLeft", "ArrowLeft"),
+      () => key("up", "ArrowLeft", "ArrowLeft"),
+    ],
+    [
+      [S, true],
+      [0x50, true],
+      [0x50, false],
+      [S, false],
+      [0x50, true],
+      [0x50, false],
+    ],
+  );
+
+  await run(
+    "a Shift that the page saw only on another key is released when the other Shift key goes up",
+    [
+      () => key("down", "ArrowLeft", "ArrowLeft", shift),
+      () => key("up", "ArrowLeft", "ArrowLeft", shift),
+      () => key("up", "ShiftRight", "Shift"),
+    ],
+    [
+      [S, true],
+      [0x50, true],
+      [0x50, false],
+      [S, false],
+      [0xe5, false],
+    ],
+  );
+
+  await page.evaluate(() => window.macClient(true));
+  await run(
+    "on a Mac, a held key does not type again when the text field changes",
+    [
+      () => key("down", "KeyY", "z", 0, "z"),
+      () => page.evaluate(() => window.useSecond(true)),
+      () => key("down", "KeyY", "z", 0, "z", true),
+      () => key("down", "KeyY", "z", 0, "z", true),
+      () => key("up", "KeyY", "z"),
+      () => key("down", "KeyY", "z", 0, "z"),
+      () => key("up", "KeyY", "z"),
+      () => page.evaluate(() => window.useSecond(false)),
+    ],
+    [
+      ["text", "z"],
+      ["text", "z"],
+    ],
+  );
+  await page.evaluate(() => window.macClient(false));
 
   await run(
     "a Shift held while the field goes away is not pressed later",

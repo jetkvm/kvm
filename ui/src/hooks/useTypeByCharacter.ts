@@ -44,8 +44,37 @@ export default function useTypeByCharacter({
   const textKeys = useRef(new Set<string>());
   const byPosition = useRef(new Map<string, number>());
 
+  const modifierGroups = useMemo(
+    () => [
+      { members: [keys.ShiftLeft, keys.ShiftRight], on: (e: KeyboardEvent) => e.shiftKey },
+      ...(macClient
+        ? [{ members: [keys.AltLeft, keys.AltRight], on: (e: KeyboardEvent) => e.altKey }]
+        : []),
+    ],
+    [macClient],
+  );
+
+  const syncHeld = useCallback(
+    (e: KeyboardEvent, own: number | undefined) => {
+      for (const { members, on } of modifierGroups) {
+        if (on(e)) {
+          const tracked = members.some(hidKey => hidKey === own || held.current.has(hidKey));
+          if (!tracked) held.current.set(members[0], false);
+          continue;
+        }
+        for (const hidKey of members) {
+          if (hidKey === own) continue;
+          if (held.current.get(hidKey)) handleKeyPress(hidKey, false);
+          held.current.delete(hidKey);
+        }
+      }
+    },
+    [handleKeyPress, modifierGroups],
+  );
+
   const hidKey = useCallback(
     (e: KeyboardEvent, code: string, down: boolean) => {
+      if (enabled) syncHeld(e, keys[code]);
       const sent = byPosition.current.get(code);
       byPosition.current.delete(code);
       if (!down) return sent ?? keys[code];
@@ -55,7 +84,7 @@ export default function useTypeByCharacter({
       if (enabled && !text && key !== undefined) byPosition.current.set(code, key);
       return key;
     },
-    [enabled, handleKeyPress, layout, macClient],
+    [enabled, handleKeyPress, layout, macClient, syncHeld],
   );
 
   const deferred = useCallback(
@@ -98,6 +127,10 @@ export default function useTypeByCharacter({
         return false;
       }
       if (field && document.activeElement !== field) {
+        if (e.repeat && macClient) {
+          e.preventDefault();
+          return true;
+        }
         field.focus({ preventScroll: true });
         field.setSelectionRange(field.value.length, field.value.length);
       }

@@ -776,10 +776,12 @@ export default function WebRTCVideo({
         notifications.error(m.clipboard_paste_empty());
         return;
       }
-      void pasteViaGuest(text).then(result => {
+      void pasteViaGuest(text).then(async result => {
+        if (result !== "unavailable") return;
         // Without an OS Services clipboard the paste popover types the text,
         // showing which characters the keyboard layout cannot produce.
-        if (result === "unavailable") setPendingPasteText(text);
+        if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+        setPendingPasteText(text);
       });
     },
     [fullscreenField, isOcrMode, pasteViaGuest, setPendingPasteText, typingField],
