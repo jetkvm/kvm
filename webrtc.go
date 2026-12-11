@@ -62,6 +62,11 @@ type Session struct {
 	local     bool
 	signaling *websocket.Conn
 
+	signalMu       sync.Mutex
+	signal         func(message any) error
+	answered       bool
+	heldCandidates []webrtc.ICECandidateInit
+
 	videoClockMu sync.Mutex
 	videoClock   rtpclock.Clock
 	videoSource  videoClockSource
@@ -490,6 +495,48 @@ func (s *Session) close() {
 	})
 }
 
+func (s *Session) ended() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *Session) sendAnswer(sd string) error {
+	s.signalMu.Lock()
+	defer s.signalMu.Unlock()
+	held := s.heldCandidates
+	s.heldCandidates = nil
+	if s.signal == nil || s.ended() {
+		return nil
+	}
+	s.answered = true
+	if err := s.signal(gin.H{"type": "answer", "data": sd}); err != nil {
+		return err
+	}
+	for _, candidate := range held {
+		if err := s.signal(gin.H{"type": "new-ice-candidate", "data": candidate}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Session) sendCandidate(candidate webrtc.ICECandidateInit) error {
+	s.signalMu.Lock()
+	defer s.signalMu.Unlock()
+	if s.signal == nil || s.ended() {
+		return nil
+	}
+	if !s.answered {
+		s.heldCandidates = append(s.heldCandidates, candidate)
+		return nil
+	}
+	return s.signal(gin.H{"type": "new-ice-candidate", "data": candidate})
+}
+
 func getOnHidMessageHandler(session *Session, scopedLogger *zerolog.Logger, channel string) func(msg webrtc.DataChannelMessage) {
 	return func(msg webrtc.DataChannelMessage) {
 		l := scopedLogger.With().
@@ -654,6 +701,11 @@ func newSession(config SessionConfig) (*Session, error) {
 		session.local = true
 		session.signaling = config.ws
 	}
+	if config.ws != nil {
+		session.signal = func(message any) error {
+			return wsjson.Write(context.Background(), config.ws, message)
+		}
+	}
 	session.initQueues()
 	session.initKeysDownStateQueue()
 
@@ -741,9 +793,8 @@ func newSession(config SessionConfig) (*Session, error) {
 
 	peerConnection.OnICECandidate(func(candidate *webrtc.ICECandidate) {
 		scopedLogger.Info().Interface("candidate", candidate).Msg("WebRTC peerConnection has a new ICE candidate")
-		if candidate != nil && config.ws != nil {
-			err := wsjson.Write(context.Background(), config.ws, gin.H{"type": "new-ice-candidate", "data": candidate.ToJSON()})
-			if err != nil {
+		if candidate != nil {
+			if err := session.sendCandidate(candidate.ToJSON()); err != nil {
 				scopedLogger.Warn().Err(err).Msg("failed to write new-ice-candidate to WebRTC signaling channel")
 			}
 		}

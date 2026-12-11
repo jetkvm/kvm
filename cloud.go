@@ -534,7 +534,7 @@ func handleSessionRequest(
 	cloudLogger.Info().Interface("session", session).Msg("new session accepted")
 	cloudLogger.Trace().Interface("session", session).Msg("new session accepted")
 
-	_ = wsjson.Write(context.Background(), c, gin.H{"type": "answer", "data": sd})
+	_ = session.sendAnswer(sd)
 	return nil
 }
 
