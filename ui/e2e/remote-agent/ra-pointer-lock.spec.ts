@@ -246,6 +246,10 @@ test("pointer lock in absolute mode moves the relative mouse without a USB recon
   await expect(page.getByTestId("pointer-lock")).toBeVisible();
   expect(await keyboardUnlocks(page)).toBe(0);
 
+  await expect(page.getByTestId("pointer-lock")).toHaveCount(0, { timeout: 10_000 });
+  expect(await inFullscreen(page)).toBe(true);
+  expect(await pointerLocked(page)).toBe(false);
+
   expect(await mice(page)).toEqual(BOTH);
   expect(await agent!.expectJetKVMConnected()).toEqual(connected);
 });
