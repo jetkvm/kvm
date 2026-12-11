@@ -224,7 +224,7 @@ export default function WebRTCVideo({
   const isMacClient = useMemo(() => isMac(), []);
   const keyboardLayout = useKeyboardLayout();
   const typing = useTypeByCharacter({
-    field: typingField,
+    field: isOcrMode || watching ? null : typingField,
     macClient: isMacClient,
     layout: keyboardLayout,
     typeText,
@@ -1126,14 +1126,22 @@ export default function WebRTCVideo({
                         )}
                       />
                       {audioEnabled && <audio ref={audioElm} autoPlay playsInline hidden />}
-                      {typing.skipped && (
+                      {typingField && (
                         <div
-                          data-testid="type-by-character-skipped"
-                          className="pointer-events-none absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-sm whitespace-nowrap text-white shadow-md"
+                          role="status"
+                          aria-live="polite"
+                          className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2"
                         >
-                          <LuKeyboardOff className="h-4 w-4" />
-                          <span>{typing.skipped}</span>
-                          <span className="opacity-80">· {keyboardLayout?.name}</span>
+                          {typing.skipped && (
+                            <div
+                              data-testid="type-by-character-skipped"
+                              className="flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-sm whitespace-nowrap text-white shadow-md"
+                            >
+                              <LuKeyboardOff className="h-4 w-4" aria-hidden />
+                              <span>{typing.skipped}</span>
+                              <span className="opacity-80">· {keyboardLayout?.name}</span>
+                            </div>
+                          )}
                         </div>
                       )}
                       <OcrOverlay />

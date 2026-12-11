@@ -64,11 +64,13 @@ const bundle = await rolldown({
 
           function Page() {
             const [field, setField] = useState(null);
+            const [attached, setAttached] = useState(true);
+            window.attach = on => flushSync(() => setAttached(on));
             return createElement(
               "div",
               null,
               createElement("textarea", { ref: setField }),
-              createElement(Video, { field }),
+              createElement(Video, { field: attached ? field : null }),
             );
           }
 
@@ -187,6 +189,41 @@ try {
     "Caps Lock stays on this computer",
     [() => key("down", "CapsLock", "CapsLock"), () => key("up", "CapsLock", "CapsLock")],
     [],
+  );
+
+  await run(
+    "a text key held into a Ctrl shortcut is released by position",
+    [
+      () => key("down", "KeyA", "a", 0, "a"),
+      () => key("down", "ControlLeft", "Control", ctrl),
+      () => key("down", "KeyA", "a", ctrl),
+      () => key("up", "KeyA", "a", ctrl),
+      () => key("up", "ControlLeft", "Control"),
+    ],
+    [
+      ["text", "a"],
+      [C, true],
+      [0x04, true],
+      [0x04, false],
+      [C, false],
+    ],
+  );
+
+  await run(
+    "a Shift held while the field goes away is not pressed later",
+    [
+      () => key("down", "ShiftLeft", "Shift", shift),
+      () => page.evaluate(() => window.attach(false)),
+      () => key("up", "ShiftLeft", "Shift"),
+      () => page.evaluate(() => window.attach(true)),
+      () => key("down", "ArrowLeft", "ArrowLeft"),
+      () => key("up", "ArrowLeft", "ArrowLeft"),
+    ],
+    [
+      [S, false],
+      [0x50, true],
+      [0x50, false],
+    ],
   );
 
   console.log("Type by character: layout differences, selection, shortcuts, dead keys: OK");

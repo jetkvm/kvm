@@ -70,7 +70,11 @@ export default function useTypeByCharacter({
 
   const keyDown = useCallback(
     (e: KeyboardEvent, hidKey: number | undefined) => {
-      if (!enabled || !makesText(e, macClient)) return false;
+      if (!enabled) return false;
+      if (!makesText(e, macClient)) {
+        textKeys.current.delete(e.code);
+        return false;
+      }
       if (field && document.activeElement !== field) {
         field.focus({ preventScroll: true });
         field.setSelectionRange(field.value.length, field.value.length);
@@ -143,6 +147,19 @@ export default function useTypeByCharacter({
       document.removeEventListener("visibilitychange", forget);
     };
   }, []);
+
+  useEffect(() => {
+    if (!field) return;
+    const sent = textKeys.current;
+    const modifiers = held.current;
+    return () => {
+      waiting.current = null;
+      for (const hidKey of sent.values()) if (hidKey) handleKeyPress(hidKey, false);
+      for (const [hidKey, down] of modifiers) if (down) handleKeyPress(hidKey, false);
+      sent.clear();
+      modifiers.clear();
+    };
+  }, [field, handleKeyPress]);
 
   useEffect(() => {
     input.current = field;
