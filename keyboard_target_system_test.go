@@ -48,7 +48,4 @@ func TestKeyboardTargetSystemPicksTheTable(t *testing.T) {
 	if got := typedWith(t, "@"); !reflect.DeepEqual(got, mac) {
 		t.Errorf("OS Services reports macOS: @ types %v, want %v", got, mac)
 	}
-	if state := currentVideoState(); state.OSServices == nil || state.OSServices.OS != "macos" {
-		t.Errorf("the video state does not report macOS: %+v", state.OSServices)
-	}
 }

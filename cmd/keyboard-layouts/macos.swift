@@ -52,7 +52,8 @@ func read(_ layout: UnsafePointer<UCKeyboardLayout>) -> [String: Any] {
       let text = translate(layout, code, layer, &state)
       if text.isEmpty && state != 0 {
         var space = state
-        let legend = translate(layout, 0x31, 0, &space)
+        var legend = translate(layout, 0x31, 0, &space)
+        if legend.count == 2 && legend.hasSuffix(" ") { legend = String(legend.prefix(1)) }
         guard printable(legend) else { continue }
         legends[layer] = legend
         dead[name, default: []].append(layer)

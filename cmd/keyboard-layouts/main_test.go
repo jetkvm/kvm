@@ -80,7 +80,7 @@ func TestConvert(t *testing.T) {
 			"IntlBackslash": {"<", ">", "|"},
 			"Space":         {" ", " "},
 		},
-		Dead:    map[string][]string{"Backquote": {"^"}},
+		Dead:    map[string][]int{"Backquote": {0}},
 		Compose: map[string]map[string]string{"^": {"a": "â", "A": "Â", " ": "^"}},
 	}
 	if !reflect.DeepEqual(file, want) {

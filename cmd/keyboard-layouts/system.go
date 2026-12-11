@@ -73,7 +73,7 @@ func convertSystem(src source, sys system, dump *systemDump) (*keyboard.LayoutFi
 		Source:   sys.source(dump.Source, id),
 		Template: src.template,
 		Keys:     map[string][]string{},
-		Dead:     map[string][]string{},
+		Dead:     map[string][]int{},
 		Compose:  map[string]map[string]string{},
 		Prefer:   map[string]string{},
 	}
@@ -91,12 +91,7 @@ func convertSystem(src source, sys system, dump *systemDump) (*keyboard.LayoutFi
 		}
 		for layer, legend := range legends {
 			if legend != "" && table.dead(key, layer) {
-				file.Dead[key] = append(file.Dead[key], legend)
-			}
-		}
-		for layer, legend := range legends {
-			if legend != "" && !table.dead(key, layer) && slices.Contains(file.Dead[key], legend) {
-				legends[layer] = ""
+				file.Dead[key] = append(file.Dead[key], layer)
 			}
 		}
 		for len(legends) > 0 && legends[len(legends)-1] == "" {

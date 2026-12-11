@@ -3,7 +3,7 @@
   "source": "macOS 26.6.2, com.apple.keylayout.PolishPro",
   "template": "iso",
   "keys": {
-    "Backquote": ["","~","`","Ŕ"],
+    "Backquote": ["`","~","`","Ŕ"],
     "Digit1": ["1","!","Ń","ŕ"],
     "Digit2": ["2","@","™","Ř"],
     "Digit3": ["3","#","€","‹"],
@@ -54,9 +54,9 @@
     "Space": [" "," "," "," "]
   },
   "dead": {
-    "Backquote": ["`"],
-    "KeyU": ["¨"],
-    "KeyI": ["^"]
+    "Backquote": [2],
+    "KeyU": [2],
+    "KeyI": [2]
   },
   "compose": {
     "^": {" ":"^","A":"Ś","E":"ś","I":"Ž","O":"Ô","U":"ů","a":"Č","e":"ź","i":"Ē","o":"ô","u":"ě"},

@@ -3,7 +3,7 @@
   "source": "macOS 26.6.2, com.apple.keylayout.British",
   "template": "iso",
   "keys": {
-    "Backquote": ["","~","`","Ÿ"],
+    "Backquote": ["`","~","`","Ÿ"],
     "Digit1": ["1","!","¡","⁄"],
     "Digit2": ["2","@","€","™"],
     "Digit3": ["3","£","#","‹"],
@@ -54,11 +54,11 @@
     "Space": [" "," "," "," "]
   },
   "dead": {
-    "Backquote": ["`"],
-    "KeyE": ["´"],
-    "KeyU": ["¨"],
-    "KeyI": ["^"],
-    "KeyN": ["~"]
+    "Backquote": [2],
+    "KeyE": [2],
+    "KeyU": [2],
+    "KeyI": [2],
+    "KeyN": [2]
   },
   "compose": {
     "^": {" ":"^","A":"Â","E":"Ê","I":"Î","O":"Ô","U":"Û","a":"â","e":"ê","i":"î","o":"ô","u":"û"},

@@ -110,7 +110,7 @@ func TestCharsComposeDeadKeys(t *testing.T) {
 	layout, err := ParseLayout("test", []byte(`{
 		"name": "Test", "template": "iso",
 		"keys": {"Backquote": ["^", "°"], "KeyA": ["a", "A"], "KeyE": ["e", "E", "ê"], "Equal": ["´"], "Space": [" "]},
-		"dead": {"Backquote": ["^"], "Equal": ["´"]},
+		"dead": {"Backquote": [0], "Equal": [0]},
 		"compose": {"^": {" ": "^", "a": "â", "e": "ê", "x": "x̂"}, "´": {"a": "á"}}
 	}`))
 	if err != nil {
@@ -127,17 +127,30 @@ func TestCharsComposeDeadKeys(t *testing.T) {
 	})
 }
 
+func TestCharsKeepALiteralBesideItsDeadKey(t *testing.T) {
+	layout, err := ParseLayout("test", []byte(`{
+		"name": "Test", "template": "ansi",
+		"keys": {"Backquote": ["`+"`"+`", "~", "`+"`"+`"], "KeyE": ["e", "E"], "Space": [" "]},
+		"dead": {"Backquote": [2]},
+		"compose": {"`+"`"+`": {" ": "`+"`"+`", "e": "è"}}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertChars(t, layout, map[string]string{"`": "Backquote", "è": "Backquote+AG KeyE"})
+}
+
 func TestParseLayoutRejectsBadFiles(t *testing.T) {
 	tests := map[string]string{
-		"unknown template":         `{"name": "T", "template": "dvorak", "keys": {}}`,
-		"missing name":             `{"template": "ansi", "keys": {}}`,
-		"unknown key":              `{"name": "T", "template": "ansi", "keys": {"Numpad1": ["1"]}}`,
-		"key not on template":      `{"name": "T", "template": "ansi", "keys": {"IntlBackslash": ["<"]}}`,
-		"too many layers":          `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a", "A", "b", "B", "c"]}}`,
-		"legend of two chars":      `{"name": "T", "template": "ansi", "keys": {"KeyA": ["ab"]}}`,
-		"dead legend not on key":   `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a"]}, "dead": {"KeyA": ["^"]}}`,
-		"preferred key lacks char": `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a"]}, "prefer": {"b": "KeyA"}}`,
-		"compose without dead":     `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a"]}, "compose": {"^": {"a": "â"}}}`,
+		"unknown template":          `{"name": "T", "template": "dvorak", "keys": {}}`,
+		"missing name":              `{"template": "ansi", "keys": {}}`,
+		"unknown key":               `{"name": "T", "template": "ansi", "keys": {"Numpad1": ["1"]}}`,
+		"key not on template":       `{"name": "T", "template": "ansi", "keys": {"IntlBackslash": ["<"]}}`,
+		"too many layers":           `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a", "A", "b", "B", "c"]}}`,
+		"legend of two chars":       `{"name": "T", "template": "ansi", "keys": {"KeyA": ["ab"]}}`,
+		"dead layer without legend": `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a"]}, "dead": {"KeyA": [1]}}`,
+		"preferred key lacks char":  `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a"]}, "prefer": {"b": "KeyA"}}`,
+		"compose without dead":      `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a"]}, "compose": {"^": {"a": "â"}}}`,
 	}
 	for name, data := range tests {
 		if _, err := ParseLayout("test", []byte(data)); err == nil {

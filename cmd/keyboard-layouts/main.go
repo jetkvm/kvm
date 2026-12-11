@@ -270,7 +270,7 @@ func convert(src source, raw []byte) (*keyboard.LayoutFile, error) {
 		Source:   "https://kbdlayout.info/" + src.kbd,
 		Template: src.template,
 		Keys:     map[string][]string{},
-		Dead:     map[string][]string{},
+		Dead:     map[string][]int{},
 		Compose:  map[string]map[string]string{},
 		Prefer:   src.prefer,
 	}
@@ -279,6 +279,7 @@ func convert(src source, raw []byte) (*keyboard.LayoutFile, error) {
 	var section string
 	var columns []int
 	var deadChar string
+	var deadLegends []string
 	scanner := bufio.NewScanner(strings.NewReader(text))
 	for scanner.Scan() {
 		line, _, _ := strings.Cut(scanner.Text(), "//")
@@ -329,7 +330,8 @@ func convert(src source, raw []byte) (*keyboard.LayoutFile, error) {
 				}
 				legends[layer] = c.char
 				if c.dead {
-					file.Dead[key] = append(file.Dead[key], c.char)
+					file.Dead[key] = append(file.Dead[key], layer)
+					deadLegends = append(deadLegends, c.char)
 				}
 			}
 			for len(legends) > 0 && legends[len(legends)-1] == "" {
@@ -352,14 +354,12 @@ func convert(src source, raw []byte) (*keyboard.LayoutFile, error) {
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
-	for _, dead := range file.Dead {
-		for _, legend := range dead {
-			table, ok := compose[legend]
-			if !ok {
-				return nil, fmt.Errorf("dead key %q has no DEADKEY table", legend)
-			}
-			file.Compose[legend] = table
+	for _, legend := range deadLegends {
+		table, ok := compose[legend]
+		if !ok {
+			return nil, fmt.Errorf("dead key %q has no DEADKEY table", legend)
 		}
+		file.Compose[legend] = table
 	}
 	return file, nil
 }

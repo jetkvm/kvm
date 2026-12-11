@@ -80,7 +80,7 @@ type LayoutFile struct {
 	Source   string                       `json:"source"`
 	Template string                       `json:"template"`
 	Keys     map[string][]string          `json:"keys"`
-	Dead     map[string][]string          `json:"dead,omitempty"`
+	Dead     map[string][]int             `json:"dead,omitempty"`
 	Compose  map[string]map[string]string `json:"compose,omitempty"`
 	Prefer   map[string]string            `json:"prefer,omitempty"`
 }
@@ -95,7 +95,7 @@ type Layout struct {
 	Name     string              `json:"name"`
 	Template string              `json:"template"`
 	Keys     map[string][]string `json:"keys"`
-	Dead     map[string][]string `json:"dead,omitempty"`
+	Dead     map[string][]int    `json:"dead,omitempty"`
 	Chars    map[string][]Stroke `json:"chars"`
 }
 
@@ -210,10 +210,10 @@ func (f *LayoutFile) validate() error {
 			}
 		}
 	}
-	for key, dead := range f.Dead {
-		for _, legend := range dead {
-			if legend == "" || !slices.Contains(f.Keys[key], legend) {
-				return fmt.Errorf("dead key %q is not on key %s", legend, key)
+	for key, layers := range f.Dead {
+		for _, layer := range layers {
+			if legend, _ := f.legend(key, layer); legend == "" {
+				return fmt.Errorf("dead layer %d of key %s has no legend", layer, key)
 			}
 		}
 	}
@@ -231,9 +231,11 @@ func (f *LayoutFile) validate() error {
 }
 
 func (f *LayoutFile) isDeadLegend(legend string) bool {
-	for _, dead := range f.Dead {
-		if slices.Contains(dead, legend) {
-			return true
+	for key, layers := range f.Dead {
+		for _, layer := range layers {
+			if dead, _ := f.legend(key, layer); dead == legend {
+				return true
+			}
 		}
 	}
 	return false
@@ -244,7 +246,7 @@ func (f *LayoutFile) legend(key string, layer int) (string, bool) {
 	if layer >= len(legends) || legends[layer] == "" {
 		return "", false
 	}
-	return legends[layer], slices.Contains(f.Dead[key], legends[layer])
+	return legends[layer], slices.Contains(f.Dead[key], layer)
 }
 
 func (f *LayoutFile) chars() map[string][]Stroke {

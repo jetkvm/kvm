@@ -27,8 +27,8 @@
     "KeyO": ["o","O","ø","Ø"],
     "KeyP": ["p","P","“","”"],
     "BracketLeft": ["^","¨","`","„"],
-    "BracketRight": ["ç","Ç","","~"],
-    "Backslash": ["à","À","","`"],
+    "BracketRight": ["ç","Ç","~","~"],
+    "Backslash": ["à","À","`","`"],
     "KeyA": ["a","A","æ","Æ"],
     "KeyS": ["s","S","ß","§"],
     "KeyD": ["d","D","ª","ˇ"],
@@ -54,10 +54,10 @@
     "Space": [" "," "," "," "]
   },
   "dead": {
-    "BracketLeft": ["^","¨","`"],
-    "BracketRight": ["~"],
-    "Backslash": ["`"],
-    "Semicolon": ["´"]
+    "BracketLeft": [0,1,2],
+    "BracketRight": [3],
+    "Backslash": [3],
+    "Semicolon": [3]
   },
   "compose": {
     "^": {" ":"^","A":"Â","E":"Ê","I":"Î","O":"Ô","U":"Û","a":"â","e":"ê","i":"î","o":"ô","u":"û"},
