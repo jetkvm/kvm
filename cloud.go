@@ -3,6 +3,9 @@ package kvm
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +30,54 @@ type CloudRegisterRequest struct {
 	CloudAPI   string `json:"cloudApi"`
 	OidcGoogle string `json:"oidcGoogle"`
 	ClientId   string `json:"clientId"`
+	State      string `json:"state"`
+}
+
+const cloudAdoptionCodeLifetime = 10 * time.Minute
+
+var googleOIDCIssuer = "https://accounts.google.com"
+
+type cloudAdoptionCode struct {
+	mu      sync.Mutex
+	code    string
+	expires time.Time
+}
+
+var cloudAdoption cloudAdoptionCode
+
+func (a *cloudAdoptionCode) start() (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("failed to create adoption code: %w", err)
+	}
+	code := hex.EncodeToString(raw)
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.code = code
+	a.expires = time.Now().Add(cloudAdoptionCodeLifetime)
+	return code, nil
+}
+
+func (a *cloudAdoptionCode) consume(code string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.code == "" || code == "" {
+		return false
+	}
+	if !time.Now().Before(a.expires) {
+		a.code = ""
+		return false
+	}
+	if subtle.ConstantTimeCompare([]byte(code), []byte(a.code)) != 1 {
+		return false
+	}
+	a.code = ""
+	return true
+}
+
+func rpcStartCloudAdoption() (string, error) {
+	return cloudAdoption.start()
 }
 
 const (
@@ -209,6 +260,11 @@ func handleCloudRegister(c *gin.Context) {
 		return
 	}
 
+	if !cloudAdoption.consume(req.State) {
+		c.JSON(403, gin.H{"error": "Cloud adoption was not started from this device, or the adoption code expired"})
+		return
+	}
+
 	// Exchange the temporary token for a permanent auth token
 	payload := struct {
 		TempToken string `json:"tempToken"`
@@ -255,9 +311,7 @@ func handleCloudRegister(c *gin.Context) {
 		return
 	}
 
-	config.CloudToken = tokenResp.SecretToken
-
-	provider, err := oidc.NewProvider(c, "https://accounts.google.com")
+	provider, err := oidc.NewProvider(c, googleOIDCIssuer)
 	if err != nil {
 		cloudLogger.Error().Err(err).Msg("failed to initialize OIDC provider")
 		c.JSON(500, gin.H{"error": "Failed to initialize OIDC provider"})
@@ -276,6 +330,7 @@ func handleCloudRegister(c *gin.Context) {
 		return
 	}
 
+	config.CloudToken = tokenResp.SecretToken
 	config.GoogleIdentity = idToken.Audience[0] + ":" + idToken.Subject
 
 	// Save the updated configuration
@@ -394,13 +449,13 @@ func runWebsocketClient() error {
 	wsResetMetrics(true, "cloud", wsURL.Host)
 
 	// we don't have a source for the cloud connection
-	return handleWebRTCSignalWsMessages(c, true, wsURL.Host, connectionId, scopedLogger)
+	return handleWebRTCSignalWsMessages(c, true, wsURL.Host, connectionId, "", "", scopedLogger)
 }
 
 func authenticateSession(ctx context.Context, c *websocket.Conn, req WebRTCSessionRequest) error {
 	oidcCtx, cancelOIDC := context.WithTimeout(ctx, CloudOidcRequestTimeout)
 	defer cancelOIDC()
-	provider, err := oidc.NewProvider(oidcCtx, "https://accounts.google.com")
+	provider, err := oidc.NewProvider(oidcCtx, googleOIDCIssuer)
 	if err != nil {
 		_ = wsjson.Write(context.Background(), c, gin.H{
 			"error": fmt.Sprintf("failed to initialize OIDC provider: %v", err),
@@ -474,25 +529,12 @@ func handleSessionRequest(
 		_ = wsjson.Write(context.Background(), c, gin.H{"error": err})
 		return err
 	}
-	if currentSession != nil {
-		writeJSONRPCEvent("otherSessionConnected", nil, currentSession)
-		gadget.CancelAllAutoReleaseTimers()
-		_ = rpcKeyboardReport(0, keyboardClearStateKeys)
-		peerConn := currentSession.peerConnection
-		go func() {
-			time.Sleep(1 * time.Second)
-			_ = peerConn.Close()
-		}()
-	}
+	takeOverCurrentSession(session)
 
 	cloudLogger.Info().Interface("session", session).Msg("new session accepted")
 	cloudLogger.Trace().Interface("session", session).Msg("new session accepted")
 
-	// Cancel any ongoing keyboard macro when session changes
-	cancelKeyboardMacro()
-
-	currentSession = session
-	_ = wsjson.Write(context.Background(), c, gin.H{"type": "answer", "data": sd})
+	_ = session.sendAnswer(sd)
 	return nil
 }
 

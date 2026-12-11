@@ -14,9 +14,10 @@ const compile = source => ts.transpileModule(source, {
 }).outputText;
 const mappingContext = { exports: {} };
 vm.runInNewContext(compile(mappings), mappingContext);
-const { keys, hidKeyToModifierMask } = mappingContext.exports;
+const { keys, modifiers } = mappingContext.exports;
+const hidKeyToModifierMask = Object.fromEntries(Object.entries(modifiers).map(([name, mask]) => [keys[name], mask]));
 
-function fixture({ mac = true, remoteCaps = false, legacy = false } = {}) {
+function fixture({ mac = true, remoteCaps = false } = {}) {
   let held = new Set();
   let caps = remoteCaps;
   let channel = { readyState: "open", generation: 0 };
@@ -68,13 +69,15 @@ function fixture({ mac = true, remoteCaps = false, legacy = false } = {}) {
   const modules = {
     react,
     "@/hooks/hidRpc": {},
+    "@/notifications": { default: { error() {} } },
+    "@localizations/messages.js": { m: {} },
     "@/hooks/stores": {
-      useRTCStore: () => ({ rpcDataChannel: channel }),
-      useHidStore: () => store,
+      useRTCStore: selector => selector({ rpcHidChannel: channel }),
+      useHidStore: selector => selector(store),
       hidKeyBufferSize: 6,
       hidErrorRollOver: 1,
     },
-    "@/hooks/useHidRpc": { useHidRpc: () => ({ ...transport, rpcHidReady: !legacy && channel.readyState === "open" }) },
+    "@/hooks/useHidRpc": { useHidRpc: () => ({ ...transport, rpcHidReady: channel.readyState === "open" }) },
     "@/hooks/useJsonRpc": { useJsonRpc: () => ({ send(method, params, callback) {
       assert.equal(method, "keyboardReport");
       reportKeyboardEvent([...params.keys], params.modifier);
@@ -109,6 +112,12 @@ function fixture({ mac = true, remoteCaps = false, legacy = false } = {}) {
       resetKeyboardState: api.resetKeyboardState,
       isOcrMode: ocr, isKeyboardLockActive: true,
       getAdjustedKeyCode: e => e.code,
+      useKeyboardLayout: () => null, useState: () => [null, () => {}],
+      isFullscreen: false, typingField: null, watching: false, osServices: false,
+      typeText() {}, useTypeByCharacter: () => ({ hidKey: (_e, code) => keys[code], keyDown: () => false, keyUp: () => false, beforePress() {} }),
+      audioAutoplayBlocked: false, guestClipboard: false, copyFromGuest() {},
+      takesClipboardChord: () => false, agentWatching: () => false,
+      useAgentStore: { getState: () => ({}) }, pasteHandler() {},
       handleKeyPress: api.handleKeyPress,
     });
     // Execute production platform/ref declarations, retaining actual hook refs
@@ -207,16 +216,16 @@ test("repeat, duplicate edges and callback re-registration do not double-toggle"
   assert.deepEqual(f.held, []);
 });
 
-for (const legacy of [false, true]) {
-  test(`pulse preserves held letters and all modifier masks; legacy=${legacy}`, async () => {
-    const f = fixture({ legacy });
+{
+  test(`pulse preserves held letters and all modifier masks`, async () => {
+    const f = fixture();
     const other = [keys.KeyA, keys.ShiftLeft, keys.ControlLeft, keys.AltLeft, keys.MetaLeft];
     for (const key of other) await f.direct(key, true);
     const before = f.reports.length;
     await f.event("down", true, { metaKey: true });
     assert.equal(f.reports.length, before + 2);
     assert.deepEqual(new Set(f.held), new Set(other));
-    assert.equal(f.timers.size, legacy ? 0 : 1);
+    assert.equal(f.timers.size, 1);
     for (const key of other.toReversed()) await f.direct(key, false);
     assert.deepEqual(f.held, []);
     assert.equal(f.timers.size, 0);

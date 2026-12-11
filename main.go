@@ -6,10 +6,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
-
-	"github.com/jetkvm/kvm/internal/ota"
 
 	"github.com/erikdubbelboer/gspt"
 	"github.com/gwatts/rootcerts"
@@ -27,8 +26,15 @@ func setProcTitle(status string) {
 	gspt.SetProcTitle(title)
 }
 
+const (
+	gcPercent   = 400
+	memoryLimit = 96 << 20
+)
+
 func Main() {
 	setProcTitle("starting")
+	debug.SetGCPercent(gcPercent)
+	debug.SetMemoryLimit(memoryLimit)
 
 	logger.Log().Msg("JetKVM Starting Up")
 
@@ -64,6 +70,7 @@ func Main() {
 	go runWatchdog()
 
 	// initialize usb gadget
+	initOSServices()
 	setProcTitle("initUsbGadget")
 	initUsbGadget()
 
@@ -115,6 +122,8 @@ func Main() {
 	}
 	initJiggler()
 
+	initTailscale()
+
 	// Initialize MQTT
 	initMQTT()
 	defer func() {
@@ -152,13 +161,7 @@ func Main() {
 				continue
 			}
 
-			includePreRelease := config.IncludePreRelease
-			err = otaState.TryUpdate(context.Background(), ota.UpdateParams{
-				DeviceID:          GetDeviceID(),
-				SKU:               GetDeviceSKU(),
-				IncludePreRelease: includePreRelease,
-			})
-			if err != nil {
+			if err := tryAutoUpdate(); err != nil {
 				logger.Warn().Err(err).Msg("failed to auto update")
 			}
 
@@ -170,6 +173,7 @@ func Main() {
 	go RunWebServer()
 
 	go RunWebSecureServer()
+	go runTailscaleCertRenewal()
 	// Web secure server is started only if TLS mode is enabled
 	if config.TLSMode != "" {
 		startWebSecureServer()
@@ -188,6 +192,14 @@ func Main() {
 	<-sigs
 
 	logger.Log().Msg("JetKVM Shutting Down")
+
+	if mDNS != nil {
+		// Close the multicast sockets so we stop responding to
+		// browses immediately. Browsers age the entry out by TTL.
+		if err := mDNS.Stop(); err != nil {
+			logger.Warn().Err(err).Msg("failed to stop mDNS server")
+		}
+	}
 
 	//if fuseServer != nil {
 	//	err := setMassStorageImage(" ")

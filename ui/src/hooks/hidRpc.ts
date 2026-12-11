@@ -10,6 +10,7 @@ export const HID_RPC_MESSAGE_TYPES = {
   MouseReport: 0x06,
   KeyboardMacroReport: 0x07,
   CancelKeyboardMacroReport: 0x08,
+  TypeText: 0x0a,
   KeyboardLedState: 0x32,
   KeysDownState: 0x33,
   KeyboardMacroState: 0x34,
@@ -198,15 +199,15 @@ export interface KeyboardMacroStep extends KeysDownState {
 }
 
 export class KeyboardMacroReportMessage extends RpcMessage {
-  isPaste: boolean;
+  run: number;
   stepCount: number;
   steps: KeyboardMacroStep[];
 
   KEYS_LENGTH = hidKeyBufferSize;
 
-  constructor(isPaste: boolean, stepCount: number, steps: KeyboardMacroStep[]) {
+  constructor(run: number, stepCount: number, steps: KeyboardMacroStep[]) {
     super(HID_RPC_MESSAGE_TYPES.KeyboardMacroReport);
-    this.isPaste = isPaste;
+    this.run = run;
     this.stepCount = stepCount;
     this.steps = steps;
   }
@@ -220,14 +221,7 @@ export class KeyboardMacroReportMessage extends RpcMessage {
     }
 
     const data = new Uint8Array(this.stepCount * 9 + 6);
-    data.set(
-      new Uint8Array([
-        this.messageType,
-        this.isPaste ? 1 : 0,
-        ...fromUint32toUint8(this.stepCount),
-      ]),
-      0,
-    );
+    data.set(new Uint8Array([this.messageType, this.run, ...fromUint32toUint8(this.stepCount)]), 0);
 
     let offset = 6;
 
@@ -240,7 +234,7 @@ export class KeyboardMacroReportMessage extends RpcMessage {
       // Ensure the keys are within the KEYS_LENGTH range
       const keys = step.keys;
       if (keys.length > this.KEYS_LENGTH) {
-        throw new Error(`Keys ${keys} is not within the hidKeyBufferSize range`);
+        throw new Error(`Keys ${keys.join(",")} is not within the hidKeyBufferSize range`);
       } else if (keys.length < this.KEYS_LENGTH) {
         keys.push(...Array(this.KEYS_LENGTH - keys.length).fill(0));
       }
@@ -265,18 +259,45 @@ export class KeyboardMacroReportMessage extends RpcMessage {
   }
 }
 
-export class KeyboardMacroStateMessage extends RpcMessage {
-  state: boolean;
-  isPaste: boolean;
+export const TYPE_TEXT_PASTE = 1;
+export const TYPE_TEXT_FIRST = 2;
+export const TYPE_TEXT_LAST = 4;
 
-  constructor(state: boolean, isPaste: boolean) {
-    super(HID_RPC_MESSAGE_TYPES.KeyboardMacroState);
-    this.state = state;
-    this.isPaste = isPaste;
+export class TypeTextMessage extends RpcMessage {
+  flags: number;
+  run: number;
+  delay: number;
+  text: string;
+
+  constructor(flags: number, run: number, delay: number, text: string) {
+    super(HID_RPC_MESSAGE_TYPES.TypeText);
+    this.flags = flags;
+    this.run = run;
+    this.delay = delay;
+    this.text = text;
   }
 
   marshal(): Uint8Array {
-    return new Uint8Array([this.messageType, this.state ? 1 : 0, this.isPaste ? 1 : 0]);
+    const text = new TextEncoder().encode(this.text);
+    const data = new Uint8Array(5 + text.length);
+    data.set([this.messageType, this.flags, this.run, ...fromUint16toUint8(this.delay)]);
+    data.set(text, 5);
+    return data;
+  }
+}
+
+export class KeyboardMacroStateMessage extends RpcMessage {
+  state: boolean;
+  run: number;
+
+  constructor(state: boolean, run: number) {
+    super(HID_RPC_MESSAGE_TYPES.KeyboardMacroState);
+    this.state = state;
+    this.run = run;
+  }
+
+  marshal(): Uint8Array {
+    return new Uint8Array([this.messageType, this.state ? 1 : 0, this.run]);
   }
 
   public static unmarshal(data: Uint8Array): KeyboardMacroStateMessage | undefined {
@@ -284,7 +305,7 @@ export class KeyboardMacroStateMessage extends RpcMessage {
       throw new Error(`Invalid keyboard macro state report message length: ${data.length}`);
     }
 
-    return new KeyboardMacroStateMessage(data[0] === 1, data[1] === 1);
+    return new KeyboardMacroStateMessage(data[0] === 1, data[1] ?? 0);
   }
 }
 
@@ -397,6 +418,25 @@ export class KeypressKeepAliveMessage extends RpcMessage {
 
   marshal(): Uint8Array {
     return new Uint8Array([this.messageType]);
+  }
+}
+
+export class WheelReportMessage extends RpcMessage {
+  deltaY: number;
+  deltaX: number;
+
+  constructor(deltaY: number, deltaX: number) {
+    super(HID_RPC_MESSAGE_TYPES.WheelReport);
+    this.deltaY = deltaY;
+    this.deltaX = deltaX;
+  }
+
+  marshal(): Uint8Array {
+    return new Uint8Array([
+      this.messageType,
+      fromInt8ToUint8(this.deltaY),
+      fromInt8ToUint8(this.deltaX),
+    ]);
   }
 }
 

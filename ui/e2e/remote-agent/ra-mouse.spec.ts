@@ -1,18 +1,38 @@
 import { test, expect, type Page } from "@playwright/test";
-import { callJsonRpc, sendAbsMouseMove } from "../helpers";
-import { type MouseEvent as RAMouseEvent } from "./remote-agent";
 import {
-  USB_DEVICES_DEFAULT,
-  USB_DEVICES_REL_MOUSE_ONLY,
-  agent,
-  registerSharedSession,
-  setUsbDevicesAndWait,
-} from "./shared";
+  callJsonRpc,
+  sendAbsMouseMove,
+  sendWheel,
+  waitForVideoDimensions,
+  waitForWebRTCReady,
+} from "../helpers";
+import { type MouseEvent as RAMouseEvent } from "./remote-agent";
+import { agent, registerSharedSession, setUsbDevicesAndWait } from "./shared";
 
 test.describe.configure({ mode: "serial" });
 
 let sharedPage: Page;
 registerSharedSession(page => (sharedPage = page));
+
+async function usbDevices() {
+  return (await callJsonRpc(sharedPage, "getUsbDevices")) as Record<string, boolean>;
+}
+
+async function restoreUsbDevices(original: Record<string, boolean>) {
+  if (JSON.stringify(await usbDevices()) === JSON.stringify(original)) return;
+  await setUsbDevicesAndWait(original, ["keyboard", "absolute_mouse", "relative_mouse"]);
+}
+
+// The host agent opens a new input device up to 500 ms after it lists it, so
+// the first reports after a mouse change can be lost.
+async function relativeMoveReachesHost() {
+  await expect(async () => {
+    const events = await agent!.expectMouseMove(async () => {
+      await callJsonRpc(sharedPage, "relMouseReport", { dx: 8, dy: 0, buttons: 0 });
+    }, 2000);
+    expect(events.some(ev => ev.type === "mouse_move_rel")).toBe(true);
+  }).toPass({ timeout: 30_000 });
+}
 
 test.describe("Remote Host Agent: mouse", () => {
   // ═══════════════════════════════════════════
@@ -210,93 +230,37 @@ test.describe("Remote Host Agent: mouse", () => {
 
     // Vertical scroll
     await agent!.clearMouseEvents();
-    await callJsonRpc(sharedPage, "wheelReport", { wheelY: 1, wheelX: 0 });
+    await sendWheel(sharedPage, 1, 0);
     const vWheel = await agent!.waitForMouseEvent(
       ev => ev.type === "mouse_move_rel" && ev.code === REL_WHEEL,
       3000,
     );
     expect(vWheel.length, "Vertical wheel event should be received").toBeGreaterThan(0);
-    expect(vWheel[0].value).not.toBe(0);
+    expect(vWheel[0].value, "Positive wheelY scrolls up").toBe(1);
 
     // Horizontal scroll
     await agent!.clearMouseEvents();
-    await callJsonRpc(sharedPage, "wheelReport", { wheelY: 0, wheelX: 1 });
+    await sendWheel(sharedPage, 0, 1);
     const hWheel = await agent!.waitForMouseEvent(
       ev => ev.type === "mouse_move_rel" && ev.code === REL_HWHEEL,
       3000,
     );
     expect(hWheel.length, "Horizontal wheel event should be received").toBeGreaterThan(0);
-    expect(hWheel[0].value).not.toBe(0);
+    expect(hWheel[0].value, "Positive wheelX scrolls right").toBe(1);
 
     // Both axes simultaneously
     await agent!.clearMouseEvents();
-    await callJsonRpc(sharedPage, "wheelReport", { wheelY: -1, wheelX: 1 });
+    await sendWheel(sharedPage, -1, 1);
     const bothV = await agent!.waitForMouseEvent(
       ev => ev.type === "mouse_move_rel" && ev.code === REL_WHEEL,
       3000,
     );
     expect(bothV.length, "Vertical wheel in combined event").toBeGreaterThan(0);
+    expect(bothV[0].value, "Negative wheelY scrolls down").toBe(-1);
     const bothEvents = await agent!.getMouseEvents();
     const bothH = bothEvents.filter(ev => ev.type === "mouse_move_rel" && ev.code === REL_HWHEEL);
     expect(bothH.length, "Horizontal wheel in combined event").toBeGreaterThan(0);
-  });
-
-  test("mouse: wheel scroll works in relative-only mouse mode", async () => {
-    test.setTimeout(90_000);
-    const REL_WHEEL = 0x08;
-    const REL_HWHEEL = 0x06;
-
-    await callJsonRpc(sharedPage, "setUsbDevices", { devices: USB_DEVICES_REL_MOUSE_ONLY });
-    await agent!.waitForInputDevices(["keyboard", "relative_mouse"], 15000);
-
-    // After USB device re-enumeration the remote agent needs time to re-open
-    // the new /dev/input/event* nodes — poll with retries instead of fixed sleep.
-    try {
-      // Vertical scroll — retry sending until the agent picks it up
-      const vDeadline = Date.now() + 10000;
-      let vWheel: RAMouseEvent[] = [];
-      while (Date.now() < vDeadline) {
-        await agent!.clearMouseEvents();
-        await callJsonRpc(sharedPage, "wheelReport", { wheelY: 1, wheelX: 0 });
-        try {
-          vWheel = await agent!.waitForMouseEvent(
-            ev => ev.type === "mouse_move_rel" && ev.code === REL_WHEEL,
-            2000,
-          );
-          break;
-        } catch {
-          /* agent not ready yet, retry */
-        }
-      }
-      expect(vWheel.length, "Vertical wheel in relative-only mode").toBeGreaterThan(0);
-      expect(vWheel[0].value).not.toBe(0);
-
-      // Horizontal scroll can hit the same post-re-enumeration race as vertical.
-      const hDeadline = Date.now() + 10000;
-      let hWheel: RAMouseEvent[] = [];
-      while (Date.now() < hDeadline) {
-        await agent!.clearMouseEvents();
-        await callJsonRpc(sharedPage, "wheelReport", { wheelY: 0, wheelX: 1 });
-        try {
-          hWheel = await agent!.waitForMouseEvent(
-            ev => ev.type === "mouse_move_rel" && ev.code === REL_HWHEEL,
-            2000,
-          );
-          break;
-        } catch {
-          /* agent not ready yet, retry */
-        }
-      }
-      expect(hWheel.length, "Horizontal wheel in relative-only mode").toBeGreaterThan(0);
-      expect(hWheel[0].value).not.toBe(0);
-    } finally {
-      // Host xHCI re-enumeration regularly exceeds 10s; use the 45s default.
-      await setUsbDevicesAndWait(USB_DEVICES_DEFAULT, [
-        "keyboard",
-        "absolute_mouse",
-        "relative_mouse",
-      ]);
-    }
+    expect(bothH[0].value, "Positive wheelX scrolls right").toBe(1);
   });
 
   test("mouse: wheel scroll should not produce duplicate events from both HID devices", async () => {
@@ -312,7 +276,7 @@ test.describe("Remote Host Agent: mouse", () => {
     let vWheelEvents: RAMouseEvent[] = [];
     while (Date.now() < vDeadline) {
       await agent!.clearMouseEvents();
-      await callJsonRpc(sharedPage, "wheelReport", { wheelY: 1, wheelX: 0 });
+      await sendWheel(sharedPage, 1, 0);
       try {
         await agent!.waitForMouseEvent(
           ev => ev.type === "mouse_move_rel" && ev.code === REL_WHEEL,
@@ -339,7 +303,7 @@ test.describe("Remote Host Agent: mouse", () => {
     ).toBe(1);
 
     await agent!.clearMouseEvents();
-    await callJsonRpc(sharedPage, "wheelReport", { wheelY: 0, wheelX: 1 });
+    await sendWheel(sharedPage, 0, 1);
     await agent!.waitForMouseEvent(
       ev => ev.type === "mouse_move_rel" && ev.code === REL_HWHEEL,
       3000,
@@ -358,5 +322,136 @@ test.describe("Remote Host Agent: mouse", () => {
       hWheelEvents.length,
       `Expected 1 horizontal wheel event, got ${hWheelEvents.length} from [${[...hDevices].join(", ")}].`,
     ).toBe(1);
+  });
+
+  test("mouse: a report on one mouse first releases the buttons held on the other", async () => {
+    const BTN_LEFT = 0x110;
+    const leftButton = (value: number, mouse: string) => (ev: RAMouseEvent) =>
+      ev.type === "mouse_button" &&
+      ev.code === BTN_LEFT &&
+      ev.value === value &&
+      ev.device.endsWith(`(${mouse})`);
+
+    await relativeMoveReachesHost();
+    await agent!.clearMouseEvents();
+    await callJsonRpc(sharedPage, "relMouseReport", { dx: 0, dy: 0, buttons: 1 });
+    await agent!.waitForMouseEvent(leftButton(1, "relative mouse"));
+    await sendAbsMouseMove(sharedPage, 16384, 16384, 0);
+    await agent!.waitForMouseEvent(leftButton(0, "relative mouse"));
+
+    await agent!.clearMouseEvents();
+    await sendAbsMouseMove(sharedPage, 16384, 16384, 1);
+    await agent!.waitForMouseEvent(leftButton(1, "absolute mouse"));
+    await callJsonRpc(sharedPage, "relMouseReport", { dx: 8, dy: 0, buttons: 0 });
+    await agent!.waitForMouseEvent(leftButton(0, "absolute mouse"));
+  });
+
+  test("mouse: buttons and wheel on the relative mouse", async () => {
+    test.setTimeout(120_000);
+    const BTN_LEFT = 0x110;
+    const BTN_RIGHT = 0x111;
+    const BTN_SIDE = 0x113;
+    const BTN_EXTRA = 0x114;
+    const REL_WHEEL = 0x08;
+    const REL_HWHEEL = 0x06;
+    const original = await usbDevices();
+
+    const buttonEvents = async (sequence: number[]) => {
+      await agent!.clearMouseEvents();
+      for (const buttons of sequence) {
+        await callJsonRpc(sharedPage, "relMouseReport", { dx: 0, dy: 0, buttons });
+      }
+      let events: number[][] = [];
+      await expect
+        .poll(
+          async () => {
+            events = (await agent!.getMouseEvents())
+              .filter(ev => ev.type === "mouse_button")
+              .map(ev => [ev.code, ev.value]);
+            return events.length;
+          },
+          { timeout: 3000 },
+        )
+        .toBeGreaterThanOrEqual(sequence.length);
+      return events;
+    };
+
+    try {
+      await setUsbDevicesAndWait({ ...original, absolute_mouse: false, relative_mouse: true }, [
+        "keyboard",
+        "relative_mouse",
+      ]);
+      await relativeMoveReachesHost();
+
+      expect(await buttonEvents([1, 3, 1, 0]), "hold left, press right").toEqual([
+        [BTN_LEFT, 1],
+        [BTN_RIGHT, 1],
+        [BTN_RIGHT, 0],
+        [BTN_LEFT, 0],
+      ]);
+      expect(await buttonEvents([0x08, 0, 0x10, 0]), "back and forward").toEqual([
+        [BTN_SIDE, 1],
+        [BTN_SIDE, 0],
+        [BTN_EXTRA, 1],
+        [BTN_EXTRA, 0],
+      ]);
+
+      await agent!.clearMouseEvents();
+      await sendWheel(sharedPage, 1, 0);
+      const vWheel = await agent!.waitForMouseEvent(
+        ev => ev.type === "mouse_move_rel" && ev.code === REL_WHEEL,
+        3000,
+      );
+      expect(vWheel[0].value, "Positive wheelY scrolls up").toBe(1);
+
+      await agent!.clearMouseEvents();
+      await sendWheel(sharedPage, 0, 1);
+      const hWheel = await agent!.waitForMouseEvent(
+        ev => ev.type === "mouse_move_rel" && ev.code === REL_HWHEEL,
+        3000,
+      );
+      expect(hWheel[0].value, "Positive wheelX scrolls right").toBe(1);
+    } finally {
+      await restoreUsbDevices(original);
+    }
+  });
+
+  test("mouse: the mode buttons switch the browser between the two mice without a USB change", async () => {
+    test.setTimeout(120_000);
+    const original = await usbDevices();
+    const connected = await agent!.expectJetKVMConnected();
+
+    const chooseMode = async (mode: "absolute" | "relative") => {
+      await sharedPage.goto("/settings/mouse", { waitUntil: "networkidle" });
+      await waitForWebRTCReady(sharedPage);
+      await sharedPage.getByTestId(`mouse-mode-${mode}`).click();
+      await sharedPage.goto("/", { waitUntil: "networkidle" });
+      await waitForWebRTCReady(sharedPage);
+      await waitForVideoDimensions(sharedPage, 30_000);
+    };
+
+    const pointerMoveTypes = async () => {
+      const box = (await sharedPage.locator("video").boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      let events: RAMouseEvent[] = [];
+      await expect(async () => {
+        events = await agent!.expectMouseMove(async () => {
+          await sharedPage.mouse.move(x - 40, y - 40);
+          await sharedPage.mouse.move(x + 40, y + 40, { steps: 8 });
+        }, 2000);
+      }).toPass({ timeout: 30_000 });
+      return [...new Set(events.map(ev => ev.type))];
+    };
+
+    try {
+      await chooseMode("relative");
+      expect(await pointerMoveTypes()).toEqual(["mouse_move_rel"]);
+    } finally {
+      await chooseMode("absolute");
+    }
+    expect(await pointerMoveTypes()).toEqual(["mouse_move_abs"]);
+    expect(await usbDevices()).toEqual(original);
+    expect(await agent!.expectJetKVMConnected()).toEqual(connected);
   });
 });

@@ -886,6 +886,57 @@ func main() {
 		json.NewEncoder(w).Encode(device)
 	})
 
+	mux.HandleFunc("GET /time", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]float64{"unix_ms": float64(time.Now().UnixMicro()) / 1000})
+	})
+
+	mux.HandleFunc("POST /camera/capture", func(w http.ResponseWriter, r *http.Request) {
+		var req CameraCaptureRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		res, err := captureCamera(req)
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			json.NewEncoder(w).Encode(map[string]any{"error": err.Error(), "result": res})
+			return
+		}
+		json.NewEncoder(w).Encode(res)
+	})
+
+	mux.HandleFunc("POST /microphone/record", func(w http.ResponseWriter, r *http.Request) {
+		var req MicrophoneRecordRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		res, err := recordMicrophone(req)
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			json.NewEncoder(w).Encode(map[string]any{"error": err.Error(), "result": res})
+			return
+		}
+		json.NewEncoder(w).Encode(res)
+	})
+
+	mux.HandleFunc("POST /microphone/mixer", func(w http.ResponseWriter, r *http.Request) {
+		var req MicrophoneMixerRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := setMicrophoneMixer(req); err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(req)
+	})
+
 	mux.HandleFunc("/audio/stop-tone", func(w http.ResponseWriter, r *http.Request) {
 		agent.stopAudioTone()
 		w.Header().Set("Content-Type", "application/json")

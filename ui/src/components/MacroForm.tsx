@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { LuPlus } from "react-icons/lu";
 
-import { KeySequence } from "@hooks/stores";
+import { hidKeyBufferSize, KeySequence } from "@hooks/stores";
 import useKeyboardLayout from "@hooks/useKeyboardLayout";
 import { Button } from "@components/Button";
 import FieldLabel from "@components/FieldLabel";
 import Fieldset from "@components/Fieldset";
 import { InputFieldWithLabel, FieldError } from "@components/InputField";
 import { MacroStepCard } from "@components/MacroStepCard";
-import { DEFAULT_DELAY, MAX_STEPS_PER_MACRO, MAX_KEYS_PER_STEP } from "@/constants/macros";
+import { DEFAULT_DELAY, MAX_STEPS_PER_MACRO } from "@/constants/macros";
 import { m } from "@localizations/messages.js";
 
 interface ValidationErrors {
@@ -40,7 +40,7 @@ export function MacroForm({
   const [keyQueries, setKeyQueries] = useState<Record<number, string>>({});
   const [errors, setErrors] = useState<ValidationErrors>({});
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const { selectedKeyboard } = useKeyboardLayout();
+  const selectedKeyboard = useKeyboardLayout();
 
   const showTemporaryError = (message: string) => {
     setErrorMessage(message);
@@ -71,6 +71,14 @@ export function MacroForm({
       }
     } else {
       newErrors.steps = { 0: { keys: m.macro_at_least_one_step_required() } };
+    }
+
+    const overfull = steps.findIndex(step => step.keys.length > hidKeyBufferSize);
+    if (overfull >= 0) {
+      newErrors.steps = {
+        ...newErrors.steps,
+        [overfull]: { keys: m.macro_step_keys_description({ max: hidKeyBufferSize }) },
+      };
     }
 
     setErrors(newErrors);
@@ -112,8 +120,8 @@ export function MacroForm({
         newSteps[stepIndex].keys = [];
       }
       const keysArray = newSteps[stepIndex].keys;
-      if (keysArray.length >= MAX_KEYS_PER_STEP) {
-        showTemporaryError(m.macro_max_steps_error({ max: MAX_KEYS_PER_STEP }));
+      if (keysArray.length >= hidKeyBufferSize) {
+        showTemporaryError(m.macro_step_keys_description({ max: hidKeyBufferSize }));
         return;
       }
       newSteps[stepIndex].keys = [...keysArray, option.value];

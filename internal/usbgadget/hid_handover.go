@@ -7,8 +7,9 @@ import (
 )
 
 // hidHandoverPath lives on tmpfs. A reboot clears it, and a reboot
-// re-enumerates the gadget anyway, so nothing needs to survive one.
-const hidHandoverPath = "/tmp/jetkvm-hid-handover.json"
+// re-enumerates the gadget anyway, so nothing needs to survive one. It is a
+// variable so that the tests can use a different file.
+var hidHandoverPath = "/tmp/jetkvm-hid-handover.json"
 
 // hidHandover is what a restarted process needs when it adopts the previous
 // instance's gadget instead of re-enumerating it: the host's last LED report,
@@ -67,6 +68,11 @@ func (u *UsbGadget) resetHidHandover() {
 	u.absMouseLock.Lock()
 	defer u.absMouseLock.Unlock()
 	u.absMousePressed = false
+	u.absMouseButtons = 0
+	u.relMouseLock.Lock()
+	u.relMousePressed = false
+	u.relMouseButtons = 0
+	u.relMouseLock.Unlock()
 	updateHidHandover(func(h *hidHandover) { *h = hidHandover{} })
 }
 
@@ -82,7 +88,10 @@ func (u *UsbGadget) adoptLiveGadget() {
 	if err := u.KeyboardReport(0, make([]byte, hidKeyBufferSize)); err != nil {
 		u.log.Warn().Err(err).Msg("failed to release inherited keyboard state")
 	}
-	if err := u.RelMouseReport(0, 0, 0); err != nil {
+	u.relMouseLock.Lock()
+	u.relMousePressed = true
+	u.relMouseLock.Unlock()
+	if err := u.releaseRelMouseButtons(); err != nil {
 		u.log.Warn().Err(err).Msg("failed to release inherited relative mouse buttons")
 	}
 	if ok && h.AbsPressed {
@@ -93,8 +102,9 @@ func (u *UsbGadget) adoptLiveGadget() {
 		// file write per mouse move.
 		u.absMouseLock.Lock()
 		u.absMousePressed = true
+		u.absMouseX, u.absMouseY = h.AbsX, h.AbsY
 		u.absMouseLock.Unlock()
-		if err := u.AbsMouseReport(h.AbsX, h.AbsY, 0); err != nil {
+		if err := u.releaseAbsMouseButtons(); err != nil {
 			u.log.Warn().Err(err).Msg("failed to release inherited absolute mouse buttons")
 		}
 	}

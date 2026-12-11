@@ -19,6 +19,7 @@ import { SplitButtonGroup, SplitButtonPrimary, SplitButtonCaret } from "@compone
 
 import { cx } from "@/cva.config";
 import {
+  AvailableTerminalTypes,
   useHidStore,
   useMountMediaStore,
   useCapability,
@@ -27,12 +28,16 @@ import {
   useVideoStore,
 } from "@hooks/stores";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
+import ScrollFade from "@components/ScrollFade";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 import { Button } from "@components/Button";
 import Container from "@components/Container";
 import PasteModal from "@components/popovers/PasteModal";
 import WakeOnLanModal from "@components/popovers/WakeOnLan/Index";
 import MountPopopover from "@components/popovers/MountPopover";
 import ExtensionPopover from "@components/popovers/ExtensionPopover";
+import HostMediaPopover, { HostMediaIcon } from "@components/popovers/HostMediaPopover";
+import { useHostMediaStore } from "@hooks/useHostMedia";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
@@ -43,6 +48,8 @@ export default function Actionbar({
 }) {
   const { navigateTo } = useDeviceUiNavigation();
   const { isVirtualKeyboardEnabled, setVirtualKeyboardEnabled } = useHidStore();
+  const isPhone = usePhoneLayout();
+  const toggleVirtualKeyboard = () => setVirtualKeyboardEnabled(!isVirtualKeyboardEnabled);
   const {
     setDisableVideoFocusTrap,
     terminalType,
@@ -50,10 +57,21 @@ export default function Actionbar({
     toggleSidebarView,
     isOcrMode,
     setOcrMode,
+    pendingPasteText,
     usbSerialConsoleEnabled,
     setUsbSerialConsoleEnabled,
     isEmbedMode,
   } = useUiStore();
+  const pasteButtonRef = useRef<HTMLButtonElement>(null);
+  const barScroll = useRef<HTMLDivElement>(null);
+
+  // A clipboard chord on the video hands its text to the paste popover; the
+  // popover consumes the text once it is open.
+  useEffect(() => {
+    if (pendingPasteText === null) return;
+    const button = pasteButtonRef.current;
+    if (button && !button.hasAttribute("data-open")) button.click();
+  }, [pendingPasteText]);
   const { remoteVirtualMediaState } = useMountMediaStore();
   const { width: videoWidth, height: videoHeight } = useVideoStore();
   const { developerMode } = useSettingsStore();
@@ -62,7 +80,13 @@ export default function Actionbar({
   const extensions = useCapability("extensions");
   const usbSerial = useCapability("usb_serial");
   const usbSerialConsole = usbSerialConsoleEnabled && usbSerial;
+  // An OS Services sender on a device with OS Services can offer a shell.
+  const osServices = useCapability("os_services");
+  const guestTerminal = useVideoStore(state => state.guestTerminal) && osServices;
   const { send } = useJsonRpc();
+  const hostMediaSharing = useHostMediaStore(s => !!s.camera || !!s.microphone);
+  const speakerSound = useHostMediaStore(s => s.speakerSound);
+  const shareDevices = useHostMediaStore(s => s.shareDevices);
 
   useEffect(() => {
     send("getUsbDevices", {}, (resp: JsonRpcResponse) => {
@@ -90,53 +114,79 @@ export default function Actionbar({
     [setDisableVideoFocusTrap],
   );
 
+  // The terminals this session can open, first one on the button, the rest
+  // in its menu.
+  const terminals: {
+    type: AvailableTerminalTypes;
+    label: string;
+    icon: React.FC<{ className: string | undefined }>;
+  }[] = [
+    ...(kvmTerminal
+      ? [{ type: "kvm" as const, label: m.kvm_terminal(), icon: CommandLineIcon }]
+      : []),
+    ...(usbSerialConsole
+      ? [{ type: "cdcacm" as const, label: "USB Serial Console", icon: LuTerminal }]
+      : []),
+    ...(guestTerminal
+      ? [{ type: "guest" as const, label: m.guest_terminal(), icon: LuTerminal }]
+      : []),
+  ];
+  const toggleTerminal = (type: AvailableTerminalTypes) =>
+    setTerminalType(terminalType === type ? "none" : type);
+
   return (
-    <Container className="border-b border-b-slate-800/20 bg-white dark:border-b-slate-300/20 dark:bg-slate-900">
+    <Container
+      className={cx(
+        "border-b border-b-slate-800/20 bg-white dark:border-b-slate-300/20 dark:bg-slate-900",
+        { "relative px-2": isPhone },
+      )}
+    >
+      {isPhone && <ScrollFade target={barScroll} className="from-white dark:from-slate-900" />}
       <div
+        ref={barScroll}
         onKeyUp={e => e.stopPropagation()}
         onKeyDown={e => e.stopPropagation()}
-        className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1.5"
+        className={cx(
+          "flex items-center justify-between gap-x-4 gap-y-2 py-1.5",
+          isPhone ? "overflow-x-auto [scrollbar-width:none]" : "flex-wrap",
+        )}
       >
-        <div className="relative flex flex-wrap items-center gap-x-2 gap-y-2">
-          {kvmTerminal && usbSerialConsole ? (
+        <div
+          className={cx(
+            "relative flex items-center gap-x-2 gap-y-2",
+            isPhone ? "shrink-0" : "flex-wrap",
+          )}
+        >
+          {terminals.length > 1 ? (
             <SplitButtonGroup>
               <SplitButtonPrimary
-                icon={({ className }) => <CommandLineIcon className={className} />}
-                label={m.kvm_terminal()}
-                onClick={() => setTerminalType(terminalType === "kvm" ? "none" : "kvm")}
+                icon={terminals[0].icon}
+                label={terminals[0].label}
+                onClick={() => toggleTerminal(terminals[0].type)}
               />
               <SplitButtonCaret
-                menuItems={[
-                  {
-                    label: "USB Serial Console",
-                    icon: LuTerminal,
-                    onClick: () => setTerminalType(terminalType === "cdcacm" ? "none" : "cdcacm"),
-                    active: terminalType === "cdcacm",
-                  },
-                ]}
+                menuItems={terminals.slice(1).map(terminal => ({
+                  label: terminal.label,
+                  icon: terminal.icon,
+                  onClick: () => toggleTerminal(terminal.type),
+                  active: terminalType === terminal.type,
+                }))}
               />
             </SplitButtonGroup>
-          ) : kvmTerminal ? (
+          ) : terminals.length === 1 ? (
             <Button
               size="XS"
               theme="light"
-              text={m.kvm_terminal()}
-              LeadingIcon={({ className }) => <CommandLineIcon className={className} />}
-              onClick={() => setTerminalType(terminalType === "kvm" ? "none" : "kvm")}
-            />
-          ) : usbSerialConsole ? (
-            <Button
-              size="XS"
-              theme="light"
-              text="USB Serial Console"
-              LeadingIcon={LuTerminal}
-              onClick={() => setTerminalType(terminalType === "cdcacm" ? "none" : "cdcacm")}
+              text={terminals[0].label}
+              LeadingIcon={terminals[0].icon}
+              onClick={() => toggleTerminal(terminals[0].type)}
             />
           ) : null}
           <Popover>
             <SplitButtonGroup>
               <PopoverButton
                 as={SplitButtonPrimary}
+                ref={pasteButtonRef}
                 icon={MdOutlineContentPasteGo}
                 label={m.paste_text()}
                 onClick={() => setDisableVideoFocusTrap(true)}
@@ -266,18 +316,51 @@ export default function Actionbar({
               </PopoverPanel>
             </Popover>
           </div>
+          <Popover>
+            <PopoverButton as={Fragment}>
+              <Button
+                size="XS"
+                theme="light"
+                text={shareDevices ? m.action_bar_host_media() : m.host_media_audio_title()}
+                data-testid="action-bar-host-media"
+                LeadingIcon={({ className }) => (
+                  <HostMediaIcon
+                    className={className}
+                    sound={speakerSound}
+                    sharing={hostMediaSharing}
+                  />
+                )}
+                onClick={() => setDisableVideoFocusTrap(true)}
+              />
+            </PopoverButton>
+            <PopoverPanel
+              anchor="bottom start"
+              transition
+              className={cx(
+                "z-10 flex w-[420px] origin-top flex-col overflow-visible!",
+                "flex origin-top flex-col transition duration-300 ease-out data-closed:translate-y-8 data-closed:opacity-0",
+              )}
+            >
+              {({ open }) => {
+                checkIfStateChanged(open);
+                return <HostMediaPopover />;
+              }}
+            </PopoverPanel>
+          </Popover>
           <div className="hidden lg:block">
             <Button
               size="XS"
               theme="light"
               text={m.action_bar_virtual_keyboard()}
               LeadingIcon={FaKeyboard}
-              onClick={() => setVirtualKeyboardEnabled(!isVirtualKeyboardEnabled)}
+              onClick={toggleVirtualKeyboard}
             />
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+        <div
+          className={cx("flex items-center gap-x-2 gap-y-2", isPhone ? "shrink-0" : "flex-wrap")}
+        >
           {extensions && (
             <Popover>
               <PopoverButton as={Fragment}>
@@ -307,15 +390,17 @@ export default function Actionbar({
             </Popover>
           )}
 
-          <div className="block lg:hidden">
-            <Button
-              size="XS"
-              theme="light"
-              text={m.action_bar_virtual_keyboard()}
-              LeadingIcon={FaKeyboard}
-              onClick={() => setVirtualKeyboardEnabled(!isVirtualKeyboardEnabled)}
-            />
-          </div>
+          {!isPhone && (
+            <div className="block lg:hidden">
+              <Button
+                size="XS"
+                theme="light"
+                text={m.action_bar_virtual_keyboard()}
+                LeadingIcon={FaKeyboard}
+                onClick={toggleVirtualKeyboard}
+              />
+            </div>
+          )}
           <div className="hidden md:block">
             <Button
               size="XS"

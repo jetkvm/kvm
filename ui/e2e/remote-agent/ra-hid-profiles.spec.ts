@@ -7,7 +7,7 @@ import {
   skipWithoutRpc,
   withRpcPage,
 } from "../helpers";
-import { agent, registerSharedSession } from "./shared";
+import { agent, registerSharedSession, setUsbDevicesAndWait } from "./shared";
 import { skipWithoutRemoteHost, waitForKeyboardReady } from "./remote-agent";
 
 // A macro and a jiggler schedule entered in the settings UI are stored as
@@ -15,10 +15,10 @@ import { skipWithoutRemoteHost, waitForKeyboardReady } from "./remote-agent";
 // host's mouse while no browser session is connected, and the macro bar types
 // the saved macro. The host side is observed through the remote agent.
 
-// Linux input codes: KEY_F24, REL_X, REL_Y.
+// Linux input codes: KEY_F24, REL_X and ABS_X, REL_Y and ABS_Y.
 const KEY_F24 = 194;
-const REL_X = 0;
-const REL_Y = 1;
+const X = 0;
+const Y = 1;
 
 interface JigglerConfig {
   inactivity_limit_seconds: number;
@@ -170,8 +170,11 @@ test("a macro and a jiggler schedule entered in the UI are saved as entered", as
     await expect(page.getByRole("heading", { name: macroName, exact: true })).toBeVisible({
       timeout: 12_000,
     });
-    expect(await macrosNamed(page, macroName)).toEqual([
-      expect.objectContaining({ steps: [{ keys: ["F24"], modifiers: [], delay: 50 }] }),
+    const saved = await macrosNamed(page, macroName);
+    expect(saved).toHaveLength(1);
+    const steps = saved[0].steps as { modifiers: string[] | null }[];
+    expect(steps.map(step => ({ ...step, modifiers: step.modifiers ?? [] }))).toEqual([
+      { keys: ["F24"], modifiers: [], delay: 50 },
     ]);
   });
 
@@ -218,9 +221,10 @@ test("the saved macro and jiggler schedule survive a reboot", async () => {
   );
 });
 
-// With no session, only the jiggler can move the host's relative mouse.
-test("the jiggler moves the host mouse while no session is connected", async ({ request }) => {
-  test.setTimeout(60_000);
+async function expectJigglerMoves(
+  request: APIRequestContext,
+  type: "mouse_move_rel" | "mouse_move_abs",
+): Promise<void> {
   await page.goto("about:blank");
   await waitForSessionClosed(request);
   await agent!.clearMouseEvents();
@@ -230,13 +234,39 @@ test("the jiggler moves the host mouse while no session is connected", async ({ 
     .poll(
       async () => {
         for (const event of await agent!.getMouseEvents()) {
-          if (event.type === "mouse_move_rel" && event.value !== 0) axes.add(event.code);
+          if (event.type === type && (type === "mouse_move_abs" || event.value !== 0)) {
+            axes.add(event.code);
+          }
         }
-        return axes.has(REL_X) && axes.has(REL_Y);
+        return axes.has(X) && axes.has(Y);
       },
-      { message: "relative X and Y movement on the host", timeout: 15_000, intervals: [250] },
+      { message: `${type} X and Y movement on the host`, timeout: 15_000, intervals: [250] },
     )
     .toBe(true);
+  const other = type === "mouse_move_rel" ? "mouse_move_abs" : "mouse_move_rel";
+  expect((await agent!.getMouseEvents()).filter(event => event.type === other)).toEqual([]);
+}
+
+// With no session, only the jiggler can move the host's mice.
+test("the jiggler moves the relative mouse while no session is connected", async ({ request }) => {
+  test.setTimeout(60_000);
+  await expectJigglerMoves(request, "mouse_move_rel");
+});
+
+test("the jiggler moves the absolute mouse when the relative mouse is off", async ({ request }) => {
+  test.setTimeout(150_000);
+  await ensureRpcReady(page, { navigateFirst: true });
+  const devices = (await callJsonRpc(page, "getUsbDevices")) as Record<string, boolean>;
+  try {
+    await setUsbDevicesAndWait({ ...devices, relative_mouse: false }, [
+      "keyboard",
+      "absolute_mouse",
+    ]);
+    await expectJigglerMoves(request, "mouse_move_abs");
+  } finally {
+    await ensureRpcReady(page, { navigateFirst: true });
+    await setUsbDevicesAndWait(devices, ["keyboard", "absolute_mouse", "relative_mouse"]);
+  }
 });
 
 test("the macro bar sends the saved macro to the host", async () => {

@@ -77,10 +77,10 @@ void video_send_format_report() {
     }
 }
 
-int video_send_frame(const uint8_t *frame, ssize_t len)
+int video_send_frame(const uint8_t *frame, ssize_t len, uint64_t pts_us)
 {
     if (video_handler != NULL) {
-        (*video_handler)(frame, len);
+        (*video_handler)(frame, len, pts_us);
     } else {
         log_error("video handler is not set");
     }
@@ -375,6 +375,10 @@ void jetkvm_video_stop() {
     video_stop_streaming();
 }
 
+void jetkvm_video_request_keyframe() {
+    video_request_keyframe();
+}
+
 uint8_t jetkvm_video_get_streaming_status() {
     return video_get_streaming_status();
 }
@@ -427,6 +431,10 @@ jetkvm_video_state_t *jetkvm_video_get_status() {
 
 char *jetkvm_video_log_status() {
     return (char *)videoc_log_status();
+}
+
+int jetkvm_video_snapshot(const jetkvm_video_snapshot_request_t *request, jetkvm_video_snapshot_result_t *result) {
+    return video_snapshot(request, result);
 }
 
 int jetkvm_video_init(float factor) {

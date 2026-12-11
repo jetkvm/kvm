@@ -27,9 +27,10 @@ var (
 )
 
 type TLSState struct {
-	Mode        string `json:"mode"`
-	Certificate string `json:"certificate"`
-	PrivateKey  string `json:"privateKey"`
+	Mode        string              `json:"mode"`
+	Certificate string              `json:"certificate"`
+	PrivateKey  string              `json:"privateKey"`
+	Tailscale   *TailscaleCertState `json:"tailscale,omitempty"`
 }
 
 func initCertStore() {
@@ -59,6 +60,14 @@ func getCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
 		return certSigner.GetCertificate(info)
 	case "custom":
 		return certStore.GetCertificate(webSecureCustomCertificateName), nil
+	case tlsModeTailscale:
+		if cert := tailscaleCert.certificateFor(info.ServerName); cert != nil {
+			return cert, nil
+		}
+		if isTimeSyncNeeded() || !timeSync.IsSyncSuccess() {
+			return nil, fmt.Errorf("time is not synced")
+		}
+		return certSigner.GetCertificate(info)
 	}
 
 	websecureLogger.Info().Msg("TLS mode is disabled but WebSecure is running, returning nil")
@@ -88,6 +97,9 @@ func getTLSState() TLSState {
 		}
 	case "self-signed":
 		s.Mode = "self-signed"
+	case tlsModeTailscale:
+		s.Mode = tlsModeTailscale
+		s.Tailscale = tailscaleCert.snapshot()
 	}
 
 	return s
@@ -121,6 +133,12 @@ func setTLSState(s TLSState) error {
 			isChanged = true
 		}
 		config.TLSMode = "self-signed"
+	case tlsModeTailscale:
+		if config.TLSMode == "" {
+			isChanged = true
+		}
+		config.TLSMode = tlsModeTailscale
+		tailscaleCert.ensure(true)
 	default:
 		return fmt.Errorf("invalid TLS mode: %s", s.Mode)
 	}
@@ -137,6 +155,10 @@ func setTLSState(s TLSState) error {
 		websecureLogger.Info().Msg("Starting websecure server, as TLS mode is enabled")
 		startWebSecureServer()
 	}
+
+	// The advertised Bonjour port follows TLS state (443 when on,
+	// 80 when off), so refresh the mDNS service when it flips.
+	restartMdns()
 
 	return nil
 }
@@ -164,8 +186,9 @@ func runWebSecureServer() {
 	bindAddress := getBindAddress(443)
 
 	server := &http.Server{
-		Addr:    bindAddress,
-		Handler: r,
+		Addr:              bindAddress,
+		Handler:           r,
+		ReadHeaderTimeout: webReadHeaderTimeout,
 		TLSConfig: &tls.Config{
 			MaxVersion:       tls.VersionTLS13,
 			CurvePreferences: []tls.CurveID{},

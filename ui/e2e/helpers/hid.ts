@@ -109,6 +109,25 @@ export async function sendAbsMouseMove(
   );
 }
 
+export async function sendWheel(page: Page, deltaY: number, deltaX: number): Promise<void> {
+  await page.evaluate(
+    ({ deltaY, deltaX }) => {
+      const hooks = window.__kvmTestHooks;
+      if (!hooks) throw new Error("Test hooks not available");
+      hooks.sendWheel(deltaY, deltaX);
+    },
+    { deltaY, deltaX },
+  );
+}
+
+export async function storeMouseMode(page: Page, mode: "absolute" | "relative"): Promise<void> {
+  await page.evaluate(mouseMode => {
+    const settings = JSON.parse(localStorage.getItem("settings") ?? '{"state":{},"version":0}');
+    settings.state.mouseMode = mouseMode;
+    localStorage.setItem("settings", JSON.stringify(settings));
+  }, mode);
+}
+
 export async function captureVideoRegionFingerprint(
   page: Page,
   x: number,

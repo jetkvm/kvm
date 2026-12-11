@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/jetkvm/kvm/internal/confparser"
-	"github.com/jetkvm/kvm/internal/mdns"
 	"github.com/jetkvm/kvm/internal/network/types"
 	"github.com/jetkvm/kvm/internal/ota"
 	"github.com/jetkvm/kvm/pkg/myip"
@@ -42,34 +41,6 @@ type PostRebootAction struct {
 func toRpcNetworkSettings(config *types.NetworkConfig) *RpcNetworkSettings {
 	return &RpcNetworkSettings{
 		NetworkConfig: *config,
-	}
-}
-
-func getMdnsOptions() *mdns.MDNSOptions {
-	if networkManager == nil {
-		return nil
-	}
-
-	var ipv4, ipv6 bool
-	switch config.NetworkConfig.MDNSMode.String {
-	case "auto":
-		ipv4 = true
-		ipv6 = true
-	case "ipv4_only":
-		ipv4 = true
-	case "ipv6_only":
-		ipv6 = true
-	}
-
-	return &mdns.MDNSOptions{
-		LocalNames: []string{
-			networkManager.Hostname(),
-			networkManager.FQDN(),
-		},
-		ListenOptions: &mdns.MDNSListenOptions{
-			IPv4: ipv4,
-			IPv6: ipv6,
-		},
 	}
 }
 
@@ -167,7 +138,7 @@ func initNetwork() error {
 	nc := config.NetworkConfig
 
 	nm := nmlite.NewNetworkManager(context.Background(), networkLogger)
-	networkLogger.Info().Interface("networkConfig", nc).Str("hostname", nc.Hostname.String).Str("domain", nc.Domain.String).Msg("initializing network manager")
+	networkLogger.Info().Interface("networkConfig", nc.Redacted()).Str("hostname", nc.Hostname.String).Str("domain", nc.Domain.String).Msg("initializing network manager")
 	_ = setHostname(nm, nc.Hostname.String, nc.Domain.String)
 	nm.SetOnInterfaceStateChange(networkStateChanged)
 	if err := nm.AddInterface(NetIfName, nc); err != nil {
@@ -230,8 +201,8 @@ func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (re
 	oldDhcpClient := oldConfig.DHCPClient.String
 
 	l := networkLogger.With().
-		Interface("old", oldConfig).
-		Interface("new", newConfig).
+		Interface("old", oldConfig.Redacted()).
+		Interface("new", newConfig.Redacted()).
 		Logger()
 
 	// DHCP client change always requires reboot
@@ -306,7 +277,7 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 
 	l := networkLogger.With().
 		Str("interface", NetIfName).
-		Interface("newConfig", netConfig).
+		Interface("newConfig", netConfig.Redacted()).
 		Logger()
 
 	l.Debug().Msg("setting new config")
@@ -391,17 +362,4 @@ func rpcGetPublicIPAddresses(refresh bool) ([]myip.PublicIP, error) {
 	}
 
 	return publicIPState.GetAddresses(), nil
-}
-
-func rpcCheckPublicIPAddresses() error {
-	if publicIPState == nil {
-		return fmt.Errorf("public IP state not initialized")
-	}
-
-	// Only check public IPs when cloud is adopted.
-	if config.CloudToken == "" || config.CloudURL == "" {
-		return fmt.Errorf("cloud is not enabled")
-	}
-
-	return publicIPState.ForceUpdate()
 }

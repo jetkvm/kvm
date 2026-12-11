@@ -1,22 +1,41 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import {
+  useCapability,
   useHidStore,
+  useMouseMode,
   useMouseStore,
-  useRTCStore,
   useSettingsStore,
   useVideoStore,
   VideoState,
 } from "@hooks/stores";
 import { useHidRpc } from "@hooks/useHidRpc";
-import { keys, modifiers } from "@/keyboardMappings";
+import useKeyboard from "@hooks/useKeyboard";
+import { downKeyNames, keys } from "@/keyboardMappings";
 import { cx } from "@/cva.config";
+import { useConnectionStatsStore } from "@/connection/store";
 import { m } from "@localizations/messages.js";
+
+// One cell of the OS Services state: dim until its state is on.
+function GuestIndicator({ on, label }: { on: boolean; label: string }) {
+  return (
+    <div
+      className={cx(
+        "shrink-0 p-1 px-1.5 text-xs",
+        on ? "text-black dark:text-white" : "text-slate-800/20 dark:text-slate-300/20",
+      )}
+    >
+      {label}
+    </div>
+  );
+}
 
 export default function InfoBar() {
   const { keysDownState } = useHidStore();
   const { mouseX, mouseY, mouseMove } = useMouseStore();
-  const { rpcHidStatus } = useHidRpc();
+  const mouseMode = useMouseMode();
+  const { rpcHidStatus, rpcHidReady } = useHidRpc();
+  const { handleKeyPress } = useKeyboard();
 
   const videoClientSize = useVideoStore(
     (state: VideoState) => `${Math.round(state.clientWidth)}x${Math.round(state.clientHeight)}`,
@@ -26,93 +45,28 @@ export default function InfoBar() {
     (state: VideoState) => `${Math.round(state.width)}x${Math.round(state.height)}`,
   );
 
-  const { debugMode, mouseMode, showPressedKeys } = useSettingsStore();
+  const { debugMode, showPressedKeys } = useSettingsStore();
   const { isPasteInProgress } = useHidStore();
   const { keyboardLedState, usbState } = useHidStore();
-  const { isTurnServerInUse, peerConnection, peerConnectionState } = useRTCStore();
-  const { hdmiState } = useVideoStore();
+  const isTurnServerInUse = useConnectionStatsStore(state => state.last?.relayed ?? false);
+  const videoCodec = useConnectionStatsStore(state => state.last?.codec ?? null);
+  const videoKbps = useConnectionStatsStore(state => state.points.at(-1)?.kbps ?? null);
+  const videoBitrate = videoKbps === null ? null : `${Math.round(videoKbps)} kbps`;
+  const { hdmiState, osServices } = useVideoStore();
+  const hasOsServices = useCapability("os_services");
 
-  const [videoCodec, setVideoCodec] = useState<string | null>(null);
-  const [videoBitrate, setVideoBitrate] = useState<string | null>(null);
+  const keyboardAvailable = usbState === "configured" && rpcHidReady;
 
-  useEffect(() => {
-    if (!debugMode || !peerConnection || peerConnectionState !== "connected") {
-      setVideoCodec(null);
-      setVideoBitrate(null);
-      return;
-    }
+  const toggleLock = (key: number) => {
+    if (!keyboardAvailable) return;
+    void handleKeyPress(key, true);
+    setTimeout(() => void handleKeyPress(key, false), 100);
+  };
 
-    let cancelled = false;
-    let lastBytes = 0;
-    let lastTimestamp = 0;
-
-    async function extractStats() {
-      const stats = await peerConnection!.getStats();
-      let codecId: string | null = null;
-      stats.forEach(report => {
-        if (report.type === "inbound-rtp" && report.kind === "video") {
-          codecId = report.codecId ?? null;
-
-          const bytes = report.bytesReceived as number;
-          const ts = report.timestamp as number;
-          if (lastBytes > 0 && lastTimestamp > 0) {
-            const deltaSec = (ts - lastTimestamp) / 1000;
-            if (deltaSec > 0) {
-              const kbps = ((bytes - lastBytes) * 8) / 1000 / deltaSec;
-              setVideoBitrate(`${Math.round(kbps)} kbps`);
-            }
-          }
-          lastBytes = bytes;
-          lastTimestamp = ts;
-        }
-      });
-      if (cancelled || !codecId) return false;
-      const codecReport = stats.get(codecId);
-      if (codecReport?.mimeType) {
-        const mime = codecReport.mimeType as string;
-        const short = mime.replace("video/", "").replace("H264", "H.264").replace("H265", "H.265");
-        setVideoCodec(short);
-        return true;
-      }
-      return false;
-    }
-
-    // Stats may not be available immediately — retry a few times for codec,
-    // then keep polling for bitrate updates.
-    let codecResolved = false;
-    let attempts = 0;
-    const timer = setInterval(async () => {
-      if (cancelled) {
-        clearInterval(timer);
-        return;
-      }
-      const found = await extractStats();
-      if (found && !codecResolved) codecResolved = true;
-      if (!codecResolved && attempts++ >= 10) {
-        clearInterval(timer);
-      }
-    }, 1000);
-
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [debugMode, peerConnection, peerConnectionState]);
-
-  const displayKeys = useMemo(() => {
-    if (!showPressedKeys) return "";
-
-    const activeModifierMask = keysDownState.modifier || 0;
-    const keysDown = keysDownState.keys || [];
-    const modifierNames = Object.entries(modifiers)
-      .filter(([_, mask]) => (activeModifierMask & mask) !== 0)
-      .map(([name]) => name);
-    const keyNames = Object.entries(keys)
-      .filter(([_, value]) => keysDown.includes(value))
-      .map(([name]) => name);
-
-    return [...modifierNames, ...keyNames].join(", ");
-  }, [keysDownState, showPressedKeys]);
+  const displayKeys = useMemo(
+    () => (showPressedKeys ? downKeyNames(keysDownState).join(", ") : ""),
+    [keysDownState, showPressedKeys],
+  );
 
   return (
     <div className="border-t border-t-slate-800/30 bg-white text-slate-800 dark:border-t-slate-300/20 dark:bg-slate-900 dark:text-slate-300">
@@ -211,38 +165,34 @@ export default function InfoBar() {
             </div>
           )}
 
-          <div
-            className={cx(
-              "shrink-0 p-1 px-1.5 text-xs",
-              keyboardLedState.caps_lock
-                ? "text-black dark:text-white"
-                : "text-slate-800/20 dark:text-slate-300/20",
-            )}
-          >
-            {m.info_caps_lock()}
-          </div>
+          {hasOsServices && osServices.enabled && (
+            <div className="flex items-center divide-x divide-slate-800/20 border-r-2 border-r-slate-800/30 dark:divide-slate-300/20 dark:border-r-slate-300/30">
+              <GuestIndicator on={osServices.connected} label={m.info_os_services()} />
+              <GuestIndicator on={osServices.video} label={m.info_guest_video()} />
+              <GuestIndicator on={osServices.clipboard} label={m.info_guest_clipboard()} />
+            </div>
+          )}
 
-          <div
-            className={cx(
-              "shrink-0 p-1 px-1.5 text-xs",
-              keyboardLedState.num_lock
-                ? "text-black dark:text-white"
-                : "text-slate-800/20 dark:text-slate-300/20",
-            )}
-          >
-            {m.info_num_lock()}
-          </div>
+          <LockToggle
+            label={m.info_caps_lock()}
+            active={keyboardLedState.caps_lock}
+            disabled={!keyboardAvailable}
+            onToggle={() => toggleLock(keys.CapsLock)}
+          />
 
-          <div
-            className={cx(
-              "shrink-0 p-1 px-1.5 text-xs",
-              keyboardLedState.scroll_lock
-                ? "text-black dark:text-white"
-                : "text-slate-800/20 dark:text-slate-300/20",
-            )}
-          >
-            {m.info_scroll_lock()}
-          </div>
+          <LockToggle
+            label={m.info_num_lock()}
+            active={keyboardLedState.num_lock}
+            disabled={!keyboardAvailable}
+            onToggle={() => toggleLock(keys.NumLock)}
+          />
+
+          <LockToggle
+            label={m.info_scroll_lock()}
+            active={keyboardLedState.scroll_lock}
+            disabled={!keyboardAvailable}
+            onToggle={() => toggleLock(keys.ScrollLock)}
+          />
 
           {keyboardLedState.compose ? (
             <div className="shrink-0 p-1 px-1.5 text-xs">{m.info_compose()}</div>
@@ -258,5 +208,34 @@ export default function InfoBar() {
         </div>
       </div>
     </div>
+  );
+}
+
+function LockToggle({
+  label,
+  active,
+  disabled,
+  onToggle,
+}: {
+  label: string;
+  active: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      disabled={disabled}
+      onMouseDown={e => e.preventDefault()}
+      onClick={onToggle}
+      className={cx(
+        "shrink-0 cursor-pointer p-1 px-1.5 text-xs outline-hidden disabled:cursor-default",
+        "focus-visible:ring-1 focus-visible:ring-blue-700 focus-visible:ring-inset enabled:hover:bg-slate-800/5 dark:enabled:hover:bg-slate-300/10",
+        active ? "text-black dark:text-white" : "text-slate-800/20 dark:text-slate-300/20",
+      )}
+    >
+      {label}
+    </button>
   );
 }

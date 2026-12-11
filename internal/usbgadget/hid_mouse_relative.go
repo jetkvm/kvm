@@ -1,6 +1,7 @@
 package usbgadget
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -19,6 +20,7 @@ var relativeMouseConfig = gadgetConfigItem{
 		"wakeup_on_write": "0",
 	},
 	reportDesc: relativeMouseCombinedReportDesc,
+	in:         []endpointUse{endpointData},
 }
 
 // from: https://github.com/NicoHood/HID/blob/b16be57caef4295c6cd382a7e4c64db5073647f7/src/SingleReport/BootMouse.cpp#L26
@@ -66,24 +68,35 @@ var relativeMouseCombinedReportDesc = []byte{
 	0xc0, //       End Collection
 }
 
-func (u *UsbGadget) relMouseWriteHidFile(data []byte) error {
+func (u *UsbGadget) relMouseWriteHidFile(data []byte) (sent bool, err error) {
 	if u.relMouseHidFile == nil {
-		var err error
-		u.relMouseHidFile, err = u.openWithTimeout("/dev/hidg2", os.O_RDWR, 0666, 3*time.Second)
+		path, err := u.hidDevicePath("relative_mouse")
 		if err != nil {
-			return fmt.Errorf("failed to open hidg1: %w", err)
+			return false, err
+		}
+		u.relMouseHidFile, err = u.openWithTimeout(path, os.O_RDWR, 0666, 3*time.Second)
+		if err != nil {
+			return false, fmt.Errorf("failed to open %s: %w", path, err)
 		}
 	}
 
-	_, err := u.writeWithTimeout(u.relMouseHidFile, data)
+	n, err := u.writeWithTimeout(u.relMouseHidFile, data)
 	if err != nil {
-		u.logWithSuppression("relMouseWriteHidFile", 100, u.log, err, "failed to write to hidg2")
+		u.logWithSuppression("relMouseWriteHidFile", 100, u.log, err, "failed to write to the relative mouse")
 		u.relMouseHidFile.Close()
 		u.relMouseHidFile = nil
-		return err
+		return false, err
 	}
 	u.resetLogSuppressionCounter("relMouseWriteHidFile")
-	return nil
+	return n == len(data), nil
+}
+
+func (u *UsbGadget) relMouseSendLocked(report []byte) error {
+	sent, err := u.relMouseWriteHidFile(report)
+	if sent {
+		u.relMousePressed = report[0] != 0
+	}
+	return err
 }
 
 func (u *UsbGadget) RelMouseReport(mx int8, my int8, buttons uint8) error {
@@ -93,11 +106,14 @@ func (u *UsbGadget) RelMouseReport(mx int8, my int8, buttons uint8) error {
 	if !u.enabledDevices.RelativeMouse {
 		return nil
 	}
+	if err := u.dropAbsMouseButtons(); err != nil {
+		return err
+	}
 
 	u.relMouseLock.Lock()
 	defer u.relMouseLock.Unlock()
 
-	err := u.relMouseWriteHidFile([]byte{
+	err := u.relMouseSendLocked([]byte{
 		buttons,  // Buttons
 		byte(mx), // X
 		byte(my), // Y
@@ -108,8 +124,35 @@ func (u *UsbGadget) RelMouseReport(mx int8, my int8, buttons uint8) error {
 		return err
 	}
 
+	u.relMouseButtons = buttons
 	u.resetUserInputTime()
 	return nil
+}
+
+func (u *UsbGadget) releaseRelMouseButtons() error {
+	u.hidLifecycle.RLock()
+	defer u.hidLifecycle.RUnlock()
+
+	return u.dropRelMouseButtons()
+}
+
+func (u *UsbGadget) dropRelMouseButtons() error {
+	if !u.enabledDevices.RelativeMouse {
+		return nil
+	}
+
+	u.relMouseLock.Lock()
+	defer u.relMouseLock.Unlock()
+
+	u.relMouseButtons = 0
+	if !u.relMousePressed {
+		return nil
+	}
+	return u.relMouseSendLocked([]byte{0, 0, 0, 0, 0})
+}
+
+func (u *UsbGadget) ReleaseMouseButtons() error {
+	return errors.Join(u.releaseAbsMouseButtons(), u.releaseRelMouseButtons())
 }
 
 func (u *UsbGadget) RelMouseWheelReport(wheelY int8, wheelX int8) error {
@@ -127,12 +170,12 @@ func (u *UsbGadget) RelMouseWheelReport(wheelY int8, wheelX int8) error {
 		return nil
 	}
 
-	err := u.relMouseWriteHidFile([]byte{
-		0,            // Buttons (none)
-		0,            // X
-		0,            // Y
-		byte(wheelY), // Wheel (signed)
-		byte(wheelX), // AC Pan (signed)
+	err := u.relMouseSendLocked([]byte{
+		u.relMouseButtons, // Preserve held buttons while scrolling
+		0,                 // X
+		0,                 // Y
+		byte(wheelY),      // Wheel (signed)
+		byte(wheelX),      // AC Pan (signed)
 	})
 
 	u.resetUserInputTime()

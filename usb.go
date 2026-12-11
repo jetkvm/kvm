@@ -16,7 +16,34 @@ func effectiveUsbDevices() *usbgadget.Devices {
 	}
 
 	devices := *config.UsbDevices
+	if camera.faulted() {
+		devices.Camera = false
+	}
 	return &devices
+}
+
+func syncUsbMediaServices() {
+	if gadget == nil {
+		return
+	}
+	d := gadget.EffectiveDevices()
+	camera.sync(d.Camera)
+	microphone.sync(d.Microphone)
+}
+
+func updateUsbGadgetOnly() error {
+	camera.sync(false)
+	setUSBRecoveryTimer(time.Now())
+	err := gadget.UpdateGadgetConfig()
+	// Reset recovery timer so auto-recovery doesn't interfere during
+	// the host's USB re-enumeration window after a deliberate config change.
+	setUSBRecoveryTimer(time.Now())
+	syncUsbMediaServices()
+	return err
+}
+
+func serialConsoleEnabled() bool {
+	return config != nil && config.UsbDevices != nil && config.UsbDevices.SerialConsole
 }
 
 func effectiveAudioEnabled() bool {
@@ -66,6 +93,8 @@ func initUsbGadget() {
 	if err := gadget.OpenKeyboardHidFile(); err != nil {
 		usbLogger.Error().Err(err).Msg("failed to open keyboard hid file")
 	}
+
+	syncUsbMediaServices()
 }
 
 // rpcHidReport wraps a HID gadget call with the common guard (skip if USB not
@@ -96,6 +125,10 @@ func rpcRelMouseReport(dx int8, dy int8, buttons uint8) error {
 	return rpcHidReport(func() error { return gadget.RelMouseReport(dx, dy, buttons) })
 }
 
+func moveMouse(dx int8, dy int8) error {
+	return rpcHidReport(func() error { return gadget.MoveMouse(dx, dy) })
+}
+
 func rpcWheelReport(wheelY int8, wheelX int8) error {
 	return rpcHidReport(func() error {
 		if gadget.HasAbsoluteMouse() {
@@ -115,21 +148,7 @@ func rpcWakeHost() error {
 		return nil
 	}
 
-	for i := 0; i < 3; i++ {
-		if err := gadget.WakeReport(true); err != nil && !usbgadget.IsHIDTemporarilyUnavailableError(err) {
-			return err
-		}
-
-		time.Sleep(50 * time.Millisecond)
-
-		if err := gadget.WakeReport(false); err != nil && !usbgadget.IsHIDTemporarilyUnavailableError(err) {
-			return err
-		}
-
-		time.Sleep(150 * time.Millisecond)
-	}
-
-	return nil
+	return gadget.WakeHost()
 }
 
 func rpcGetKeyboardLedState() (state usbgadget.KeyboardState) {
@@ -159,10 +178,6 @@ func usbReadyForHidReports() bool {
 	return usbgadget.IsUSBStateAttached(state)
 }
 
-func rpcGetUSBState() (state string) {
-	return gadget.GetUsbState()
-}
-
 func setUSBEmulationDesired(enabled bool) {
 	usbStateLock.Lock()
 	defer usbStateLock.Unlock()
@@ -179,9 +194,10 @@ func setUSBRecoveryTimer(lastAttempt time.Time) {
 
 func attemptUSBRecovery(state string) string {
 	now := time.Now()
+	hasFunction := gadget.HasFunction()
 
 	usbStateLock.Lock()
-	shouldRecover := usbgadget.ShouldAttemptUSBRecovery(state, usbEmulationDesired, lastUSBRecoveryTry, now)
+	shouldRecover := usbgadget.ShouldAttemptUSBRecovery(state, usbEmulationDesired && hasFunction, lastUSBRecoveryTry, now)
 	if shouldRecover {
 		lastUSBRecoveryTry = now
 	}
@@ -228,20 +244,27 @@ func attemptUSBRecovery(state string) string {
 		Bool("gadget_attached", gadgetAttached).
 		Msg("USB gadget is detached while USB emulation should be enabled; rebinding USB gadget")
 
+	// A config left with no linked function cannot be bound to a UDC, so the
+	// rebind fails with EINVAL and every retry fails the same way. Fall
+	// through to the reconfigure below, which relinks the functions and is
+	// the only thing that repairs that state.
+	rebound := true
 	if err := gadget.RebindUsb(true); err != nil {
-		usbLogger.Warn().Err(err).Msg("failed to recover USB gadget by rebinding USB device controller")
-		return state
+		rebound = false
+		usbLogger.Warn().Err(err).Msg("failed to recover USB gadget by rebinding USB device controller; attempting full USB gadget reconfigure")
 	}
 
-	// Clear stale /dev/hidg* handles from the pre-rebind gadget instance.
-	// The next write/open must use the newly recreated device nodes.
-	gadget.ResetHIDFiles()
+	if rebound {
+		// Clear stale /dev/hidg* handles from the pre-rebind gadget instance.
+		// The next write/open must use the newly recreated device nodes.
+		gadget.ResetHIDFiles()
 
-	if tryReopenKeyboard("udc_rebind", false) {
-		return gadget.GetUsbState()
+		if tryReopenKeyboard("udc_rebind", false) {
+			return gadget.GetUsbState()
+		}
+
+		usbLogger.Warn().Msg("keyboard HID file not ready after UDC rebind; attempting full USB gadget reconfigure")
 	}
-
-	usbLogger.Warn().Msg("keyboard HID file not ready after UDC rebind; attempting full USB gadget reconfigure")
 
 	if err := gadget.UpdateGadgetConfig(); err != nil {
 		usbLogger.Warn().Err(err).Msg("failed to recover USB gadget with full gadget reconfigure")
@@ -347,7 +370,7 @@ func attemptHidWriteRecovery(state string) string {
 func triggerUSBStateUpdate() {
 	go func() {
 		if currentSession == nil {
-			usbLogger.Info().Msg("No active RPC session, skipping USB state update")
+			usbLogger.Debug().Msg("No active RPC session, skipping USB state update")
 			return
 		}
 		writeJSONRPCEvent("usbState", usbState, currentSession)

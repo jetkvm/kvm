@@ -17,20 +17,28 @@ const bundle = await rolldown({
         if (source === "@/hooks/useJsonRpc") return "\0jsonrpc";
         if (source === "@/keyboardMappings") return "\0mappings";
         if (source === "@/utils") return "\0utils";
+        if (source === "@/notifications") return "\0notifications";
+        if (source === "@localizations/messages.js") return "\0messages";
         if (source === "@/hooks/hidRpc")
           return fileURLToPath(new URL("../src/hooks/hidRpc.ts", import.meta.url));
       },
       load(id) {
         if (id === "\0stores")
           return `
-        export const useRTCStore = () => window.store;
-        export const useHidStore = () => ({ setPasteModeEnabled() {} });
+        const pick = (state, selector) => (selector ? selector(state) : state);
+        const hid = { setPasteModeEnabled(enabled) { window.pasteModes.push(enabled); }, setKeysDownState() {}, setKeyboardLedState() {} };
+        export const useRTCStore = selector => pick(window.store, selector);
+        export const useHidStore = selector => pick(hid, selector);
         export const hidKeyBufferSize = 6;
         export const hidErrorRollOver = 1;
       `;
         if (id === "\0jsonrpc") return "export const useJsonRpc = () => ({send() {}});";
         if (id === "\0mappings")
-          return "export const keys = {KeyA:4,KeyB:5}, modifiers = {}, hidKeyToModifierMask = {};";
+          return "export const keys = {KeyA:4,KeyB:5,KeyC:6,KeyD:7,KeyE:8,KeyF:9,KeyG:10}, modifiers = {}, hidKeyToModifierMask = {};";
+        if (id === "\0notifications")
+          return "export default { error: message => window.errors.push(message) };";
+        if (id === "\0messages")
+          return "export const m = { macro_step_too_many_keys: ({ max }) => `more than ${max} keys` };";
         if (id === "\0utils")
           return "export const sleep = ms => new Promise(r => setTimeout(r, ms));";
         if (id === "\0hid-transport")
@@ -39,7 +47,8 @@ const bundle = await rolldown({
         export function useHidRpc(listener) {
           useEffect(() => { window.listeners.add(listener); return () => window.listeners.delete(listener); }, [listener]);
           return { rpcHidReady: true,
-            reportKeyboardMacroEvent: steps => window.sent.push(steps),
+            reportKeyboardMacroEvent: (run, steps) => window.sent.push(["macro", run, steps.length]) > 0,
+            reportTypeText: (text, delay, flags, run) => window.sent.push(["text", run, flags, text.length]) > 0,
             cancelOngoingKeyboardMacro: () => window.cancels++,
           };
         }
@@ -57,9 +66,9 @@ const bundle = await rolldown({
           createElement(Hook, {id:0, key:'popover'+generation}),
           createElement(Hook, {id:1, key:'toolbar'}),
         ]));
-        window.emitState = async state => {
+        window.emitState = async (state, run) => {
           for (const listener of [...window.listeners]) {
-            listener(new KeyboardMacroStateMessage(state, true));
+            listener(new KeyboardMacroStateMessage(state, run));
             await Promise.resolve();
           }
         };
@@ -87,75 +96,110 @@ try {
     window.apis = [];
     window.sent = [];
     window.cancels = 0;
+    window.pasteModes = [];
+    window.errors = [];
     window.store = { rpcHidChannel: new Channel() };
     window.renderHooks(0);
-    const steps = (key, count) =>
-      Array.from({ length: count }, () => ({ keys: [key], modifiers: [], delay: 1 }));
     const tick = () => new Promise(r => setTimeout(r, 0));
-    const first = window.apis[0].executeMacro(steps("KeyA", 130));
-    await tick();
-    window.renderHooks(1);
-    await window.apis[0].cancelExecuteMacro();
-    const beforeStart = window.cancels;
-    await window.emitState(true);
-    const afterStart = window.cancels;
-    await window.emitState(false);
-    await first;
-    const afterRemount = window.sent.length;
+    const watch = promise => {
+      let outcome = "pending";
+      promise.then(
+        value => {
+          outcome = value ?? "done";
+        },
+        () => {
+          outcome = "rejected";
+        },
+      );
+      return () => outcome;
+    };
+    const keyB = [{ keys: ["KeyB"], modifiers: [], delay: 1 }];
 
-    const old = window.apis[0].executeMacro(steps("KeyA", 130));
+    const sevenKeys = await window.apis[1].executeMacro([
+      { keys: ["KeyA", "KeyB", "KeyC", "KeyD", "KeyE", "KeyF", "KeyG"], modifiers: [], delay: 1 },
+    ]);
+    const sixKeysAndAnUnknownName = await window.apis[1].executeMacro([
+      {
+        keys: ["KeyA", "KeyB", "KeyC", "KeyD", "KeyE", "KeyF", "NoSuchKey"],
+        modifiers: [],
+        delay: 1,
+      },
+    ]);
+    const errorsAfterSevenKeys = [...window.errors];
+
+    const paste = watch(window.apis[0].pasteText("a".repeat(1030), 1));
+    const cancelsAfterPasteStart = window.cancels;
+    const macro = watch(window.apis[1].executeMacro(keyB));
+    const cancelsAfterMacroStart = window.cancels;
+    await window.emitState(true, 1);
+    await window.emitState(false, 1);
     await tick();
-    await window.emitState(true);
-    const replacement = window.apis[1].executeMacro(steps("KeyB", 2));
+    const afterPasteStop = { paste: paste(), macro: macro() };
+    await window.emitState(true, 2);
+    await window.emitState(false, 2);
     await tick();
-    const beforeStop = window.sent.length;
-    await window.emitState(false);
+    const afterMacroStop = macro();
+
+    const remounted = watch(window.apis[0].pasteText("abc", 1));
+    const cancelsAfterIdleStart = window.cancels;
+    window.renderHooks(1);
+    await window.apis[1].cancelExecuteMacro();
+    await window.emitState(false, 3);
     await tick();
-    const afterStop = window.sent.length;
-    await window.emitState(true);
-    await window.emitState(false);
-    await Promise.all([old, replacement]);
+    const afterRemountedStop = remounted();
+
+    const dropped = watch(window.apis[1].executeMacro(keyB));
+    await window.emitState(false, 4);
+    await tick();
+    const afterDroppedStop = dropped();
+
+    const closed = watch(window.apis[1].executeMacro(keyB));
+    window.store.rpcHidChannel.close();
+    await tick();
     return {
-      beforeStart,
-      afterStart,
-      afterRemount,
-      beforeStop,
-      afterStop,
-      chunks: window.sent.map(chunk => chunk.length),
-      keys: window.sent.map(chunk => chunk[0].keys[0]),
+      sevenKeys,
+      sixKeysAndAnUnknownName,
+      errorsAfterSevenKeys,
+      sent: window.sent,
+      afterPasteStop,
+      afterMacroStop,
+      afterRemountedStop,
+      afterDroppedStop,
+      cancelsAfterPasteStart,
+      cancelsAfterMacroStart,
+      cancelsAfterIdleStart,
       cancels: window.cancels,
+      afterClose: closed(),
+      pasteModes: window.pasteModes,
     };
   });
   assert.deepEqual(result, {
-    beforeStart: 0,
-    afterStart: 1,
-    afterRemount: 1,
-    beforeStop: 2,
-    afterStop: 3,
-    chunks: [128, 128, 4],
-    keys: [4, 4, 5],
+    sevenKeys: false,
+    sixKeysAndAnUnknownName: false,
+    errorsAfterSevenKeys: ["more than 6 keys", "more than 6 keys"],
+    sent: [
+      ["text", 1, 3, 512],
+      ["text", 1, 1, 512],
+      ["text", 1, 5, 6],
+      ["macro", 2, 2],
+      ["text", 3, 7, 3],
+      ["macro", 4, 2],
+      ["macro", 5, 2],
+    ],
+    afterPasteStop: { paste: "done", macro: "pending" },
+    afterMacroStop: true,
+    afterRemountedStop: "rejected",
+    afterDroppedStop: false,
+    cancelsAfterPasteStart: 0,
+    cancelsAfterMacroStart: 1,
+    cancelsAfterIdleStart: 1,
     cancels: 2,
+    afterClose: false,
+    pasteModes: [true, true, false, false, false, false, false, false],
   });
-  await page.clock.install();
-  await page.evaluate(async () => {
-    window.timeoutRun = window.apis[0]
-      .executeMacro([{ keys: ["KeyA"], modifiers: [], delay: 1 }])
-      .catch(error => error.message);
-    await Promise.resolve();
-    await window.emitState(true);
-    window.queuedRun = window.apis[1].executeMacro([{ keys: ["KeyB"], modifiers: [], delay: 1 }]);
-  });
-  await page.clock.runFor(2500);
-  const timedOut = await page.evaluate(async () => ({
-    error: await window.timeoutRun,
-    queued: await window.queuedRun,
-    channel: window.store.rpcHidChannel.readyState,
-    chunks: window.sent.length,
-  }));
-  assert.equal(timedOut.channel, "closed");
-  assert.equal(timedOut.chunks, 4);
-  assert.match(timedOut.error, /Timed out/);
-  console.log("Macro ownership across remount, replacement, early cancel, and timeout: OK");
+  console.log(
+    "Keyboard runs: a step with more key names than one report holds fails with a message and sends nothing, all pieces at once, each run waits for its own stop, a stop without a start fails, only a paste sets paste mode, a start cancels only while a run is active, remount, cancel, close: OK",
+  );
 } finally {
   await browser.close();
 }

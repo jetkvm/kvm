@@ -1,34 +1,31 @@
 package audio
 
-const (
-	pcmuBias = 0x84
-	pcmuClip = 32635
-)
+import "math/bits"
 
-// LinearToPCMU encodes a signed 16-bit PCM sample as G.711 mu-law.
+const pcmuBias = 0x84
+
 func LinearToPCMU(sample int16) byte {
-	pcm := int(sample)
-	mask := 0xff
-	if pcm < 0 {
-		pcm = -pcm
+	linear := int(sample)
+	mask := byte(0xff)
+	if linear < 0 {
+		linear = pcmuBias - linear - 1
 		mask = 0x7f
-	}
-	if pcm > pcmuClip {
-		pcm = pcmuClip
-	}
-
-	pcm += pcmuBias
-	segment := 7
-	for expMask := 0x4000; segment > 0 && pcm&expMask == 0; segment-- {
-		expMask >>= 1
-	}
-
-	quantized := 0
-	if segment == 0 {
-		quantized = (pcm >> 4) & 0x0f
 	} else {
-		quantized = (pcm >> (segment + 3)) & 0x0f
+		linear = pcmuBias + linear
 	}
+	segment := bits.Len(uint(linear|0xff)) - 8
+	if segment >= 8 {
+		return 0x7f ^ mask
+	}
+	return byte(segment<<4|(linear>>(segment+3))&0x0f) ^ mask
+}
 
-	return byte(^(segment<<4 | quantized) & mask)
+func PCMUToLinear(code byte) int16 {
+	u := ^code
+	t := (int(u&0x0f) << 3) + pcmuBias
+	t <<= (u & 0x70) >> 4
+	if u&0x80 != 0 {
+		return int16(pcmuBias - t)
+	}
+	return int16(t - pcmuBias)
 }

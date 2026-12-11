@@ -13,6 +13,8 @@ type gadgetConfigItem struct {
 	configAttrs gadgetAttributes
 	configPath  []string
 	reportDesc  []byte
+	links       map[string][]string
+	in          []endpointUse
 }
 
 type gadgetAttributes map[string]string
@@ -24,7 +26,7 @@ type gadgetConfigItemWithKey struct {
 
 type orderedGadgetConfigItems []gadgetConfigItemWithKey
 
-var defaultGadgetConfig = map[string]gadgetConfigItem{
+var defaultGadgetConfig = withCameraConfigItems(map[string]gadgetConfigItem{
 	"base": {
 		order: 0,
 		attrs: gadgetAttributes{
@@ -53,7 +55,6 @@ var defaultGadgetConfig = map[string]gadgetConfigItem{
 	},
 	// keyboard HID
 	"keyboard": keyboardConfig,
-	"wake_hid": wakeHIDConfig,
 	// mouse HID
 	"absolute_mouse": absoluteMouseConfig,
 	// relative mouse HID
@@ -65,27 +66,29 @@ var defaultGadgetConfig = map[string]gadgetConfigItem{
 	"mass_storage_lun0": massStorageLun0Config,
 	// serial console (CDC-ACM)
 	"serial_console": serialConsoleConfig,
+})
+
+func (item gadgetConfigItem) isFunction() bool {
+	return item.device != "" && item.configPath != nil
 }
 
 func (u *UsbGadget) isGadgetConfigItemEnabled(itemKey string) bool {
-	switch itemKey {
-	case "absolute_mouse":
-		return u.enabledDevices.AbsoluteMouse
-	case "relative_mouse":
-		return u.enabledDevices.RelativeMouse
-	case "keyboard":
-		return u.enabledDevices.Keyboard
-	case "mass_storage_base":
-		return u.enabledDevices.MassStorage
-	case "mass_storage_lun0":
-		return u.enabledDevices.MassStorage
-	case "serial_console":
-		return u.enabledDevices.SerialConsole
-	case "audio":
-		return u.enabledDevices.Audio
-	default:
-		return true
+	return u.itemEnabled(itemKey, u.effectiveDevices, u.externalReady)
+}
+
+func (u *UsbGadget) hasFunction() bool {
+	for key, item := range u.configMap {
+		if item.isFunction() && u.isGadgetConfigItemEnabled(key) {
+			return true
+		}
 	}
+	return false
+}
+
+func (u *UsbGadget) HasFunction() bool {
+	u.configLock.Lock()
+	defer u.configLock.Unlock()
+	return u.hasFunction()
 }
 
 func (u *UsbGadget) loadGadgetConfig() {
@@ -100,6 +103,7 @@ func (u *UsbGadget) loadGadgetConfig() {
 	u.configMap["base_info"].attrs["serialnumber"] = u.customConfig.SerialNumber
 	u.configMap["base_info"].attrs["manufacturer"] = u.customConfig.Manufacturer
 	u.configMap["base_info"].attrs["product"] = u.customConfig.Product
+	u.configMap["base_info"].configAttrs["configuration"] = u.customConfig.Configuration
 }
 
 func (u *UsbGadget) SetGadgetConfig(config *Config) {
@@ -233,9 +237,14 @@ func (u *UsbGadget) configureUsbGadget(resetUsb bool, forceRebind bool) (bool, e
 }
 
 func (u *UsbGadget) configureUsbGadgetLocked(resetUsb bool, forceRebind bool) (bool, error) {
+	u.applyEndpointLayout()
+	u.externalReady = u.prepareExternalFunction()
+	u.setExternalDeviceRevision()
 	disconnected := false
 	adopted := false
+	attachAfterCommit := false
 	err := u.WithTransaction(func() error {
+		attachAfterCommit = u.tx.attachAfterCommit
 		u.tx.MountConfigFS()
 		u.tx.CreateConfigPath()
 		u.tx.WriteGadgetConfig()
@@ -266,10 +275,21 @@ func (u *UsbGadget) configureUsbGadgetLocked(resetUsb bool, forceRebind bool) (b
 		u.ResetHIDFiles()
 		_ = softDisconnect(u.udc)
 		disconnected = true
-		u.tx.RebindUsb(true)
+		if !u.hasFunction() {
+			return nil
+		}
+		if !attachAfterCommit {
+			u.tx.RebindUsb(true)
+		}
 		return nil
 	})
-	if err != nil && disconnected {
+	if err == nil && attachAfterCommit && disconnected {
+		err = u.rebindController(true)
+		if err == nil && !u.IsGadgetAttachedToUDC() {
+			err = u.attachGadget()
+		}
+	}
+	if err != nil && disconnected && u.hasFunction() {
 		_ = softConnect(u.udc)
 	}
 	// Either the rebind or the reconnect above re-enumerated the host.

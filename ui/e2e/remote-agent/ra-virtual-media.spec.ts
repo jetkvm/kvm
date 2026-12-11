@@ -24,7 +24,7 @@ test.describe("Remote Host Agent: virtual media", () => {
     const stateBefore = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as null | object;
     expect(stateBefore).toBeNull();
 
-    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz.iso";
+    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz-legacy.iso";
     await callJsonRpc(sharedPage, "mountWithHTTP", { url: NETBOOT_XYZ_URL, mode: "CDROM" });
 
     const stateAfter = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as {
@@ -119,7 +119,7 @@ test.describe("Remote Host Agent: virtual media", () => {
     expect(preEvents.length, "keyboard should work before disk mount").toBeGreaterThan(0);
 
     // Mount as Disk mode — this triggers USB rebind (unlike CDROM which skips it)
-    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz.iso";
+    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz-legacy.iso";
     await callJsonRpc(sharedPage, "mountWithHTTP", { url: NETBOOT_XYZ_URL, mode: "Disk" });
 
     const stateAfter = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as {
@@ -169,7 +169,7 @@ test.describe("Remote Host Agent: virtual media", () => {
     expect(preEvents.length, "keyboard should work before EBUSY test").toBeGreaterThan(0);
 
     // Mount ISO as CDROM
-    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz.iso";
+    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz-legacy.iso";
     await callJsonRpc(sharedPage, "mountWithHTTP", { url: NETBOOT_XYZ_URL, mode: "CDROM" });
 
     const vmState = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as {

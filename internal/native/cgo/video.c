@@ -11,6 +11,7 @@
 #include <rk_mpi_mb.h>
 #include <fcntl.h>
 #include <linux/videodev2.h>
+#include <linux/dma-buf.h>
 #include <sys/ioctl.h>
 #include <errno.h>
 #include <unistd.h>
@@ -36,6 +37,21 @@
 #define RK_ALIGN_16(x) RK_ALIGN(x, 16)
 #define RK_ALIGN_32(x) RK_ALIGN(x, 32)
 
+// The capture driver lays rows out at its own stride, which is the frame
+// width rather than a 16-pixel multiple; the encoder has to read rows at
+// that stride or a width such as 1080 shears into diagonal bands. The
+// encoder takes a stride only when it is a multiple of 16 bytes (8 YUYV
+// pixels); for a width such as 1366 it keeps the aligned value it always
+// used, and that width shears as before instead of producing nothing.
+static uint32_t capture_stride_px = 0;
+
+static uint32_t venc_vir_width(uint32_t width)
+{
+    if (capture_stride_px >= width && capture_stride_px % 8 == 0)
+        return capture_stride_px;
+    return RK_ALIGN_16(width);
+}
+
 int sub_dev_fd = -1;
 #define VENC_CHANNEL 0
 MB_POOL memPool = MB_INVALID_POOLID;
@@ -46,6 +62,8 @@ float quality_factor = 1.0f;
 int codec_type = 0;
 
 static void *venc_read_stream(void *arg);
+
+#define KEYFRAME_INTERVAL_SECONDS 10
 
 RK_U64 get_us()
 {
@@ -172,10 +190,7 @@ static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 m
     RK_U32 min_bitrate = bitrate / 2;
     if (min_bitrate < 2) min_bitrate = 2;
 
-    // GOP scales with framerate so IDR cadence stays ~0.5s regardless of source
-    // refresh — keeps WebRTC recovery latency bounded at 60 Hz and 120 Hz alike.
-    RK_U32 gop = fps > 0 ? fps / 2 : 30;
-    if (gop < 1) gop = 1;
+    RK_U32 gop = (fps > 0 ? fps : 60) * KEYFRAME_INTERVAL_SECONDS;
 
     if (codec_type == 1) {
         // H.265 (HEVC)
@@ -210,7 +225,7 @@ static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 m
     stAttr->stVencAttr.enPixelFormat = RK_FMT_YUV422_YUYV;
     stAttr->stVencAttr.u32PicWidth = width;
     stAttr->stVencAttr.u32PicHeight = height;
-    stAttr->stVencAttr.u32VirWidth = RK_ALIGN_16(width);
+    stAttr->stVencAttr.u32VirWidth = venc_vir_width(width);
     stAttr->stVencAttr.u32VirHeight = RK_ALIGN_16(height);
     stAttr->stVencAttr.u32StreamBufCnt = 3;
     stAttr->stVencAttr.u32BufSize = width * height * 3 / 2;
@@ -299,6 +314,19 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
     return RK_SUCCESS;
 }
 
+void video_request_keyframe()
+{
+    if (!venc_running)
+    {
+        return;
+    }
+    int32_t ret = RK_MPI_VENC_RequestIDR(VENC_CHANNEL, RK_FALSE);
+    if (ret != RK_SUCCESS)
+    {
+        log_warn("RK_MPI_VENC_RequestIDR failed: %#x", ret);
+    }
+}
+
 static int32_t venc_stop()
 {
     venc_running = false;
@@ -336,11 +364,15 @@ struct buffer
 
 const int input_buffer_count = 3;
 
+// The size of one capture buffer in the pool. A frame that needs more is not
+// captured: a request to the pool for a larger block does not return.
+const uint32_t input_buffer_size = 1920 * 1080 * 3;
+
 static int32_t buf_init()
 {
     MB_POOL_CONFIG_S stMbPoolCfg;
     memset(&stMbPoolCfg, 0, sizeof(MB_POOL_CONFIG_S));
-    stMbPoolCfg.u64MBSize = 1920 * 1080 * 3; // max resolution
+    stMbPoolCfg.u64MBSize = input_buffer_size;
     stMbPoolCfg.u32MBCnt = input_buffer_count;
     stMbPoolCfg.enAllocType = MB_ALLOC_TYPE_DMA;
     stMbPoolCfg.bPreAlloc = RK_TRUE;
@@ -352,6 +384,419 @@ static int32_t buf_init()
     log_info("created memory pool");
 
     return RK_SUCCESS;
+}
+
+#define SNAPSHOT_VENC_CHANNEL 1
+#define SNAPSHOT_MIN_SIZE 16
+#define SNAPSHOT_JPEG_QUALITY 80
+#define SNAPSHOT_FINGERPRINT_ROW_STEP 4
+#define SNAPSHOT_INVERSE_SHIFT 24
+
+typedef struct
+{
+    uint8_t *pixels;
+    size_t capacity;
+    uint32_t width;
+    uint32_t height;
+    VIDEO_FRAME_INFO_S frame;
+} snapshot_copy_t;
+
+static pthread_mutex_t snapshot_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t snapshot_encode_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t snapshot_cond;
+static snapshot_copy_t *snapshot_copy = NULL;
+static uint8_t *snapshot_pixels = NULL;
+static bool snapshot_stream_active = false;
+static pthread_once_t snapshot_once = PTHREAD_ONCE_INIT;
+static const jetkvm_video_snapshot_request_t *snapshot_request = NULL;
+static jetkvm_video_snapshot_result_t *snapshot_result = NULL;
+static int snapshot_status = 0;
+static bool snapshot_done = false;
+static uint8_t snapshot_full_luma[256];
+static uint8_t snapshot_full_chroma[256];
+static uint32_t snapshot_channel_width = 0;
+static uint32_t snapshot_channel_height = 0;
+
+static void snapshot_init(void)
+{
+    pthread_condattr_t attr;
+    pthread_condattr_init(&attr);
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    pthread_cond_init(&snapshot_cond, &attr);
+    pthread_condattr_destroy(&attr);
+
+    for (int i = 0; i < 256; i++)
+    {
+        int luma = ((i - 16) * 255 + 109) / 219;
+        int chroma = ((i - 128) * 255) / 224 + 128;
+        snapshot_full_luma[i] = luma < 0 || i < 16 ? 0 : luma > 255 ? 255 : luma;
+        snapshot_full_chroma[i] = chroma < 0 ? 0 : chroma > 255 ? 255 : chroma;
+    }
+}
+
+static uint64_t snapshot_fingerprint(const uint8_t *src, uint32_t stride, uint32_t width, uint32_t height)
+{
+    uint64_t hash = 0xcbf29ce484222325ULL;
+    for (uint32_t y = 0; y < height; y += SNAPSHOT_FINGERPRINT_ROW_STEP)
+    {
+        const uint8_t *row = src + (size_t)y * stride;
+        for (uint32_t x = 0; x + 8 <= width * 2; x += 8)
+        {
+            uint64_t word;
+            memcpy(&word, row + x, 8);
+            hash = (hash ^ word) * 0x9e3779b97f4a7c15ULL;
+        }
+    }
+    return hash;
+}
+
+static bool snapshot_scale(const uint8_t *src, uint32_t in_w, uint32_t in_h,
+                           uint8_t *dst, uint32_t dst_stride, uint32_t out_w, uint32_t out_h,
+                           uint32_t vir_w, uint32_t vir_h)
+{
+    uint32_t src_stride = in_w * 2;
+    uint32_t half = in_w / 2, pairs = out_w / 2;
+    uint32_t max_count = (in_w / out_w + 2) * (in_h / out_h + 1);
+    size_t words = (size_t)in_w + 1 + 2 * ((size_t)half + 1) + max_count + 1;
+    uint32_t *work = malloc(words * sizeof(uint32_t) + ((size_t)out_w + 1 + (size_t)in_w * 2) * sizeof(uint16_t));
+    if (work == NULL)
+        return false;
+    uint32_t *luma = work, *cb = luma + in_w + 1, *cr = cb + half + 1, *inverse = cr + half + 1;
+    uint16_t *span = (uint16_t *)(inverse + max_count + 1), *sum = span + out_w + 1;
+
+    inverse[0] = 0;
+    for (uint32_t n = 1; n <= max_count; n++)
+        inverse[n] = ((1u << SNAPSHOT_INVERSE_SHIFT) + n - 1) / n;
+    for (uint32_t i = 0; i <= out_w; i++)
+        span[i] = (uint16_t)(i * in_w / out_w);
+    luma[0] = cb[0] = cr[0] = 0;
+
+    for (uint32_t oy = 0; oy < out_h; oy++)
+    {
+        uint32_t y0 = oy * in_h / out_h;
+        uint32_t rows = (oy + 1) * in_h / out_h - y0;
+        const uint8_t *row = src + (size_t)y0 * src_stride;
+        for (uint32_t x = 0; x < src_stride; x++)
+            sum[x] = row[x];
+        for (uint32_t y = 1; y < rows; y++)
+        {
+            row += src_stride;
+            for (uint32_t x = 0; x < src_stride; x++)
+                sum[x] += row[x];
+        }
+        for (uint32_t q = 0; q < half; q++)
+        {
+            luma[2 * q + 1] = luma[2 * q] + sum[4 * q];
+            cb[q + 1] = cb[q] + sum[4 * q + 1];
+            luma[2 * q + 2] = luma[2 * q + 1] + sum[4 * q + 2];
+            cr[q + 1] = cr[q] + sum[4 * q + 3];
+        }
+
+        uint8_t *out = dst + (size_t)oy * dst_stride;
+        for (uint32_t p = 0; p < pairs; p++)
+        {
+            uint32_t xa = span[2 * p], xb = span[2 * p + 1], xc = span[2 * p + 2];
+            uint32_t pa = xa / 2, pb = (xc + 1) / 2;
+            uint32_t chroma = inverse[(pb - pa) * rows];
+            out[0] = snapshot_full_luma[(luma[xb] - luma[xa]) * inverse[(xb - xa) * rows] >> SNAPSHOT_INVERSE_SHIFT];
+            out[1] = snapshot_full_chroma[(cb[pb] - cb[pa]) * chroma >> SNAPSHOT_INVERSE_SHIFT];
+            out[2] = snapshot_full_luma[(luma[xc] - luma[xb]) * inverse[(xc - xb) * rows] >> SNAPSHOT_INVERSE_SHIFT];
+            out[3] = snapshot_full_chroma[(cr[pb] - cr[pa]) * chroma >> SNAPSHOT_INVERSE_SHIFT];
+            out += 4;
+        }
+        for (uint32_t x = out_w; x < vir_w; x += 2)
+        {
+            memcpy(out, out - 4, 4);
+            out += 4;
+        }
+    }
+    for (uint32_t y = out_h; y < vir_h; y++)
+        memcpy(dst + (size_t)y * dst_stride, dst + (size_t)(out_h - 1) * dst_stride, dst_stride);
+    free(work);
+    return true;
+}
+
+static void snapshot_close_channel(void)
+{
+    if (snapshot_channel_width == 0)
+        return;
+    RK_MPI_VENC_DestroyChn(SNAPSHOT_VENC_CHANNEL);
+    snapshot_channel_width = 0;
+    snapshot_channel_height = 0;
+}
+
+static int snapshot_encode(const jetkvm_video_snapshot_request_t *req, jetkvm_video_snapshot_result_t *res,
+                           const VIDEO_FRAME_INFO_S *source, MB_BLK blk, uint32_t out_w, uint32_t out_h,
+                           uint32_t vir_w, uint32_t vir_h)
+{
+    RK_S32 ret;
+    if (snapshot_channel_width != out_w || snapshot_channel_height != out_h)
+    {
+        snapshot_close_channel();
+
+        VENC_CHN_ATTR_S attr;
+        memset(&attr, 0, sizeof(attr));
+        attr.stVencAttr.enType = RK_VIDEO_ID_JPEG;
+        attr.stVencAttr.enPixelFormat = RK_FMT_YUV422_YUYV;
+        attr.stVencAttr.u32PicWidth = out_w;
+        attr.stVencAttr.u32PicHeight = out_h;
+        attr.stVencAttr.u32VirWidth = vir_w;
+        attr.stVencAttr.u32VirHeight = vir_h;
+        attr.stVencAttr.u32StreamBufCnt = 1;
+        attr.stVencAttr.u32BufSize = JETKVM_VIDEO_SNAPSHOT_MAX_BYTES;
+        attr.stVencAttr.enMirror = MIRROR_NONE;
+        attr.stVencAttr.stAttrJpege.enReceiveMode = VENC_PIC_RECEIVE_SINGLE;
+
+        ret = RK_MPI_VENC_CreateChn(SNAPSHOT_VENC_CHANNEL, &attr);
+        if (ret != RK_SUCCESS)
+        {
+            log_error("snapshot: RK_MPI_VENC_CreateChn failed: %#x", ret);
+            return JETKVM_VIDEO_SNAPSHOT_FAILED;
+        }
+        snapshot_channel_width = out_w;
+        snapshot_channel_height = out_h;
+
+        VENC_JPEG_PARAM_S jpeg;
+        memset(&jpeg, 0, sizeof(jpeg));
+        ret = RK_MPI_VENC_GetJpegParam(SNAPSHOT_VENC_CHANNEL, &jpeg);
+        if (ret == RK_SUCCESS)
+        {
+            jpeg.u32Qfactor = SNAPSHOT_JPEG_QUALITY;
+            ret = RK_MPI_VENC_SetJpegParam(SNAPSHOT_VENC_CHANNEL, &jpeg);
+        }
+        if (ret != RK_SUCCESS)
+            log_warn("snapshot: setting the JPEG quality failed: %#x", ret);
+    }
+
+    int status = JETKVM_VIDEO_SNAPSHOT_FAILED;
+    bool receiving = false;
+
+    VENC_RECV_PIC_PARAM_S recv;
+    memset(&recv, 0, sizeof(recv));
+    recv.s32RecvPicNum = 1;
+    ret = RK_MPI_VENC_StartRecvFrame(SNAPSHOT_VENC_CHANNEL, &recv);
+    if (ret != RK_SUCCESS)
+    {
+        log_error("snapshot: RK_MPI_VENC_StartRecvFrame failed: %#x", ret);
+        goto done;
+    }
+    receiving = true;
+
+    VIDEO_FRAME_INFO_S frame = *source;
+    frame.stVFrame.u32Width = out_w;
+    frame.stVFrame.u32Height = out_h;
+    frame.stVFrame.u32VirWidth = vir_w;
+    frame.stVFrame.u32VirHeight = vir_h;
+    frame.stVFrame.pMbBlk = blk;
+    ret = RK_MPI_VENC_SendFrame(SNAPSHOT_VENC_CHANNEL, &frame, 1000);
+    if (ret != RK_SUCCESS)
+    {
+        log_error("snapshot: RK_MPI_VENC_SendFrame failed: %#x", ret);
+        goto done;
+    }
+
+    VENC_PACK_S pack;
+    VENC_STREAM_S stream;
+    memset(&pack, 0, sizeof(pack));
+    memset(&stream, 0, sizeof(stream));
+    stream.pstPack = &pack;
+    ret = RK_MPI_VENC_GetStream(SNAPSHOT_VENC_CHANNEL, &stream, 1000);
+    if (ret != RK_SUCCESS)
+    {
+        log_error("snapshot: RK_MPI_VENC_GetStream failed: %#x", ret);
+        goto done;
+    }
+    void *data = RK_MPI_MB_Handle2VirAddr(pack.pMbBlk);
+    if (data != NULL && pack.u32Len <= JETKVM_VIDEO_SNAPSHOT_MAX_BYTES)
+    {
+        memcpy(req->out, data, pack.u32Len);
+        res->len = pack.u32Len;
+        status = JETKVM_VIDEO_SNAPSHOT_OK;
+    }
+    else
+    {
+        log_error("snapshot: the JPEG of %u bytes does not fit", pack.u32Len);
+    }
+    RK_MPI_VENC_ReleaseStream(SNAPSHOT_VENC_CHANNEL, &stream);
+
+done:
+    if (receiving)
+        RK_MPI_VENC_StopRecvFrame(SNAPSHOT_VENC_CHANNEL);
+    if (status != JETKVM_VIDEO_SNAPSHOT_OK)
+        snapshot_close_channel();
+    return status;
+}
+
+static int snapshot_take(int fd, const VIDEO_FRAME_INFO_S *source, uint32_t width, uint32_t height)
+{
+    const jetkvm_video_snapshot_request_t *req = snapshot_request;
+    jetkvm_video_snapshot_result_t *res = snapshot_result;
+    snapshot_copy_t *copy = snapshot_copy;
+
+    const uint8_t *src = RK_MPI_MB_Handle2VirAddr(source->stVFrame.pMbBlk);
+    if (src == NULL)
+        return JETKVM_VIDEO_SNAPSHOT_FAILED;
+    uint32_t src_stride = (capture_stride_px >= width ? capture_stride_px : width) * 2;
+
+    uint32_t even_width = width & ~1u;
+    uint32_t crop_x = 0, crop_y = 0, crop_w = even_width, crop_h = height;
+    if (req->crop_width != 0 && req->crop_height != 0)
+    {
+        if (req->crop_x >= width || req->crop_width > width - req->crop_x ||
+            req->crop_y >= height || req->crop_height > height - req->crop_y)
+            return JETKVM_VIDEO_SNAPSHOT_BAD_REGION;
+        uint32_t right = (req->crop_x + req->crop_width + 1) & ~1u;
+        crop_x = req->crop_x & ~1u;
+        crop_y = req->crop_y;
+        crop_w = (right > even_width ? even_width : right) - crop_x;
+        crop_h = req->crop_height;
+    }
+
+    uint32_t out_w = crop_w, out_h = crop_h;
+    if (out_w > JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH)
+    {
+        out_h = out_h * JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH / out_w;
+        out_w = JETKVM_VIDEO_SNAPSHOT_MAX_WIDTH;
+    }
+    if (out_h > JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT)
+    {
+        out_w = out_w * JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT / out_h;
+        out_h = JETKVM_VIDEO_SNAPSHOT_MAX_HEIGHT;
+    }
+    out_w &= ~1u;
+    out_h &= ~1u;
+    if (out_w < SNAPSHOT_MIN_SIZE || out_h < SNAPSHOT_MIN_SIZE)
+        return JETKVM_VIDEO_SNAPSHOT_BAD_REGION;
+
+    size_t row_bytes = (size_t)crop_w * 2;
+    if (!req->fingerprint_only && (copy == NULL || row_bytes * crop_h > copy->capacity))
+        return JETKVM_VIDEO_SNAPSHOT_FAILED;
+
+    res->len = 0;
+    res->fingerprint = 0;
+    res->source_width = width;
+    res->source_height = height;
+    res->width = out_w;
+    res->height = out_h;
+
+    struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ};
+    ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+
+    if (req->fingerprint_only)
+    {
+        res->fingerprint = snapshot_fingerprint(src, src_stride, width, height);
+    }
+    else
+    {
+        const uint8_t *row = src + (size_t)crop_y * src_stride + (size_t)crop_x * 2;
+        uint8_t *out = copy->pixels;
+        for (uint32_t y = 0; y < crop_h; y++, row += src_stride, out += row_bytes)
+            memcpy(out, row, row_bytes);
+        copy->width = crop_w;
+        copy->height = crop_h;
+        copy->frame = *source;
+    }
+
+    sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
+    ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
+    return JETKVM_VIDEO_SNAPSHOT_OK;
+}
+
+static int snapshot_finish(const jetkvm_video_snapshot_request_t *req, jetkvm_video_snapshot_result_t *res,
+                           const snapshot_copy_t *copy)
+{
+    uint32_t out_w = res->width, out_h = res->height;
+    uint32_t vir_w = RK_ALIGN_16(out_w), vir_h = RK_ALIGN_16(out_h);
+
+    int status = JETKVM_VIDEO_SNAPSHOT_FAILED;
+    MB_BLK blk = RK_NULL;
+    if (RK_MPI_SYS_MmzAlloc_Cached(&blk, RK_NULL, RK_NULL, vir_w * 2 * vir_h) != RK_SUCCESS)
+    {
+        log_error("snapshot: no memory for a %ux%u frame", vir_w, vir_h);
+        return status;
+    }
+    if (snapshot_scale(copy->pixels, copy->width, copy->height, RK_MPI_MB_Handle2VirAddr(blk), vir_w * 2, out_w, out_h, vir_w, vir_h))
+    {
+        RK_MPI_SYS_MmzFlushCache(blk, RK_FALSE);
+        status = snapshot_encode(req, res, &copy->frame, blk, out_w, out_h, vir_w, vir_h);
+    }
+    else
+    {
+        log_error("snapshot: no memory to scale a %ux%u frame", copy->width, copy->height);
+    }
+    RK_MPI_SYS_Free(blk);
+    if (!snapshot_stream_active)
+        snapshot_close_channel();
+    return status;
+}
+
+static void snapshot_serve(int fd, const VIDEO_FRAME_INFO_S *source, uint32_t width, uint32_t height)
+{
+    pthread_mutex_lock(&snapshot_mutex);
+    if (snapshot_request != NULL && !snapshot_done)
+    {
+        snapshot_status = snapshot_take(fd, source, width, height);
+        snapshot_done = true;
+        pthread_cond_signal(&snapshot_cond);
+    }
+    pthread_mutex_unlock(&snapshot_mutex);
+}
+
+int video_snapshot(const jetkvm_video_snapshot_request_t *request, jetkvm_video_snapshot_result_t *result)
+{
+    pthread_once(&snapshot_once, snapshot_init);
+
+    snapshot_copy_t copy;
+    memset(&copy, 0, sizeof(copy));
+    if (!request->fingerprint_only)
+    {
+        if (snapshot_pixels == NULL)
+        {
+            snapshot_pixels = malloc(input_buffer_size);
+            if (snapshot_pixels == NULL)
+            {
+                log_error("snapshot: no memory for a copy of %u bytes", input_buffer_size);
+                return JETKVM_VIDEO_SNAPSHOT_FAILED;
+            }
+            memset(snapshot_pixels, 0, input_buffer_size);
+        }
+        copy.pixels = snapshot_pixels;
+        copy.capacity = input_buffer_size;
+    }
+
+    struct timespec deadline;
+    clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec += request->timeout_ms / 1000;
+    deadline.tv_nsec += (long)(request->timeout_ms % 1000) * 1000000L;
+    if (deadline.tv_nsec >= 1000000000L)
+    {
+        deadline.tv_sec++;
+        deadline.tv_nsec -= 1000000000L;
+    }
+
+    pthread_mutex_lock(&snapshot_mutex);
+    snapshot_request = request;
+    snapshot_result = result;
+    snapshot_copy = copy.pixels != NULL ? &copy : NULL;
+    snapshot_done = false;
+    int rc = 0;
+    while (!snapshot_done && rc == 0)
+    {
+        rc = pthread_cond_timedwait(&snapshot_cond, &snapshot_mutex, &deadline);
+    }
+    int status = snapshot_done ? snapshot_status : JETKVM_VIDEO_SNAPSHOT_NO_FRAME;
+    snapshot_request = NULL;
+    snapshot_result = NULL;
+    snapshot_copy = NULL;
+    pthread_mutex_unlock(&snapshot_mutex);
+
+    if (status == JETKVM_VIDEO_SNAPSHOT_OK && !request->fingerprint_only)
+    {
+        pthread_mutex_lock(&snapshot_encode_mutex);
+        status = snapshot_finish(request, result, &copy);
+        pthread_mutex_unlock(&snapshot_encode_mutex);
+    }
+    return status;
 }
 
 pthread_t *format_thread = NULL;
@@ -450,7 +895,7 @@ static void *venc_read_stream(void *arg)
                    loopCount, stFrame.u32Seq, stFrame.pstPack->u32Len,
                    stFrame.pstPack->u64PTS, nowUs - stFrame.pstPack->u64PTS);
             pData = RK_MPI_MB_Handle2VirAddr(stFrame.pstPack->pMbBlk);
-            video_send_frame(pData, (ssize_t)stFrame.pstPack->u32Len);
+            video_send_frame(pData, (ssize_t)stFrame.pstPack->u32Len, stFrame.pstPack->u64PTS);
             s32Ret = RK_MPI_VENC_ReleaseStream(VENC_CHANNEL, &stFrame);
             if (s32Ret != RK_SUCCESS)
             {
@@ -484,6 +929,7 @@ pthread_mutex_t streaming_stopped_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 pthread_t *streaming_thread = NULL;
 pthread_mutex_t streaming_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t video_lifecycle_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 bool get_streaming_flag()
 {
@@ -529,7 +975,33 @@ void write_buffer_to_file(const uint8_t *buffer, size_t length, const char *file
     fclose(file);
 }
 
+static void *run_video_stream_body(void *arg);
+
+// release_capture_buffers gives back the memory blocks a capture setup took.
+// The pool holds only input_buffer_count blocks, so a setup that fails without
+// it leaves every later start unable to get them.
+static void release_capture_buffers(struct buffer *buffers)
+{
+    for (int i = 0; i < input_buffer_count; i++)
+    {
+        if (buffers[i].mb_blk != NULL)
+        {
+            RK_MPI_MB_ReleaseMB(buffers[i].mb_blk);
+            buffers[i].mb_blk = NULL;
+        }
+    }
+}
+
+// run_video_stream marks the stream stopped on every exit of its body, the
+// early error returns included, so a later start can reap the thread.
 void *run_video_stream(void *arg)
+{
+    void *result = run_video_stream_body(arg);
+    set_streaming_stopped(true);
+    return result;
+}
+
+static void *run_video_stream_body(void *arg)
 {
     enum v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
 
@@ -572,9 +1044,22 @@ void *run_video_stream(void *arg)
             close(video_dev_fd);
             continue;
         }
+        capture_stride_px = fmt.fmt.pix_mp.plane_fmt[0].bytesperline / 2;
+        log_info("capture stride: %u bytes per line, %u px", fmt.fmt.pix_mp.plane_fmt[0].bytesperline, capture_stride_px);
+        if (capture_stride_px % 8 != 0)
+            log_warn("capture stride of %u px is not encoder aligned; this width will shear", capture_stride_px);
         log_info("capture colorimetry: colorspace=%u ycbcr_enc=%u quantization=%u xfer=%u",
                  fmt.fmt.pix_mp.colorspace, fmt.fmt.pix_mp.ycbcr_enc,
                  fmt.fmt.pix_mp.quantization, fmt.fmt.pix_mp.xfer_func);
+
+        if (fmt.fmt.pix_mp.plane_fmt[0].sizeimage > input_buffer_size)
+        {
+            log_error("a %ux%u frame of %u bytes does not fit a capture buffer of %u bytes",
+                      width, height, fmt.fmt.pix_mp.plane_fmt[0].sizeimage, input_buffer_size);
+            close(video_dev_fd);
+            usleep(1000000);
+            continue;
+        }
 
         struct v4l2_buffer buf;
 
@@ -610,6 +1095,7 @@ void *run_video_stream(void *arg)
             {
                 log_error("VIDIOC_QUERYBUF failed: %s", strerror(errno));
                 req.count = i;
+                release_capture_buffers(buffers);
                 close(video_dev_fd);
                 return (void *)errno;
             }
@@ -622,6 +1108,7 @@ void *run_video_stream(void *arg)
             if (blk == NULL)
             {
                 log_error("get mb blk failed!");
+                release_capture_buffers(buffers);
                 close(video_dev_fd);
                 return (void *)errno;
             }
@@ -633,6 +1120,7 @@ void *run_video_stream(void *arg)
             if (buf_fd < 0)
             {
                 log_error("RK_MPI_MB_Handle2Fd failed!");
+                release_capture_buffers(buffers);
                 close(video_dev_fd);
                 return (void *)errno;
             }
@@ -652,6 +1140,7 @@ void *run_video_stream(void *arg)
             if (ioctl(video_dev_fd, VIDIOC_QBUF, &buf) < 0)
             {
                 log_error("VIDIOC_QBUF failed: %s", strerror(errno));
+                release_capture_buffers(buffers);
                 close(video_dev_fd);
                 return (void *)errno;
             }
@@ -661,6 +1150,7 @@ void *run_video_stream(void *arg)
         if (ioctl(video_dev_fd, VIDIOC_STREAMON, &type) < 0)
         {
             log_error("VIDIOC_STREAMON failed: %s", strerror(errno));
+            release_capture_buffers(buffers);
             close(video_dev_fd);
             return (void *)errno;
         }
@@ -675,6 +1165,9 @@ void *run_video_stream(void *arg)
             log_error("Set VENC parameters failed with %#x", ret);
             goto cleanup;
         }
+        pthread_mutex_lock(&snapshot_encode_mutex);
+        snapshot_stream_active = true;
+        pthread_mutex_unlock(&snapshot_encode_mutex);
 
         fd_set fds;
         struct timeval tv;
@@ -684,7 +1177,7 @@ void *run_video_stream(void *arg)
         memset(&stFrame, 0, sizeof(VIDEO_FRAME_INFO_S));
         stFrame.stVFrame.u32Width = width;
         stFrame.stVFrame.u32Height = height;
-        stFrame.stVFrame.u32VirWidth = RK_ALIGN_16(width);
+        stFrame.stVFrame.u32VirWidth = venc_vir_width(width);
         stFrame.stVFrame.u32VirHeight = RK_ALIGN_16(height);
         stFrame.stVFrame.enField = VIDEO_FIELD_FRAME;
         stFrame.stVFrame.enPixelFormat = RK_FMT_YUV422_YUYV;
@@ -732,6 +1225,7 @@ void *run_video_stream(void *arg)
             stFrame.stVFrame.pMbBlk = blk;
             stFrame.stVFrame.u32TimeRef = num;
             stFrame.stVFrame.u64PTS = get_us();
+            snapshot_serve(tmp_plane.m.fd, &stFrame, width, height);
             bool retried = false;
         retry_send_frame:
             if (RK_MPI_VENC_SendFrame(VENC_CHANNEL, &stFrame, 2000) != RK_SUCCESS)
@@ -773,6 +1267,10 @@ void *run_video_stream(void *arg)
             log_error("Failed to free V4L2 buffers: %s", strerror(errno));
         }
 
+        pthread_mutex_lock(&snapshot_encode_mutex);
+        snapshot_stream_active = false;
+        snapshot_close_channel();
+        pthread_mutex_unlock(&snapshot_encode_mutex);
         venc_stop();
 
         for (int i = 0; i < input_buffer_count; i++)
@@ -820,18 +1318,23 @@ void video_shutdown()
     log_info("Destroyed streaming mutex");
 }
 
-void video_start_streaming()
+static void video_start_streaming_locked()
 {
     log_info("starting video streaming");
     if (streaming_thread != NULL)
     {
-        bool stopped = get_streaming_stopped();
-        if (stopped == true) {
-            log_error("video streaming already stopped but streaming_thread is not NULL");
-            assert(stopped == true);
+        if (get_streaming_stopped() == false) {
+            log_warn("video streaming already started");
+            return;
         }
-        log_warn("video streaming already started");
-        return;
+        // The thread ended by itself: a capture setup step failed (for
+        // example VIDIOC_STREAMON) and it returned without being stopped. A
+        // select timeout does not end it. Reap it and start a new one:
+        // refusing here left video off until the app restarted.
+        log_warn("video streaming thread had exited on its own; starting it again");
+        pthread_join(*streaming_thread, NULL);
+        free(streaming_thread);
+        streaming_thread = NULL;
     }
 
     pthread_t *new_thread = malloc(sizeof(pthread_t));
@@ -842,17 +1345,28 @@ void video_start_streaming()
     }
 
     set_streaming_flag(true);
+    // Running from now on: a start before the thread gets going must not take
+    // it for one that has ended and join it.
+    set_streaming_stopped(false);
     int result = pthread_create(new_thread, NULL, run_video_stream, NULL);
     if (result != 0)
     {
         log_error("Failed to create streaming thread: %s", strerror(result));
         set_streaming_flag(false);
+        set_streaming_stopped(true);
         free(new_thread);
         return;
     }
 
     // Only set streaming_thread after successful creation
     streaming_thread = new_thread;
+}
+
+void video_start_streaming()
+{
+    pthread_mutex_lock(&video_lifecycle_mutex);
+    video_start_streaming_locked();
+    pthread_mutex_unlock(&video_lifecycle_mutex);
 }
 
 bool wait_for_streaming_stopped()
@@ -870,7 +1384,7 @@ bool wait_for_streaming_stopped()
     return false;
 }
 
-void video_stop_streaming()
+static void video_stop_streaming_locked()
 {
     if (streaming_thread == NULL) {
         log_info("video streaming already stopped");
@@ -890,6 +1404,13 @@ void video_stop_streaming()
     log_info("video streaming stopped");
 }
 
+void video_stop_streaming()
+{
+    pthread_mutex_lock(&video_lifecycle_mutex);
+    video_stop_streaming_locked();
+    pthread_mutex_unlock(&video_lifecycle_mutex);
+}
+
 uint8_t video_get_streaming_status() {
     // streaming flag can be false when stopping streaming
     if (get_streaming_flag() == true) return 1;
@@ -899,24 +1420,25 @@ uint8_t video_get_streaming_status() {
 
 void video_restart_streaming()
 {
+    pthread_mutex_lock(&video_lifecycle_mutex);
     uint8_t streaming_status = video_get_streaming_status();
     // 0 = stopped, 1 = running, 2 = stopping
 
     if (streaming_status == 0)
     {
         log_info("will not restart video streaming because it's stopped");
+        pthread_mutex_unlock(&video_lifecycle_mutex);
         return;
     }
 
     if (streaming_status == 1 || streaming_status == 2) {
-        video_stop_streaming();
+        video_stop_streaming_locked();
     }
 
-    if (!wait_for_streaming_stopped()) {
-        return;
+    if (wait_for_streaming_stopped()) {
+        video_start_streaming_locked();
     }
-
-    video_start_streaming();
+    pthread_mutex_unlock(&video_lifecycle_mutex);
 }
 
 void *run_detect_format(void *arg)
@@ -964,6 +1486,20 @@ void *run_detect_format(void *arg)
                 log_error("error VIDIOC_QUERY_DV_TIMINGS: %s", strerror(errno));
                 sleep(1);
                 continue;
+            }
+        }
+        else if ((uint64_t)dv_timings.bt.width * dv_timings.bt.height * 2 > input_buffer_size)
+        {
+            // A YUYV frame of this size, at 2 bytes for each pixel, does not
+            // fit a capture buffer.
+            log_warn("HDMI status: %ux%u is out of range", dv_timings.bt.width, dv_timings.bt.height);
+            bool had_signal = detected_signal;
+            detected_signal = false;
+            video_report_format(false, "out_of_range", 0, 0, 0);
+            if (had_signal)
+            {
+                // The capture of the previous format stops.
+                video_restart_streaming();
             }
         }
         else

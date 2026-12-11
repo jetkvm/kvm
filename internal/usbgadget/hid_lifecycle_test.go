@@ -47,7 +47,6 @@ func TestHIDRebindBlocksDescriptorAdmissions(t *testing.T) {
 			defer keyboardMutex.Unlock()
 			return u.keyboardWriteHidFileLocked(0, make([]byte, hidKeyBufferSize))
 		},
-		"wake write":     func(u *UsbGadget) error { return u.wakeWriteHidFile(0) },
 		"absolute mouse": func(u *UsbGadget) error { return u.AbsMouseReport(0, 0, 0) },
 		"absolute wheel": func(u *UsbGadget) error { return u.AbsMouseWheelReport(1, 0) },
 		"relative mouse": func(u *UsbGadget) error { return u.RelMouseReport(0, 0, 0) },
@@ -55,8 +54,10 @@ func TestHIDRebindBlocksDescriptorAdmissions(t *testing.T) {
 	}
 	for name, operation := range operations {
 		t.Run(name, func(t *testing.T) {
-			u := newTestGadgetWithKeyboard(nil)
-			u.enabledDevices = defaultUsbGadgetDevices
+			u := newTestGadgetWithKeyboard(t, nil)
+			if strings.HasPrefix(name, "relative") {
+				u.enabledDevices = withRelativeMouse(u.enabledDevices)
+			}
 			file := hidTestSocket(t)
 			u.hidOpenFile = func(string, int, os.FileMode) (*os.File, error) { return file, nil }
 			t.Cleanup(u.ResetHIDFiles)
@@ -105,7 +106,7 @@ func TestHIDRebindBlocksDescriptorAdmissions(t *testing.T) {
 }
 
 func TestHIDRebindDrainsAdmittedOpenAndClosesLEDReader(t *testing.T) {
-	u := newTestGadgetWithKeyboard(nil)
+	u := newTestGadgetWithKeyboard(t, nil)
 	file := hidTestSocket(t)
 	t.Cleanup(u.ResetHIDFiles)
 	opening := make(chan struct{})
@@ -148,7 +149,7 @@ func TestHIDRebindDrainsAdmittedOpenAndClosesLEDReader(t *testing.T) {
 }
 
 func TestHIDRebindDrainsTimedOutBackgroundOpen(t *testing.T) {
-	u := newTestGadgetWithKeyboard(nil)
+	u := newTestGadgetWithKeyboard(t, nil)
 	file := hidTestSocket(t)
 	opening := make(chan struct{})
 	resume := make(chan struct{})
@@ -160,7 +161,7 @@ func TestHIDRebindDrainsTimedOutBackgroundOpen(t *testing.T) {
 		<-resume
 		return file, nil
 	}
-	// Match admission by a real keyboard/wake opener, but shorten its deadline.
+	// Match admission by a real keyboard opener, but shorten its deadline.
 	u.hidLifecycle.RLock()
 	_, err := u.openWithTimeout("test-hid", os.O_RDWR, 0, time.Millisecond)
 	u.hidLifecycle.RUnlock()
@@ -202,7 +203,7 @@ func TestHIDRebindDrainsAdmittedWriter(t *testing.T) {
 	}
 	defer r.Close()
 	defer w.Close()
-	u := newTestGadgetWithKeyboard(w)
+	u := newTestGadgetWithKeyboard(t, w)
 	keys := []byte{4, 0, 0, 0, 0, 0}
 
 	// Stop a writer after lifecycle admission but before it opens/writes the
@@ -260,7 +261,7 @@ func TestHIDRebindDrainsAdmittedWriter(t *testing.T) {
 }
 
 func TestHIDRebindTimeoutReleasesLocksAndAllowsRetry(t *testing.T) {
-	u := newTestGadgetWithKeyboard(nil)
+	u := newTestGadgetWithKeyboard(t, nil)
 	file := hidTestSocket(t)
 	resume := make(chan struct{})
 	var resumeOnce sync.Once
@@ -357,8 +358,10 @@ func TestMouseOpenTimeoutReleasesLifecycleAndTracksLateDescriptor(t *testing.T) 
 		"relative": func(u *UsbGadget) error { return u.RelMouseReport(1, 1, 0) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			u := newTestGadgetWithKeyboard(nil)
-			u.enabledDevices = defaultUsbGadgetDevices
+			u := newTestGadgetWithKeyboard(t, nil)
+			if name == "relative" {
+				u.enabledDevices = withRelativeMouse(u.enabledDevices)
+			}
 			file := hidTestSocket(t)
 			resume := make(chan struct{})
 			var once sync.Once

@@ -9,6 +9,7 @@ import { Button } from "@components/Button";
 import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
 import Fieldset from "@components/Fieldset";
+import { UsbDeviceFixes, syncUsbDevices, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
 import notifications from "@/notifications";
 import { sleep } from "@/utils";
 
@@ -27,6 +28,8 @@ export interface UsbDeviceConfig {
   mass_storage: boolean;
   serial_console: boolean;
   audio: boolean;
+  camera: boolean;
+  microphone: boolean;
 }
 
 const defaultUsbDeviceConfig: UsbDeviceConfig = {
@@ -36,6 +39,8 @@ const defaultUsbDeviceConfig: UsbDeviceConfig = {
   mass_storage: true,
   serial_console: false,
   audio: true,
+  camera: false,
+  microphone: false,
 };
 
 const usbPresets = [
@@ -49,6 +54,8 @@ const usbPresets = [
       mass_storage: true,
       serial_console: false,
       audio: true,
+      camera: false,
+      microphone: false,
     },
   },
   {
@@ -61,6 +68,8 @@ const usbPresets = [
       mass_storage: false,
       serial_console: false,
       audio: false,
+      camera: false,
+      microphone: false,
     },
   },
   {
@@ -69,6 +78,9 @@ const usbPresets = [
   },
 ];
 
+const samePreset = (a: UsbDeviceConfig, b: UsbDeviceConfig) =>
+  (Object.keys(a) as (keyof UsbDeviceConfig)[]).every(key => a[key] === b[key]);
+
 export function UsbDeviceSetting() {
   const usbSerial = useCapability("usb_serial");
   const { send } = useJsonRpc();
@@ -76,6 +88,7 @@ export function UsbDeviceSetting() {
   const { setUsbSerialConsoleEnabled } = useUiStore();
 
   const [usbDeviceConfig, setUsbDeviceConfig] = useState<UsbDeviceConfig>(defaultUsbDeviceConfig);
+  const [savedConfig, setSavedConfig] = useState<UsbDeviceConfig>(defaultUsbDeviceConfig);
   const [selectedPreset, setSelectedPreset] = useState<string>("default");
 
   const syncUsbDeviceConfig = useCallback(() => {
@@ -91,18 +104,13 @@ export function UsbDeviceSetting() {
           ...(resp.result as UsbDeviceConfig),
         };
         setUsbDeviceConfig(usbConfigState);
+        setSavedConfig(usbConfigState);
+        syncUsbDevices(usbConfigState);
         setUsbSerialConsoleEnabled(usbConfigState.serial_console);
 
         // Set the appropriate preset based on current config
         const matchingPreset = usbPresets.find(
-          preset =>
-            preset.value !== "custom" &&
-            preset.config &&
-            Object.keys(preset.config).length === Object.keys(usbConfigState).length &&
-            Object.keys(preset.config).every(key => {
-              const configKey = key as keyof typeof preset.config;
-              return preset.config[configKey] === usbConfigState[configKey];
-            }),
+          preset => preset.config && samePreset(preset.config, usbConfigState),
         );
 
         setSelectedPreset(matchingPreset ? matchingPreset.value : "custom");
@@ -110,36 +118,52 @@ export function UsbDeviceSetting() {
     });
   }, [send, setUsbSerialConsoleEnabled]);
 
+  const onApplied = useCallback(() => {
+    setLoading(true);
+    void sleep(2000).then(() => {
+      setLoading(false);
+      syncUsbDeviceConfig();
+      notifications.success(m.usb_device_updated());
+    });
+  }, [syncUsbDeviceConfig]);
+  const usb = useUsbDeviceSwitch(onApplied);
+  const { check, apply, dismiss } = usb;
+
+  const changedDevices = useCallback(
+    (devices: UsbDeviceConfig) =>
+      (Object.keys(devices) as (keyof UsbDeviceConfig)[]).filter(
+        key => devices[key] !== savedConfig[key],
+      ),
+    [savedConfig],
+  );
+
   const handleUsbConfigChange = useCallback(
     (devices: UsbDeviceConfig) => {
-      setLoading(true);
-      send("setUsbDevices", { devices }, async (resp: JsonRpcResponse) => {
-        if ("error" in resp) {
-          notifications.error(
-            m.usb_device_failed_set({ error: String(resp.error.data || m.unknown_error()) }),
-          );
-          setLoading(false);
-          return;
-        }
-
-        // We need some time to ensure the USB devices are updated
-        await sleep(2000);
-        setLoading(false);
-        syncUsbDeviceConfig();
-        notifications.success(m.usb_device_updated());
-      });
+      setUsbDeviceConfig(devices);
+      check(devices, changedDevices(devices), apply);
     },
-    [send, syncUsbDeviceConfig],
+    [check, apply, changedDevices],
   );
 
   const onUsbConfigItemChange = useCallback(
     (key: keyof UsbDeviceConfig) => (e: React.ChangeEvent<HTMLInputElement>) => {
-      setUsbDeviceConfig(prev => ({
-        ...prev,
-        [key]: e.target.checked,
-      }));
+      const devices = { ...usbDeviceConfig, [key]: e.target.checked };
+      setUsbDeviceConfig(devices);
+      check(devices, changedDevices(devices));
     },
-    [],
+    [usbDeviceConfig, check, changedDevices],
+  );
+
+  const fixes = (
+    <UsbDeviceFixes
+      usb={{
+        ...usb,
+        dismiss: () => {
+          dismiss();
+          syncUsbDeviceConfig();
+        },
+      }}
+    />
   );
 
   const handlePresetChange = useCallback(
@@ -163,7 +187,7 @@ export function UsbDeviceSetting() {
   }, [syncUsbDeviceConfig]);
 
   return (
-    <Fieldset disabled={loading} className="space-y-4">
+    <Fieldset disabled={loading || usb.busy} className="space-y-4">
       <div className="h-px w-full bg-slate-800/10 dark:bg-slate-300/20" />
 
       <SettingsSectionHeader
@@ -187,14 +211,13 @@ export function UsbDeviceSetting() {
         />
       </SettingsItem>
 
+      {selectedPreset !== "custom" && fixes}
+
       {selectedPreset === "custom" && (
         <div className="ml-2 border-l border-slate-800/10 pl-4 dark:border-slate-300/20">
           <div className="space-y-4">
             <div className="space-y-4">
-              <SettingsItem
-                title={m.usb_device_enable_keyboard_title()}
-                description={m.usb_device_enable_keyboard_description()}
-              >
+              <SettingsItem title={m.usb_device_enable_keyboard_title()}>
                 <Checkbox
                   checked={usbDeviceConfig.keyboard}
                   onChange={onUsbConfigItemChange("keyboard")}
@@ -202,22 +225,18 @@ export function UsbDeviceSetting() {
               </SettingsItem>
             </div>
             <div className="space-y-4">
-              <SettingsItem
-                title={m.usb_device_enable_absolute_mouse_title()}
-                description={m.usb_device_enable_absolute_mouse_description()}
-              >
+              <SettingsItem title={m.usb_device_enable_absolute_mouse_title()}>
                 <Checkbox
+                  data-testid="usb-device-absolute-mouse"
                   checked={usbDeviceConfig.absolute_mouse}
                   onChange={onUsbConfigItemChange("absolute_mouse")}
                 />
               </SettingsItem>
             </div>
             <div className="space-y-4">
-              <SettingsItem
-                title={m.usb_device_enable_relative_mouse_title()}
-                description={m.usb_device_enable_relative_mouse_description()}
-              >
+              <SettingsItem title={m.usb_device_enable_relative_mouse_title()}>
                 <Checkbox
+                  data-testid="usb-device-relative-mouse"
                   checked={usbDeviceConfig.relative_mouse}
                   onChange={onUsbConfigItemChange("relative_mouse")}
                 />
@@ -245,6 +264,32 @@ export function UsbDeviceSetting() {
                 />
               </SettingsItem>
             </div>
+            <div className="space-y-4">
+              <SettingsItem
+                badge={m.experimental()}
+                title={m.usb_device_enable_camera_title()}
+                description={m.usb_device_enable_camera_description()}
+              >
+                <Checkbox
+                  data-testid="usb-device-camera"
+                  checked={usbDeviceConfig.camera}
+                  onChange={onUsbConfigItemChange("camera")}
+                />
+              </SettingsItem>
+            </div>
+            <div className="space-y-4">
+              <SettingsItem
+                badge={m.experimental()}
+                title={m.usb_device_enable_microphone_title()}
+                description={m.usb_device_enable_microphone_description()}
+              >
+                <Checkbox
+                  data-testid="usb-device-microphone"
+                  checked={usbDeviceConfig.microphone}
+                  onChange={onUsbConfigItemChange("microphone")}
+                />
+              </SettingsItem>
+            </div>
             {usbSerial && (
               <div className="space-y-4">
                 <SettingsItem
@@ -252,6 +297,7 @@ export function UsbDeviceSetting() {
                   description={m.usb_device_enable_serial_console_description()}
                 >
                   <Checkbox
+                    data-testid="usb-device-serial-console"
                     checked={usbDeviceConfig.serial_console}
                     onChange={onUsbConfigItemChange("serial_console")}
                   />
@@ -259,18 +305,22 @@ export function UsbDeviceSetting() {
               </div>
             )}
           </div>
+          <div className="mt-6">{fixes}</div>
           <div className="mt-6 flex gap-x-2">
             <Button
               size="SM"
-              loading={loading}
+              loading={loading || usb.busy}
+              disabled={!!usb.choice}
               theme="primary"
               text={m.usb_device_update_classes()}
+              data-testid="usb-device-update"
               onClick={() => handleUsbConfigChange(usbDeviceConfig)}
             />
             <Button
               size="SM"
               theme="light"
               text={m.usb_device_restore_default()}
+              data-testid="usb-device-restore-default"
               onClick={() => handleUsbConfigChange(defaultUsbDeviceConfig)}
             />
           </div>

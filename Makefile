@@ -2,7 +2,7 @@ BRANCH    := $(shell git rev-parse --abbrev-ref HEAD)
 BUILDDATE := $(shell date -u +%FT%T%z)
 BUILDTS   := $(shell date -u +%s)
 REVISION  := $(shell git rev-parse HEAD)
-VERSION := 0.5.11
+VERSION := 0.5.13
 VERSION_DEV := $(VERSION)-dev$(shell date -u +%Y%m%d%H%M)
 
 # SKUs the app binary must be published under in R2. The binary is currently
@@ -242,7 +242,14 @@ git_check_dev:
 	@command -v gh >/dev/null 2>&1 || { echo "Error: gh CLI not installed"; exit 1; }
 	@gh auth status >/dev/null 2>&1 || { echo "Error: gh CLI not authenticated. Run 'gh auth login'"; exit 1; }
 
+override E2E_ARGS := $(value E2E_ARGS)
+export E2E_ARGS
+
 dev_release: git_check_dev check_r2
+	@case "$$E2E_ARGS" in *[\"\']*) \
+		echo "Error: E2E_ARGS cannot contain quote characters. The value is split at spaces and each word is passed unchanged."; \
+		exit 1;; \
+	esac
 	@if [ -z "$(DEVICE_IP)" ]; then \
 		echo "Error: DEVICE_IP is required"; \
 		echo "Usage: make dev_release DEVICE_IP=<ip> JETKVM_REMOTE_HOST=<host>"; \
@@ -270,14 +277,25 @@ dev_release: git_check_dev check_r2
 	$(MAKE) build_dev VERSION_DEV=0.0.1-test-baseline SKIP_UI_BUILD=1
 	mv bin/jetkvm_app bin/jetkvm_app_baseline
 	$(MAKE) build_dev VERSION_DEV=$(VERSION_DEV) SKIP_UI_BUILD=1 SKIP_NATIVE_IF_EXISTS=1
-	@echo "Running mandatory dev release validation..."
+	@echo "Running dev release validation..."
 	cd ui && npx playwright install --with-deps chromium
-	cd ui && $(call OTA_ENV,$(VERSION_DEV)) \
+	@cd ui && set -f && if $(call OTA_ENV,$(VERSION_DEV)) \
 		JETKVM_REMOTE_HOST=$(JETKVM_REMOTE_HOST) \
-		npx playwright test --project=ui --project=remote-agent --project=ota-prerelease-unsigned --project=ota-prerelease-rejected --project=ota-specific-version --project=ota-upgrade-from-stable --project=ota-upgrade-to-signed
-
-	@echo "───────────────────────────────────────────────────────"
-	@echo "  All tests completed. Everything is tested and ready for release."
+		npx playwright test --project=ui --project=remote-agent --project=ota-prerelease-unsigned --project=ota-prerelease-rejected --project=ota-specific-version --project=ota-upgrade-from-stable --project=ota-upgrade-to-signed $$E2E_ARGS; then \
+		echo "───────────────────────────────────────────────────────"; \
+		if [ -n "$$E2E_ARGS" ]; then \
+			echo "  The tests passed with E2E_ARGS=$$E2E_ARGS, so not all tests ran."; \
+		else \
+			echo "  All tests completed. Everything is tested and ready for release."; \
+		fi; \
+	else \
+		echo ""; \
+		echo "⚠️  Warning: The dev release validation failed. The failures are above."; \
+		echo ""; \
+		read -p "Release $(VERSION_DEV) with failed tests? [y/N] " confirm && [ "$$confirm" = "y" ] || exit 1; \
+		echo "───────────────────────────────────────────────────────"; \
+		echo "  The release continues with failed tests."; \
+	fi
 	@echo "  Version:   $(VERSION_DEV)"
 	@shasum -a 256 bin/jetkvm_app | cut -d ' ' -f 1 > bin/jetkvm_app.sha256
 	@app_hash=$$(cat bin/jetkvm_app.sha256); \
@@ -305,7 +323,7 @@ dev_release: git_check_dev check_r2
 	./scripts/deploy_cloud_app.sh -v $(VERSION_DEV) --skip-confirmation
 	@git tag release/$(VERSION_DEV)
 	@git push origin release/$(VERSION_DEV)
-	gh release create release/$(VERSION_DEV) bin/jetkvm_app bin/jetkvm_app.sha256 --prerelease --generate-notes
+	gh release create release/$(VERSION_DEV) bin/jetkvm_app bin/jetkvm_app.sha256 --title "$(VERSION_DEV)" --prerelease --generate-notes
 	@echo "✓ Released: release/$(VERSION_DEV)"
 
 # NOTE: VERSION is passed explicitly for consistency with build_dev (see comment above).

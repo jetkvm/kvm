@@ -3,12 +3,14 @@
 // Run from ui/ after npm run build:device: node tests/signaling-lifecycle.mjs [build dir]
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { resolve, extname } from "node:path";
 import { chromium } from "@playwright/test";
 
 const dist = resolve(process.argv[2] || "../static");
-const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+await access(resolve(dist, "index.html")).catch(() => {
+  throw new Error(`no built UI in ${dist}: run npm run build:device first`);
+});
 const mime = {
   ".js": "text/javascript",
   ".css": "text/css",
@@ -34,8 +36,13 @@ const server = createServer(async (req, res) => {
       ? resolve(dist, path.slice(8))
       : resolve(dist, "index.html");
     if (!file.startsWith(dist + "/")) throw new Error("invalid path");
+    const body = await readFile(file).catch(async () => {
+      const gzipped = await readFile(`${file}.gz`);
+      res.setHeader("Content-Encoding", "gzip");
+      return gzipped;
+    });
     res.setHeader("Content-Type", mime[extname(file)] || "application/octet-stream");
-    res.end(await readFile(file));
+    res.end(body);
   } catch {
     res.writeHead(404);
     res.end();
@@ -43,10 +50,7 @@ const server = createServer(async (req, res) => {
 });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
-const browser = await chromium.launch({
-  headless: true,
-  ...(executablePath ? { executablePath } : {}),
-});
+const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true });
 const failures = [];
 
 async function waitFor(predicate, message) {
@@ -58,18 +62,33 @@ async function waitFor(predicate, message) {
   throw new Error(message);
 }
 
-async function fixture({ deferFirstOffer = false, takeoverHub } = {}) {
+async function fixture({ deferFirstOffer = false, takeoverHub, deviceVersions = ["1.0.0"] } = {}) {
   const context = await browser.newContext();
+  context.setDefaultTimeout(10000);
   const sockets = [];
   const messages = [];
   await context.addInitScript(
     ({ deferFirstOffer }) => {
       const NativePeer = window.RTCPeerConnection;
-      window.probe = { peers: [], releaseOffer: null, localPending: false };
+      window.probe = { peers: [], added: [], releaseOffer: null, localPending: false, NativePeer };
       window.RTCPeerConnection = class extends NativePeer {
         constructor(config) {
           super(config);
           window.probe.peers.push(this);
+        }
+        addIceCandidate(candidate) {
+          const entry = {
+            peer: window.probe.peers.indexOf(this),
+            candidate: candidate?.candidate,
+            added: null,
+          };
+          window.probe.added.push(entry);
+          const result = super.addIceCandidate(candidate);
+          result.then(
+            () => (entry.added = true),
+            () => (entry.added = false),
+          );
+          return result;
         }
         async setLocalDescription(description) {
           await super.setLocalDescription(description);
@@ -103,12 +122,38 @@ async function fixture({ deferFirstOffer = false, takeoverHub } = {}) {
       }
       messages.push({ socket: sockets.indexOf(socket), ...JSON.parse(raw) });
     });
-    socket.send(JSON.stringify({ type: "device-metadata", data: { deviceVersion: "1.0.0" } }));
+    const deviceVersion = deviceVersions[Math.min(sockets.length, deviceVersions.length) - 1];
+    socket.send(JSON.stringify({ type: "device-metadata", data: { deviceVersion } }));
   });
   await page.goto(origin, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => window.probe.peers.length === 1);
   return { context, page, sockets, messages, errors };
 }
+
+async function deviceAnswer(page, messages, socket) {
+  await waitFor(
+    () => messages.some(m => m.socket === socket && m.type === "offer"),
+    `no offer on socket ${socket}`,
+  );
+  const { sd } = messages.find(m => m.socket === socket && m.type === "offer").data;
+  return page.evaluate(async sd => {
+    const device = new window.probe.NativePeer();
+    await device.setRemoteDescription(JSON.parse(atob(sd)));
+    await device.setLocalDescription(await device.createAnswer());
+    const answer = device.localDescription;
+    device.close();
+    return { answer: btoa(JSON.stringify(answer)), mid: /^a=mid:(\S+)/m.exec(answer.sdp)[1] };
+  }, sd);
+}
+
+const deviceCandidate = (address, sdpMid) => ({
+  type: "new-ice-candidate",
+  data: {
+    candidate: `candidate:1 1 udp 2122260223 ${address} 50000 typ host`,
+    sdpMid,
+    sdpMLineIndex: 0,
+  },
+});
 
 async function test(name, run) {
   let f;
@@ -203,6 +248,46 @@ try {
       false,
     );
   });
+  await test("a device candidate sent before the answer is added after it", async ({
+    page,
+    sockets,
+    messages,
+  }) => {
+    const { answer, mid } = await deviceAnswer(page, messages, 0);
+    sockets[0].send(JSON.stringify(deviceCandidate("192.0.2.10", mid)));
+    sockets[0].send(JSON.stringify({ type: "answer", data: answer }));
+    await page.waitForFunction(() =>
+      window.probe.added.some(a => a.candidate?.includes("192.0.2.10") && a.added !== null),
+    );
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.probe.added
+          .filter(a => a.candidate?.includes("192.0.2.10"))
+          .map(({ peer, added }) => ({ peer, added })),
+      ),
+      [{ peer: 0, added: true }],
+    );
+  });
+  await test("a held candidate of a replaced peer is not added to its replacement", async ({
+    page,
+    sockets,
+    messages,
+  }) => {
+    const first = await deviceAnswer(page, messages, 0);
+    sockets[0].send(JSON.stringify(deviceCandidate("192.0.2.20", first.mid)));
+    await page.waitForTimeout(100);
+    sockets[0].close({ code: 1001, reason: "offline test disconnect" });
+    await waitFor(() => sockets.length === 2, "replacement signaling socket missing");
+    await page.waitForFunction(() => window.probe.peers.length === 2);
+    const second = await deviceAnswer(page, messages, 1);
+    sockets[1].send(JSON.stringify({ type: "answer", data: second.answer }));
+    await page.waitForFunction(() => window.probe.peers[1].remoteDescription !== null);
+    await page.waitForTimeout(100);
+    assert.deepEqual(
+      await page.evaluate(() => window.probe.added.filter(a => a.peer === 1).map(a => a.candidate)),
+      [],
+    );
+  });
   await test("superseded session stays closed without reconnecting", async ({ page, sockets }) => {
     sockets[0].send(JSON.stringify({ type: "other-session-connected" }));
     sockets[0].close({ code: 4001, reason: "another session" });
@@ -222,6 +307,18 @@ try {
     await page.waitForTimeout(800);
     assert.equal(sockets.length, 1);
   });
+  const newFirmware = async ({ page, sockets }) => {
+    let loads = 0;
+    page.on("load", () => loads++);
+    sockets[0].close({ code: 1001, reason: "offline test restart" });
+    await waitFor(() => sockets.length === 3, "the open tab kept the old UI");
+    await page.waitForFunction(() => window.probe.peers.length === 1);
+    await page.waitForTimeout(800);
+    assert.equal(loads, 1, "the tab must reload once");
+    assert.equal(sockets.length, 3, "the reloaded tab must stay connected");
+  };
+  newFirmware.options = { deviceVersions: ["1.0.0", "1.0.1"] };
+  await test("an open tab reloads when the device returns with another version", newFirmware);
   const takeoverHub = {};
   const twoClients = async first => {
     const second = await fixture({ takeoverHub });

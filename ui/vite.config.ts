@@ -16,6 +16,7 @@ export default defineConfig(({ mode, command }) => {
   const onDevice = mode === "device";
   const { JETKVM_PROXY_URL, USE_SSL } = process.env;
   const useSSL = USE_SSL === "true";
+  const deviceProxy = { target: JETKVM_PROXY_URL, changeOrigin: false };
 
   const plugins = [tailwindcss(), react()];
 
@@ -27,7 +28,7 @@ export default defineConfig(({ mode, command }) => {
     paraglideVitePlugin({
       project: "./localization/jetKVM.UI.inlang",
       outdir: "./localization/paraglide",
-      outputStructure: "message-modules",
+      outputStructure: command === "serve" ? "locale-modules" : "message-modules",
       cookieName: "JETKVM_LOCALE",
       strategy: ["cookie", "baseLocale"],
     }),
@@ -70,13 +71,13 @@ export default defineConfig(({ mode, command }) => {
       https: useSSL,
       proxy: JETKVM_PROXY_URL
         ? {
-            "/me": JETKVM_PROXY_URL,
-            "/device": JETKVM_PROXY_URL,
-            "/webrtc": JETKVM_PROXY_URL,
-            "/auth": JETKVM_PROXY_URL,
-            "/storage": JETKVM_PROXY_URL,
-            "/cloud": JETKVM_PROXY_URL,
-            "/developer": JETKVM_PROXY_URL,
+            "/me": deviceProxy,
+            "/device": deviceProxy,
+            "/webrtc": deviceProxy,
+            "/auth": deviceProxy,
+            "/storage": deviceProxy,
+            "/cloud": deviceProxy,
+            "/developer": deviceProxy,
           }
         : undefined,
     },

@@ -95,8 +95,8 @@ func (m *MQTTManager) publishATXState(state ATXState) {
 		return
 	}
 
-	// Power LED changed: always publish immediately and reset debounce.
-	if state.Power != lastState.Power {
+	// Power LED or board responsiveness changed: always publish immediately and reset debounce.
+	if state.Power != lastState.Power || state.Responding != lastState.Responding {
 		m.cancelATXDebounceTimerLocked()
 		m.publishATXStateLocked(state)
 		return
@@ -413,8 +413,11 @@ func (m *MQTTManager) publishUpdateState() {
 
 	if updating {
 		// During an active update, do NOT call getUpdateStatus (it may reset versions).
-		// Use the last known latest version and only update progress.
-		if lastKnownLatestVersion != "" {
+		// Use the version that is being installed, or else the last known latest
+		// version, and only update progress.
+		if installing := installingAppVersion(); installing != "" {
+			updatePayload.LatestVersion = installing
+		} else if lastKnownLatestVersion != "" {
 			updatePayload.LatestVersion = lastKnownLatestVersion
 		}
 		updatePayload.InProgress = true
@@ -437,7 +440,7 @@ func (m *MQTTManager) publishUpdateState() {
 				updatePayload.InstalledVersion = appVer.String()
 			}
 		} else {
-			updateStatus, statusErr := getUpdateStatus(config.IncludePreRelease)
+			updateStatus, statusErr := getUpdateStatus(config.IncludePreRelease, false)
 			if statusErr == nil && updateStatus != nil {
 				if updateStatus.Local != nil {
 					updatePayload.InstalledVersion = updateStatus.Local.AppVersion
@@ -459,6 +462,17 @@ func (m *MQTTManager) publishUpdateState() {
 	}
 
 	m.publish(m.topic("update", "state"), updatePayload, true)
+}
+
+func installingAppVersion() string {
+	if otaState == nil {
+		return ""
+	}
+	status := otaState.ToUpdateStatus()
+	if status == nil || !status.AppUpdateAvailable {
+		return ""
+	}
+	return status.Remote.AppVersion
 }
 
 // getInstalledVersion returns the current installed app version as string.
@@ -562,10 +576,7 @@ func (m *MQTTManager) startPeriodicStatusUpdates(interval time.Duration) {
 
 				// Publish current ATX state only if ATX extension is active
 				if config.ActiveExtension == "atx-power" {
-					m.publishATXState(ATXState{
-						Power: ledPWRState.Load(),
-						HDD:   ledHDDState.Load(),
-					})
+					m.publishATXState(currentATXState())
 				}
 
 				// Publish current DC state only if DC extension is active

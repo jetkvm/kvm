@@ -6,8 +6,10 @@ import { Combobox, ComboboxOption } from "@components/Combobox";
 import Card from "@components/Card";
 import FieldLabel from "@components/FieldLabel";
 import { SelectMenuBasic } from "@components/SelectMenuBasic";
-import { MAX_KEYS_PER_STEP, DEFAULT_DELAY } from "@/constants/macros";
-import { KeyboardLayout } from "@/keyboardLayouts";
+import { DEFAULT_DELAY } from "@/constants/macros";
+import { cx } from "@/cva.config";
+import { hidKeyBufferSize } from "@/hooks/stores";
+import { KeyboardLayout, keyLabel } from "@/keyboardLayouts";
 import { keys, modifiers } from "@/keyboardMappings";
 import { m } from "@localizations/messages.js";
 
@@ -70,15 +72,11 @@ interface MacroStepCardProps {
   onModifierChange: (modifiers: string[]) => void;
   onDelayChange: (delay: number) => void;
   isLastStep: boolean;
-  keyboard: KeyboardLayout;
+  keyboard: KeyboardLayout | null;
 }
 
 const ensureArray = <T,>(arr: T[] | null | undefined): T[] => {
   return Array.isArray(arr) ? arr : [];
-};
-
-const keyDisplay = (keyDisplayMap: Record<string, string>, key: string): string => {
-  return keyDisplayMap[key] || key;
 };
 
 export function MacroStepCard({
@@ -95,17 +93,15 @@ export function MacroStepCard({
   isLastStep,
   keyboard,
 }: Readonly<MacroStepCardProps>) {
-  const { keyDisplayMap } = keyboard;
-
   const keyOptions = useMemo(
     () =>
       Object.keys(keys)
         .filter(key => !modifierKeyPrefixes.some(prefix => key.startsWith(prefix)))
         .map(key => ({
           value: key,
-          label: keyDisplay(keyDisplayMap, key),
+          label: keyLabel(keyboard, key),
         })),
-    [keyDisplayMap],
+    [keyboard],
   );
 
   const handleModifierToggle = (optionValue: string) => {
@@ -206,7 +202,13 @@ export function MacroStepCard({
           <div className="flex items-center gap-1">
             <FieldLabel
               label={m.macro_step_keys_label()}
-              description={m.macro_step_keys_description({ max: MAX_KEYS_PER_STEP })}
+              description={
+                <span
+                  className={cx(ensureArray(step.keys).length > hidKeyBufferSize && "text-red-500")}
+                >
+                  {m.macro_step_keys_description({ max: hidKeyBufferSize })}
+                </span>
+              }
             />
           </div>
 
@@ -217,7 +219,7 @@ export function MacroStepCard({
                   key={`key-${keyIndex}`}
                   className="inline-flex items-center rounded-md bg-blue-100 px-1 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-900/40 dark:text-blue-200"
                 >
-                  <span className="px-1">{keyDisplay(keyDisplayMap, key)}</span>
+                  <span className="px-1">{keyLabel(keyboard, key)}</span>
                   <Button
                     size="XS"
                     className=""
@@ -242,12 +244,12 @@ export function MacroStepCard({
               displayValue={() => keyQuery}
               onInputChange={onKeyQueryChange}
               options={() => filteredKeys}
-              disabledMessage={m.macro_step_max_keys_reached({ max: MAX_KEYS_PER_STEP })}
+              disabledMessage={m.macro_step_max_keys_reached()}
               size="SM"
               immediate
-              disabled={ensureArray(step.keys).length >= MAX_KEYS_PER_STEP}
+              disabled={ensureArray(step.keys).length >= hidKeyBufferSize}
               placeholder={
-                ensureArray(step.keys).length >= MAX_KEYS_PER_STEP
+                ensureArray(step.keys).length >= hidKeyBufferSize
                   ? m.macro_step_max_keys_reached()
                   : m.macro_step_search_for_key()
               }
