@@ -43,20 +43,20 @@ export default function useTypeByCharacter({
   const held = useRef(new Map<number, boolean>());
   const textKeys = useRef(new Map<string, number | null>());
   const waiting = useRef<{ code: string; hidKey: number } | null>(null);
-  const shortcuts = useRef(new Map<string, number>());
+  const byPosition = useRef(new Map<string, number>());
 
   const hidKey = useCallback(
     (e: KeyboardEvent, code: string, down: boolean) => {
-      const sent = shortcuts.current.get(code);
-      shortcuts.current.delete(code);
+      const sent = byPosition.current.get(code);
+      byPosition.current.delete(code);
       if (!down) return sent ?? keys[code];
-      if (!enabled || makesText(e, macClient)) return keys[code];
-      const key = shortcutKey(e, code, layout);
-      if (key === undefined) return keys[code];
-      shortcuts.current.set(code, key);
+      const text = enabled && makesText(e, macClient);
+      const key = (enabled && !text ? shortcutKey(e, code, layout) : undefined) ?? keys[code];
+      if (sent !== undefined && (text || sent !== key)) handleKeyPress(sent, false);
+      if (enabled && !text && key !== undefined) byPosition.current.set(code, key);
       return key;
     },
-    [enabled, layout, macClient],
+    [enabled, handleKeyPress, layout, macClient],
   );
 
   const deferred = useCallback(
@@ -162,7 +162,7 @@ export default function useTypeByCharacter({
     const forget = () => {
       held.current.clear();
       textKeys.current.clear();
-      shortcuts.current.clear();
+      byPosition.current.clear();
       waiting.current = null;
     };
     window.addEventListener("blur", forget);

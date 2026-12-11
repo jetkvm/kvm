@@ -110,12 +110,13 @@ try {
   await page.evaluate(() => window.mount());
   const cdp = await page.context().newCDPSession(page);
 
-  const key = (type, code, key, modifiers = 0, text) =>
+  const key = (type, code, key, modifiers = 0, text, autoRepeat = false) =>
     cdp.send("Input.dispatchKeyEvent", {
       type: type === "down" ? (text ? "keyDown" : "rawKeyDown") : "keyUp",
       code,
       key,
       modifiers,
+      autoRepeat,
       ...(text ? { text, unmodifiedText: text } : {}),
     });
 
@@ -190,6 +191,42 @@ try {
       [0x1d, true],
       [C, false],
       [0x1d, false],
+    ],
+  );
+
+  await run(
+    "a shortcut key held after Ctrl goes up is released before it repeats as text",
+    [
+      () => key("down", "ControlLeft", "Control", ctrl),
+      () => key("down", "KeyY", "z", ctrl),
+      () => key("up", "ControlLeft", "Control"),
+      () => key("down", "KeyY", "z", 0, "z", true),
+      () => key("up", "KeyY", "z"),
+    ],
+    [
+      [C, true],
+      [0x1d, true],
+      [C, false],
+      [0x1d, false],
+      ["text", "z"],
+    ],
+  );
+
+  await run(
+    "a shortcut key on the same position is also released before it repeats as text",
+    [
+      () => key("down", "ControlLeft", "Control", ctrl),
+      () => key("down", "KeyC", "c", ctrl),
+      () => key("up", "ControlLeft", "Control"),
+      () => key("down", "KeyC", "c", 0, "c", true),
+      () => key("up", "KeyC", "c"),
+    ],
+    [
+      [C, true],
+      [0x06, true],
+      [C, false],
+      [0x06, false],
+      ["text", "c"],
     ],
   );
 
