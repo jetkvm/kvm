@@ -208,8 +208,8 @@ func runReader(tableDir, name string) error {
 			return fmt.Errorf("%s reader: %w", name, err)
 		}
 		for _, id := range ids {
-			if _, ok := dump.Layouts[id]; !ok {
-				return fmt.Errorf("%s reader: no layout %q", name, id)
+			if len(dump.Layouts[id].Keys) == 0 {
+				return fmt.Errorf("%s reader: no keys for layout %q", name, id)
 			}
 		}
 		path := filepath.Join(tableDir, sys.table)

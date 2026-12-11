@@ -54,7 +54,7 @@ DEAD_LEGENDS = {
     "dead_caron": "ˇ", "dead_cedilla": "¸", "dead_ogonek": "˛", "dead_currency": "¤",
 }
 
-for name in ("XCOMPOSEFILE", "XDG_CONFIG_HOME", "HOME"):
+for name in ("XCOMPOSEFILE", "XLOCALEDIR", "XDG_CONFIG_HOME", "HOME"):
     os.environ.pop(name, None)
 
 ctx = xkb.xkb_context_new(0)
