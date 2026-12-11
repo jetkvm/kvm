@@ -127,8 +127,10 @@ The role of the token sets the tools that the agent gets.
   focused window as text, with their positions in screenshot pixels. The
   applications on the connected computer choose this text, so a client must
   treat it as data.
-- `type_text` uses the keyboard layout from **Settings > Keyboard**. Set it to the
-  layout of the connected computer. One call types a maximum of 2000 characters.
+- `type_text` uses the keyboard layout and the target system from
+  **Settings > Keyboard**. Set them to the layout and the operating system of
+  the connected computer. When OS Services runs on that computer, it reports
+  the operating system. One call types a maximum of 2000 characters.
 - `paste_text` and `copy_text` use the clipboard of the connected computer. They
   need OS Services on that computer, with clipboard sharing on. Without it, the
   call returns an error that tells the agent to use `type_text` or to read the
@@ -264,6 +266,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getKeyboardLayoutData` |  | object |
 | `getKeyboardLayouts` |  | object[] |
 | `getKeyboardLedState` |  | object |
+| `getKeyboardTargetSystem` |  | string |
 | `getLocalVersion` |  | object |
 | `getStorageDownloadState` |  | object |
 | `getStorageSpace` |  | object |
@@ -366,6 +369,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setJigglerConfig` | `jigglerConfig`: object |  |
 | `setKeyboardLayout` | `layout`: string |  |
 | `setKeyboardMacros` | `params`: object | any |
+| `setKeyboardTargetSystem` | `system`: string |  |
 | `setLocalAuthSessionTimeout` | `timeoutMinutes`: number |  |
 | `setLocalLoopbackOnly` | `enabled`: boolean |  |
 | `setMqttSettings` | `settings`: object |  |

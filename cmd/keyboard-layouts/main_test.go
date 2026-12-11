@@ -1,7 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"unicode/utf16"
 
@@ -76,7 +82,7 @@ func TestConvert(t *testing.T) {
 			"IntlBackslash": {"<", ">", "|"},
 			"Space":         {" ", " "},
 		},
-		Dead:    map[string][]string{"Backquote": {"^"}},
+		Dead:    map[string][]int{"Backquote": {0}},
 		Compose: map[string]map[string]string{"^": {"a": "â", "A": "Â", " ": "^"}},
 	}
 	if !reflect.DeepEqual(file, want) {
@@ -113,5 +119,129 @@ func TestConvertDropsKeysOffTemplate(t *testing.T) {
 func TestConvertRejectsUTF8(t *testing.T) {
 	if _, err := convert(source{template: "iso"}, []byte(testKLC)); err == nil {
 		t.Error("convert accepted a UTF-8 file")
+	}
+}
+
+func replay(table systemTable, strokes []keyboard.Stroke) (string, bool) {
+	var out, pending string
+	for _, stroke := range strokes {
+		name := strokeName(stroke.Key, strokeLayer(stroke))
+		if pending != "" {
+			result, ok := table.Pairs[pending][name]
+			if !ok {
+				return out, false
+			}
+			out += result
+			pending = ""
+			continue
+		}
+		key, layer := stroke.Key, strokeLayer(stroke)
+		legends := table.Keys[key]
+		if layer >= len(legends) || legends[layer] == "" {
+			return out, false
+		}
+		if table.dead(key, layer) {
+			pending = name
+			continue
+		}
+		out += legends[layer]
+	}
+	return out, pending == ""
+}
+
+func TestLayoutsTypeOnTheirSystems(t *testing.T) {
+	for _, sys := range systems {
+		dump, err := loadDump(".", sys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, src := range sources {
+			id := sys.id(src)
+			if id == "" {
+				continue
+			}
+			layout, err := keyboard.GetLayout(src.id, sys.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			table := dump.Layouts[id]
+			for char, strokes := range layout.Chars {
+				if strokes[0].Key == "Enter" || strokes[0].Key == "Tab" || strokes[0].Key == "Backspace" {
+					continue
+				}
+				if got, ok := replay(table, strokes); !ok || got != char {
+					t.Errorf("%s on %s (%s): %q types %q (complete %v) with %v", src.id, sys.name, id, char, got, ok, strokes)
+				}
+			}
+			for char, stroke := range typable(table, src.template) {
+				if _, ok := layout.Chars[char]; !ok {
+					t.Errorf("%s on %s (%s): %q is missing, the system types it with %s", src.id, sys.name, id, char, stroke)
+				}
+			}
+		}
+	}
+}
+
+func typable(table systemTable, template string) map[string]string {
+	onTemplate := func(key string) bool {
+		return slices.Contains(keyboard.LayoutKeys, key) && !slices.Contains(keyboard.TemplateExcludedKeys[template], key)
+	}
+	chars := map[string]string{}
+	for key, legends := range table.Keys {
+		for layer, legend := range legends {
+			if !onTemplate(key) || legend == "" {
+				continue
+			}
+			if !table.dead(key, layer) {
+				chars[legend] = strokeName(key, layer)
+				continue
+			}
+			for next, result := range table.Pairs[strokeName(key, layer)] {
+				if onTemplate(strings.Split(next, "|")[0]) {
+					chars[result] = strokeName(key, layer) + " " + next
+				}
+			}
+		}
+	}
+	return chars
+}
+
+func TestSystemFilesAreGenerated(t *testing.T) {
+	for _, sys := range systems {
+		for _, src := range sources {
+			windows, err := os.ReadFile(filepath.Join("../../internal/keyboard/layouts", src.id+".json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := systemFile(".", sys, src, windows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(filepath.Join("../../internal/keyboard/layouts", sys.name, src.id+".json"))
+			if errors.Is(err, os.ErrNotExist) {
+				got = nil
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if (got == nil) != (want == nil) || !bytes.Equal(got, want) {
+				t.Errorf("%s on %s: the layout file is not what the generator writes from %s; run go run ./cmd/keyboard-layouts", src.id, sys.name, sys.table)
+			}
+		}
+	}
+}
+
+func TestTablesAreInTheGeneratorFormat(t *testing.T) {
+	for _, sys := range systems {
+		got, err := os.ReadFile(sys.table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dump, err := loadDump(".", sys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, formatDump(dump)) {
+			t.Errorf("%s is not in the format that -read writes", sys.table)
+		}
 	}
 }

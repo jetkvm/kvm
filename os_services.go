@@ -335,6 +335,7 @@ type osServicesStatusJSON struct {
 	Clipboard       bool                  `json:"clipboard"`
 	ApprovalPending bool                  `json:"approvalPending"`
 	Fingerprint     string                `json:"fingerprint"`
+	OS              string                `json:"os,omitempty"`
 	// BrowserCodecNotOffered: this browser session negotiated H.265 and
 	// the sender shows video without it. A new session takes H.264
 	// (resolveCodec), so the browser connects again.
@@ -412,6 +413,9 @@ func currentVideoState() rpcVideoState {
 		Clipboard:       st.Clipboard,
 		ApprovalPending: st.ApprovalPending,
 		Fingerprint:     st.Fingerprint,
+	}
+	if st.ClipboardOS != osservices.OSUnknown {
+		status.OS = st.ClipboardOS.String()
 	}
 	if session := currentSession; session != nil && session.codecMimeType == webrtc.MimeTypeH265 {
 		status.BrowserCodecNotOffered = st.VideoRegistered &&

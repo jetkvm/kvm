@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -28,30 +29,57 @@ type source struct {
 	template string
 	name     string
 	prefer   map[string]string
+	xkb      string
+	apple    string
 }
 
 var sources = []source{
-	{"cs-CZ", "kbdcz", "iso", "Čeština", nil},
-	{"da-DK", "kbdda", "iso", "Dansk", nil},
-	{"de-CH", "kbdsg", "iso", "Schwiizerdütsch", nil},
-	{"de-DE", "kbdgr", "iso", "Deutsch", nil},
-	{"en-CA", "kbdcan", "iso", "Canadian Multilingual Standard", nil},
-	{"en-UK", "kbduk", "iso", "English (UK)", nil},
-	{"en-US", "kbdus", "ansi", "English (US)", nil},
-	{"es-ES", "kbdsp", "iso", "Español", nil},
-	{"fr-CA", "kbdca", "iso", "Français (Canada)", nil},
-	{"fr-CH", "kbdsf", "iso", "Français de Suisse", nil},
-	{"fr-FR", "kbdfr", "iso", "Français", nil},
-	{"hu-HU", "kbdhu", "iso", "Magyar", nil},
-	{"it-IT", "kbdit", "iso", "Italiano", nil},
-	{"ja-JP", "kbd106", "jis", "Japanese", nil},
-	{"nb-NO", "kbdno", "iso", "Norsk bokmål", nil},
-	{"nl-BE", "kbdbe", "iso", "Belgisch Nederlands", map[string]string{"{": "Digit9", "[": "BracketLeft"}},
-	{"pl-PL", "kbdpl1", "iso", "Polski", nil},
-	{"pt-PT", "kbdpo", "iso", "Português", nil},
-	{"ru-RU", "kbdru", "iso", "Русская", nil},
-	{"sl-SI", "kbdcr", "iso", "Slovenian", nil},
-	{"sv-SE", "kbdsw", "iso", "Svenska", nil},
+	{"cs-CZ", "kbdcz", "iso", "Čeština", nil, "cz", "Czech"},
+	{"da-DK", "kbdda", "iso", "Dansk", nil, "dk", "Danish"},
+	{"de-CH", "kbdsg", "iso", "Schwiizerdütsch", nil, "ch", "SwissGerman"},
+	{"de-DE", "kbdgr", "iso", "Deutsch", nil, "de", "German"},
+	{"en-CA", "kbdcan", "iso", "Canadian Multilingual Standard", nil, "ca:multix", "Canadian-CSA"},
+	{"en-UK", "kbduk", "iso", "English (UK)", nil, "gb", "British"},
+	{"en-US", "kbdus", "ansi", "English (US)", nil, "us", "US"},
+	{"es-ES", "kbdsp", "iso", "Español", nil, "es", "Spanish-ISO"},
+	{"fr-CA", "kbdca", "iso", "Français (Canada)", nil, "ca", "CanadianFrench-PC"},
+	{"fr-CH", "kbdsf", "iso", "Français de Suisse", nil, "ch:fr", "SwissFrench"},
+	{"fr-FR", "kbdfr", "iso", "Français", nil, "fr", "French"},
+	{"hu-HU", "kbdhu", "iso", "Magyar", nil, "hu", "Hungarian"},
+	{"it-IT", "kbdit", "iso", "Italiano", nil, "it", "Italian-Pro"},
+	{"ja-JP", "kbd106", "jis", "Japanese", nil, "jp", ""},
+	{"nb-NO", "kbdno", "iso", "Norsk bokmål", nil, "no", "Norwegian"},
+	{"nl-BE", "kbdbe", "iso", "Belgisch Nederlands", map[string]string{"{": "Digit9", "[": "BracketLeft"}, "be", "Belgian"},
+	{"pl-PL", "kbdpl1", "iso", "Polski", nil, "pl", "PolishPro"},
+	{"pt-PT", "kbdpo", "iso", "Português", nil, "pt", "Portuguese"},
+	{"ru-RU", "kbdru", "iso", "Русская", nil, "ru", "Russian"},
+	{"sl-SI", "kbdcr", "iso", "Slovenian", nil, "si", "Slovenian"},
+	{"sv-SE", "kbdsw", "iso", "Svenska", nil, "se", "Swedish-Pro"},
+}
+
+type system struct {
+	name   string
+	table  string
+	reader []string
+	id     func(source) string
+	source func(dump, id string) string
+}
+
+var systems = []system{
+	{
+		name:   keyboard.SystemLinux,
+		table:  "linux.json",
+		reader: []string{"python3", "xkb.py"},
+		id:     func(s source) string { return s.xkb },
+		source: func(d, id string) string { return d + ", layout " + id },
+	},
+	{
+		name:   keyboard.SystemMacOS,
+		table:  "macos.json",
+		reader: []string{"swift", "macos.swift"},
+		id:     func(s source) string { return s.apple },
+		source: func(d, id string) string { return d + ", com.apple.keylayout." + id },
+	},
 }
 
 var scancodeKeys = map[uint64]string{
@@ -83,30 +111,114 @@ var sections = []string{
 func main() {
 	klcDir := flag.String("klc", "", "read <kbd>.klc files from this directory instead of kbdlayout.info")
 	outDir := flag.String("out", "internal/keyboard/layouts", "directory for the layout files")
+	tableDir := flag.String("tables", "cmd/keyboard-layouts", "directory of the Linux and macOS tables and their readers")
 	only := flag.String("only", "", "generate only this layout id")
+	read := flag.String("read", "", "run the reader of this system (linux or macos), write its table and stop")
 	flag.Parse()
 
+	if *read != "" {
+		if err := runReader(*tableDir, *read); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	for _, src := range sources {
 		if *only != "" && src.id != *only {
 			continue
 		}
-		raw, err := readKLC(*klcDir, src.kbd)
-		if err != nil {
+		if err := writeWindows(*klcDir, *outDir, src); err != nil {
 			log.Fatalf("%s: %v", src.id, err)
 		}
-		file, err := convert(src, raw)
-		if err != nil {
-			log.Fatalf("%s: %v", src.id, err)
+		for _, sys := range systems {
+			if err := writeSystem(*tableDir, *outDir, sys, src); err != nil {
+				log.Fatalf("%s %s: %v", src.id, sys.name, err)
+			}
 		}
-		data := format(file)
-		if _, err := keyboard.ParseLayout(src.id, data); err != nil {
-			log.Fatalf("%s: %v", src.id, err)
-		}
-		if err := os.WriteFile(filepath.Join(*outDir, src.id+".json"), data, 0o644); err != nil {
-			log.Fatal(err)
-		}
-		fmt.Printf("%s: %d keys, %d dead keys from %s\n", src.id, len(file.Keys), len(file.Compose), src.kbd)
 	}
+}
+
+func writeWindows(klcDir, outDir string, src source) error {
+	raw, err := readKLC(klcDir, src.kbd)
+	if err != nil {
+		return err
+	}
+	file, err := convert(src, raw)
+	if err != nil {
+		return err
+	}
+	data := format(file)
+	if _, err := keyboard.ParseLayout(src.id, data); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(outDir, src.id+".json"), data, 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("%s: %d keys, %d dead keys from %s\n", src.id, len(file.Keys), len(file.Compose), src.kbd)
+	return nil
+}
+
+func writeSystem(tableDir, outDir string, sys system, src source) error {
+	path := filepath.Join(outDir, sys.name, src.id+".json")
+	windows, err := os.ReadFile(filepath.Join(outDir, src.id+".json"))
+	if err != nil {
+		return err
+	}
+	data, err := systemFile(tableDir, sys, src, windows)
+	if err != nil {
+		return err
+	}
+	if data == nil {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		fmt.Printf("%s %s: same as Windows\n", src.id, sys.name)
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("%s %s: written from %s\n", src.id, sys.name, sys.id(src))
+	return nil
+}
+
+func runReader(tableDir, name string) error {
+	for _, sys := range systems {
+		if sys.name != name {
+			continue
+		}
+		args := append([]string{}, sys.reader[1:]...)
+		var ids []string
+		for _, src := range sources {
+			if id := sys.id(src); id != "" {
+				ids = append(ids, id)
+			}
+		}
+		cmd := exec.Command(sys.reader[0], append(args, ids...)...)
+		cmd.Dir = tableDir
+		cmd.Stderr = os.Stderr
+		out, err := cmd.Output()
+		if err != nil {
+			return fmt.Errorf("%s reader: %w", name, err)
+		}
+		var dump systemDump
+		if err := json.Unmarshal(out, &dump); err != nil {
+			return fmt.Errorf("%s reader: %w", name, err)
+		}
+		for _, id := range ids {
+			if len(dump.Layouts[id].Keys) == 0 {
+				return fmt.Errorf("%s reader: no keys for layout %q", name, id)
+			}
+		}
+		path := filepath.Join(tableDir, sys.table)
+		if err := os.WriteFile(path+".new", formatDump(&dump), 0o644); err != nil {
+			return err
+		}
+		return os.Rename(path+".new", path)
+	}
+	return fmt.Errorf("no reader for %q", name)
 }
 
 func readKLC(dir, kbd string) ([]byte, error) {
@@ -173,7 +285,7 @@ func convert(src source, raw []byte) (*keyboard.LayoutFile, error) {
 		Source:   "https://kbdlayout.info/" + src.kbd,
 		Template: src.template,
 		Keys:     map[string][]string{},
-		Dead:     map[string][]string{},
+		Dead:     map[string][]int{},
 		Compose:  map[string]map[string]string{},
 		Prefer:   src.prefer,
 	}
@@ -182,6 +294,7 @@ func convert(src source, raw []byte) (*keyboard.LayoutFile, error) {
 	var section string
 	var columns []int
 	var deadChar string
+	var deadLegends []string
 	scanner := bufio.NewScanner(strings.NewReader(text))
 	for scanner.Scan() {
 		line, _, _ := strings.Cut(scanner.Text(), "//")
@@ -232,7 +345,8 @@ func convert(src source, raw []byte) (*keyboard.LayoutFile, error) {
 				}
 				legends[layer] = c.char
 				if c.dead {
-					file.Dead[key] = append(file.Dead[key], c.char)
+					file.Dead[key] = append(file.Dead[key], layer)
+					deadLegends = append(deadLegends, c.char)
 				}
 			}
 			for len(legends) > 0 && legends[len(legends)-1] == "" {
@@ -255,14 +369,12 @@ func convert(src source, raw []byte) (*keyboard.LayoutFile, error) {
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
-	for _, dead := range file.Dead {
-		for _, legend := range dead {
-			table, ok := compose[legend]
-			if !ok {
-				return nil, fmt.Errorf("dead key %q has no DEADKEY table", legend)
-			}
-			file.Compose[legend] = table
+	for _, legend := range deadLegends {
+		table, ok := compose[legend]
+		if !ok {
+			return nil, fmt.Errorf("dead key %q has no DEADKEY table", legend)
 		}
+		file.Compose[legend] = table
 	}
 	return file, nil
 }

@@ -114,6 +114,7 @@ type Config struct {
 	WakeOnLanDevices     []WakeOnLanDevice    `json:"wake_on_lan_devices"`
 	KeyboardMacros       []KeyboardMacro      `json:"keyboard_macros"`
 	KeyboardLayout       string               `json:"keyboard_layout"`
+	KeyboardTargetSystem string               `json:"keyboard_target_system"`
 	EdidString           string               `json:"hdmi_edid_string"`
 	ActiveExtension      string               `json:"active_extension"`
 	DisplayRotation      string               `json:"display_rotation"`
@@ -203,6 +204,7 @@ func getDefaultConfig() Config {
 		KeyboardMacros:       []KeyboardMacro{},
 		DisplayRotation:      "270",
 		KeyboardLayout:       "en-US",
+		KeyboardTargetSystem: keyboard.SystemWindows,
 		DisplayMaxBrightness: 64,
 		DisplayDimAfterSec:   120,  // 2 minutes
 		DisplayOffAfterSec:   1800, // 30 minutes
@@ -320,7 +322,10 @@ func LoadConfig() {
 		loadedConfig.MqttConfig = getDefaultConfig().MqttConfig
 	}
 
-	if _, err := keyboard.GetLayout(loadedConfig.KeyboardLayout); err != nil {
+	if !slices.Contains(keyboard.Systems, loadedConfig.KeyboardTargetSystem) {
+		loadedConfig.KeyboardTargetSystem = keyboard.SystemWindows
+	}
+	if _, err := keyboard.GetLayout(loadedConfig.KeyboardLayout, keyboard.SystemWindows); err != nil {
 		loadedConfig.KeyboardLayout = "en-US"
 	}
 

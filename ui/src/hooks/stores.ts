@@ -237,6 +237,8 @@ export interface GuestClipboardState {
   os: "windows" | "macos" | "linux" | "unknown";
 }
 
+export type TargetSystem = "windows" | "linux" | "macos";
+
 // Live OS Services state as the KVM reports it in every video state.
 export interface OsServicesStatus {
   // The KVM has the OS Services USB interface (the switch in the settings).
@@ -258,6 +260,7 @@ export interface OsServicesStatus {
   // This KVM's key, as the sender's approval dialog shows it; empty until
   // the first sender connects.
   fingerprint: string;
+  os?: TargetSystem;
 }
 
 const noOsServices: OsServicesStatus = {
@@ -454,6 +457,9 @@ export interface SettingsState {
   showPressedKeys: boolean;
   setShowPressedKeys: (show: boolean) => void;
 
+  typeByCharacter: boolean;
+  setTypeByCharacter: (enabled: boolean) => void;
+
   // Video enhancement settings
   videoSaturation: number;
   setVideoSaturation: (value: number) => void;
@@ -508,6 +514,9 @@ export const useSettingsStore = create(
 
       showPressedKeys: true,
       setShowPressedKeys: (show: boolean) => set({ showPressedKeys: show }),
+
+      typeByCharacter: false,
+      setTypeByCharacter: (enabled: boolean) => set({ typeByCharacter: enabled }),
 
       // Video enhancement settings with default values (1.0 = normal)
       videoSaturation: 1.0,

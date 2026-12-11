@@ -48,6 +48,7 @@ import usePhoneLayout from "@hooks/usePhoneLayout";
 import type { VersionInfo as LocalVersion } from "@hooks/useVersion";
 import { useHiddenVideoStreamPause } from "@hooks/useHiddenVideoStreamPause";
 import WebRTCVideo from "@components/WebRTCVideo";
+import TypingField from "@components/TypingField";
 import DashboardNavbar from "@components/Header";
 const ConnectionStatsSidebar = lazy(() => import("@components/sidebar/connectionStats"));
 const Terminal = lazy(() => import("@components/Terminal"));
@@ -157,6 +158,8 @@ export default function KvmIdRoute() {
 
   const settingsHideHeaderBar = useSettingsStore(state => state.hideHeaderBar);
   const settingsHideStatusBar = useSettingsStore(state => state.hideStatusBar);
+  const typeByCharacter = useSettingsStore(state => state.typeByCharacter);
+  const [typingField, setTypingField] = useState<HTMLTextAreaElement | null>(null);
   const hideHeaderBar = isEmbedMode || settingsHideHeaderBar;
   const isPhone = usePhoneLayout();
   const hideStatusBar = isEmbedMode || settingsHideStatusBar;
@@ -766,6 +769,8 @@ export default function KvmIdRoute() {
     failsafeReason,
   ]);
 
+  const typingTextField = !isPhone && typeByCharacter && <TypingField ref={setTypingField} />;
+
   return (
     <>
       <title>{displayHostname ? `${displayHostname} - JetKVM` : "JetKVM"}</title>
@@ -796,9 +801,11 @@ export default function KvmIdRoute() {
           >
             <div className="absolute top-0">
               <button className="absolute top-0" tabIndex={-1} id="videoFocusTrap" />
+              {typingTextField}
             </div>
           </FocusTrap>
         )}
+        {hideHeaderBar && typingTextField}
 
         <div
           className={cx("grid h-full select-none", {
@@ -823,6 +830,7 @@ export default function KvmIdRoute() {
                 hasConnectionIssues={!!ConnectionStatusElement}
                 onRetryConnection={setupPeerConnection}
                 hideStatusBar={hideStatusBar}
+                typingField={typingTextField ? typingField : null}
               />
             )}
             <div
