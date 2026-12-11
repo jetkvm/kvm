@@ -196,6 +196,10 @@ func (s *State) doUpdate(ctx context.Context, params UpdateParams) error {
 		return fmt.Errorf("update already in progress")
 	}
 
+	for _, component := range availableComponents {
+		s.componentUpdateStatuses[component] = componentUpdateStatus{}
+	}
+
 	s.updating = true
 	s.triggerStateUpdate()
 

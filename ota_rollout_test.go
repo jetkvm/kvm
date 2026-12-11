@@ -1,8 +1,10 @@
 package kvm
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -128,6 +130,17 @@ func TestUpdateRequestsOfTheDeviceFollowTheRolloutStages(t *testing.T) {
 	}
 }
 
+func publishedUpdateState(t *testing.T, m *MQTTManager) mqttUpdateState {
+	t.Helper()
+	m.publishUpdateState()
+	var state mqttUpdateState
+	retained := m.client.(*retainingClient).retained["jetkvm/dev/update/state"]
+	if err := json.Unmarshal([]byte(retained), &state); err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
 type stagedReleaseServer struct {
 	signatureAsked chan struct{}
 	failSignature  chan struct{}
@@ -161,18 +174,8 @@ func TestMQTTUpdateStateNamesTheVersionThatAUserInstalls(t *testing.T) {
 		}
 	})
 	m := connectedMQTTManager()
-	client := m.client.(*retainingClient)
-	published := func() mqttUpdateState {
-		t.Helper()
-		var state mqttUpdateState
-		if err := json.Unmarshal([]byte(client.retained["jetkvm/dev/update/state"]), &state); err != nil {
-			t.Fatal(err)
-		}
-		return state
-	}
 
-	m.publishUpdateState()
-	if state := published(); state.InProgress || state.LatestVersion == "2.0.0" {
+	if state := publishedUpdateState(t, m); state.InProgress || state.LatestVersion == "2.0.0" {
 		t.Fatalf("outside the rollout stage the MQTT update state is %+v", state)
 	}
 
@@ -184,8 +187,7 @@ func TestMQTTUpdateStateNamesTheVersionThatAUserInstalls(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the update did not start")
 	}
-	m.publishUpdateState()
-	state := published()
+	state := publishedUpdateState(t, m)
 	close(server.failSignature)
 	select {
 	case <-ended:
@@ -194,5 +196,61 @@ func TestMQTTUpdateStateNamesTheVersionThatAUserInstalls(t *testing.T) {
 	}
 	if !state.InProgress || state.LatestVersion != "2.0.0" {
 		t.Fatalf("during the update of 2.0.0 the MQTT update state is %+v", state)
+	}
+}
+
+type heldReleaseServer struct {
+	asked    chan struct{}
+	versions chan string
+}
+
+func (s *heldReleaseServer) Do(req *http.Request) (*http.Response, error) {
+	if strings.HasSuffix(req.URL.Path, ".sig") {
+		return nil, errors.New("stopped by the test")
+	}
+	s.asked <- struct{}{}
+	release := fmt.Sprintf(
+		`{"appVersion":%q,"appUrl":"http://update.test/app","appSigUrl":"http://update.test/app.sig","systemVersion":"1.0.0"}`,
+		<-s.versions,
+	)
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Body:       io.NopCloser(strings.NewReader(release)),
+	}, nil
+}
+
+func TestMQTTUpdateStateDoesNotNameTheVersionOfAnEarlierUpdate(t *testing.T) {
+	server := &heldReleaseServer{
+		asked:    make(chan struct{}, 2),
+		versions: make(chan string, 1),
+	}
+	useOTAState(t, server, func(*ota.RPCState) {})
+	m := connectedMQTTManager()
+
+	server.versions <- "3.0.0"
+	if err := otaState.TryUpdate(context.Background(), ota.UpdateParams{}); err == nil {
+		t.Fatal("the update of 3.0.0 did not fail")
+	}
+	<-server.asked
+
+	ended := make(chan struct{})
+	go func() {
+		_ = otaState.TryUpdate(context.Background(), ota.UpdateParams{})
+		close(ended)
+	}()
+	select {
+	case <-server.asked:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second update did not ask the update server")
+	}
+	state := publishedUpdateState(t, m)
+	server.versions <- "2.0.0"
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second update did not end")
+	}
+	if !state.InProgress || state.LatestVersion == "3.0.0" {
+		t.Fatalf("before the second update has its release, the MQTT update state is %+v", state)
 	}
 }
