@@ -26,7 +26,19 @@ const bundle = await rolldown({
           import { keys } from "@/keyboardMappings";
           import useTypeByCharacter from "@hooks/useTypeByCharacter";
 
-          const layout = { chars: { "/": [{}], B: [{}], "é": [{}], "´": [{}], a: [{}] } };
+          const layout = {
+            keys: { KeyA: [], KeyC: [], KeyY: [], KeyZ: [], Digit1: [], Digit7: [], Slash: [] },
+            chars: {
+              "/": [{ key: "Slash" }],
+              "1": [{ key: "Digit1" }],
+              B: [{ key: "KeyB", modifiers: ["ShiftLeft"] }],
+              "é": [{ key: "Quote" }, { key: "KeyE" }],
+              "´": [{ key: "Quote" }, { key: "Space" }],
+              a: [{ key: "KeyA" }],
+              c: [{ key: "KeyC" }],
+              z: [{ key: "KeyZ" }],
+            },
+          };
           const typeText = async text => window.sent.push(["text", text]);
           const handleKeyPress = (key, press) => window.sent.push([key, press]);
 
@@ -40,14 +52,14 @@ const bundle = await rolldown({
             });
             useEffect(() => {
               const down = e => {
-                const hidKey = keys[e.code];
+                const hidKey = typing.hidKey(e, e.code, true);
                 if (typing.keyDown(e, hidKey)) return;
                 e.preventDefault();
                 if (hidKey === undefined || typing.beforePress(hidKey)) return;
                 handleKeyPress(hidKey, true);
               };
               const up = e => {
-                const hidKey = keys[e.code];
+                const hidKey = typing.hidKey(e, e.code, false);
                 if (typing.keyUp(e, hidKey)) return;
                 e.preventDefault();
                 if (hidKey !== undefined) handleKeyPress(hidKey, false);
@@ -150,7 +162,95 @@ try {
   );
 
   await run(
-    "Ctrl+C goes by position",
+    "Ctrl+Z on a German keyboard presses the Z key of the target layout",
+    [
+      () => key("down", "ControlLeft", "Control", ctrl),
+      () => key("down", "KeyY", "z", ctrl),
+      () => key("up", "KeyY", "z", ctrl),
+      () => key("up", "ControlLeft", "Control"),
+    ],
+    [
+      [C, true],
+      [0x1d, true],
+      [0x1d, false],
+      [C, false],
+    ],
+  );
+
+  await run(
+    "a shortcut key releases the key it pressed when Ctrl goes up first",
+    [
+      () => key("down", "ControlLeft", "Control", ctrl),
+      () => key("down", "KeyY", "z", ctrl),
+      () => key("up", "ControlLeft", "Control"),
+      () => key("up", "KeyY", "z"),
+    ],
+    [
+      [C, true],
+      [0x1d, true],
+      [C, false],
+      [0x1d, false],
+    ],
+  );
+
+  await run(
+    "Ctrl+Shift+Z keeps Shift and presses the Z key of the target layout",
+    [
+      () => key("down", "ControlLeft", "Control", ctrl),
+      () => key("down", "ShiftLeft", "Shift", ctrl | shift),
+      () => key("down", "KeyY", "Z", ctrl | shift),
+      () => key("up", "KeyY", "Z", ctrl | shift),
+      () => key("up", "ShiftLeft", "Shift", ctrl),
+      () => key("up", "ControlLeft", "Control"),
+    ],
+    [
+      [C, true],
+      [S, true],
+      [0x1d, true],
+      [0x1d, false],
+      [S, false],
+      [C, false],
+    ],
+  );
+
+  await run(
+    "Ctrl+Shift+7 on a Spanish keyboard goes by position, because the target types / without Shift",
+    [
+      () => key("down", "ControlLeft", "Control", ctrl),
+      () => key("down", "ShiftLeft", "Shift", ctrl | shift),
+      () => key("down", "Digit7", "/", ctrl | shift),
+      () => key("up", "Digit7", "/", ctrl | shift),
+      () => key("up", "ShiftLeft", "Shift", ctrl),
+      () => key("up", "ControlLeft", "Control"),
+    ],
+    [
+      [C, true],
+      [S, true],
+      [0x24, true],
+      [0x24, false],
+      [S, false],
+      [C, false],
+    ],
+  );
+
+  await run(
+    "Ctrl+1 on the numeric keypad stays on the numeric keypad",
+    [
+      () => key("down", "ControlLeft", "Control", ctrl),
+      () => key("down", "Numpad1", "1", ctrl),
+      () => key("up", "Numpad1", "1", ctrl),
+      () => key("up", "ControlLeft", "Control"),
+    ],
+    [
+      [C, true],
+      [0x59, true],
+      [0x59, false],
+      [C, false],
+    ],
+  );
+
+  await run(
+    "Ctrl+C on the same key presses that key",
     [
       () => key("down", "ControlLeft", "Control", ctrl),
       () => key("down", "KeyC", "c", ctrl),

@@ -20,6 +20,15 @@ export function makesText(e: KeyboardEvent, macClient: boolean) {
   return !e.altKey || altGr || macClient;
 }
 
+export function shortcutKey(e: KeyboardEvent, code: string, layout: KeyboardLayout | null) {
+  if (!layout || !(code in layout.keys) || Array.from(e.key).length !== 1) return undefined;
+  const char = e.key.toLowerCase();
+  if (e.shiftKey && char === e.key.toUpperCase()) return undefined;
+  const strokes = layout.chars[char];
+  if (strokes?.length !== 1 || strokes[0].modifiers?.length) return undefined;
+  return keys[strokes[0].key];
+}
+
 export default function useTypeByCharacter({
   field,
   macClient,
@@ -34,6 +43,21 @@ export default function useTypeByCharacter({
   const held = useRef(new Map<number, boolean>());
   const textKeys = useRef(new Map<string, number | null>());
   const waiting = useRef<{ code: string; hidKey: number } | null>(null);
+  const shortcuts = useRef(new Map<string, number>());
+
+  const hidKey = useCallback(
+    (e: KeyboardEvent, code: string, down: boolean) => {
+      const sent = shortcuts.current.get(code);
+      shortcuts.current.delete(code);
+      if (!down) return sent ?? keys[code];
+      if (!enabled || makesText(e, macClient)) return keys[code];
+      const key = shortcutKey(e, code, layout);
+      if (key === undefined) return keys[code];
+      shortcuts.current.set(code, key);
+      return key;
+    },
+    [enabled, layout, macClient],
+  );
 
   const deferred = useCallback(
     (hidKey: number) =>
@@ -138,6 +162,7 @@ export default function useTypeByCharacter({
     const forget = () => {
       held.current.clear();
       textKeys.current.clear();
+      shortcuts.current.clear();
       waiting.current = null;
     };
     window.addEventListener("blur", forget);
@@ -181,7 +206,7 @@ export default function useTypeByCharacter({
   }, [compositionEnd, compositionStart, field, onInput, reset]);
 
   return useMemo(
-    () => ({ skipped, keyDown, beforePress, keyUp }),
-    [beforePress, keyDown, keyUp, skipped],
+    () => ({ skipped, hidKey, keyDown, beforePress, keyUp }),
+    [beforePress, hidKey, keyDown, keyUp, skipped],
   );
 }
