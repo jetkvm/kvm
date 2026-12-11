@@ -1,10 +1,12 @@
 package nmlite
 
 import (
+	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/net/idna"
@@ -156,56 +158,118 @@ func (hm *ResolvConfManager) updateEtcHostname(hostname string) error {
 
 // updateEtcHosts updates the /etc/hosts file
 func (hm *ResolvConfManager) updateEtcHosts(hostname, fqdn string) error {
-	// Open /etc/hosts for reading and writing
-	hostsFile, err := os.OpenFile(hostsPath, os.O_RDWR|os.O_SYNC, os.ModeExclusive)
-	if err != nil {
-		return fmt.Errorf("failed to open %s: %w", hostsPath, err)
-	}
-	defer hostsFile.Close()
+	return hm.updateHostsFile(hostsPath, hostname, fqdn)
+}
 
-	// Read all lines
-	if _, err := hostsFile.Seek(0, io.SeekStart); err != nil {
-		return fmt.Errorf("failed to seek %s: %w", hostsPath, err)
+func hostsLineHasEntry(line, ip, name string) bool {
+	if idx := strings.IndexByte(line, '#'); idx >= 0 {
+		line = line[:idx]
+	}
+	fields := strings.Fields(line)
+	if len(fields) < 2 || fields[0] != ip {
+		return false
+	}
+	return slices.Contains(fields[1:], name)
+}
+
+func isHostAliasLine(line string) bool {
+	if idx := strings.IndexByte(line, '#'); idx >= 0 {
+		line = line[:idx]
+	}
+	fields := strings.Fields(line)
+	return len(fields) > 0 && fields[0] == "127.0.1.1"
+}
+
+func (hm *ResolvConfManager) updateHostsFile(path, hostname, fqdn string) error {
+	content, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("failed to read %s: %w", path, err)
 	}
 
-	lines, err := io.ReadAll(hostsFile)
-	if err != nil {
-		return fmt.Errorf("failed to read %s: %w", hostsPath, err)
-	}
-
-	// Process lines
-	newLines := []string{}
 	hostLine := fmt.Sprintf("127.0.1.1\t%s %s", hostname, fqdn)
 	hostLineExists := false
+	hasIPv4Localhost := false
+	hasIPv6Localhost := false
 
-	for _, line := range strings.Split(string(lines), "\n") {
-		if strings.HasPrefix(line, "127.0.1.1") {
-			hostLineExists = true
-			line = hostLine
+	var newLines []string
+	trimmed := strings.TrimRight(string(content), "\n")
+	if trimmed != "" {
+		for _, line := range strings.Split(trimmed, "\n") {
+			if isHostAliasLine(line) {
+				hostLineExists = true
+				line = hostLine
+			}
+			if hostsLineHasEntry(line, "127.0.0.1", "localhost") {
+				hasIPv4Localhost = true
+			}
+			if hostsLineHasEntry(line, "::1", "localhost") {
+				hasIPv6Localhost = true
+			}
+			newLines = append(newLines, line)
 		}
-		newLines = append(newLines, line)
 	}
 
-	// Add host line if it doesn't exist
+	var prefix []string
+	if !hasIPv4Localhost {
+		prefix = append(prefix, "127.0.0.1\tlocalhost")
+	}
+	if !hasIPv6Localhost {
+		prefix = append(prefix, "::1\tlocalhost")
+	}
+	if len(prefix) > 0 {
+		newLines = append(prefix, newLines...)
+	}
+
 	if !hostLineExists {
 		newLines = append(newLines, hostLine)
 	}
 
-	// Write back to file
-	if err := hostsFile.Truncate(0); err != nil {
-		return fmt.Errorf("failed to truncate %s: %w", hostsPath, err)
+	output := strings.Join(newLines, "\n") + "\n"
+
+	dir := filepath.Dir(path)
+	tmpFile, err := os.CreateTemp(dir, ".hosts-*")
+	if err != nil {
+		return fmt.Errorf("failed to create temp file for %s: %w", path, err)
+	}
+	tmpPath := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := tmpFile.Chmod(0644); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("failed to chmod temp file for %s: %w", path, err)
 	}
 
-	if _, err := hostsFile.Seek(0, io.SeekStart); err != nil {
-		return fmt.Errorf("failed to seek %s: %w", hostsPath, err)
+	if _, err := tmpFile.WriteString(output); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("failed to write temp file for %s: %w", path, err)
 	}
 
-	if _, err := hostsFile.Write([]byte(strings.Join(newLines, "\n"))); err != nil {
-		return fmt.Errorf("failed to write %s: %w", hostsPath, err)
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("failed to sync temp file for %s: %w", path, err)
+	}
+
+	if err := tmpFile.Close(); err != nil {
+		return fmt.Errorf("failed to close temp file for %s: %w", path, err)
+	}
+
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("failed to rename temp file to %s: %w", path, err)
+	}
+	cleanup = false
+
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
 	}
 
 	hm.logger.Debug().
-		Str("file", hostsPath).
+		Str("file", path).
 		Str("hostname", hostname).
 		Str("fqdn", fqdn).
 		Msg("updated /etc/hosts")

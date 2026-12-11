@@ -182,11 +182,9 @@ func runWebSecureServer() {
 
 	r := setupRouter()
 
-	// Determine the binding address based on the config
-	bindAddress := getBindAddress(443)
+	bindAddresses := getBindAddresses(443)
 
 	server := &http.Server{
-		Addr:              bindAddress,
 		Handler:           r,
 		ReadHeaderTimeout: webReadHeaderTimeout,
 		TLSConfig: &tls.Config{
@@ -195,7 +193,12 @@ func runWebSecureServer() {
 			GetCertificate:   getCertificate,
 		},
 	}
-	websecureLogger.Info().Str("bindAddress", bindAddress).Bool("loopbackOnly", config.LocalLoopbackOnly).Msg("Starting websecure server")
+	websecureLogger.Info().Strs("bindAddresses", bindAddresses).Bool("loopbackOnly", config.LocalLoopbackOnly).Msg("Starting websecure server")
+
+	listeners, err := listenOnAddresses(bindAddresses, websecureLogger)
+	if err != nil {
+		panic(err)
+	}
 
 	go func() {
 		for range stopTLS {
@@ -207,8 +210,8 @@ func runWebSecureServer() {
 		}
 	}()
 
-	err := server.ListenAndServeTLS("", "")
-	if !errors.Is(err, http.ErrServerClosed) {
+	err = serveListeners(server, listeners, true)
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		panic(err)
 	}
 }

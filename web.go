@@ -727,30 +727,86 @@ func basicAuthProtectedMiddleware(requireDeveloperMode bool) gin.HandlerFunc {
 	}
 }
 
-func getBindAddress(listenPort int) string {
-	// Determine the binding address based on the config
-	var bindAddress string
+func getBindAddresses(listenPort int) []string {
 	useIPv4 := config.NetworkConfig.IPv4Mode.String != "disabled"
 	useIPv6 := config.NetworkConfig.IPv6Mode.String != "disabled"
 
 	if config.LocalLoopbackOnly {
-		if useIPv4 && useIPv6 {
-			bindAddress = fmt.Sprintf("localhost:%d", listenPort)
-		} else if useIPv4 {
-			bindAddress = fmt.Sprintf("127.0.0.1:%d", listenPort)
-		} else if useIPv6 {
-			bindAddress = fmt.Sprintf("[::1]:%d", listenPort)
+		var addrs []string
+		if useIPv4 {
+			addrs = append(addrs, fmt.Sprintf("127.0.0.1:%d", listenPort))
 		}
-	} else {
-		if useIPv4 && useIPv6 {
-			bindAddress = fmt.Sprintf(":%d", listenPort)
-		} else if useIPv4 {
-			bindAddress = fmt.Sprintf("0.0.0.0:%d", listenPort)
-		} else if useIPv6 {
-			bindAddress = fmt.Sprintf("[::]:%d", listenPort)
+		if useIPv6 {
+			addrs = append(addrs, fmt.Sprintf("[::1]:%d", listenPort))
+		}
+		return addrs
+	}
+
+	if useIPv4 && useIPv6 {
+		return []string{fmt.Sprintf(":%d", listenPort)}
+	}
+	if useIPv4 {
+		return []string{fmt.Sprintf("0.0.0.0:%d", listenPort)}
+	}
+	if useIPv6 {
+		return []string{fmt.Sprintf("[::]:%d", listenPort)}
+	}
+	return nil
+}
+
+func listenOnAddresses(addrs []string, log *zerolog.Logger) ([]net.Listener, error) {
+	if len(addrs) == 0 {
+		return nil, errors.New("no bind addresses configured")
+	}
+
+	var (
+		listeners []net.Listener
+		errs      []error
+	)
+	for _, addr := range addrs {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			errs = append(errs, err)
+			if log != nil {
+				log.Warn().Err(err).Str("bindAddress", addr).Msg("failed to bind address")
+			}
+			continue
+		}
+		listeners = append(listeners, ln)
+	}
+	if len(listeners) == 0 {
+		return nil, errors.Join(errs...)
+	}
+	return listeners, nil
+}
+
+func serveListeners(server *http.Server, listeners []net.Listener, useTLS bool) error {
+	if len(listeners) == 1 {
+		if useTLS {
+			return server.ServeTLS(listeners[0], "", "")
+		}
+		return server.Serve(listeners[0])
+	}
+
+	errCh := make(chan error, len(listeners))
+	for _, ln := range listeners {
+		go func(l net.Listener) {
+			if useTLS {
+				errCh <- server.ServeTLS(l, "", "")
+			} else {
+				errCh <- server.Serve(l)
+			}
+		}(ln)
+	}
+
+	var firstErr error
+	for range listeners {
+		err := <-errCh
+		if err != nil && !errors.Is(err, http.ErrServerClosed) && firstErr == nil {
+			firstErr = err
 		}
 	}
-	return bindAddress
+	return firstErr
 }
 
 const webReadHeaderTimeout = 10 * time.Second
@@ -759,16 +815,18 @@ func RunWebServer() {
 	r := setupRouter()
 	go runLocalAuthExpirySweeper()
 
-	// Determine the binding address based on the config
-	bindAddress := getBindAddress(80) // default port
+	bindAddresses := getBindAddresses(80) // default port
 
-	logger.Info().Str("bindAddress", bindAddress).Bool("loopbackOnly", config.LocalLoopbackOnly).Msg("Starting web server")
+	logger.Info().Strs("bindAddresses", bindAddresses).Bool("loopbackOnly", config.LocalLoopbackOnly).Msg("Starting web server")
+	listeners, err := listenOnAddresses(bindAddresses, logger)
+	if err != nil {
+		panic(err)
+	}
 	server := &http.Server{
-		Addr:              bindAddress,
 		Handler:           r.Handler(),
 		ReadHeaderTimeout: webReadHeaderTimeout,
 	}
-	if err := server.ListenAndServe(); err != nil {
+	if err := serveListeners(server, listeners, false); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		panic(err)
 	}
 }
