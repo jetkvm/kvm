@@ -413,7 +413,11 @@ func (m *MQTTManager) publishUpdateState() {
 
 	if updating {
 		// During an active update, do NOT call getUpdateStatus (it may reset versions).
-		// Use the last known latest version and only update progress.
+		// Use the version that is being installed, or else the last known latest
+		// version, and only update progress.
+		if installing := installingAppVersion(); installing != "" {
+			lastKnownLatestVersion = installing
+		}
 		if lastKnownLatestVersion != "" {
 			updatePayload.LatestVersion = lastKnownLatestVersion
 		}
@@ -459,6 +463,17 @@ func (m *MQTTManager) publishUpdateState() {
 	}
 
 	m.publish(m.topic("update", "state"), updatePayload, true)
+}
+
+func installingAppVersion() string {
+	if otaState == nil {
+		return ""
+	}
+	status := otaState.ToUpdateStatus()
+	if status == nil || !status.AppUpdateAvailable {
+		return ""
+	}
+	return status.Remote.AppVersion
 }
 
 // getInstalledVersion returns the current installed app version as string.
