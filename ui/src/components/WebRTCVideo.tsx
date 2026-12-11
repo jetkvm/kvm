@@ -835,6 +835,16 @@ export default function WebRTCVideo({
           return;
         }
         if (!isRelativeMouseMode && "pointerType" in e && e.pointerType === "touch") return;
+        if (
+          !isRelativeMouseMode &&
+          !document.pointerLockElement &&
+          e instanceof PointerEvent &&
+          e.type === "pointerdown"
+        ) {
+          // Fit mode leaves margins around the picture. Keep receiving the
+          // drag and its release when the mouse moves into those margins.
+          videoElmRefValue.setPointerCapture(e.pointerId);
+        }
         dragInProgressRef.current = e.buttons !== 0;
         sendMouse(e);
       };
@@ -851,6 +861,7 @@ export default function WebRTCVideo({
       videoElmRefValue.addEventListener("mousemove", mouseHandler, { signal });
       videoElmRefValue.addEventListener("pointerdown", mouseHandler, { signal });
       videoElmRefValue.addEventListener("pointerup", mouseHandler, { signal });
+      videoElmRefValue.addEventListener("pointercancel", mouseHandler, { signal });
       videoElmRefValue.addEventListener("wheel", wheelHandler, {
         signal,
         passive: true,
@@ -1046,6 +1057,12 @@ export default function WebRTCVideo({
       style.width = videoWidth / devicePixelRatio;
       style.height = videoHeight / devicePixelRatio;
       style.maxHeight = "100%";
+    } else if (videoWidth && videoHeight) {
+      // Fit to window: as wide as the container allows, or as wide as its
+      // height allows at the stream's aspect, whichever is smaller. The box
+      // is then the picture itself, scaled up or down.
+      style.width = `min(100%, calc(100cqh * ${videoWidth} / ${videoHeight}))`;
+      style.aspectRatio = `${videoWidth} / ${videoHeight}`;
     }
     return style;
   }, [
@@ -1090,8 +1107,9 @@ export default function WebRTCVideo({
                   <div className="relative mx-4 my-2 flex items-center justify-center overflow-hidden">
                     <div
                       ref={fullscreenContainerRef}
-                      className="relative flex h-full w-full items-center justify-center"
+                      className="relative flex h-full w-full items-center justify-center [container-type:size]"
                     >
+                      {/* The element keeps the picture's own shape, so the pointer is only tracked over the picture. */}
                       <video
                         ref={videoElm}
                         autoPlay
@@ -1105,7 +1123,7 @@ export default function WebRTCVideo({
                         controlsList="nofullscreen"
                         style={videoStyle}
                         className={cx(
-                          "h-full w-full touch-none object-contain transition-[opacity,scale] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]",
+                          "max-h-full touch-none object-contain transition-[opacity,scale] duration-500 ease-[cubic-bezier(0.23,1,0.32,1)]",
                           {
                             "cursor-none": settings.isCursorHidden && !watching,
                             "pointer-events-none": isOcrMode,

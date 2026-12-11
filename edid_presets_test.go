@@ -57,7 +57,7 @@ func TestEDIDPresets(t *testing.T) {
 			}
 		}
 		// The EDIDs that JetKVM wrote.
-		if p.EDID != native.DefaultEDID && p.EDID != vertical8x9EDID {
+		if p.EDID != native.DefaultEDID && p.EDID != vertical8x9EDID && p.EDID != portraitEDID {
 			continue
 		}
 		jetkvm++
@@ -77,8 +77,8 @@ func TestEDIDPresets(t *testing.T) {
 			t.Errorf("preset %q has Product Information Data Block % X, want E5 21 30 52 53 00", p.Name, info)
 		}
 	}
-	if jetkvm != 2 {
-		t.Errorf("%d presets are the default or the \"Vertical 8:9\" EDID, want 2", jetkvm)
+	if jetkvm != 3 {
+		t.Errorf("%d presets are the default, the \"Vertical 8:9\" or the portrait EDID, want 3", jetkvm)
 	}
 }
 
@@ -124,4 +124,23 @@ func edidProductName(raw []byte) string {
 		}
 	}
 	return ""
+}
+
+func TestEDIDPresetLookup(t *testing.T) {
+	p, ok := edidPresetByName("jetkvm, PORTRAIT mode")
+	if !ok || p.Name != "JetKVM, Portrait Mode" {
+		t.Fatalf("lookup by name: %v %q", ok, p.Name)
+	}
+	if _, ok := edidPresetByName("no such preset"); ok {
+		t.Fatal("an unknown name resolved")
+	}
+	if got := edidPresetName(""); got != "JetKVM Default" {
+		t.Fatalf("empty EDID is %q, want the default", got)
+	}
+	if got := edidPresetName(strings.ToLower(p.EDID)); got != p.Name {
+		t.Fatalf("lower-case EDID gives %q", got)
+	}
+	if got := edidPresetName("00FFFFFFFFFFFF00"); got != "" {
+		t.Fatalf("custom EDID gives %q", got)
+	}
 }
