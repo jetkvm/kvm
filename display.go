@@ -51,8 +51,13 @@ func updateDisplayUsbState() {
 }
 
 func updateDisplay() {
+	// one update at a time, so an older one can't overwrite newer labels
+	updateDisplayLock.Lock()
+	defer updateDisplayLock.Unlock()
+
 	if networkManager != nil {
 		nativeInstance.UpdateLabelIfChanged("home_info_ipv4_addr", networkManager.IPv4String())
+		nativeInstance.UpdateLabelIfChanged("home_info_hostname", networkManager.FQDN())
 		nativeInstance.UpdateLabelAndChangeVisibility("home_info_ipv6_addr", networkManager.IPv6String())
 		nativeInstance.UpdateLabelIfChanged("home_info_mac_addr", networkManager.MACString())
 	}
@@ -178,6 +183,7 @@ func stopCloudBlink() {
 var (
 	displayInited     = false
 	displayUpdateLock = sync.Mutex{}
+	updateDisplayLock = sync.Mutex{}
 	waitDisplayUpdate = sync.Mutex{}
 )
 

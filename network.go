@@ -141,6 +141,9 @@ func initNetwork() error {
 	networkLogger.Info().Interface("networkConfig", nc.Redacted()).Str("hostname", nc.Hostname.String).Str("domain", nc.Domain.String).Msg("initializing network manager")
 	_ = setHostname(nm, nc.Hostname.String, nc.Domain.String)
 	nm.SetOnInterfaceStateChange(networkStateChanged)
+	nm.SetOnDHCPLeaseChange(func(_ string, _ *types.DHCPLease) {
+		requestDisplayUpdate(false, "dhcp_lease_changed")
+	})
 	if err := nm.AddInterface(NetIfName, nc); err != nil {
 		return fmt.Errorf("failed to add interface: %w", err)
 	}
@@ -292,6 +295,7 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 	}
 
 	_ = setHostname(networkManager, netConfig.Hostname.String, netConfig.Domain.String)
+	requestDisplayUpdate(false, "hostname_changed")
 
 	s := networkManager.SetInterfaceConfig(NetIfName, netConfig)
 	if s != nil {
