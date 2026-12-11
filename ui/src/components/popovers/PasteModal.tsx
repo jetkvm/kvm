@@ -27,7 +27,7 @@ export default function PasteModal() {
   const { setDisableVideoFocusTrap, pendingPasteText, setPendingPasteText } = useUiStore();
 
   const { pasteText, cancelExecuteMacro } = useKeyboard();
-  const { osServices, guestClipboard, pasteViaGuest } = useGuestClipboard();
+  const { guestClipboard, pasteViaGuest } = useGuestClipboard();
 
   const [delayValue, setDelayValue] = useState(defaultDelay);
   const delay = useMemo(() => {
@@ -190,7 +190,7 @@ export default function PasteModal() {
                       })}
                     </p>
                   )}
-                  {osServices && (
+                  {guestClipboard?.write && guestClipboard.read && (
                     <p className="text-xs text-slate-500 dark:text-slate-500">
                       {m.clipboard_shortcut_hint({
                         paste: clipboardShortcut("V"),
