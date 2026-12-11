@@ -14,6 +14,7 @@ import { cx } from "@/cva.config";
 import { sleep } from "@/utils";
 import { useHidStore, useMacrosStore } from "@hooks/stores";
 import type useKeyboard from "@hooks/useKeyboard";
+import useTextCapture, { sentinel } from "@hooks/useTextCapture";
 import ScrollFade from "@components/ScrollFade";
 import { keyFace, phoneFunctionKeys } from "@components/virtualKeyboardTemplates";
 import { type KeyboardLayout } from "@/keyboardLayouts";
@@ -22,7 +23,6 @@ import { m } from "@localizations/messages.js";
 
 type Keyboard = ReturnType<typeof useKeyboard>;
 
-const sentinel = " ".repeat(8);
 const strokeGapMs = 12;
 
 const barKeys = ["Escape", "Tab", "ControlLeft", "AltLeft", "ShiftLeft", "MetaLeft"];
@@ -355,13 +355,6 @@ function useKeyboardViewport(active: boolean) {
   return shown;
 }
 
-interface MirrorChar {
-  char: string;
-  typed: boolean;
-}
-
-const sentinelMirror = (): MirrorChar[] => Array.from(sentinel, char => ({ char, typed: true }));
-
 export default function PhoneKeyboard({
   layout,
   downKeys,
@@ -376,15 +369,12 @@ export default function PhoneKeyboard({
   const [typing, setTyping] = useState(false);
   const [oneShot, setOneShot] = useState<Set<string>>(new Set());
   const [locked, setLocked] = useState<Set<string>>(new Set());
-  const [skipped, setSkipped] = useState<string | null>(null);
 
   const input = useRef<HTMLTextAreaElement>(null);
-  const mirror = useRef<MirrorChar[]>(sentinelMirror());
-  const composing = useRef(false);
-  const queue = useRef<Promise<void>>(Promise.resolve());
+  const capture = useTextCapture(input, layout, typeText, true);
+  const { skipped, enqueue, sendText } = capture;
   const oneShotRef = useRef(oneShot);
   const lastTap = useRef(new Map<string, number>());
-  const skippedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const template = layout?.template ?? "ansi";
   const functionKeys = useMemo(() => phoneFunctionKeys(template), [template]);
@@ -394,10 +384,6 @@ export default function PhoneKeyboard({
   const setOneShotKeys = useCallback((next: Set<string>) => {
     oneShotRef.current = next;
     setOneShot(next);
-  }, []);
-
-  const enqueue = useCallback((task: () => Promise<void> | void) => {
-    queue.current = queue.current.then(task).catch(() => undefined);
   }, []);
 
   const tap = useCallback(
@@ -461,63 +447,16 @@ export default function PhoneKeyboard({
     [releaseOneShot, tap, toggleModifier],
   );
 
-  const showSkipped = useCallback((chars: string) => {
-    setSkipped(chars);
-    clearTimeout(skippedTimer.current);
-    skippedTimer.current = setTimeout(() => setSkipped(null), 2500);
-  }, []);
-
-  const sendText = useCallback(
-    (text: string) =>
-      enqueue(() =>
-        typeText(text).catch(() => {
-          mirror.current = sentinelMirror();
-          if (input.current) input.current.value = sentinel;
-          showSkipped(text.replaceAll("\b", ""));
-        }),
-      ),
-    [enqueue, showSkipped, typeText],
-  );
-
+  const { take } = capture;
   const syncInput = useCallback(() => {
-    const field = input.current;
-    if (!field) return;
-    const next = Array.from(field.value.normalize("NFC"));
-    const previous = mirror.current;
-    let common = 0;
-    while (
-      common < previous.length &&
-      common < next.length &&
-      previous[common].char === next[common]
-    ) {
-      common++;
-    }
-
-    const removed = previous.slice(common).filter(char => char.typed).length;
-    let text = "\b".repeat(removed);
-    const added: MirrorChar[] = [];
-    const missing: string[] = [];
-    for (const char of next.slice(common)) {
-      const typed = Boolean(layout?.chars[char]);
-      if (typed) text += char;
-      else missing.push(char);
-      added.push({ char, typed });
-    }
-    if (missing.length) showSkipped(missing.join(""));
-    if (text) {
-      const first = oneShotRef.current.size > 0 ? Array.from(text)[0] : text;
-      const rest = text.slice(first.length);
-      sendText(first);
-      releaseOneShot();
-      if (rest) sendText(rest);
-    }
-
-    mirror.current = [...previous.slice(0, common), ...added];
-    if (!composing.current) {
-      field.value = sentinel;
-      mirror.current = sentinelMirror();
-    }
-  }, [layout, releaseOneShot, sendText, showSkipped]);
+    const text = take();
+    if (!text) return;
+    const first = oneShotRef.current.size > 0 ? Array.from(text)[0] : text;
+    const rest = text.slice(first.length);
+    sendText(first);
+    releaseOneShot();
+    if (rest) sendText(rest);
+  }, [releaseOneShot, sendText, take]);
 
   const openKeyboard = useCallback(() => {
     setPanel("none");
@@ -564,8 +503,6 @@ export default function PhoneKeyboard({
     };
   }, [releaseModifiers]);
 
-  useEffect(() => () => clearTimeout(skippedTimer.current), []);
-
   const label = (code: string) => phoneLabels[code] ?? keyFace(layout, code, 0, false).main;
 
   const textField = (
@@ -582,20 +519,17 @@ export default function PhoneKeyboard({
       enterKeyHint="enter"
       defaultValue={sentinel}
       onFocus={e => {
-        e.currentTarget.value = sentinel;
+        capture.reset();
         e.currentTarget.setSelectionRange(sentinel.length, sentinel.length);
-        mirror.current = sentinelMirror();
         setTyping(true);
         setVirtualKeyboardEnabled(true);
       }}
       onBlur={() => setTyping(false)}
       onKeyDown={e => e.stopPropagation()}
       onKeyUp={e => e.stopPropagation()}
-      onCompositionStart={() => {
-        composing.current = true;
-      }}
+      onCompositionStart={capture.compositionStart}
       onCompositionEnd={() => {
-        composing.current = false;
+        capture.compositionEnd();
         syncInput();
       }}
       onInput={syncInput}

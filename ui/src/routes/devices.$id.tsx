@@ -157,6 +157,8 @@ export default function KvmIdRoute() {
 
   const settingsHideHeaderBar = useSettingsStore(state => state.hideHeaderBar);
   const settingsHideStatusBar = useSettingsStore(state => state.hideStatusBar);
+  const typeByCharacter = useSettingsStore(state => state.typeByCharacter);
+  const [typingField, setTypingField] = useState<HTMLTextAreaElement | null>(null);
   const hideHeaderBar = isEmbedMode || settingsHideHeaderBar;
   const isPhone = usePhoneLayout();
   const hideStatusBar = isEmbedMode || settingsHideStatusBar;
@@ -766,6 +768,19 @@ export default function KvmIdRoute() {
     failsafeReason,
   ]);
 
+  const typingTextField = !isPhone && typeByCharacter && (
+    <textarea
+      ref={setTypingField}
+      aria-hidden
+      tabIndex={-1}
+      autoComplete="off"
+      autoCorrect="off"
+      autoCapitalize="off"
+      spellCheck={false}
+      className="pointer-events-none absolute top-0 left-0 h-px w-px resize-none opacity-0"
+    />
+  );
+
   return (
     <>
       <title>{displayHostname ? `${displayHostname} - JetKVM` : "JetKVM"}</title>
@@ -796,9 +811,11 @@ export default function KvmIdRoute() {
           >
             <div className="absolute top-0">
               <button className="absolute top-0" tabIndex={-1} id="videoFocusTrap" />
+              {typingTextField}
             </div>
           </FocusTrap>
         )}
+        {hideHeaderBar && typingTextField}
 
         <div
           className={cx("grid h-full select-none", {
@@ -823,6 +840,7 @@ export default function KvmIdRoute() {
                 hasConnectionIssues={!!ConnectionStatusElement}
                 onRetryConnection={setupPeerConnection}
                 hideStatusBar={hideStatusBar}
+                typingField={typingTextField ? typingField : null}
               />
             )}
             <div

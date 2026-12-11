@@ -1,0 +1,195 @@
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { rolldown } from "rolldown";
+import { chromium } from "playwright";
+
+const src = fileURLToPath(new URL("../src/", import.meta.url));
+const entry = "\0entry";
+const bundle = await rolldown({
+  input: entry,
+  transform: { define: { "process.env.NODE_ENV": '"production"' } },
+  plugins: [
+    {
+      name: "type-by-character-env",
+      resolveId(source) {
+        if (source === entry) return entry;
+        if (source === "@hooks/useTextCapture") return `${src}hooks/useTextCapture.ts`;
+        if (source === "@hooks/useTypeByCharacter") return `${src}hooks/useTypeByCharacter.ts`;
+        if (source.startsWith("@/")) return `${src}${source.slice(2)}.ts`;
+      },
+      load(id) {
+        if (id !== entry) return;
+        return `
+          import { createElement, useEffect, useState } from "react";
+          import { createRoot } from "react-dom/client";
+          import { flushSync } from "react-dom";
+          import { keys } from "@/keyboardMappings";
+          import useTypeByCharacter from "@hooks/useTypeByCharacter";
+
+          const layout = { chars: { "/": [{}], B: [{}], "é": [{}], "´": [{}], a: [{}] } };
+          const typeText = async text => window.sent.push(["text", text]);
+          const handleKeyPress = (key, press) => window.sent.push([key, press]);
+
+          function Video({ field }) {
+            const typing = useTypeByCharacter({
+              field,
+              macClient: false,
+              layout,
+              typeText,
+              handleKeyPress,
+            });
+            useEffect(() => {
+              const down = e => {
+                const hidKey = keys[e.code];
+                if (typing.keyDown(e, hidKey)) return;
+                e.preventDefault();
+                if (hidKey === undefined || typing.beforePress(hidKey)) return;
+                handleKeyPress(hidKey, true);
+              };
+              const up = e => {
+                const hidKey = keys[e.code];
+                if (typing.keyUp(e, hidKey)) return;
+                e.preventDefault();
+                if (hidKey !== undefined) handleKeyPress(hidKey, false);
+              };
+              document.addEventListener("keydown", down);
+              document.addEventListener("keyup", up);
+              return () => {
+                document.removeEventListener("keydown", down);
+                document.removeEventListener("keyup", up);
+              };
+            }, [typing]);
+            return typing.skipped && createElement("p", { id: "skipped" }, typing.skipped);
+          }
+
+          function Page() {
+            const [field, setField] = useState(null);
+            return createElement(
+              "div",
+              null,
+              createElement("textarea", { ref: setField }),
+              createElement(Video, { field }),
+            );
+          }
+
+          window.mount = () => {
+            const root = createRoot(document.getElementById("root"));
+            flushSync(() => root.render(createElement(Page)));
+          };
+        `;
+      },
+    },
+  ],
+});
+const { output } = await bundle.generate({ format: "iife" });
+await bundle.close();
+
+const shift = 8;
+const ctrl = 2;
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true });
+try {
+  const page = await browser.newPage();
+  page.on("pageerror", error => console.error(error));
+  await page.setContent('<button id="video">video</button><div id="root"></div>');
+  await page.addScriptTag({ content: output[0].code });
+  await page.evaluate(() => window.mount());
+  const cdp = await page.context().newCDPSession(page);
+
+  const key = (type, code, key, modifiers = 0, text) =>
+    cdp.send("Input.dispatchKeyEvent", {
+      type: type === "down" ? (text ? "keyDown" : "rawKeyDown") : "keyUp",
+      code,
+      key,
+      modifiers,
+      ...(text ? { text, unmodifiedText: text } : {}),
+    });
+
+  async function run(name, steps, expected) {
+    await page.evaluate(() => {
+      window.sent = [];
+      document.getElementById("video").focus();
+    });
+    for (const step of steps) await step();
+    await page.waitForTimeout(50);
+    assert.deepEqual(await page.evaluate(() => window.sent), expected, name);
+  }
+
+  const S = 0xe1;
+  const C = 0xe0;
+  await run(
+    "Shift+7 on a Spanish keyboard types / without Shift",
+    [
+      () => key("down", "ShiftLeft", "Shift", shift),
+      () => key("down", "Digit7", "/", shift, "/"),
+      () => key("up", "Digit7", "/", shift),
+      () => key("up", "ShiftLeft", "Shift"),
+    ],
+    [["text", "/"]],
+  );
+
+  await run(
+    "Shift+Left selects, then Shift+B types B with Shift released",
+    [
+      () => key("down", "ShiftLeft", "Shift", shift),
+      () => key("down", "ArrowLeft", "ArrowLeft", shift),
+      () => key("up", "ArrowLeft", "ArrowLeft", shift),
+      () => key("down", "KeyB", "B", shift, "B"),
+      () => key("up", "KeyB", "B", shift),
+      () => key("up", "ShiftLeft", "Shift"),
+    ],
+    [
+      [S, true],
+      [0x50, true],
+      [0x50, false],
+      [S, false],
+      ["text", "B"],
+    ],
+  );
+
+  await run(
+    "Ctrl+C goes by position",
+    [
+      () => key("down", "ControlLeft", "Control", ctrl),
+      () => key("down", "KeyC", "c", ctrl),
+      () => key("up", "KeyC", "c", ctrl),
+      () => key("up", "ControlLeft", "Control"),
+    ],
+    [
+      [C, true],
+      [0x06, true],
+      [0x06, false],
+      [C, false],
+    ],
+  );
+
+  await run(
+    "a dead key and e type é once",
+    [
+      () => key("down", "BracketLeft", "Dead"),
+      () => cdp.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 }),
+      () => key("up", "BracketLeft", "Dead"),
+      () => key("down", "KeyE", "Process"),
+      () => cdp.send("Input.insertText", { text: "é" }),
+      () => key("up", "KeyE", "e"),
+    ],
+    [["text", "é"]],
+  );
+
+  await run(
+    "a character the layout cannot type is skipped",
+    [() => key("down", "KeyE", "€", 0, "€"), () => key("up", "KeyE", "€")],
+    [],
+  );
+  assert.equal(await page.textContent("#skipped"), "€", "the skipped character is shown");
+
+  await run(
+    "Caps Lock stays on this computer",
+    [() => key("down", "CapsLock", "CapsLock"), () => key("up", "CapsLock", "CapsLock")],
+    [],
+  );
+
+  console.log("Type by character: layout differences, selection, shortcuts, dead keys: OK");
+} finally {
+  await browser.close();
+}
