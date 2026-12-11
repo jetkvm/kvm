@@ -789,7 +789,7 @@ export default function WebRTCVideo({
 
       document.addEventListener("keydown", keyDownHandler, { signal });
       document.addEventListener("keyup", keyUpHandler, { signal });
-      if (osServices) document.addEventListener("paste", pasteHandler, { signal });
+      if (osServices || typingField) document.addEventListener("paste", pasteHandler, { signal });
 
       const resetKeyboard = () => {
         if (!agentWatching(useAgentStore.getState())) void resetKeyboardState();
@@ -801,7 +801,7 @@ export default function WebRTCVideo({
         abortController.abort();
       };
     },
-    [keyDownHandler, keyUpHandler, osServices, pasteHandler, resetKeyboardState],
+    [keyDownHandler, keyUpHandler, osServices, pasteHandler, resetKeyboardState, typingField],
   );
 
   // Setup Video Event Listeners
