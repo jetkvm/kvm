@@ -767,7 +767,8 @@ export default function WebRTCVideo({
   // request to paste this browser's clipboard into the target.
   const pasteHandler = useCallback(
     (e: ClipboardEvent) => {
-      if (isOcrMode || (isEditableTarget(e.target) && e.target !== activeTypingField)) return;
+      const typingTarget = e.target === typingField || e.target === fullscreenField;
+      if (isOcrMode || (isEditableTarget(e.target) && !typingTarget)) return;
       e.preventDefault();
       if (agentWatching(useAgentStore.getState())) return;
       const text = e.clipboardData?.getData("text/plain") ?? "";
@@ -781,7 +782,7 @@ export default function WebRTCVideo({
         if (result === "unavailable") setPendingPasteText(text);
       });
     },
-    [activeTypingField, isOcrMode, pasteViaGuest, setPendingPasteText],
+    [fullscreenField, isOcrMode, pasteViaGuest, setPendingPasteText, typingField],
   );
 
   // Setup Keyboard Events
