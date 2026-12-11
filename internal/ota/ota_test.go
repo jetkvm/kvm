@@ -267,3 +267,7 @@ func TestCheckUpdateAppUpgradeWithSignature(t *testing.T) {
 func TestCheckUpdateAppDowngradeNoSignature(t *testing.T) {
 	testUsingJson(t, "app_downgrade_no_signature.json")
 }
+
+func TestCheckUpdateManualGetsTheReleaseThatIsRollingOut(t *testing.T) {
+	testUsingJson(t, "manual_check.json")
+}

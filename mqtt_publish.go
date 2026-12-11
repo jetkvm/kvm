@@ -437,7 +437,7 @@ func (m *MQTTManager) publishUpdateState() {
 				updatePayload.InstalledVersion = appVer.String()
 			}
 		} else {
-			updateStatus, statusErr := getUpdateStatus(config.IncludePreRelease)
+			updateStatus, statusErr := getUpdateStatus(config.IncludePreRelease, false)
 			if statusErr == nil && updateStatus != nil {
 				if updateStatus.Local != nil {
 					updatePayload.InstalledVersion = updateStatus.Local.AppVersion
