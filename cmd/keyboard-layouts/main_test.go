@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"unicode/utf16"
 
@@ -171,8 +173,37 @@ func TestLayoutsTypeOnTheirSystems(t *testing.T) {
 					t.Errorf("%s on %s (%s): %q types %q (complete %v) with %v", src.id, sys.name, id, char, got, ok, strokes)
 				}
 			}
+			for char, stroke := range typable(table, src.template) {
+				if _, ok := layout.Chars[char]; !ok {
+					t.Errorf("%s on %s (%s): %q is missing, the system types it with %s", src.id, sys.name, id, char, stroke)
+				}
+			}
 		}
 	}
+}
+
+func typable(table systemTable, template string) map[string]string {
+	onTemplate := func(key string) bool {
+		return slices.Contains(keyboard.LayoutKeys, key) && !slices.Contains(keyboard.TemplateExcludedKeys[template], key)
+	}
+	chars := map[string]string{}
+	for key, legends := range table.Keys {
+		for layer, legend := range legends {
+			if !onTemplate(key) || legend == "" {
+				continue
+			}
+			if !table.dead(key, layer) {
+				chars[legend] = strokeName(key, layer)
+				continue
+			}
+			for next, result := range table.Pairs[strokeName(key, layer)] {
+				if onTemplate(strings.Split(next, "|")[0]) {
+					chars[result] = strokeName(key, layer) + " " + next
+				}
+			}
+		}
+	}
+	return chars
 }
 
 func TestSystemFilesAreGenerated(t *testing.T) {
@@ -192,7 +223,7 @@ func TestSystemFilesAreGenerated(t *testing.T) {
 			} else if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Equal(got, want) {
+			if (got == nil) != (want == nil) || !bytes.Equal(got, want) {
 				t.Errorf("%s on %s: the layout file is not what the generator writes from %s; run go run ./cmd/keyboard-layouts", src.id, sys.name, sys.table)
 			}
 		}

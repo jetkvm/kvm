@@ -140,6 +140,19 @@ func TestCharsKeepALiteralBesideItsDeadKey(t *testing.T) {
 	assertChars(t, layout, map[string]string{"`": "Backquote", "è": "Backquote+AG KeyE"})
 }
 
+func TestCharsTypeADeadKeyAfterADeadKey(t *testing.T) {
+	layout, err := ParseLayout("test", []byte(`{
+		"name": "Test", "template": "iso",
+		"keys": {"Equal": ["´", "`+"`"+`"], "KeyA": ["a", "A"], "Space": [" "]},
+		"dead": {"Equal": [0, 1]},
+		"compose": {"´": {" ": "'", "´": "´", "a": "á"}, "`+"`"+`": {"´": "x", "a": "à"}}
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertChars(t, layout, map[string]string{"´": "Equal Equal", "'": "Equal Space", "x": "Equal+S Equal"})
+}
+
 func TestParseLayoutRejectsBadFiles(t *testing.T) {
 	tests := map[string]string{
 		"unknown template":          `{"name": "T", "template": "dvorak", "keys": {}}`,
@@ -149,6 +162,7 @@ func TestParseLayoutRejectsBadFiles(t *testing.T) {
 		"too many layers":           `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a", "A", "b", "B", "c"]}}`,
 		"legend of two chars":       `{"name": "T", "template": "ansi", "keys": {"KeyA": ["ab"]}}`,
 		"dead layer without legend": `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a"]}, "dead": {"KeyA": [1]}}`,
+		"negative dead layer":       `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a"]}, "dead": {"KeyA": [-1]}}`,
 		"preferred key lacks char":  `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a"]}, "prefer": {"b": "KeyA"}}`,
 		"compose without dead":      `{"name": "T", "template": "ansi", "keys": {"KeyA": ["a"]}, "compose": {"^": {"a": "â"}}}`,
 	}

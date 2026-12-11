@@ -243,7 +243,7 @@ func (f *LayoutFile) isDeadLegend(legend string) bool {
 
 func (f *LayoutFile) legend(key string, layer int) (string, bool) {
 	legends := f.Keys[key]
-	if layer >= len(legends) || legends[layer] == "" {
+	if layer < 0 || layer >= len(legends) || legends[layer] == "" {
 		return "", false
 	}
 	return legends[layer], slices.Contains(f.Dead[key], layer)
@@ -281,18 +281,25 @@ func (f *LayoutFile) chars() map[string][]Stroke {
 		}
 	}
 
+	singles := maps.Clone(chars)
+	firstDead := map[string]Stroke{}
+	for _, dead := range deadStrokes {
+		if _, ok := firstDead[dead.legend]; !ok {
+			firstDead[dead.legend] = dead.stroke
+		}
+	}
 	for _, dead := range deadStrokes {
 		table := f.Compose[dead.legend]
 		for _, base := range slices.Sorted(maps.Keys(table)) {
 			result := table[base]
-			baseStrokes, ok := chars[base]
-			if !ok || len(baseStrokes) != 1 {
-				continue
-			}
 			if _, ok := chars[result]; ok {
 				continue
 			}
-			chars[result] = []Stroke{dead.stroke, baseStrokes[0]}
+			if single, ok := singles[base]; ok {
+				chars[result] = []Stroke{dead.stroke, single[0]}
+			} else if second, ok := firstDead[base]; ok {
+				chars[result] = []Stroke{dead.stroke, second}
+			}
 		}
 	}
 	return chars

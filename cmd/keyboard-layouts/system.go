@@ -111,6 +111,23 @@ func convertSystem(src source, sys system, dump *systemDump) (*keyboard.LayoutFi
 	if err != nil {
 		return nil, err
 	}
+	followUps := map[string]string{}
+	for char, strokes := range singles.Chars {
+		if len(strokes) == 1 {
+			followUps[char] = strokeName(strokes[0].Key, strokeLayer(strokes[0]))
+		}
+	}
+	for layer := range keyboard.LayerShiftAltGr + 1 {
+		for _, key := range keyboard.TypingOrder {
+			legends := file.Keys[key]
+			if !table.dead(key, layer) || layer >= len(legends) || legends[layer] == "" {
+				continue
+			}
+			if _, ok := followUps[legends[layer]]; !ok {
+				followUps[legends[layer]] = strokeName(key, layer)
+			}
+		}
+	}
 	for layer := range keyboard.LayerShiftAltGr + 1 {
 		for _, key := range keyboard.TypingOrder {
 			legends := file.Keys[key]
@@ -123,11 +140,8 @@ func convertSystem(src source, sys system, dump *systemDump) (*keyboard.LayoutFi
 			}
 			pairs := table.Pairs[strokeName(key, layer)]
 			compose := map[string]string{}
-			for char, strokes := range singles.Chars {
-				if len(strokes) != 1 {
-					continue
-				}
-				if result, ok := pairs[strokeName(strokes[0].Key, strokeLayer(strokes[0]))]; ok {
+			for char, stroke := range followUps {
+				if result, ok := pairs[stroke]; ok {
 					compose[char] = result
 				}
 			}
