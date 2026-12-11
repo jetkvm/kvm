@@ -267,6 +267,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getLocalVersion` |  | object |
 | `getStorageDownloadState` |  | object |
 | `getStorageSpace` |  | object |
+| `getUSBState` |  | string |
 | `getUsbEmulationState` |  | boolean |
 | `getVideoState` |  | object |
 | `getVirtualMediaState` |  | object |

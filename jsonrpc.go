@@ -1626,6 +1626,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"setTLSState":                {Func: rpcSetTLSState, Params: []string{"state"}},
 	"retryTailscaleCertificate":  {Func: rpcRetryTailscaleCertificate},
 	"getUsbEmulationState":       {Func: rpcGetUsbEmulationState, Role: APIRoleView},
+	"getUSBState":                {Func: rpcGetUSBState, Role: APIRoleView},
 	"setUsbEmulationState":       {Func: rpcSetUsbEmulationState, Params: []string{"enabled"}},
 	"getUsbConfig":               {Func: rpcGetUsbConfig},
 	"setUsbConfig":               {Func: rpcSetUsbConfig, Params: []string{"usbConfig"}},
