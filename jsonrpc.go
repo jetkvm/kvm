@@ -1630,6 +1630,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"getSupportedVideoCodecs":    {Func: rpcGetSupportedVideoCodecs},
 	"getVideoCodecPreference":    {Func: rpcGetVideoCodecPreference},
 	"setVideoCodecPreference":    {Func: rpcSetVideoCodecPreference, Params: []string{"codec"}},
+	"getCaptureMaxDuration":      {Func: rpcGetCaptureMaxDuration, Role: APIRoleView},
+	"setCaptureMaxDuration":      {Func: rpcSetCaptureMaxDuration, Params: []string{"seconds"}, Role: APIRoleAdmin},
 	"getAutoUpdateState":         {Func: rpcGetAutoUpdateState},
 	"setAutoUpdateState":         {Func: rpcSetAutoUpdateState, Params: []string{"enabled"}},
 	"getEDID":                    {Func: rpcGetEDID},

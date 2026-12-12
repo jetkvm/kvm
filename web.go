@@ -193,6 +193,7 @@ func setupRouter() *gin.Engine {
 
 	r.POST("/api/rpc", handleAPIRPC)
 	r.GET("/api/screenshot", handleAPIScreenshot)
+	r.GET("/api/recording", handleAPIRecording)
 	r.POST("/api/mcp", handleAPIMCP)
 
 	// Developer mode protected routes
