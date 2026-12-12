@@ -4,6 +4,7 @@
   "sourceLanguageTag": "en",
   "locales": [
     "en",
+    "ar",
     "cy",
     "da",
     "de",
@@ -24,6 +25,7 @@
   ],
   "languageTags": [
     "en",
+    "ar",
     "cy",
     "da",
     "de",

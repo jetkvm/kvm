@@ -699,6 +699,7 @@
     "local_auth_success_password_updated_description": "Você alterou com sucesso a senha de proteção de dispositivo local. Certifique-se de lembrar sua nova senha para acesso futuro.",
     "local_auth_success_password_updated_title": "Senha Atualizada com Sucesso",
     "local_auth_update_password_button": "Atualizar Senha",
+    "locale_ar": "العربية",
     "locale_auto": "Automático",
     "locale_change_success": "Idioma alterado com sucesso para {locale}",
     "locale_cy": "Cymraeg",

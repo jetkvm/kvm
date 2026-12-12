@@ -744,6 +744,7 @@
     "local_auth_success_password_updated_description": "You've successfully changed your local device protection password. Make sure to remember your new password for future access.",
     "local_auth_success_password_updated_title": "Password Updated Successfully",
     "local_auth_update_password_button": "Update Password",
+    "locale_ar": "العربية",
     "locale_auto": "Auto",
     "locale_change_success": "Language changed successfully to {locale}",
     "locale_cy": "Cymraeg",

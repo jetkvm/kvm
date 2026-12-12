@@ -696,6 +696,7 @@
     "local_auth_success_password_updated_description": "로컬 인증 비밀번호 업데이트됨에 대한 설명입니다.",
     "local_auth_success_password_updated_title": "로컬 인증 비밀번호 업데이트됨",
     "local_auth_update_password_button": "로컬 인증 업데이트 비밀번호",
+    "locale_ar": "العربية",
     "locale_auto": "자동",
     "locale_change_success": "언어가 {locale}(으)로 변경되었습니다",
     "locale_cy": "Cymraeg",

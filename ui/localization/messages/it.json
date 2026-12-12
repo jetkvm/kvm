@@ -699,6 +699,7 @@
     "local_auth_success_password_updated_description": "Hai modificato correttamente la password di protezione del tuo dispositivo locale. Assicurati di ricordare la nuova password per gli accessi futuri.",
     "local_auth_success_password_updated_title": "Password aggiornata con successo",
     "local_auth_update_password_button": "Aggiorna password",
+    "locale_ar": "العربية",
     "locale_auto": "Auto",
     "locale_change_success": "Lingua modificata correttamente in {locale}",
     "locale_cy": "Cymraeg",
