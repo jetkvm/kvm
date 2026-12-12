@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	maxFrameSize                   = 1920 * 1080 / 2
+	maxFrameSize                   = 1920 * 1080 * 3 / 2
 	videoFrameHeaderSize           = 4 + 8
 	defaultMaxRestartAttempts uint = 5
 )
@@ -280,10 +280,17 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
 
 		frameSize := binary.LittleEndian.Uint32(header[:4])
 		pts := time.Duration(binary.LittleEndian.Uint64(header[4:])) * time.Microsecond
-		if frameSize == 0 || frameSize > maxFrameSize {
-			p.logger.Error().Uint32("frameSize", frameSize).Uint32("maxFrameSize", maxFrameSize).
-				Msg("received invalid frame size")
-			break
+		if frameSize == 0 {
+			continue
+		}
+		if frameSize > maxFrameSize {
+			p.logger.Warn().Uint32("frameSize", frameSize).Uint32("maxFrameSize", maxFrameSize).
+				Msg("discarding oversized video frame")
+			if _, err := io.CopyN(io.Discard, conn, int64(frameSize)); err != nil {
+				p.logger.Warn().Err(err).Msg("failed to discard oversized video frame")
+				break
+			}
+			continue
 		}
 
 		// Read the actual frame data
