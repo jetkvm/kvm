@@ -81,6 +81,9 @@ func stopVideoUnlessBrowserWatches() bool {
 	if getActiveSessions() > 0 && videoPausedBy == nil {
 		return false
 	}
+	if captureHoldsVideo() {
+		return false
+	}
 	_ = nativeInstance.VideoStop()
 	return true
 }
