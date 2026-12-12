@@ -498,6 +498,15 @@ func rpcSetVideoStreamPaused(session *Session, paused bool, hiddenTab bool) erro
 	if paused {
 		videoPausedBy = session
 		videoPauseForHiddenTab = hiddenTab
+		if captureHoldsVideo() {
+			// A hidden tab only saves resources, so a recording keeps the pipeline.
+			// An upload or virtual media dialog needs the encoder down: stop it and
+			// let the recording say that it was cut short.
+			if hiddenTab {
+				return nil
+			}
+			captureInterruptions.Add(1)
+		}
 		return nativeInstance.VideoStop()
 	}
 	if videoPausedBy != nil && videoPausedBy != session {

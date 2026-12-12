@@ -240,3 +240,19 @@ func TestSourceErrorFreesSlot(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordStopsAtSizeLimitWithError(t *testing.T) {
+	m, h := newMgr(&fakeSource{codec: CodecH264}, time.Second)
+	m.MaxBytes = 20
+	stop := make(chan struct{})
+	defer close(stop)
+	publishLoop(h, stop, frame(sc4, sps, pps, idr))
+	var buf bytes.Buffer
+	n, err := m.Record(context.Background(), &buf, time.Second)
+	if !errors.Is(err, ErrSizeLimit) {
+		t.Fatalf("err = %v, want ErrSizeLimit", err)
+	}
+	if n > 20 || int64(buf.Len()) != n {
+		t.Fatalf("wrote %d (buf %d), cap is 20", n, buf.Len())
+	}
+}

@@ -36,6 +36,7 @@ var keyframeTimeout = 10 * time.Second
 var (
 	ErrBusy              = errors.New("another capture is already in progress")
 	ErrDurationTooLong   = errors.New("requested duration exceeds the configured maximum")
+	ErrSizeLimit         = errors.New("recording reached the size limit")
 	ErrInvalidDuration   = errors.New("duration must be positive")
 	ErrUnsupportedCodec  = errors.New("capture only supports H.264; the active stream is H.265")
 	ErrNoKeyframe        = errors.New("no video keyframe received (is a host connected and sending video?)")
@@ -65,6 +66,8 @@ type Manager struct {
 	// MaxDuration returns the configured recording ceiling. It is clamped to
 	// HardMaxDuration; nil or non-positive means DefaultMaxDuration.
 	MaxDuration func() time.Duration
+	// MaxBytes caps one recording; zero means the package MaxBytes.
+	MaxBytes int64
 
 	sem chan struct{}
 }
@@ -173,8 +176,8 @@ func (m *Manager) Record(ctx context.Context, w io.Writer, d time.Duration) (int
 			} else {
 				out = f.Data
 			}
-			if written+int64(len(out)) > MaxBytes {
-				return written, nil
+			if written+int64(len(out)) > m.maxBytes() {
+				return written, ErrSizeLimit
 			}
 			n, err := w.Write(out)
 			written += int64(n)
@@ -183,6 +186,13 @@ func (m *Manager) Record(ctx context.Context, w io.Writer, d time.Duration) (int
 			}
 		}
 	}
+}
+
+func (m *Manager) maxBytes() int64 {
+	if m.MaxBytes > 0 && m.MaxBytes < MaxBytes {
+		return m.MaxBytes
+	}
+	return MaxBytes
 }
 
 func nonParamUnits(units [][]byte) [][]byte {
