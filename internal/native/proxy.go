@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	maxFrameSize                   = 1920 * 1080
+	maxFrameSize                   = 1920 * 1080 * 3 / 2
 	videoFrameHeaderSize           = 4 + 8 + 1
 	videoFrameKindH264        byte = 0
 	videoFrameKindJPEG        byte = 1
@@ -379,13 +379,25 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn, ring *shmRing) {
 
 		frameSize := binary.LittleEndian.Uint32(header[:4])
 		pts := time.Duration(binary.LittleEndian.Uint64(header[4:])) * time.Microsecond
-		if frameSize == 0 || frameSize > maxFrameSize {
-			p.logger.Error().Uint32("frameSize", frameSize).Uint32("maxFrameSize", maxFrameSize).
-				Msg("received invalid frame size")
-			break
+		if frameSize == 0 {
+			continue
+		}
+		rawKind := header[12]
+		if frameSize > maxFrameSize {
+			p.logger.Warn().Uint32("frameSize", frameSize).Uint32("maxFrameSize", maxFrameSize).
+				Msg("discarding oversized video frame")
+			// A shared-memory frame carries only its trailer on the socket.
+			discardSize := int64(frameSize)
+			if rawKind&videoFrameKindSHMMask != 0 {
+				discardSize = videoFrameSHMTrailer
+			}
+			if _, err := io.CopyN(io.Discard, reader, discardSize); err != nil {
+				p.logger.Warn().Err(err).Msg("failed to discard oversized video frame")
+				break
+			}
+			continue
 		}
 
-		rawKind := header[12]
 		if rawKind&videoFrameKindSHMMask != 0 {
 			if _, err := io.ReadFull(reader, shmTrailer[:]); err != nil {
 				p.logger.Warn().Err(err).Msg("failed to read shm video trailer from socket")
