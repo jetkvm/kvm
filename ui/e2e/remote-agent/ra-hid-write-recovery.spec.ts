@@ -12,11 +12,15 @@ import {
   callJsonRpc,
   ensureNoPasswordViaAPI,
   ensureRpcReady,
+  skipWithoutDeviceShell,
+  sshExec,
   tapKey,
 } from "../helpers";
 import { createRemoteAgent, waitForKeyboardReady, skipWithoutRemoteHost } from "./remote-agent";
 
 const agent = createRemoteAgent();
+
+const TEST_IMAGE = "e2e-hid-timeout-test.img";
 
 test.describe.configure({ mode: "serial" });
 
@@ -40,7 +44,7 @@ function remoteHostRootWrite(value: string, file: string) {
   );
 }
 
-function findGadgetKeyboardInterface(): string {
+function findGadgetHidInterfaces(): { name: string; protocol: string }[] {
   const out = remoteHostExec(
     "for d in /sys/bus/usb/devices/*-*/; do " +
       '[ -f "$d/manufacturer" ] || continue; ' +
@@ -48,11 +52,47 @@ function findGadgetKeyboardInterface(): string {
       'for i in "$d"*:*/; do ' +
       '[ -f "$i/bInterfaceClass" ] || continue; ' +
       '[ "$(cat "$i/bInterfaceClass")" = "03" ] || continue; ' +
-      '[ "$(cat "$i/bInterfaceProtocol")" = "01" ] && basename "$i"; ' +
+      'echo "$(basename "$i") $(cat "$i/bInterfaceProtocol")"; ' +
       "done; " +
       "done",
   );
-  return out.trim().split("\n")[0] ?? "";
+  return out
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map(line => {
+      const [name, protocol] = line.split(" ");
+      return { name, protocol };
+    });
+}
+
+function findGadgetKeyboardInterface(): string {
+  return findGadgetHidInterfaces().find(i => i.protocol === "01")?.name ?? "";
+}
+
+function gadgetDevnum(iface: string): string {
+  const device = iface.split(":")[0];
+  return remoteHostExec(`cat /sys/bus/usb/devices/${device}/devnum 2>/dev/null || true`).trim();
+}
+
+function gadgetBlockDevice(): string | undefined {
+  const result = JSON.parse(remoteHostExec("lsblk -SJ -o NAME,VENDOR,TRAN")) as {
+    blockdevices: {
+      name: string;
+      vendor: string | null;
+      tran: string | null;
+    }[];
+  };
+  return result.blockdevices.find(
+    device => device.tran === "usb" && device.vendor?.trim() === "JetKVM",
+  )?.name;
+}
+
+function rebindUsbhid(iface: string) {
+  remoteHostExec(
+    `if [ "$(id -u)" = 0 ]; then echo -n "${iface}" > /sys/bus/usb/drivers/usbhid/bind 2>/dev/null || true; else echo -n "${iface}" | sudo -n tee /sys/bus/usb/drivers/usbhid/bind > /dev/null 2>&1 || true; fi`,
+    10_000,
+  );
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -81,7 +121,9 @@ test("keyboard self-recovers when HID writes time out while USB stays configured
 
   const before = await waitForKeyboardReady(agent!, page, 30_000);
   expect(before.length, "keyboard round-trip must work before the test").toBeGreaterThan(0);
-  const devices = (await callJsonRpc(page, "getUsbDevices")) as { mass_storage: boolean };
+  const devices = (await callJsonRpc(page, "getUsbDevices")) as {
+    mass_storage: boolean;
+  };
 
   const iface = findGadgetKeyboardInterface();
   expect(iface, "JetKVM keyboard interface not found on remote host").toMatch(/^[\d.-]+:\d+\.\d+$/);
@@ -114,14 +156,72 @@ test("keyboard self-recovers when HID writes time out while USB stays configured
               device => device.tran === "usb" && device.vendor?.trim() === "JetKVM",
             );
           },
-          { timeout: 15_000, message: "mass storage must enumerate after HID recovery" },
+          {
+            timeout: 15_000,
+            message: "mass storage must enumerate after HID recovery",
+          },
         )
         .toBe(true);
     }
   } finally {
-    remoteHostExec(
-      `if [ "$(id -u)" = 0 ]; then echo -n "${iface}" > /sys/bus/usb/drivers/usbhid/bind 2>/dev/null || true; else echo -n "${iface}" | sudo -n tee /sys/bus/usb/drivers/usbhid/bind > /dev/null 2>&1 || true; fi`,
-      10_000,
-    );
+    rebindUsbhid(iface);
+  }
+});
+
+test("a mounted image stays when the host reads no HID report @ssh", async () => {
+  test.setTimeout(240_000);
+  await skipWithoutDeviceShell();
+
+  const devices = (await callJsonRpc(page, "getUsbDevices")) as {
+    mass_storage: boolean;
+  };
+  test.skip(!devices.mass_storage, "needs mass storage to mount an image");
+
+  const before = await waitForKeyboardReady(agent!, page, 30_000);
+  expect(before.length, "keyboard round-trip must work before the test").toBeGreaterThan(0);
+
+  await sshExec(
+    `mkdir -p /userdata/jetkvm/images && dd if=/dev/zero of=/userdata/jetkvm/images/${TEST_IMAGE} bs=1M count=8 2>/dev/null`,
+  );
+  try {
+    await callJsonRpc(page, "unmountImage").catch(() => undefined);
+    await callJsonRpc(page, "mountWithStorage", {
+      filename: TEST_IMAGE,
+      mode: "Disk",
+    });
+
+    const interfaces = findGadgetHidInterfaces().map(i => i.name);
+    expect(interfaces.length, "JetKVM HID interfaces not found on remote host").toBeGreaterThan(1);
+    const devnum = gadgetDevnum(interfaces[0]);
+    await expect
+      .poll(gadgetBlockDevice, {
+        timeout: 15_000,
+        message: "the mounted image must appear",
+      })
+      .toBeTruthy();
+    const blockDevice = gadgetBlockDevice();
+
+    try {
+      for (const iface of interfaces) {
+        remoteHostRootWrite(iface, "/sys/bus/usb/drivers/usbhid/unbind");
+      }
+
+      const end = Date.now() + 75_000;
+      while (Date.now() < end) {
+        await tapKey(page, HID_KEY.SPACE);
+        await new Promise(r => setTimeout(r, 2_000));
+        expect(gadgetDevnum(interfaces[0]), "the KVM re-enumerated USB").toBe(devnum);
+        expect(gadgetBlockDevice(), "the mounted image disappeared").toBe(blockDevice);
+      }
+    } finally {
+      for (const iface of interfaces) rebindUsbhid(iface);
+    }
+
+    const after = await waitForKeyboardReady(agent!, page, 30_000);
+    expect(after.length, "keyboard must work once the host reads HID again").toBeGreaterThan(0);
+    expect(gadgetDevnum(interfaces[0]), "the KVM re-enumerated USB").toBe(devnum);
+  } finally {
+    await callJsonRpc(page, "unmountImage").catch(() => undefined);
+    await sshExec(`rm -f /userdata/jetkvm/images/${TEST_IMAGE}`, true);
   }
 });
