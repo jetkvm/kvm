@@ -8,6 +8,7 @@ switch the power, mount disk images, and change settings.
 |---|---|
 | `POST /api/rpc` | Call the methods of the web UI from your own code. |
 | `GET /api/screenshot` | Get the screen of the connected computer as a JPEG image. |
+| `GET /api/recording` | Record a short video clip of the screen as an H.264 stream. |
 | `POST /api/mcp` | Connect an AI agent through the Model Context Protocol (MCP). |
 
 All endpoints use the same tokens, roles, and rules.
@@ -78,6 +79,38 @@ it is off or asleep. While OS Services sends the video, the screenshot comes fro
 OS Services. A release of OS Services that cannot send screenshots also gives
 status 503. To get screenshots in that case, turn off **Video** in the OS
 Services settings.
+
+## Record video
+
+`GET /api/recording` records the screen of the connected computer and returns
+an H.264 stream in Annex B format (`video/h264`). The clip starts at a
+keyframe. The call needs the View role.
+
+```sh
+curl "http://jetkvm.local/api/recording?duration=45" \
+  -H "Authorization: Bearer $JETKVM_TOKEN" \
+  -o boot.h264
+ffmpeg -f h264 -i boot.h264 -c:v copy boot.mp4
+```
+
+`duration` is the length in seconds. The default is 10 seconds. A duration
+above the maximum, or one that is not a positive number, gets status 400. The
+JetKVM does not shorten it. The maximum is 60 seconds, enough to record a
+computer that restarts and finishes the UEFI boot. Change it with the
+`setCaptureMaxDuration` method, which needs the Admin role, up to 120 seconds.
+
+Once video is flowing, the status line is already sent, so a clip that ends
+early says so in the `X-Capture-Status` trailer: `complete`, or `incomplete:`
+with the reason, for example when it reached the size limit or another request
+stopped the video. Check it before you trust the length of a clip.
+
+The JetKVM records one clip at a time. A second call gets status 429 with a
+`Retry-After` header. A clip also stops at 64 MiB, and says so in the trailer. If no keyframe arrives within
+10 seconds, for example because the computer sends no picture, the call gets
+status 504. If a browser session streams H.265, the call gets status 409. While
+OS Services sends the video, the call gets status 503.
+
+If video capture is off, the JetKVM starts it for the call and stops it after.
 
 ## Connect an AI agent
 
@@ -192,7 +225,7 @@ says what to do.
 | HTTP status | Code | Cause |
 |---|---|---|
 | 400 | -32700 | The body is not one JSON-RPC request object. |
-| 400 | -32602 | A parameter of `/api/screenshot` is not valid. |
+| 400 | -32602 | A parameter of `/api/screenshot` or `/api/recording` is not valid. |
 | 401 | -32001 | The token is missing, not valid, revoked, or expired. |
 | 403 | -32002 | The role of the token does not include the method. |
 | 403 | -32004 | API access is off. |
@@ -257,6 +290,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 |---|---|---|
 | `getATXState` |  | object |
 | `getActiveExtension` |  | string |
+| `getCaptureMaxDuration` |  | number |
 | `getDCPowerState` |  | object |
 | `getDeviceCapabilities` |  | string[] |
 | `getDeviceID` |  | string |
@@ -359,6 +393,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setAudioConfig` | `params`: object |  |
 | `setAutoUpdateState` | `enabled`: boolean | boolean |
 | `setBacklightSettings` | `params`: object |  |
+| `setCaptureMaxDuration` | `seconds`: number |  |
 | `setCloudUrl` | `apiUrl`: string, `appUrl`: string |  |
 | `setDCRestoreState` | `state`: number |  |
 | `setDefaultLogLevel` | `level`: string |  |

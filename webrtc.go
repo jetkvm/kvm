@@ -290,6 +290,11 @@ func resolveCodec(offerSDP string) string {
 	if osServicesPrefersH264() {
 		return webrtc.MimeTypeH264
 	}
+	// A recording runs the encoder in H.264 and a running encoder cannot switch
+	// codec, so a viewer that connects meanwhile gets H.264 too.
+	if captureHoldsVideo() {
+		return webrtc.MimeTypeH264
+	}
 
 	switch config.VideoCodecPreference {
 	case "h265":
@@ -895,6 +900,9 @@ func startNativeVideoLocked(session *Session) {
 func stopNativeVideo() {
 	videoPauseMu.Lock()
 	defer videoPauseMu.Unlock()
+	if captureHoldsVideo() {
+		return // a recording is using the pipeline and stops it when done
+	}
 	_ = nativeInstance.VideoStop()
 }
 

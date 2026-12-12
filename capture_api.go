@@ -1,0 +1,274 @@
+package kvm
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"sync/atomic"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jetkvm/kvm/internal/capture"
+	"github.com/pion/webrtc/v4"
+)
+
+// captureManager serves on-device screenshots and recordings from the frames
+// published by the native video callback (see videoFrames).
+var captureManager = capture.NewManager(&videoFrames, nativeVideoSource{}, configuredCaptureMaxDuration)
+
+// defaultRecordingDuration is used when the request names no duration.
+const defaultRecordingDuration = 10 * time.Second
+
+// configuredCaptureMaxDuration is the operator-configured recording ceiling.
+// The capture package additionally clamps it to capture.HardMaxDuration.
+func configuredCaptureMaxDuration() time.Duration {
+	configLock.Lock()
+	seconds := 0
+	if config != nil {
+		seconds = config.CaptureMaxDurationSec
+	}
+	configLock.Unlock()
+	if seconds <= 0 {
+		return capture.DefaultMaxDuration
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+func rpcGetCaptureMaxDuration() (int, error) {
+	return int(captureManager.EffectiveMaxDuration() / time.Second), nil
+}
+
+func rpcSetCaptureMaxDuration(seconds int) error {
+	max := int(capture.HardMaxDuration / time.Second)
+	if seconds < 1 || seconds > max {
+		return fmt.Errorf("invalid capture max duration: %d (must be 1-%d seconds)", seconds, max)
+	}
+	// SaveConfig takes configLock itself, so the write is locked separately.
+	configLock.Lock()
+	config.CaptureMaxDurationSec = seconds
+	configLock.Unlock()
+	if err := SaveConfig(); err != nil {
+		return fmt.Errorf("failed to save config: %w", err)
+	}
+	return nil
+}
+
+// captureLeases counts recordings that need the native video pipeline to keep
+// running. It is changed only under videoPauseMu but read lock-free, so the
+// session, screenshot, sleep-mode and display code can consult it without
+// taking that lock (and without lock-ordering trouble).
+var captureLeases atomic.Int32
+
+// captureHoldsVideo reports whether a recording is using the video pipeline.
+// While it does, nothing else may stop the pipeline, put the sensor to sleep
+// or hide the host display.
+func captureHoldsVideo() bool { return captureLeases.Load() > 0 }
+
+// nativeCallTimeout is how long acquiring or releasing the pipeline may wait on
+// the native process before giving up. The native calls take no context, so a
+// stuck one is abandoned rather than cancelled; the point is to never hold the
+// capture slot or an API request on it. VideoStart alone waits up to
+// extraLockTimeout (5s) for a sleeping capture chip to re-lock, so this must be
+// comfortably longer than that.
+const nativeCallTimeout = 15 * time.Second
+
+// captureInterruptions counts times something else deliberately stopped the
+// pipeline under a recording (an upload or virtual media dialog that needs the
+// encoder). A recording that sees it change reports itself incomplete.
+var captureInterruptions atomic.Uint64
+
+func withTimeout(name string, fn func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- fn() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(nativeCallTimeout):
+		return fmt.Errorf("%s timed out after %s", name, nativeCallTimeout)
+	}
+}
+
+// nativeVideoSource makes sure the native pipeline runs for a recording.
+//
+// With a WebRTC session the pipeline already belongs to it and is left running,
+// but the recording still takes a lease so the pipeline is not stopped under it
+// if that session closes. With none, the pipeline is started in H.264. Either
+// way, when the last lease goes and no session is connected, the pipeline is
+// stopped again. The decision to stop is made under videoPauseMu, the lock a
+// connecting session starts video under, so a session that connects meanwhile
+// is never left without frames.
+type nativeVideoSource struct{}
+
+func (nativeVideoSource) Acquire(_ context.Context) (capture.Codec, func(), error) {
+	videoPauseMu.Lock()
+	defer videoPauseMu.Unlock()
+
+	if osServicesOwnsVideo() {
+		return "", nil, errors.New("OS Services is showing its own video; the host's display is not being captured")
+	}
+
+	codec := capture.CodecH264
+	if getActiveSessions() > 0 {
+		if s := currentSession; s != nil && s.codecMimeType == webrtc.MimeTypeH265 {
+			codec = capture.CodecH265
+		}
+	} else if err := startNativeVideoForCaptureLocked(); err != nil {
+		return "", nil, err
+	}
+
+	captureLeases.Add(1)
+	return codec, releaseCaptureLease, nil
+}
+
+// startNativeVideoForCaptureLocked starts the pipeline in H.264 with no session
+// connected. The caller holds videoPauseMu. On failure the host display
+// advertisement and sleep ticker are put back as they were.
+func startNativeVideoForCaptureLocked() error {
+	stopVideoSleepModeTicker()
+	undo := func() {
+		_ = applyHostDisplayAdvertisement("capture_failed")
+		startVideoSleepModeTicker()
+	}
+	if err := setHostDisplayAdvertised(true, "capture", false); err != nil {
+		undo()
+		return err
+	}
+	_ = nativeInstance.VideoSetSleepMode(false)
+	// The codec setter only changes the setting, and starting an encoder that is
+	// already running is a no-op. After an H.265 viewer leaves, a screenshot can
+	// have started the encoder with the retained H.265 setting, so stop it first
+	// and let it come back up in H.264.
+	if codec, err := nativeInstance.VideoGetCodecType(); err == nil && codec != 0 {
+		if err := withTimeout("stopping the H.265 encoder", nativeInstance.VideoStop); err != nil {
+			undo()
+			return err
+		}
+	}
+	if err := withTimeout("setting the video codec", func() error { return nativeInstance.VideoSetCodecType(0) }); err != nil {
+		undo()
+		return err
+	}
+	if err := withTimeout("starting video", nativeInstance.VideoStart); err != nil {
+		undo()
+		return err
+	}
+	return nil
+}
+
+func releaseCaptureLease() {
+	// Lock order is screenshotMu, then videoPauseMu, as in the screenshot code.
+	// Holding screenshotMu across the decision means a screenshot hold cannot
+	// expire between reading it and acting on it: expiry skips its own stop while
+	// a lease is held, so this release must be the one to stop.
+	screenshotMu.Lock()
+	videoPauseMu.Lock()
+	stopped := false
+	if captureLeases.Add(-1) == 0 && getActiveSessions() == 0 && screenshotUntil.IsZero() {
+		_ = withTimeout("stopping video", nativeInstance.VideoStop)
+		stopped = true
+	}
+	videoPauseMu.Unlock()
+	screenshotMu.Unlock()
+
+	if stopped {
+		// Bounded too: it takes the native video lock, which a stuck stop holds.
+		_ = withTimeout("restoring the display", func() error {
+			return applyHostDisplayAdvertisement("capture_done")
+		})
+		startVideoSleepModeTicker()
+	}
+}
+
+func captureAPIError(err error) *apiError {
+	e := &apiError{Status: http.StatusServiceUnavailable, Code: -32603, Message: err.Error()}
+	switch {
+	case errors.Is(err, capture.ErrBusy):
+		e.Status = http.StatusTooManyRequests
+	case errors.Is(err, capture.ErrDurationTooLong), errors.Is(err, capture.ErrInvalidDuration):
+		e.Status, e.Code = http.StatusBadRequest, -32602
+	case errors.Is(err, capture.ErrUnsupportedCodec):
+		e.Status = http.StatusConflict
+	case errors.Is(err, capture.ErrNoKeyframe):
+		e.Status = http.StatusGatewayTimeout
+	}
+	return e
+}
+
+func abortCaptureError(c *gin.Context, err error) {
+	apiErr := captureAPIError(err)
+	if apiErr.Status == http.StatusTooManyRequests {
+		c.Header("Retry-After", "5")
+	}
+	writeAPIError(c, nil, apiErr)
+}
+
+// captureStatusTrailer is the HTTP trailer that says whether a clip is complete.
+const captureStatusTrailer = "X-Capture-Status"
+
+// responseOnFirstWrite lets a handler still return a JSON error if the
+// recording fails before any video was written.
+type responseOnFirstWrite struct {
+	c     *gin.Context
+	wrote bool
+}
+
+func (w *responseOnFirstWrite) Write(p []byte) (int, error) {
+	if !w.wrote {
+		w.wrote = true
+		w.c.Header("Cache-Control", "no-store")
+		w.c.Header("X-Capture-Format", "h264-annexb")
+		w.c.Header("Content-Type", "video/h264")
+		w.c.Status(http.StatusOK)
+	}
+	return w.c.Writer.Write(p)
+}
+
+// handleAPIRecording streams an Annex-B H.264 clip of the connected computer's
+// screen. ?duration= is in seconds and must not exceed the configured maximum.
+// The call needs the View role.
+func handleAPIRecording(c *gin.Context) {
+	token, apiErr := authenticateAPIToken(c.GetHeader("Authorization"))
+	if apiErr != nil {
+		writeAPIError(c, nil, apiErr)
+		return
+	}
+
+	d := defaultRecordingDuration
+	if max := captureManager.EffectiveMaxDuration(); d > max {
+		d = max
+	}
+	if v := c.Query("duration"); v != "" {
+		parsed, err := capture.ParseDuration(v, captureManager.EffectiveMaxDuration())
+		if err != nil {
+			abortCaptureError(c, err)
+			return
+		}
+		d = parsed
+	}
+
+	// A client that stops reading must not pin the capture slot.
+	rc := http.NewResponseController(c.Writer)
+	_ = rc.SetWriteDeadline(time.Now().Add(d + 15*time.Second))
+
+	// Once video is flowing the status line is already sent, so a clip that ends
+	// early is reported in a trailer instead.
+	c.Header("Trailer", captureStatusTrailer)
+	interruptions := captureInterruptions.Load()
+	w := &responseOnFirstWrite{c: c}
+	if _, err := captureManager.Record(c.Request.Context(), w, d); err != nil {
+		if !w.wrote {
+			c.Writer.Header().Del("Trailer")
+			apiLogger.Warn().Err(err).Str("token", token.Name).Msg("recording failed")
+			abortCaptureError(c, err)
+			return
+		}
+		apiLogger.Warn().Err(err).Str("token", token.Name).Msg("recording ended early")
+		c.Writer.Header().Set(captureStatusTrailer, "incomplete: "+err.Error())
+	} else if captureInterruptions.Load() != interruptions {
+		c.Writer.Header().Set(captureStatusTrailer, "incomplete: the video was stopped by another request")
+	} else {
+		c.Writer.Header().Set(captureStatusTrailer, "complete")
+	}
+	reportAPIActivity(token, "Recorded video", nil, false)
+}

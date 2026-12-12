@@ -135,6 +135,8 @@ type Config struct {
 	AudioEnabled         bool                 `json:"audio_enabled"`
 	OSServices           *OSServicesConfig    `json:"os_services"`
 	APIAccess            APIAccessConfig      `json:"api_access"`
+	// CaptureMaxDurationSec caps on-device recordings; 0 means the default.
+	CaptureMaxDurationSec int `json:"capture_max_duration_sec"`
 }
 
 // GetUpdateAPIURL returns the update API URL
@@ -223,6 +225,8 @@ func getDefaultConfig() Config {
 		DefaultLogLevel:      "WARN",
 		VideoQualityFactor:   1.0,
 		VideoCodecPreference: "auto",
+		// 60s covers a host rebooting through POST and UEFI; see internal/capture.
+		CaptureMaxDurationSec: 60,
 		MqttConfig: &MQTTConfig{
 			Enabled:           false,
 			Port:              1883,

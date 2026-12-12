@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/jetkvm/kvm/internal/diagnostics"
+	"github.com/jetkvm/kvm/internal/framehub"
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/sync"
 
@@ -14,6 +15,10 @@ import (
 var (
 	nativeInstance native.NativeInterface
 	nativeCmdLock  = sync.Mutex{}
+
+	// videoFrames fans native video frames out to in-process consumers
+	// (screenshot/recording) independently of the WebRTC session.
+	videoFrames framehub.Hub
 )
 
 func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
@@ -68,6 +73,8 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 			}
 		},
 		OnVideoFrameReceived: func(frame []byte, pts time.Duration) {
+			// Capture taps the raw host video, ahead of any service-video override.
+			videoFrames.Publish(frame, pts)
 			// Service video owns the track while it shows.
 			if osServicesOwnsVideo() {
 				return
