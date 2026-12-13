@@ -425,3 +425,34 @@ func TestSameExtensionCanBeRetriedAfterPortFailure(t *testing.T) {
 	port.deliver(t, "1111\n")
 	eventually(t, "the ATX power LED to turn off", func() bool { return !ledPWRState.Load() })
 }
+
+func TestFailedActivationRestoresExtensionWithSameName(t *testing.T) {
+	useFakeExtensionPort(t)
+	if err := extPort.activate("serial-console"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A concurrent activation can deactivate the console another caller already
+	// started and then fail to reopen it. The restore has to run even though the
+	// requested name matches the previous one, or the console stays stopped
+	// while that other caller reports success.
+	original := extPort.open
+	var failed atomic.Bool
+	extPort.open = func(mode *serial.Mode) (serial.Port, error) {
+		if !failed.Swap(true) {
+			return nil, errors.New("transient open failure")
+		}
+		return original(mode)
+	}
+
+	if err := extPort.activate("serial-console"); err == nil {
+		t.Fatal("expected the transient open failure to be reported")
+	}
+
+	extPort.mu.Lock()
+	started, extension := extPort.started, extPort.extension
+	extPort.mu.Unlock()
+	if !started || extension != "serial-console" {
+		t.Fatalf("extension %q started=%v after a failed re-activation, want serial-console restored", extension, started)
+	}
+}
