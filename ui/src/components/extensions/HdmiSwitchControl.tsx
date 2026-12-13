@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useRTCStore } from "@hooks/stores";
 import { LuHdmiPort, LuSettings2 } from "react-icons/lu";
 
 import { m } from "@localizations/messages.js";
@@ -50,6 +51,20 @@ export function HdmiSwitchControl() {
   // Counts state pushes that land while the initial getHdmiSwitchState request
   // is in flight, so an older snapshot cannot overwrite a newer push.
   const stateEventSeq = useRef(0);
+  // Identifies the save whose reply is allowed to update the form.
+  const saveSeq = useRef(0);
+  const rpcDataChannel = useRTCStore(state => state.rpcDataChannel);
+
+  // Requests accepted by a channel that is then replaced never settle (the RPC
+  // hook does not invoke callbacks on channel close), and a reply from a
+  // superseded request must not be applied later. Keyed on the channel object
+  // only: a failsafe-mode change also replaces `send` but leaves in-flight
+  // requests valid.
+  useEffect(() => {
+    saveSeq.current += 1;
+    setPendingInput(null);
+    setIsSaving(false);
+  }, [rpcDataChannel]);
 
   const { send } = useJsonRpc(function onRequest(resp) {
     if (resp.method === "hdmiSwitchState") {
@@ -60,12 +75,6 @@ export function HdmiSwitchControl() {
 
   // Request initial state and config
   useEffect(() => {
-    // A request sent on a previous channel never settles: useJsonRpc does not
-    // invoke callbacks when the data channel closes, and this effect re-runs
-    // when the channel (and therefore send) is replaced. Drop any in-flight
-    // lock so the panel is usable again after a reconnect.
-    setPendingInput(null);
-    setIsSaving(false);
     const seqAtRequest = stateEventSeq.current;
     send("getHdmiSwitchState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
@@ -130,9 +139,12 @@ export function HdmiSwitchControl() {
     };
     // RPC handlers run concurrently and their replies can arrive out of order,
     // so a second save must not start while the first is in flight: the older
-    // reply could otherwise overwrite the newer configuration in the UI.
+    // reply could otherwise overwrite the newer configuration in the UI. The
+    // sequence number also discards replies from a save the channel replaced.
+    const seq = ++saveSeq.current;
     setIsSaving(true);
     void send("setHdmiSwitchConfig", { config: payload }, (resp: JsonRpcResponse) => {
+      if (seq !== saveSeq.current) return;
       setIsSaving(false);
       if ("error" in resp) {
         notifications.error(
@@ -149,7 +161,7 @@ export function HdmiSwitchControl() {
     }).then(sent => {
       // No callback runs when the channel is closed; do not leave the form
       // stuck in a saving state.
-      if (!sent) setIsSaving(false);
+      if (!sent && seq === saveSeq.current) setIsSaving(false);
     });
   };
 
