@@ -174,7 +174,10 @@ export function HdmiSwitchControl() {
   };
 
   const handleSaveSettings = () => {
-    if (!editedConfig || isSaving) return;
+    // A pending reconciliation read is what tells us which configuration the
+    // device kept; retrying now would start a save that invalidates it, leaving
+    // the panel on values the device replaced.
+    if (!editedConfig || isSaving || isReconciling) return;
     // Normalize the count and labels only now, so a half-typed count or a
     // temporary shrink does not discard the labels the user already entered.
     const portCount = clampPortCount(portCountDraft);
@@ -363,7 +366,7 @@ export function HdmiSwitchControl() {
                     size="SM"
                     theme="primary"
                     text={m.hdmi_switch_save_settings()}
-                    disabled={isSaving}
+                    disabled={isSaving || isReconciling}
                     onClick={handleSaveSettings}
                   />
                 </div>
