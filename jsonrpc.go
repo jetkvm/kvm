@@ -1688,7 +1688,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"getHdmiSwitchState":         {Func: rpcGetHdmiSwitchState, Role: APIRoleView},
 	"setHdmiSwitchInput":         {Func: rpcSetHdmiSwitchInput, Params: []string{"input"}, Role: APIRoleControl},
 	"getHdmiSwitchConfig":        {Func: rpcGetHdmiSwitchConfig, Role: APIRoleView},
-	"setHdmiSwitchConfig":        {Func: rpcSetHdmiSwitchConfig, Params: []string{"config"}, Role: APIRoleControl},
+	"setHdmiSwitchConfig":        {Func: rpcSetHdmiSwitchConfig, Params: []string{"config"}},
 	"getSerialSettings":          {Func: rpcGetSerialSettings},
 	"setSerialSettings":          {Func: rpcSetSerialSettings, Params: []string{"settings"}},
 	"sendCustomCommand":          {Func: rpcSendCustomCommand, Params: []string{"command"}},
