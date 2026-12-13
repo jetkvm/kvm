@@ -27,6 +27,16 @@ var (
 	// It is guarded by configLock and lets a poll discard observations made
 	// under a configuration that no longer exists.
 	hdmiSwitchConfigGen uint64
+
+	// hdmiSwitchOpSeq orders observations of the switch. Commands and polls
+	// share one TCP endpoint, so an observation that started earlier can finish
+	// later; only the most recently started one is allowed to publish.
+	hdmiSwitchOpSeq uint64
+
+	// hdmiSwitchConfigUpdateMu serializes configuration changes from install
+	// through persistence and rollback, so two concurrent updates cannot strand
+	// a configuration whose save failed.
+	hdmiSwitchConfigUpdateMu sync.Mutex
 )
 
 // hdmiSwitchConfigSnapshot returns a copy of the current configuration together
@@ -48,17 +58,32 @@ func hdmiSwitchConfigGeneration() uint64 {
 	return hdmiSwitchConfigGen
 }
 
-// commitHdmiSwitchState publishes state only when the configuration it was
-// derived from is still current: a poll that raced a settings change must not
-// overwrite the state belonging to the new configuration.
-func commitHdmiSwitchState(gen uint64, state tesmart.State) bool {
+// beginHdmiSwitchObservation snapshots the configuration and claims the next
+// position in the observation order.
+func beginHdmiSwitchObservation() (tesmart.Config, uint64, uint64) {
+	cfg, gen := hdmiSwitchConfigSnapshot()
+	hdmiSwitchMu.Lock()
+	hdmiSwitchOpSeq++
+	seq := hdmiSwitchOpSeq
+	hdmiSwitchMu.Unlock()
+	return cfg, gen, seq
+}
+
+// commitHdmiSwitchState publishes an observation only when both its
+// configuration and its position in the observation order are current: a poll
+// that raced a settings change must not overwrite state belonging to the new
+// configuration, and an observation that finished after a newer one must not
+// replace it with an older reading of the same configuration.
+func commitHdmiSwitchState(gen, seq uint64, state tesmart.State) bool {
 	if hdmiSwitchConfigGeneration() != gen {
 		return false
 	}
 	hdmiSwitchMu.Lock()
-	changed := setHdmiSwitchStateLocked(state)
-	hdmiSwitchMu.Unlock()
-	return changed
+	defer hdmiSwitchMu.Unlock()
+	if seq != hdmiSwitchOpSeq {
+		return false
+	}
+	return setHdmiSwitchStateLocked(state)
 }
 
 func getHdmiSwitchState() tesmart.State {
@@ -84,9 +109,9 @@ func setHdmiSwitchStateLocked(state tesmart.State) bool {
 // pollHdmiSwitchState reads the active input from the switch once and pushes
 // an update if anything changed. It is safe to call when unconfigured.
 func pollHdmiSwitchState() {
-	cfg, gen := hdmiSwitchConfigSnapshot()
+	cfg, gen, seq := beginHdmiSwitchObservation()
 	publish := func(state tesmart.State) {
-		if commitHdmiSwitchState(gen, state) {
+		if commitHdmiSwitchState(gen, seq, state) {
 			notifyHdmiSwitchState()
 		}
 	}
@@ -110,7 +135,7 @@ func pollHdmiSwitchState() {
 		return
 	}
 
-	if commitHdmiSwitchState(gen, tesmart.State{ActiveInput: active, Online: true, PortCount: cfg.PortCount}) {
+	if commitHdmiSwitchState(gen, seq, tesmart.State{ActiveInput: active, Online: true, PortCount: cfg.PortCount}) {
 		hdmiSwitchLogger.Info().Int("activeInput", active).Msg("HDMI switch active input changed")
 		notifyHdmiSwitchState()
 	}
@@ -206,6 +231,12 @@ func rpcGetHdmiSwitchConfig() (tesmart.Config, error) {
 func rpcSetHdmiSwitchConfig(newConfig tesmart.Config) (tesmart.Config, error) {
 	tesmart.NormalizeConfig(&newConfig)
 
+	// Serialize the whole transaction: install, persist, roll back. Without
+	// this, two concurrent updates can both fail while leaving the second
+	// update's rejected configuration installed.
+	hdmiSwitchConfigUpdateMu.Lock()
+	defer hdmiSwitchConfigUpdateMu.Unlock()
+
 	LoadConfig()
 
 	// Replace the configuration and publish it to readers atomically, then
@@ -219,14 +250,20 @@ func rpcSetHdmiSwitchConfig(newConfig tesmart.Config) (tesmart.Config, error) {
 	configLock.Unlock()
 
 	if err := SaveConfig(); err != nil {
-		// Roll back, but only when nothing newer replaced the configuration in
-		// the meantime, so a failed save cannot discard a later update.
+		// Roll back so a rejected configuration is never used. The generation
+		// check keeps the rollback harmless if the configuration changed by
+		// another route meanwhile.
 		configLock.Lock()
 		if hdmiSwitchConfigGen == gen {
 			config.HdmiSwitch = previous
 			hdmiSwitchConfigGen++
 		}
 		configLock.Unlock()
+
+		// A periodic poll may have observed the rejected configuration (an
+		// empty host publishes offline) while the save was in flight; refresh
+		// the cached state from the restored configuration.
+		pollHdmiSwitchState()
 		return newConfig, fmt.Errorf("failed to save config: %w", err)
 	}
 
