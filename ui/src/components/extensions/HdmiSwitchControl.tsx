@@ -56,6 +56,9 @@ export function HdmiSwitchControl() {
   // True from the moment a save is sent until its reply settles, so a config
   // read cannot install the snapshot of a save that is still in flight.
   const isSavingRef = useRef(false);
+  // Set when another client publishes a configuration while our save is in
+  // flight: our reply is then no longer the committed configuration.
+  const configEventDuringSave = useRef(false);
   const rpcDataChannel = useRTCStore(state => state.rpcDataChannel);
 
   // Requests accepted by a channel that is then replaced never settle (the RPC
@@ -66,6 +69,7 @@ export function HdmiSwitchControl() {
   useEffect(() => {
     saveSeq.current += 1;
     isSavingRef.current = false;
+    configEventDuringSave.current = false;
     setPendingInput(null);
     setIsSaving(false);
   }, [rpcDataChannel]);
@@ -79,9 +83,15 @@ export function HdmiSwitchControl() {
     if (resp.method === "hdmiSwitchConfig") {
       // Another client (HTTP API or a second browser) replaced the
       // configuration. A save of ours is authoritative while it runs, and
-      // adopting the event afterwards would overwrite its reply with the
-      // pre-save settings.
-      if (isSavingRef.current) return;
+      // adopting the event now would overwrite its reply with the pre-save
+      // settings — but the save's reply is not necessarily the committed
+      // configuration either, because that client may have committed after
+      // ours. Remember that this happened and reconcile from the server once
+      // the save settles.
+      if (isSavingRef.current) {
+        configEventDuringSave.current = true;
+        return;
+      }
       saveSeq.current += 1;
       setConfig(resp.params as HdmiSwitchConfig);
     }
@@ -175,25 +185,44 @@ export function HdmiSwitchControl() {
       saveSeq.current += 1;
       setIsSaving(false);
     };
+    // Reconcile with the committed configuration instead of trusting our own
+    // reply: another client may have committed after we did, in which case only
+    // a read tells us what the device actually kept.
+    const refreshConfig = () => {
+      const saveSeqAtRequest = saveSeq.current;
+      void send("getHdmiSwitchConfig", {}, (resp: JsonRpcResponse) => {
+        if ("error" in resp) return;
+        if (isSavingRef.current || saveSeq.current !== saveSeqAtRequest) return;
+        setConfig(resp.result as HdmiSwitchConfig);
+      });
+    };
     void send("setHdmiSwitchConfig", { config: payload }, (resp: JsonRpcResponse) => {
       if (seq !== saveSeq.current) return;
+      const superseded = configEventDuringSave.current;
+      configEventDuringSave.current = false;
       settleSave();
       if ("error" in resp) {
         notifications.error(
           m.hdmi_switch_set_config_error({ error: resp.error.data || m.unknown_error() }),
         );
+        if (superseded) refreshConfig();
+        return;
+      }
+      setIsEditingSettings(false);
+      setEditedConfig(null);
+      if (superseded) {
+        refreshConfig();
         return;
       }
       const saved = resp.result as HdmiSwitchConfig | undefined;
-      if (saved) {
-        setConfig(saved);
-        setIsEditingSettings(false);
-        setEditedConfig(null);
-      }
+      if (saved) setConfig(saved);
     }).then(sent => {
       // No callback runs when the channel is closed; do not leave the form
       // stuck in a saving state.
-      if (!sent && seq === saveSeq.current) settleSave();
+      if (!sent && seq === saveSeq.current) {
+        configEventDuringSave.current = false;
+        settleSave();
+      }
     });
   };
 
