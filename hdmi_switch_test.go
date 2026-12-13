@@ -45,28 +45,31 @@ func TestCommitHdmiSwitchStateIgnoresStalePoll(t *testing.T) {
 		hdmiSwitchMu.Unlock()
 	})
 
-	staleGen := hdmiSwitchConfigGeneration()
+	// An observation claims its position in the order before it starts reading.
+	_, genA, seqA := beginHdmiSwitchObservation()
 
-	// A settings change replaces the configuration while a poll is in flight.
+	// A settings change replaces the configuration while that poll is in flight.
 	configLock.Lock()
 	hdmiSwitchConfigGen++
 	configLock.Unlock()
 
-	if commitHdmiSwitchState(staleGen, tesmart.State{ActiveInput: 5, Online: true, PortCount: 8}) {
+	if commitHdmiSwitchState(genA, seqA, tesmart.State{ActiveInput: 5, Online: true, PortCount: 8}) {
 		t.Fatal("a poll derived from a replaced configuration published state")
+	}
+
+	// A new observation under the current configuration, which publishes first.
+	_, genB, seqB := beginHdmiSwitchObservation()
+	if !commitHdmiSwitchState(genB, seqB, tesmart.State{ActiveInput: 2, Online: true, PortCount: 8}) {
+		t.Fatal("a poll derived from the current configuration did not publish state")
+	}
+
+	// The older poll now finishes; it must not replace the newer reading even
+	// though the configuration is unchanged.
+	if commitHdmiSwitchState(genB, seqB-1, tesmart.State{ActiveInput: 1, Online: true, PortCount: 8}) {
+		t.Fatal("an observation that started earlier replaced a newer one")
 	}
 	hdmiSwitchMu.Lock()
 	got := hdmiSwitchState
-	hdmiSwitchMu.Unlock()
-	if got != previous {
-		t.Fatalf("state = %+v after a stale poll, want %+v", got, previous)
-	}
-
-	if !commitHdmiSwitchState(hdmiSwitchConfigGeneration(), tesmart.State{ActiveInput: 2, Online: true, PortCount: 8}) {
-		t.Fatal("a poll derived from the current configuration did not publish state")
-	}
-	hdmiSwitchMu.Lock()
-	got = hdmiSwitchState
 	hdmiSwitchMu.Unlock()
 	if got.ActiveInput != 2 || !got.Online {
 		t.Fatalf("state = %+v, want active input 2 online", got)
