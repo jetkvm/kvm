@@ -403,6 +403,14 @@ func saveConfig(path string) error {
 	configLock.Lock()
 	defer configLock.Unlock()
 
+	return saveConfigLocked(path)
+}
+
+// saveConfigLocked writes the configuration to path. The caller holds
+// configLock, which lets a caller that must persist a configuration before
+// others can be saved keep whole-configuration saves from writing it in the
+// meantime.
+func saveConfigLocked(path string) error {
 	logger.Trace().Str("path", path).Msg("Saving config")
 
 	file, err := os.Create(path)

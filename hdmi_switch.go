@@ -298,27 +298,23 @@ func rpcSetHdmiSwitchConfig(newConfig tesmart.Config) (tesmart.Config, error) {
 
 	LoadConfig()
 
-	// Replace the configuration and publish it to readers atomically, then
-	// persist it. Readers take the same lock, so they never observe a
-	// half-applied change.
+	// Install, persist and roll back under configLock. Readers take the same
+	// lock, so they never observe a half-applied change, and persisting with it
+	// held keeps a whole-configuration save from another handler (toggling
+	// auto-update, say) from writing this provisional configuration to disk —
+	// which would leave a rejected configuration as the one a restart loads.
 	configLock.Lock()
 	previous := config.HdmiSwitch
 	config.HdmiSwitch = &newConfig
 	hdmiSwitchConfigGen++
-	gen := hdmiSwitchConfigGen
+	err := saveConfigLocked(configPath)
+	if err != nil {
+		config.HdmiSwitch = previous
+		hdmiSwitchConfigGen++
+	}
 	configLock.Unlock()
 
-	if err := SaveConfig(); err != nil {
-		// Roll back so a rejected configuration is never used. The generation
-		// check keeps the rollback harmless if the configuration changed by
-		// another route meanwhile.
-		configLock.Lock()
-		if hdmiSwitchConfigGen == gen {
-			config.HdmiSwitch = previous
-			hdmiSwitchConfigGen++
-		}
-		configLock.Unlock()
-
+	if err != nil {
 		// Announce the restored configuration while the transaction is still
 		// held, so notifications leave in commit order: a snapshot taken after
 		// the lock was released could be sent behind a newer commit's one and
