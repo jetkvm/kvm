@@ -45,6 +45,7 @@ export function HdmiSwitchControl() {
   const [isEditingSettings, setIsEditingSettings] = useState(false);
   const [editedConfig, setEditedConfig] = useState<HdmiSwitchConfig | null>(null);
   const [pendingInput, setPendingInput] = useState<number | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
   const [portCountDraft, setPortCountDraft] = useState("");
   // Counts state pushes that land while the initial getHdmiSwitchState request
   // is in flight, so an older snapshot cannot overwrite a newer push.
@@ -86,7 +87,7 @@ export function HdmiSwitchControl() {
   const handleSwitchInput = (input: number) => {
     if (!config) return;
     setPendingInput(input);
-    send("setHdmiSwitchInput", { input }, (resp: JsonRpcResponse) => {
+    void send("setHdmiSwitchInput", { input }, (resp: JsonRpcResponse) => {
       setPendingInput(null);
       if ("error" in resp) {
         notifications.error(
@@ -96,6 +97,11 @@ export function HdmiSwitchControl() {
           }),
         );
       }
+    }).then(sent => {
+      // send() returns false without invoking the callback when the RPC channel
+      // is not open; release the pending state instead of leaving every port
+      // button disabled until the panel is remounted.
+      if (!sent) setPendingInput(null);
     });
   };
 
@@ -107,7 +113,7 @@ export function HdmiSwitchControl() {
   };
 
   const handleSaveSettings = () => {
-    if (!editedConfig) return;
+    if (!editedConfig || isSaving) return;
     // Normalize the count and labels only now, so a half-typed count or a
     // temporary shrink does not discard the labels the user already entered.
     const portCount = clampPortCount(portCountDraft);
@@ -116,7 +122,12 @@ export function HdmiSwitchControl() {
       port_count: portCount,
       labels: normalizeLabels(editedConfig.labels, portCount),
     };
-    send("setHdmiSwitchConfig", { config: payload }, (resp: JsonRpcResponse) => {
+    // RPC handlers run concurrently and their replies can arrive out of order,
+    // so a second save must not start while the first is in flight: the older
+    // reply could otherwise overwrite the newer configuration in the UI.
+    setIsSaving(true);
+    void send("setHdmiSwitchConfig", { config: payload }, (resp: JsonRpcResponse) => {
+      setIsSaving(false);
       if ("error" in resp) {
         notifications.error(
           m.hdmi_switch_set_config_error({ error: resp.error.data || m.unknown_error() }),
@@ -129,6 +140,10 @@ export function HdmiSwitchControl() {
         setIsEditingSettings(false);
         setEditedConfig(null);
       }
+    }).then(sent => {
+      // No callback runs when the channel is closed; do not leave the form
+      // stuck in a saving state.
+      if (!sent) setIsSaving(false);
     });
   };
 
@@ -239,6 +254,7 @@ export function HdmiSwitchControl() {
                     size="SM"
                     theme="primary"
                     text={m.hdmi_switch_save_settings()}
+                    disabled={isSaving}
                     onClick={handleSaveSettings}
                   />
                 </div>
