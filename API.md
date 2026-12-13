@@ -322,7 +322,6 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `sendWOLMagicPacket` | `macAddress`: string, `broadcastIP?`: string |  |
 | `setATXPowerAction` | `action`: string |  |
 | `setDCPowerState` | `enabled`: boolean |  |
-| `setHdmiSwitchConfig` | `config`: object | object |
 | `setHdmiSwitchInput` | `input`: number |  |
 | `setJigglerState` | `enabled`: boolean |  |
 | `startStorageDownload` | `url`: string, `filename`: string | object |
@@ -407,6 +406,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setDisplaySchedule` | `params`: object |  |
 | `setEDID` | `edid`: string |  |
 | `setExtraHostnames` | `hostnames`: string[] | string[] |
+| `setHdmiSwitchConfig` | `config`: object | object |
 | `setHostDisplayIdleMode` | `enabled`: boolean |  |
 | `setJigglerConfig` | `jigglerConfig`: object |  |
 | `setKeyboardLayout` | `layout`: string |  |
