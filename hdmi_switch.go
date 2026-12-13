@@ -295,23 +295,25 @@ func rpcSetHdmiSwitchConfig(newConfig tesmart.Config) (tesmart.Config, error) {
 		}
 		configLock.Unlock()
 
-		// Announce the restored configuration and refresh the cached state
-		// once the transaction is no longer in flight: a client that read the
-		// rejected configuration meanwhile must learn about the rollback, and a
-		// poll may have published state derived from it.
-		hdmiSwitchConfigUpdateMu.Unlock()
+		// Announce the restored configuration while the transaction is still
+		// held, so notifications leave in commit order: a snapshot taken after
+		// the lock was released could be sent behind a newer commit's one and
+		// leave an idle panel showing this rolled-back configuration.
 		notifyHdmiSwitchConfig()
+		hdmiSwitchConfigUpdateMu.Unlock()
+		// The transaction is settled, so a poll may have observed the rejected
+		// configuration; refresh the cached state from the restored one.
 		pollHdmiSwitchState()
 		return newConfig, fmt.Errorf("failed to save config: %w", err)
 	}
 
-	// Release before refreshing so a concurrent read is not held behind the
-	// switch round trip.
+	// Publish while the transaction is held for the same reason, then release
+	// before refreshing so a concurrent read is not held behind the switch
+	// round trip.
+	notifyHdmiSwitchConfig()
 	hdmiSwitchConfigUpdateMu.Unlock()
 
 	hdmiSwitchLogger.Info().Str("host", newConfig.Host).Int("port", newConfig.Port).Int("portCount", newConfig.PortCount).Msg("HDMI switch config updated")
-
-	notifyHdmiSwitchConfig()
 
 	// Refresh immediately so the UI sees the new host/port right away.
 	pollHdmiSwitchState()
