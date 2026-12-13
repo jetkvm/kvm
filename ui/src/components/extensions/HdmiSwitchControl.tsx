@@ -60,6 +60,12 @@ export function HdmiSwitchControl() {
 
   // Request initial state and config
   useEffect(() => {
+    // A request sent on a previous channel never settles: useJsonRpc does not
+    // invoke callbacks when the data channel closes, and this effect re-runs
+    // when the channel (and therefore send) is replaced. Drop any in-flight
+    // lock so the panel is usable again after a reconnect.
+    setPendingInput(null);
+    setIsSaving(false);
     const seqAtRequest = stateEventSeq.current;
     send("getHdmiSwitchState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
