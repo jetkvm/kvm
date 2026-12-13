@@ -111,6 +111,17 @@ func notifyHdmiSwitchState() {
 	writeJSONRPCEvent("hdmiSwitchState", state, currentSession)
 }
 
+// notifyHdmiSwitchConfig publishes the committed configuration so every open
+// panel follows a change made elsewhere: the HTTP API and other browsers can
+// replace the switch settings without touching this WebRTC session, and a
+// panel left holding the previous host, port count or labels would offer inputs
+// the new configuration rejects.
+func notifyHdmiSwitchConfig() {
+	cfg, _ := hdmiSwitchConfigSnapshot()
+	tesmart.NormalizeConfig(&cfg)
+	writeJSONRPCEvent("hdmiSwitchConfig", cfg, currentSession)
+}
+
 // setHdmiSwitchStateLocked updates the state and reports whether it changed.
 // hdmiSwitchMu must be held.
 func setHdmiSwitchStateLocked(state tesmart.State) bool {
@@ -236,19 +247,30 @@ func rpcSetHdmiSwitchInput(input int) error {
 }
 
 func rpcGetHdmiSwitchConfig() (tesmart.Config, error) {
+	// Wait for an in-flight update to settle. A read that raced a save could
+	// otherwise return a configuration that persistence is about to reject,
+	// leaving another client's panel showing settings the device rolled back.
+	hdmiSwitchConfigUpdateMu.Lock()
+	defer hdmiSwitchConfigUpdateMu.Unlock()
+
 	cfg, _ := hdmiSwitchConfigSnapshot()
 	tesmart.NormalizeConfig(&cfg)
 	return cfg, nil
 }
 
 func rpcSetHdmiSwitchConfig(newConfig tesmart.Config) (tesmart.Config, error) {
+	// Validate before normalizing: normalization would silently replace an
+	// unusable port with the default and report success for a switch the
+	// firmware can never reach.
+	if err := tesmart.ValidateConfig(newConfig); err != nil {
+		return newConfig, err
+	}
 	tesmart.NormalizeConfig(&newConfig)
 
 	// Serialize the whole transaction: install, persist, roll back. Without
 	// this, two concurrent updates can both fail while leaving the second
 	// update's rejected configuration installed.
 	hdmiSwitchConfigUpdateMu.Lock()
-	defer hdmiSwitchConfigUpdateMu.Unlock()
 
 	LoadConfig()
 
@@ -273,14 +295,23 @@ func rpcSetHdmiSwitchConfig(newConfig tesmart.Config) (tesmart.Config, error) {
 		}
 		configLock.Unlock()
 
-		// A periodic poll may have observed the rejected configuration (an
-		// empty host publishes offline) while the save was in flight; refresh
-		// the cached state from the restored configuration.
+		// Announce the restored configuration and refresh the cached state
+		// once the transaction is no longer in flight: a client that read the
+		// rejected configuration meanwhile must learn about the rollback, and a
+		// poll may have published state derived from it.
+		hdmiSwitchConfigUpdateMu.Unlock()
+		notifyHdmiSwitchConfig()
 		pollHdmiSwitchState()
 		return newConfig, fmt.Errorf("failed to save config: %w", err)
 	}
 
+	// Release before refreshing so a concurrent read is not held behind the
+	// switch round trip.
+	hdmiSwitchConfigUpdateMu.Unlock()
+
 	hdmiSwitchLogger.Info().Str("host", newConfig.Host).Int("port", newConfig.Port).Int("portCount", newConfig.PortCount).Msg("HDMI switch config updated")
+
+	notifyHdmiSwitchConfig()
 
 	// Refresh immediately so the UI sees the new host/port right away.
 	pollHdmiSwitchState()
