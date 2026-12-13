@@ -99,55 +99,55 @@ func (m *KeyboardMacro) Validate(stored []KeyboardMacroStep) error {
 }
 
 type Config struct {
-	CloudURL             string               `json:"cloud_url"`
-	UpdateAPIURL         string               `json:"update_api_url"`
-	CloudAppURL          string               `json:"cloud_app_url"`
-	CloudToken           string               `json:"cloud_token"`
-	TailscaleEnabled     bool                 `json:"tailscale_enabled,omitempty"`
-	TailscaleControlURL  string               `json:"tailscale_control_url,omitempty"`
-	TailscaleExitNode    bool                 `json:"tailscale_exit_node,omitempty"`
-	NetbirdEnabled       bool                 `json:"netbird_enabled,omitempty"`
-	NetbirdManagementURL string               `json:"netbird_management_url,omitempty"`
-	VNCEnabled           bool                 `json:"vnc_enabled,omitempty"`
-	VNCPassword          string               `json:"vnc_password,omitempty"`
-	GoogleIdentity       string               `json:"google_identity"`
-	JigglerEnabled       bool                 `json:"jiggler_enabled"`
-	JigglerConfig        *JigglerConfig       `json:"jiggler_config"`
-	AutoUpdateEnabled    bool                 `json:"auto_update_enabled"`
-	IncludePreRelease    bool                 `json:"include_pre_release"`
-	HashedPassword       string               `json:"hashed_password"`
-	LocalAuthToken       string               `json:"local_auth_token"`
-	LocalAuthMode        string               `json:"localAuthMode"` //TODO: fix it with migration
-	LocalAuthIdleMinutes int                  `json:"local_auth_idle_minutes"`
-	LocalLoopbackOnly    bool                 `json:"local_loopback_only"`
-	LocalAccessDisabled  bool                 `json:"local_access_disabled,omitempty"`
-	ExtraHostnames       []string             `json:"extra_hostnames,omitempty"`
-	WakeOnLanDevices     []WakeOnLanDevice    `json:"wake_on_lan_devices"`
-	KeyboardMacros       []KeyboardMacro      `json:"keyboard_macros"`
-	KeyboardLayout       string               `json:"keyboard_layout"`
-	KeyboardTargetSystem string               `json:"keyboard_target_system"`
-	EdidString           string               `json:"hdmi_edid_string"`
-	ActiveExtension      string               `json:"active_extension"`
-	DisplayRotation      string               `json:"display_rotation"`
-	DisplayMaxBrightness int                  `json:"display_max_brightness"`
-	DisplayDimAfterSec   int                  `json:"display_dim_after_sec"`
-	DisplayOffAfterSec   int                  `json:"display_off_after_sec"`
-	DisplaySchedule      DisplaySchedule      `json:"display_schedule"`
-	TLSMode              string               `json:"tls_mode"` // options: "self-signed", "user-defined", ""
-	UsbConfig            *usbgadget.Config    `json:"usb_config"`
-	UsbDevices           *usbgadget.Devices   `json:"usb_devices"`
-	NetworkConfig        *types.NetworkConfig `json:"network_config"`
-	DefaultLogLevel      string               `json:"default_log_level"`
-	VideoSleepAfterSec   int                  `json:"video_sleep_after_sec"`
-	VideoQualityFactor   float64              `json:"video_quality_factor"`
-	VideoCodecPreference string               `json:"video_codec_preference"`
-	HideDisplayWhenIdle  bool                 `json:"host_display_disable_when_idle"`
-	NativeMaxRestart     uint                 `json:"native_max_restart_attempts"`
-	MqttConfig           *MQTTConfig          `json:"mqtt_config"`
-	WireguardConfig      *wireguard.Config    `json:"wireguard_config"`
-	AudioEnabled         bool                 `json:"audio_enabled"`
-	OSServices           *OSServicesConfig    `json:"os_services"`
-	APIAccess            APIAccessConfig      `json:"api_access"`
+	CloudURL             string                `json:"cloud_url"`
+	UpdateAPIURL         string                `json:"update_api_url"`
+	CloudAppURL          string                `json:"cloud_app_url"`
+	CloudToken           string                `json:"cloud_token"`
+	TailscaleEnabled     bool                  `json:"tailscale_enabled,omitempty"`
+	TailscaleControlURL  string                `json:"tailscale_control_url,omitempty"`
+	TailscaleExitNode    bool                  `json:"tailscale_exit_node,omitempty"`
+	NetbirdEnabled       bool                  `json:"netbird_enabled,omitempty"`
+	NetbirdManagementURL string                `json:"netbird_management_url,omitempty"`
+	VNCEnabled           bool                  `json:"vnc_enabled,omitempty"`
+	VNCPassword          string                `json:"vnc_password,omitempty"`
+	GoogleIdentity       string                `json:"google_identity"`
+	JigglerEnabled       bool                  `json:"jiggler_enabled"`
+	JigglerConfig        *JigglerConfig        `json:"jiggler_config"`
+	AutoUpdateEnabled    bool                  `json:"auto_update_enabled"`
+	IncludePreRelease    bool                  `json:"include_pre_release"`
+	HashedPassword       string                `json:"hashed_password"`
+	LocalAuthToken       string                `json:"local_auth_token"`
+	LocalAuthMode        string                `json:"localAuthMode"` //TODO: fix it with migration
+	LocalAuthIdleMinutes int                   `json:"local_auth_idle_minutes"`
+	LocalLoopbackOnly    bool                  `json:"local_loopback_only"`
+	LocalAccessDisabled  bool                  `json:"local_access_disabled,omitempty"`
+	ExtraHostnames       []string              `json:"extra_hostnames,omitempty"`
+	WakeOnLanDevices     []WakeOnLanDevice     `json:"wake_on_lan_devices"`
+	KeyboardMacros       []KeyboardMacro       `json:"keyboard_macros"`
+	KeyboardLayout       string                `json:"keyboard_layout"`
+	KeyboardTargetSystem string                `json:"keyboard_target_system"`
+	EdidString           string                `json:"hdmi_edid_string"`
+	ActiveExtension      string                `json:"active_extension"`
+	DisplayRotation      string                `json:"display_rotation"`
+	DisplayMaxBrightness int                   `json:"display_max_brightness"`
+	DisplayDimAfterSec   int                   `json:"display_dim_after_sec"`
+	DisplayOffAfterSec   int                   `json:"display_off_after_sec"`
+	DisplaySchedule      DisplaySchedule       `json:"display_schedule"`
+	TLSMode              string                `json:"tls_mode"` // options: "self-signed", "user-defined", ""
+	UsbConfig            *usbgadget.Config     `json:"usb_config"`
+	UsbDevices           *usbgadget.Devices    `json:"usb_devices"`
+	NetworkConfig        *types.NetworkConfig  `json:"network_config"`
+	DefaultLogLevel      string                `json:"default_log_level"`
+	VideoSleepAfterSec   int                   `json:"video_sleep_after_sec"`
+	VideoQualityFactor   float64               `json:"video_quality_factor"`
+	VideoCodecPreference string                `json:"video_codec_preference"`
+	HideDisplayWhenIdle  bool                  `json:"host_display_disable_when_idle"`
+	NativeMaxRestart     uint                  `json:"native_max_restart_attempts"`
+	MqttConfig           *MQTTConfig           `json:"mqtt_config"`
+	WireguardConfig      *wireguard.Config     `json:"wireguard_config"`
+	AudioEnabled         bool                  `json:"audio_enabled"`
+	OSServices           *OSServicesConfig     `json:"os_services"`
+	APIAccess            APIAccessConfig       `json:"api_access"`
 	UsbPointerType       usbgadget.PointerType `json:"usb_pointer_type"`
 	HdmiSwitch           *tesmart.Config       `json:"hdmi_switch"`
 }
@@ -440,6 +440,14 @@ func saveConfig(path string) error {
 	configLock.Lock()
 	defer configLock.Unlock()
 
+	return saveConfigLocked(path)
+}
+
+// saveConfigLocked writes the configuration to path. The caller holds
+// configLock, which lets a caller that must persist a configuration before
+// others can be saved keep whole-configuration saves from writing it in the
+// meantime.
+func saveConfigLocked(path string) error {
 	if configRemoved {
 		return errors.New("the config was removed by a factory reset")
 	}
