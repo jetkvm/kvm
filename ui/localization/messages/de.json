@@ -572,7 +572,7 @@
     "hardware_turn_off_display_after_title": "Display ausschalten nach",
     "hdmi_switch": "HDMI-Switch",
     "hdmi_switch_active_input": "Aktiver Eingang",
-    "hdmi_switch_description": "Steuere einen TESmart-HDMI-Switch über das Netzwerk",
+    "hdmi_switch_description": "Steuern Sie einen TESmart-HDMI-Switch über das Netzwerk",
     "hdmi_switch_get_config_error": "Laden der HDMI-Switch-Einstellungen fehlgeschlagen: {error}",
     "hdmi_switch_get_state_error": "Abrufen des HDMI-Switch-Status fehlgeschlagen: {error}",
     "hdmi_switch_host": "Host",

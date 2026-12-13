@@ -572,7 +572,7 @@
     "hardware_turn_off_display_after_title": "ディスプレイ消灯",
     "hdmi_switch": "HDMIスイッチ",
     "hdmi_switch_active_input": "アクティブ入力",
-    "hdmi_switch_description": "ネットワーク経由でTESmart HDMIスイッチを制御する",
+    "hdmi_switch_description": "ネットワーク経由でTESmart HDMIスイッチを制御します",
     "hdmi_switch_get_config_error": "HDMIスイッチの設定の読み込みに失敗しました: {error}",
     "hdmi_switch_get_state_error": "HDMIスイッチの状態の取得に失敗しました: {error}",
     "hdmi_switch_host": "ホスト",
