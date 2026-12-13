@@ -30,6 +30,7 @@ const (
 	MaxPorts         = 16
 	DefaultPortCount = 8
 	DefaultTCPPort   = 5000
+	MaxTCPPort       = 65535
 	// SwitchSettleDelay is how long to wait after a switch command before
 	// reading back the active input; the switch applies the change
 	// asynchronously (kvmd waits the same 1s).
@@ -120,10 +121,21 @@ func DefaultConfig() *Config {
 	return cfg
 }
 
-// NormalizeConfig fills in defaults and keeps the label list in sync with the
-// port count. Empty labels fall back to "PC<n>".
+// ValidateConfig rejects a requested configuration the switch endpoint cannot
+// use. Values that NormalizeConfig can supply (empty host, zero port, missing
+// port count) are not errors; only values that no connection can ever target
+// are.
+func ValidateConfig(cfg Config) error {
+	if cfg.Port < 0 || cfg.Port > MaxTCPPort {
+		return fmt.Errorf("invalid TCP port %d: must be between 1 and %d", cfg.Port, MaxTCPPort)
+	}
+	return nil
+}
+
+// NormalizeConfig fills in defaults and clamps out-of-range values so a
+// persisted configuration always describes a usable switch.
 func NormalizeConfig(cfg *Config) {
-	if cfg.Port <= 0 {
+	if cfg.Port <= 0 || cfg.Port > MaxTCPPort {
 		cfg.Port = DefaultTCPPort
 	}
 	if cfg.PortCount < 1 {

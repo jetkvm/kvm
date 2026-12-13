@@ -175,3 +175,36 @@ func TestNormalizeConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateConfigRejectsUnusablePort(t *testing.T) {
+	for _, port := range []int{65536, 70000, -1} {
+		if err := ValidateConfig(Config{Host: "192.168.1.10", Port: port}); err == nil {
+			t.Fatalf("ValidateConfig accepted port %d", port)
+		}
+	}
+	for _, port := range []int{0, 1, 5000, 65535} {
+		if err := ValidateConfig(Config{Host: "192.168.1.10", Port: port}); err != nil {
+			t.Fatalf("ValidateConfig rejected port %d: %v", port, err)
+		}
+	}
+}
+
+func TestNormalizeConfigClampsUnusablePort(t *testing.T) {
+	cfg := Config{Host: "192.168.1.10", Port: 65536}
+	NormalizeConfig(&cfg)
+	if cfg.Port != DefaultTCPPort {
+		t.Fatalf("port = %d, want %d", cfg.Port, DefaultTCPPort)
+	}
+
+	cfg = Config{Host: "192.168.1.10", Port: 65535}
+	NormalizeConfig(&cfg)
+	if cfg.Port != 65535 {
+		t.Fatalf("port = %d, want the valid custom port preserved", cfg.Port)
+	}
+
+	cfg = Config{Host: "192.168.1.10", Port: 6000}
+	NormalizeConfig(&cfg)
+	if cfg.Port != 6000 {
+		t.Fatalf("port = %d, want 6000", cfg.Port)
+	}
+}
