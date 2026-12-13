@@ -225,7 +225,14 @@ func unmountHdmiSwitchControl() error {
 // switchHdmiSwitchInput switches to the given 0-based input and refreshes the
 // state immediately. The wire command is 1-based, hence the +1.
 func switchHdmiSwitchInput(input int) error {
+	// Take the configuration under the update transaction and release it
+	// before dialing. A save installs the new settings before persisting them,
+	// so without this a command could be sent to a switch the save is about to
+	// reject, while the stored configuration stays on the previous one.
+	hdmiSwitchConfigUpdateMu.Lock()
 	cfg, _ := hdmiSwitchConfigSnapshot()
+	hdmiSwitchConfigUpdateMu.Unlock()
+
 	if cfg.Host == "" {
 		return fmt.Errorf("HDMI switch is not configured")
 	}
