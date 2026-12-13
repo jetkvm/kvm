@@ -63,6 +63,9 @@ export function HdmiSwitchControl() {
   // reply was superseded: the draft must not be seeded from the pre-save values
   // in the meantime.
   const [isReconciling, setIsReconciling] = useState(false);
+  // Identifies the reconciliation read allowed to release Settings, so an
+  // obsolete reply cannot enable the panel while a newer read is pending.
+  const reconcileSeq = useRef(0);
   const rpcDataChannel = useRTCStore(state => state.rpcDataChannel);
 
   // Requests accepted by a channel that is then replaced never settle (the RPC
@@ -72,6 +75,7 @@ export function HdmiSwitchControl() {
   // requests valid.
   useEffect(() => {
     saveSeq.current += 1;
+    reconcileSeq.current += 1;
     isSavingRef.current = false;
     configEventDuringSave.current = false;
     setIsReconciling(false);
@@ -98,6 +102,7 @@ export function HdmiSwitchControl() {
         return;
       }
       saveSeq.current += 1;
+      reconcileSeq.current += 1;
       setIsReconciling(false);
       setConfig(resp.params as HdmiSwitchConfig);
     }
@@ -191,6 +196,7 @@ export function HdmiSwitchControl() {
     const settleSave = () => {
       isSavingRef.current = false;
       saveSeq.current += 1;
+      reconcileSeq.current += 1;
       setIsReconciling(false);
       setIsSaving(false);
     };
@@ -199,16 +205,21 @@ export function HdmiSwitchControl() {
     // a read tells us what the device actually kept.
     const refreshConfig = () => {
       setIsReconciling(true);
+      const reconcileId = ++reconcileSeq.current;
       const saveSeqAtRequest = saveSeq.current;
+      // Release on every path that ends *this* read, including an error and a
+      // request that was never sent, so Settings cannot stay disabled — but
+      // never on behalf of a read a newer one already replaced.
+      const release = () => {
+        if (reconcileSeq.current === reconcileId) setIsReconciling(false);
+      };
       void send("getHdmiSwitchConfig", {}, (resp: JsonRpcResponse) => {
-        // Release on every path, including an error or a reply that a newer
-        // save or event already superseded, so Settings cannot stay disabled.
-        setIsReconciling(false);
+        release();
         if ("error" in resp) return;
         if (isSavingRef.current || saveSeq.current !== saveSeqAtRequest) return;
         setConfig(resp.result as HdmiSwitchConfig);
       }).then(sent => {
-        if (!sent) setIsReconciling(false);
+        if (!sent) release();
       });
     };
     void send("setHdmiSwitchConfig", { config: payload }, (resp: JsonRpcResponse) => {
