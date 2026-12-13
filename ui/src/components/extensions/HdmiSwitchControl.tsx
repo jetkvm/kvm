@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LuHdmiPort, LuSettings2 } from "react-icons/lu";
 
 import { m } from "@localizations/messages.js";
@@ -23,6 +23,14 @@ interface HdmiSwitchConfig {
   labels: string[];
 }
 
+// clampPortCount coerces the free-text port count draft to the supported range
+// without clamping empties to 1 mid-edit.
+function clampPortCount(value: string): number {
+  const parsed = Number.parseInt(value, 10);
+  if (Number.isNaN(parsed)) return 1;
+  return Math.max(1, Math.min(16, parsed));
+}
+
 function normalizeLabels(labels: string[], portCount: number): string[] {
   return Array.from({ length: portCount }, (_, i) => {
     const label = labels[i];
@@ -37,15 +45,21 @@ export function HdmiSwitchControl() {
   const [isEditingSettings, setIsEditingSettings] = useState(false);
   const [editedConfig, setEditedConfig] = useState<HdmiSwitchConfig | null>(null);
   const [pendingInput, setPendingInput] = useState<number | null>(null);
+  const [portCountDraft, setPortCountDraft] = useState("");
+  // Counts state pushes that land while the initial getHdmiSwitchState request
+  // is in flight, so an older snapshot cannot overwrite a newer push.
+  const stateEventSeq = useRef(0);
 
   const { send } = useJsonRpc(function onRequest(resp) {
     if (resp.method === "hdmiSwitchState") {
+      stateEventSeq.current += 1;
       setHdmiSwitchState(resp.params as HdmiSwitchState);
     }
   });
 
   // Request initial state and config
   useEffect(() => {
+    const seqAtRequest = stateEventSeq.current;
     send("getHdmiSwitchState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
         notifications.error(
@@ -53,6 +67,9 @@ export function HdmiSwitchControl() {
         );
         return;
       }
+      // A push that arrived after this request was sent is newer than the
+      // snapshot being returned; keep the push.
+      if (stateEventSeq.current !== seqAtRequest) return;
       setHdmiSwitchState(resp.result as HdmiSwitchState);
     });
     send("getHdmiSwitchConfig", {}, (resp: JsonRpcResponse) => {
@@ -85,12 +102,21 @@ export function HdmiSwitchControl() {
   const handleEditSettings = () => {
     if (!config) return;
     setEditedConfig({ ...config, labels: [...config.labels] });
+    setPortCountDraft(String(config.port_count));
     setIsEditingSettings(true);
   };
 
   const handleSaveSettings = () => {
     if (!editedConfig) return;
-    send("setHdmiSwitchConfig", { config: editedConfig }, (resp: JsonRpcResponse) => {
+    // Normalize the count and labels only now, so a half-typed count or a
+    // temporary shrink does not discard the labels the user already entered.
+    const portCount = clampPortCount(portCountDraft);
+    const payload: HdmiSwitchConfig = {
+      ...editedConfig,
+      port_count: portCount,
+      labels: normalizeLabels(editedConfig.labels, portCount),
+    };
+    send("setHdmiSwitchConfig", { config: payload }, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
         notifications.error(
           m.hdmi_switch_set_config_error({ error: resp.error.data || m.unknown_error() }),
@@ -170,15 +196,9 @@ export function HdmiSwitchControl() {
                     type="number"
                     min={1}
                     max={16}
-                    value={editedConfig.port_count}
-                    onChange={e => {
-                      const portCount = Math.max(1, Math.min(16, Number(e.target.value)));
-                      setEditedConfig({
-                        ...editedConfig,
-                        port_count: portCount,
-                        labels: normalizeLabels(editedConfig.labels, portCount),
-                      });
-                    }}
+                    value={portCountDraft}
+                    onChange={e => setPortCountDraft(e.target.value.replace(/[^0-9]/g, ""))}
+                    onBlur={() => setPortCountDraft(String(clampPortCount(portCountDraft)))}
                   />
                 </div>
                 <div>
@@ -186,15 +206,18 @@ export function HdmiSwitchControl() {
                     {m.hdmi_switch_port_labels()}
                   </p>
                   <div className="grid grid-cols-2 gap-2">
-                    {editedConfig.labels.map((label, i) => (
+                    {Array.from({ length: clampPortCount(portCountDraft) }, (_, i) => (
                       <InputFieldWithLabel
                         key={i}
                         size="XS"
                         label={`PC${i + 1}`}
-                        value={label}
+                        value={editedConfig.labels[i] ?? ""}
                         maxLength={24}
                         onChange={e => {
                           const labels = [...editedConfig.labels];
+                          while (labels.length <= i) {
+                            labels.push("");
+                          }
                           labels[i] = e.target.value;
                           setEditedConfig({ ...editedConfig, labels });
                         }}
