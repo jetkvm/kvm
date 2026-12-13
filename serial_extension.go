@@ -85,7 +85,11 @@ func (e *extensionPort) activate(extension string) error {
 	e.deactivate()
 
 	if err := e.start(extension); err != nil {
-		if wasStarted && previous != extension {
+		// Restore by ownership, not by name: a concurrent activation can
+		// deactivate the extension another caller already started, including
+		// the same one, so skipping the restore when the names match would
+		// leave the console stopped even though the other call succeeded.
+		if wasStarted {
 			_ = e.start(previous)
 		}
 		return err
