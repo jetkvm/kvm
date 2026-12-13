@@ -327,6 +327,10 @@ func LoadConfig() {
 	if loadedConfig.HdmiSwitch == nil {
 		loadedConfig.HdmiSwitch = getDefaultConfig().HdmiSwitch
 	}
+	// A persisted switch may carry zero-valued port/port_count. Normalize what
+	// the poller and setters use so it always agrees with the configuration
+	// getHdmiSwitchConfig reports back to the UI.
+	tesmart.NormalizeConfig(loadedConfig.HdmiSwitch)
 
 	if !slices.Contains(keyboard.Systems, loadedConfig.KeyboardTargetSystem) {
 		loadedConfig.KeyboardTargetSystem = keyboard.SystemWindows
