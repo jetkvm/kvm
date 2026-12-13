@@ -74,6 +74,16 @@ export function HdmiSwitchControl() {
     if (resp.method === "hdmiSwitchState") {
       stateEventSeq.current += 1;
       setHdmiSwitchState(resp.params as HdmiSwitchState);
+      return;
+    }
+    if (resp.method === "hdmiSwitchConfig") {
+      // Another client (HTTP API or a second browser) replaced the
+      // configuration. A save of ours is authoritative while it runs, and
+      // adopting the event afterwards would overwrite its reply with the
+      // pre-save settings.
+      if (isSavingRef.current) return;
+      saveSeq.current += 1;
+      setConfig(resp.params as HdmiSwitchConfig);
     }
   });
 
@@ -227,6 +237,7 @@ export function HdmiSwitchControl() {
               /* Settings form */
               <div className="space-y-3">
                 <InputFieldWithLabel
+                  id="hdmi-switch-host"
                   size="SM"
                   label={m.hdmi_switch_host()}
                   placeholder="192.168.1.10"
@@ -235,6 +246,7 @@ export function HdmiSwitchControl() {
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <InputFieldWithLabel
+                    id="hdmi-switch-tcp-port"
                     size="SM"
                     label={m.hdmi_switch_tcp_port()}
                     type="number"
@@ -246,6 +258,7 @@ export function HdmiSwitchControl() {
                     }
                   />
                   <InputFieldWithLabel
+                    id="hdmi-switch-port-count"
                     size="SM"
                     label={m.hdmi_switch_port_count()}
                     type="number"
@@ -264,6 +277,7 @@ export function HdmiSwitchControl() {
                     {Array.from({ length: clampPortCount(portCountDraft) }, (_, i) => (
                       <InputFieldWithLabel
                         key={i}
+                        id={`hdmi-switch-port-label-${i}`}
                         size="XS"
                         label={`PC${i + 1}`}
                         value={editedConfig.labels[i] ?? ""}
