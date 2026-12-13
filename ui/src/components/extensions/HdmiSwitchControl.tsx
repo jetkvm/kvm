@@ -59,6 +59,10 @@ export function HdmiSwitchControl() {
   // Set when another client publishes a configuration while our save is in
   // flight: our reply is then no longer the committed configuration.
   const configEventDuringSave = useRef(false);
+  // True while the committed configuration is being re-read after a save whose
+  // reply was superseded: the draft must not be seeded from the pre-save values
+  // in the meantime.
+  const [isReconciling, setIsReconciling] = useState(false);
   const rpcDataChannel = useRTCStore(state => state.rpcDataChannel);
 
   // Requests accepted by a channel that is then replaced never settle (the RPC
@@ -70,6 +74,7 @@ export function HdmiSwitchControl() {
     saveSeq.current += 1;
     isSavingRef.current = false;
     configEventDuringSave.current = false;
+    setIsReconciling(false);
     setPendingInput(null);
     setIsSaving(false);
   }, [rpcDataChannel]);
@@ -93,6 +98,7 @@ export function HdmiSwitchControl() {
         return;
       }
       saveSeq.current += 1;
+      setIsReconciling(false);
       setConfig(resp.params as HdmiSwitchConfig);
     }
   });
@@ -154,7 +160,9 @@ export function HdmiSwitchControl() {
   };
 
   const handleEditSettings = () => {
-    if (!config) return;
+    // A pending reconciliation means config still holds the pre-save values;
+    // seeding a draft from it would offer stale host, port and labels.
+    if (!config || isReconciling) return;
     setEditedConfig({ ...config, labels: [...config.labels] });
     setPortCountDraft(String(config.port_count));
     setIsEditingSettings(true);
@@ -183,17 +191,24 @@ export function HdmiSwitchControl() {
     const settleSave = () => {
       isSavingRef.current = false;
       saveSeq.current += 1;
+      setIsReconciling(false);
       setIsSaving(false);
     };
     // Reconcile with the committed configuration instead of trusting our own
     // reply: another client may have committed after we did, in which case only
     // a read tells us what the device actually kept.
     const refreshConfig = () => {
+      setIsReconciling(true);
       const saveSeqAtRequest = saveSeq.current;
       void send("getHdmiSwitchConfig", {}, (resp: JsonRpcResponse) => {
+        // Release on every path, including an error or a reply that a newer
+        // save or event already superseded, so Settings cannot stay disabled.
+        setIsReconciling(false);
         if ("error" in resp) return;
         if (isSavingRef.current || saveSeq.current !== saveSeqAtRequest) return;
         setConfig(resp.result as HdmiSwitchConfig);
+      }).then(sent => {
+        if (!sent) setIsReconciling(false);
       });
     };
     void send("setHdmiSwitchConfig", { config: payload }, (resp: JsonRpcResponse) => {
@@ -377,6 +392,7 @@ export function HdmiSwitchControl() {
                     theme="light"
                     LeadingIcon={LuSettings2}
                     text={m.hdmi_switch_settings()}
+                    disabled={isReconciling}
                     onClick={handleEditSettings}
                   />
                 </div>
