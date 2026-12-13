@@ -1,0 +1,119 @@
+package kvm
+
+import (
+	"testing"
+
+	"github.com/jetkvm/kvm/internal/tesmart"
+)
+
+// swapHDMISwitchConfig replaces the HDMI switch configuration for the duration
+// of a test and restores it afterwards.
+func swapHDMISwitchConfig(t *testing.T, cfg *tesmart.Config) {
+	t.Helper()
+
+	configLock.Lock()
+	var createdConfig bool
+	if config == nil {
+		config = &Config{}
+		createdConfig = true
+	}
+	previous := config.HdmiSwitch
+	config.HdmiSwitch = cfg
+	hdmiSwitchConfigGen++
+	configLock.Unlock()
+
+	t.Cleanup(func() {
+		configLock.Lock()
+		config.HdmiSwitch = previous
+		hdmiSwitchConfigGen++
+		if createdConfig {
+			config = nil
+		}
+		configLock.Unlock()
+	})
+}
+
+func TestCommitHdmiSwitchStateIgnoresStalePoll(t *testing.T) {
+	swapHDMISwitchConfig(t, &tesmart.Config{Host: "127.0.0.1", PortCount: 8})
+
+	hdmiSwitchMu.Lock()
+	previous := hdmiSwitchState
+	hdmiSwitchMu.Unlock()
+	t.Cleanup(func() {
+		hdmiSwitchMu.Lock()
+		hdmiSwitchState = previous
+		hdmiSwitchMu.Unlock()
+	})
+
+	staleGen := hdmiSwitchConfigGeneration()
+
+	// A settings change replaces the configuration while a poll is in flight.
+	configLock.Lock()
+	hdmiSwitchConfigGen++
+	configLock.Unlock()
+
+	if commitHdmiSwitchState(staleGen, tesmart.State{ActiveInput: 5, Online: true, PortCount: 8}) {
+		t.Fatal("a poll derived from a replaced configuration published state")
+	}
+	hdmiSwitchMu.Lock()
+	got := hdmiSwitchState
+	hdmiSwitchMu.Unlock()
+	if got != previous {
+		t.Fatalf("state = %+v after a stale poll, want %+v", got, previous)
+	}
+
+	if !commitHdmiSwitchState(hdmiSwitchConfigGeneration(), tesmart.State{ActiveInput: 2, Online: true, PortCount: 8}) {
+		t.Fatal("a poll derived from the current configuration did not publish state")
+	}
+	hdmiSwitchMu.Lock()
+	got = hdmiSwitchState
+	hdmiSwitchMu.Unlock()
+	if got.ActiveInput != 2 || !got.Online {
+		t.Fatalf("state = %+v, want active input 2 online", got)
+	}
+}
+
+func TestFailedSwitchRestoresHDMISwitchExtension(t *testing.T) {
+	ports := useFakeExtensionPort(t)
+	swapHDMISwitchConfig(t, nil)
+
+	// The HDMI switch extension is active while holding no serial port.
+	if err := extPort.activate("hdmi-switch"); err != nil {
+		t.Fatalf("activating the HDMI switch extension: %v", err)
+	}
+	if !extPort.active("hdmi-switch") {
+		t.Fatal("the HDMI switch extension is not active after activation")
+	}
+
+	ports.failNextOpens(1)
+	if err := extPort.activate("serial-console"); err == nil {
+		t.Fatal("the switch reported success although the serial port did not open")
+	}
+	if !extPort.active("hdmi-switch") {
+		t.Fatal("the HDMI switch extension is not active after a failed switch")
+	}
+
+	extPort.deactivate()
+	if extPort.active("hdmi-switch") {
+		t.Fatal("the HDMI switch extension is still active after deactivation")
+	}
+}
+
+func TestSwitchHdmiSwitchInputRejectsUnconfiguredSwitch(t *testing.T) {
+	swapHDMISwitchConfig(t, nil)
+
+	if err := switchHdmiSwitchInput(0); err == nil {
+		t.Fatal("an unconfigured HDMI switch accepted an input switch")
+	}
+}
+
+func TestSwitchHdmiSwitchInputRejectsInputOutOfRange(t *testing.T) {
+	// Host is set but the input is rejected before any network I/O happens.
+	swapHDMISwitchConfig(t, &tesmart.Config{Host: "127.0.0.1", Port: 5000, PortCount: 4})
+
+	for _, input := range []int{-1, 4, 99} {
+		if err := switchHdmiSwitchInput(input); err == nil {
+			t.Fatalf("input %d was accepted with a port count of 4", input)
+		}
+	}
+}
