@@ -25,6 +25,7 @@ type extensionPort struct {
 	mu         sync.Mutex
 	port       serial.Port
 	extension  string
+	started    bool // extension lifecycle is running (may hold no serial port)
 	stop       chan struct{}
 	readerDone <-chan struct{}
 	atx        *atxLink
@@ -77,14 +78,19 @@ func (e *extensionPort) activate(extension string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	previous, wasOpen := e.extension, e.port != nil
+	// Track lifecycle ownership rather than "is a port open": the HDMI switch
+	// extension is active while holding no serial port, and a failed change
+	// must still restore it.
+	previous, wasStarted := e.extension, e.started
 	e.deactivate()
 
-	err := e.start(extension)
-	if err != nil && wasOpen {
-		_ = e.start(previous)
+	if err := e.start(extension); err != nil {
+		if wasStarted && previous != extension {
+			_ = e.start(previous)
+		}
+		return err
 	}
-	return err
+	return nil
 }
 
 func (e *extensionPort) start(extension string) error {
@@ -92,6 +98,7 @@ func (e *extensionPort) start(extension string) error {
 		// The HDMI switch extension talks to the switch over the network,
 		// so it does not own the serial port: skip opening it entirely.
 		e.extension = extension
+		e.started = true
 		return mountHdmiSwitchControl()
 	}
 	mode := defaultMode
@@ -110,6 +117,7 @@ func (e *extensionPort) start(extension string) error {
 	}
 	e.port = port
 	e.extension = extension
+	e.started = true
 
 	stop := make(chan struct{})
 	e.stop = stop
@@ -136,10 +144,13 @@ func (e *extensionPort) start(extension string) error {
 func (e *extensionPort) active(extension string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.port != nil && e.extension == extension
+	// Lifecycle ownership, not "port open": the HDMI switch extension owns
+	// the active extension while holding no serial port.
+	return e.started && e.extension == extension
 }
 
 func (e *extensionPort) deactivate() {
+	e.started = false
 	if e.extension == "hdmi-switch" {
 		// Network extension: no serial port was opened, but its poller
 		// still needs to be stopped before the next extension starts.
