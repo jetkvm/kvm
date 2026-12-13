@@ -37,6 +37,13 @@ var (
 	// through persistence and rollback, so two concurrent updates cannot strand
 	// a configuration whose save failed.
 	hdmiSwitchConfigUpdateMu sync.Mutex
+
+	// hdmiSwitchNotifyMu covers building an event and sending it, so events
+	// describe the order the state changed in. A notifier therefore always
+	// snapshots the current state under the same lock it sends under. It is
+	// only ever taken by the notify functions and never while holding
+	// hdmiSwitchMu, so the two cannot invert.
+	hdmiSwitchNotifyMu sync.Mutex
 )
 
 // hdmiSwitchConfigLocked copies the current configuration together with its
@@ -107,6 +114,13 @@ func getHdmiSwitchState() tesmart.State {
 
 // notifyHdmiSwitchState pushes the current switch state to the active session.
 func notifyHdmiSwitchState() {
+	// Snapshot and send under one lock. Two notifiers run concurrently (the
+	// poller and a switch readback): without it, the older one can snapshot
+	// offline, be preempted, and send after the newer one sent online, leaving
+	// every input disabled until an unrelated change produces another event.
+	hdmiSwitchNotifyMu.Lock()
+	defer hdmiSwitchNotifyMu.Unlock()
+
 	state := getHdmiSwitchState()
 	writeJSONRPCEvent("hdmiSwitchState", state, currentSession)
 }
@@ -117,6 +131,9 @@ func notifyHdmiSwitchState() {
 // panel left holding the previous host, port count or labels would offer inputs
 // the new configuration rejects.
 func notifyHdmiSwitchConfig() {
+	hdmiSwitchNotifyMu.Lock()
+	defer hdmiSwitchNotifyMu.Unlock()
+
 	cfg, _ := hdmiSwitchConfigSnapshot()
 	tesmart.NormalizeConfig(&cfg)
 	writeJSONRPCEvent("hdmiSwitchConfig", cfg, currentSession)
