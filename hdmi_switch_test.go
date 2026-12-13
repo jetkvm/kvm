@@ -76,6 +76,48 @@ func TestCommitHdmiSwitchStateIgnoresStalePoll(t *testing.T) {
 	}
 }
 
+func TestRefreshAfterSaveSurvivesObsoletePoll(t *testing.T) {
+	swapHDMISwitchConfig(t, &tesmart.Config{Host: "127.0.0.1", PortCount: 8})
+
+	hdmiSwitchMu.Lock()
+	previous := hdmiSwitchState
+	hdmiSwitchMu.Unlock()
+	t.Cleanup(func() {
+		hdmiSwitchMu.Lock()
+		hdmiSwitchState = previous
+		hdmiSwitchMu.Unlock()
+	})
+
+	// A poll starts while the switch is unconfigured and blocks before reading.
+	_, obsoleteGen, obsoleteSeq := beginHdmiSwitchObservation()
+
+	// A save installs a usable configuration and its refresh reads the switch.
+	configLock.Lock()
+	config.HdmiSwitch = &tesmart.Config{Host: "127.0.0.1", Port: 5000, PortCount: 8}
+	hdmiSwitchConfigGen++
+	configLock.Unlock()
+
+	_, refreshGen, refreshSeq := beginHdmiSwitchObservation()
+	if obsoleteSeq >= refreshSeq {
+		t.Fatalf("obsolete observation seq %d outranked refresh seq %d", obsoleteSeq, refreshSeq)
+	}
+	if !commitHdmiSwitchState(refreshGen, refreshSeq, tesmart.State{ActiveInput: 3, Online: true, PortCount: 8}) {
+		t.Fatal("the refresh after a save did not publish state")
+	}
+
+	// The obsolete poll now finishes; it must not discard the refresh either by
+	// publishing or by consuming the newest sequence number.
+	if commitHdmiSwitchState(obsoleteGen, obsoleteSeq, tesmart.State{ActiveInput: -1, Online: false}) {
+		t.Fatal("an obsolete poll published over the post-save refresh")
+	}
+	hdmiSwitchMu.Lock()
+	got := hdmiSwitchState
+	hdmiSwitchMu.Unlock()
+	if got.ActiveInput != 3 || !got.Online {
+		t.Fatalf("state = %+v, want active input 3 online", got)
+	}
+}
+
 func TestFailedSwitchRestoresHDMISwitchExtension(t *testing.T) {
 	ports := useFakeExtensionPort(t)
 	swapHDMISwitchConfig(t, nil)
