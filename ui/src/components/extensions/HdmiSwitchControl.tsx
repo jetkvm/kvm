@@ -76,6 +76,10 @@ export function HdmiSwitchControl() {
   // Request initial state and config
   useEffect(() => {
     const seqAtRequest = stateEventSeq.current;
+    // Capture the save sequence before requesting: a save that completes while
+    // this read is in flight is newer than the snapshot being returned, and
+    // must not be replaced by it.
+    const saveSeqAtRequest = saveSeq.current;
     send("getHdmiSwitchState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
         notifications.error(
@@ -95,6 +99,8 @@ export function HdmiSwitchControl() {
         );
         return;
       }
+      // A save started after this read supersedes the snapshot it returns.
+      if (saveSeq.current !== saveSeqAtRequest) return;
       setConfig(resp.result as HdmiSwitchConfig);
     });
   }, [send]);
