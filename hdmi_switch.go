@@ -39,17 +39,24 @@ var (
 	hdmiSwitchConfigUpdateMu sync.Mutex
 )
 
+// hdmiSwitchConfigLocked copies the current configuration together with its
+// generation. The caller must hold configLock. config is nil before the first
+// LoadConfig and tests may reset it, so both levels are checked.
+func hdmiSwitchConfigLocked() (tesmart.Config, uint64) {
+	gen := hdmiSwitchConfigGen
+	if config == nil || config.HdmiSwitch == nil {
+		return tesmart.Config{}, gen
+	}
+	return *config.HdmiSwitch, gen
+}
+
 // hdmiSwitchConfigSnapshot returns a copy of the current configuration together
 // with the generation it was read at. Both are read under configLock so a
 // concurrent replacement cannot produce a torn view.
 func hdmiSwitchConfigSnapshot() (tesmart.Config, uint64) {
 	configLock.Lock()
 	defer configLock.Unlock()
-	gen := hdmiSwitchConfigGen
-	if config == nil || config.HdmiSwitch == nil {
-		return tesmart.Config{}, gen
-	}
-	return *config.HdmiSwitch, gen
+	return hdmiSwitchConfigLocked()
 }
 
 func hdmiSwitchConfigGeneration() uint64 {
@@ -59,9 +66,15 @@ func hdmiSwitchConfigGeneration() uint64 {
 }
 
 // beginHdmiSwitchObservation snapshots the configuration and claims the next
-// position in the observation order.
+// position in the observation order in one step. Allocating under configLock
+// keeps the pair consistent: an observation can only outrank another one if the
+// configuration it read is at least as new, so an obsolete poll that was
+// already in flight when a save landed cannot invalidate the refresh that save
+// triggered.
 func beginHdmiSwitchObservation() (tesmart.Config, uint64, uint64) {
-	cfg, gen := hdmiSwitchConfigSnapshot()
+	configLock.Lock()
+	defer configLock.Unlock()
+	cfg, gen := hdmiSwitchConfigLocked()
 	hdmiSwitchMu.Lock()
 	hdmiSwitchOpSeq++
 	seq := hdmiSwitchOpSeq
