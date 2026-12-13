@@ -53,6 +53,9 @@ export function HdmiSwitchControl() {
   const stateEventSeq = useRef(0);
   // Identifies the save whose reply is allowed to update the form.
   const saveSeq = useRef(0);
+  // True from the moment a save is sent until its reply settles, so a config
+  // read cannot install the snapshot of a save that is still in flight.
+  const isSavingRef = useRef(false);
   const rpcDataChannel = useRTCStore(state => state.rpcDataChannel);
 
   // Requests accepted by a channel that is then replaced never settle (the RPC
@@ -62,6 +65,7 @@ export function HdmiSwitchControl() {
   // requests valid.
   useEffect(() => {
     saveSeq.current += 1;
+    isSavingRef.current = false;
     setPendingInput(null);
     setIsSaving(false);
   }, [rpcDataChannel]);
@@ -99,8 +103,11 @@ export function HdmiSwitchControl() {
         );
         return;
       }
-      // A save started after this read supersedes the snapshot it returns.
-      if (saveSeq.current !== saveSeqAtRequest) return;
+      // A read superseded by a save must not install its snapshot: the config
+      // it returns was captured before (or during) that save, so the panel would
+      // show settings the device never accepted. Reads issued after the save
+      // settles fetch the configuration the device actually kept.
+      if (isSavingRef.current || saveSeq.current !== saveSeqAtRequest) return;
       setConfig(resp.result as HdmiSwitchConfig);
     });
   }, [send]);
@@ -148,10 +155,19 @@ export function HdmiSwitchControl() {
     // reply could otherwise overwrite the newer configuration in the UI. The
     // sequence number also discards replies from a save the channel replaced.
     const seq = ++saveSeq.current;
+    isSavingRef.current = true;
     setIsSaving(true);
+    // Settling bumps the sequence so a config read that captured the in-flight
+    // save (and would otherwise look current) is discarded, and clears the flag
+    // that rejects reads issued while the save was running.
+    const settleSave = () => {
+      isSavingRef.current = false;
+      saveSeq.current += 1;
+      setIsSaving(false);
+    };
     void send("setHdmiSwitchConfig", { config: payload }, (resp: JsonRpcResponse) => {
       if (seq !== saveSeq.current) return;
-      setIsSaving(false);
+      settleSave();
       if ("error" in resp) {
         notifications.error(
           m.hdmi_switch_set_config_error({ error: resp.error.data || m.unknown_error() }),
@@ -167,7 +183,7 @@ export function HdmiSwitchControl() {
     }).then(sent => {
       // No callback runs when the channel is closed; do not leave the form
       // stuck in a saving state.
-      if (!sent && seq === saveSeq.current) setIsSaving(false);
+      if (!sent && seq === saveSeq.current) settleSave();
     });
   };
 
