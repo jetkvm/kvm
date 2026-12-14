@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -75,17 +76,28 @@ func updateProcessTitle(state *VideoState) {
 }
 
 func newVideoFrameWriter(conn net.Conn, logger *zerolog.Logger) func(kind byte, frame []byte, pts time.Duration) {
+	// The single handleVideoFrameChan goroutine calls this writer serially.
+	var header [videoFrameHeaderSize]byte
+	var slots [2][]byte
+	var v net.Buffers
 	return func(kind byte, frame []byte, pts time.Duration) {
-		var header [videoFrameHeaderSize]byte
 		binary.LittleEndian.PutUint32(header[:4], uint32(len(frame)))
 		binary.LittleEndian.PutUint64(header[4:12], uint64(pts/time.Microsecond))
 		header[12] = kind
 
-		if _, err := conn.Write(header[:]); err != nil {
-			logger.Fatal().Err(err).Msg("failed to write frame header to video stream socket")
+		// WriteTo consumes both the slice and its entries.
+		slots[0], slots[1] = header[:], frame
+		v = slots[:]
+		n, err := (&v).WriteTo(conn)
+		if err == nil && n < videoFrameHeaderSize+int64(len(frame)) {
+			err = io.ErrShortWrite
 		}
-		if _, err := conn.Write(frame); err != nil {
-			logger.Fatal().Err(err).Msg("failed to write frame to video stream socket")
+		if err != nil {
+			if n < videoFrameHeaderSize {
+				logger.Fatal().Err(err).Msg("failed to write frame header to video stream socket")
+			} else {
+				logger.Fatal().Err(err).Msg("failed to write frame to video stream socket")
+			}
 		}
 	}
 }
