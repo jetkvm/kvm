@@ -25,6 +25,7 @@ import (
 
 const (
 	maxFrameSize                   = 1920 * 1080 * 3 / 2
+	maxDiscardSize                 = 16 << 20 // Largest frame we will skip over.
 	videoFrameHeaderSize           = 4 + 8
 	defaultMaxRestartAttempts uint = 5
 )
@@ -282,6 +283,10 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
 		pts := time.Duration(binary.LittleEndian.Uint64(header[4:])) * time.Microsecond
 		if frameSize == 0 {
 			continue
+		}
+		if frameSize > maxDiscardSize {
+			p.logger.Error().Uint32("frameSize", frameSize).Msg("video frame exceeds discard limit")
+			break
 		}
 		if frameSize > maxFrameSize {
 			p.logger.Warn().Uint32("frameSize", frameSize).Uint32("maxFrameSize", maxFrameSize).

@@ -3,6 +3,7 @@ package native
 import (
 	"bytes"
 	"encoding/binary"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -15,18 +16,35 @@ func TestHandleVideoFrame(t *testing.T) {
 		payload string
 		pts     time.Duration
 	}
+	chunk := bytes.Repeat([]byte{0xff}, 32<<10)
 	for _, tc := range []struct {
 		name    string
-		skipped []byte
+		skipped []int
 	}{
-		{"oversized", bytes.Repeat([]byte{0xff}, maxFrameSize+1)},
-		{"empty", nil},
+		{"oversized", []int{maxFrameSize + 1}},
+		{"empty", []int{0}},
+		{"discard limit", []int{maxDiscardSize}},
+		{"oversized then empty", []int{maxFrameSize + 1, 0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got []frame
-			runVideoFrames(t, []byte("first"), tc.skipped, []byte("last"), func(payload []byte, pts time.Duration) {
+			writer, wait := startVideoFrames(t, func(payload []byte, pts time.Duration) {
 				got = append(got, frame{string(payload), pts})
 			})
+			writeVideoFrame(t, writer, []byte("first"), 123)
+			for _, size := range tc.skipped {
+				writeVideoHeader(t, writer, uint32(size), 456)
+				for size > 0 {
+					n, err := writer.Write(chunk[:min(size, len(chunk))])
+					if err != nil {
+						t.Fatal(err)
+					}
+					size -= n
+				}
+			}
+			writeVideoFrame(t, writer, []byte("last"), 5_000_000_789)
+			writer.Close()
+			wait()
 			if len(got) != 2 {
 				t.Fatalf("got %d callbacks, want 2", len(got))
 			}
@@ -51,7 +69,7 @@ func TestHandleVideoFrameCap(t *testing.T) {
 	copy(exact[len(exact)-4:], "tail")
 
 	calls := 0
-	runVideoFrames(t, exact, oversized, []byte("last"), func(payload []byte, pts time.Duration) {
+	writer, wait := startVideoFrames(t, func(payload []byte, pts time.Duration) {
 		calls++
 		switch calls {
 		case 1:
@@ -69,12 +87,38 @@ func TestHandleVideoFrameCap(t *testing.T) {
 			t.Errorf("unexpected callback %d: %d bytes at %v", calls, len(payload), pts)
 		}
 	})
+	writeVideoFrame(t, writer, exact, 123)
+	writeVideoFrame(t, writer, oversized, 456)
+	writeVideoFrame(t, writer, []byte("last"), 5_000_000_789)
+	writer.Close()
+	wait()
 	if calls != 2 {
 		t.Fatalf("got %d callbacks, want 2", calls)
 	}
 }
 
-func runVideoFrames(t *testing.T, first, skipped, last []byte, onFrame func([]byte, time.Duration)) {
+func TestHandleVideoFrameCorruptLength(t *testing.T) {
+	calls := 0
+	writer, wait := startVideoFrames(t, func(payload []byte, pts time.Duration) {
+		calls++
+		if string(payload) != "first" || pts != 123*time.Microsecond {
+			t.Errorf("got %q at %v, want first at 123us", payload, pts)
+		}
+	})
+	writeVideoFrame(t, writer, []byte("first"), 123)
+	writeVideoHeader(t, writer, 0xffffffff, 456)
+	// Keep the writer open: the header alone must cause the reader to close.
+	wait()
+	if calls != 1 {
+		t.Fatalf("got %d callbacks, want 1", calls)
+	}
+	var b [1]byte
+	if _, err := writer.Read(b[:]); err != io.EOF {
+		t.Errorf("read after corrupt header: got %v, want EOF", err)
+	}
+}
+
+func startVideoFrames(t *testing.T, onFrame func([]byte, time.Duration)) (net.Conn, func()) {
 	t.Helper()
 	logger := zerolog.Nop()
 	proxy := NativeProxy{
@@ -85,10 +129,10 @@ func runVideoFrames(t *testing.T, first, skipped, last []byte, onFrame func([]by
 	}
 
 	reader, writer := net.Pipe()
-	defer reader.Close()
-	defer writer.Close()
+	t.Cleanup(func() { reader.Close() })
+	t.Cleanup(func() { writer.Close() })
 	deadline := time.Now().Add(5 * time.Second)
-	if err := writer.SetWriteDeadline(deadline); err != nil {
+	if err := writer.SetDeadline(deadline); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
@@ -97,28 +141,32 @@ func runVideoFrames(t *testing.T, first, skipped, last []byte, onFrame func([]by
 		close(done)
 	}()
 
-	writeFrame := func(payload []byte, pts uint64) {
+	return writer, func() {
 		t.Helper()
-		var header [12]byte
-		binary.LittleEndian.PutUint32(header[:4], uint32(len(payload)))
-		binary.LittleEndian.PutUint64(header[4:], pts)
-		if _, err := writer.Write(header[:]); err != nil {
-			t.Fatal(err)
-		}
-		if len(payload) > 0 {
-			if _, err := writer.Write(payload); err != nil {
-				t.Fatal(err)
-			}
+		select {
+		case <-done:
+		case <-time.After(time.Until(deadline)):
+			t.Fatal("timed out waiting for handleVideoFrame to return")
 		}
 	}
-	writeFrame(first, 123)
-	writeFrame(skipped, 456)
-	writeFrame(last, 5_000_000_789)
-	writer.Close()
+}
 
-	select {
-	case <-done:
-	case <-time.After(time.Until(deadline)):
-		t.Fatal("timed out waiting for handleVideoFrame to return")
+func writeVideoHeader(t *testing.T, writer net.Conn, size uint32, pts uint64) {
+	t.Helper()
+	var header [12]byte
+	binary.LittleEndian.PutUint32(header[:4], size)
+	binary.LittleEndian.PutUint64(header[4:], pts)
+	if _, err := writer.Write(header[:]); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeVideoFrame(t *testing.T, writer net.Conn, payload []byte, pts uint64) {
+	t.Helper()
+	writeVideoHeader(t, writer, uint32(len(payload)), pts)
+	if len(payload) > 0 {
+		if _, err := writer.Write(payload); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
