@@ -1,6 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useResizeObserver } from "usehooks-ts";
-import { KeyboardIcon } from "@phosphor-icons/react/Keyboard";
+import { KeyboardOffIcon } from "@solar-icons/react/linear/keyboard-off";
 import { AnimatePresence, motion } from "framer-motion";
 
 import { cx } from "@/cva.config";
@@ -1108,11 +1108,11 @@ export default function WebRTCVideo({
                           {typing.skipped && (
                             <div
                               data-testid="type-by-character-skipped"
-                              className="flex items-center gap-2 rounded-lg bg-column px-3 py-1.5 text-xs whitespace-nowrap text-ink-muted shadow-panel"
+                              className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-sm whitespace-nowrap text-white shadow-md"
                             >
-                              <KeyboardIcon className="size-4 shrink-0" aria-hidden />
+                              <KeyboardOffIcon className="size-4 shrink-0" aria-hidden />
                               <span>{typing.skipped}</span>
-                              <span className="text-ink-subtle">· {keyboardLayout?.name}</span>
+                              <span className="opacity-80">· {keyboardLayout?.name}</span>
                             </div>
                           )}
                         </div>
