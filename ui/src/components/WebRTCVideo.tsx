@@ -113,7 +113,6 @@ export default function WebRTCVideo({
   const hasRelativeMouse = useMouseStore(s => s.mice.relative);
   const isPointerLockPossible =
     hasRelativeMouse &&
-    window.isSecureContext &&
     "requestPointerLock" in Element.prototype &&
     window.matchMedia("(any-pointer: fine)").matches;
 
