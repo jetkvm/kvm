@@ -27,6 +27,7 @@ import (
 
 const (
 	maxFrameSize                   = 1920 * 1080 * 3 / 2
+	maxDiscardSize                 = 16 << 20 // Largest frame we will skip over.
 	videoFrameHeaderSize           = 4 + 8 + 1
 	videoFrameKindH264        byte = 0
 	videoFrameKindJPEG        byte = 1
@@ -381,6 +382,10 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn, ring *shmRing) {
 		pts := time.Duration(binary.LittleEndian.Uint64(header[4:])) * time.Microsecond
 		if frameSize == 0 {
 			continue
+		}
+		if frameSize > maxDiscardSize {
+			p.logger.Error().Uint32("frameSize", frameSize).Msg("video frame exceeds discard limit")
+			break
 		}
 		rawKind := header[12]
 		if frameSize > maxFrameSize {
