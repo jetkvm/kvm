@@ -462,7 +462,7 @@ export default function AgentPlaygroundRoute() {
               </button>
               <div className="text-xs text-ink-subtle">
                 State: <span className="font-semibold">{state}</span>. After the agent stops, the
-                border stays for {labIdleMs / 1000} s here. The device uses 60 s. Your control stays
+                border stays for {labIdleMs / 1000} s here. The device uses 20 s. Your control stays
                 until you select Resume.
               </div>
               <div className="text-xs text-ink-subtle">

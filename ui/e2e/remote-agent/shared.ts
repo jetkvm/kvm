@@ -134,7 +134,7 @@ export function mountKey(mount: MountInfo): string {
 
 export function enableRemoteHostUSBWake(options: { includeRootHub?: boolean } = {}): void {
   // Keep parent/root hub wake disabled by default so the tests exercise the
-  // JetKVM wake-capable HID function instead of generic USB bus activity.
+  // remote wakeup of the JetKVM device instead of generic USB bus activity.
   const enableParentHub = options.includeRootHub
     ? 'p=$(dirname "$(readlink -f "$d")")/power/wakeup; [ -f "$p" ] && echo enabled | sudo tee "$p" > /dev/null; '
     : "";
@@ -387,7 +387,7 @@ export const USB_LOGITECH_CONFIG = {
 export const USB_DEVICES_DEFAULT = {
   keyboard: true,
   absolute_mouse: true,
-  relative_mouse: false,
+  relative_mouse: true,
   mass_storage: true,
   audio: true,
 };
@@ -530,7 +530,7 @@ export function registerSharedSession(onPage: (page: Page) => void): void {
     await sharedPage.reload({ waitUntil: "networkidle" });
     await ensureRpcReady(sharedPage);
 
-    await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 30000);
+    await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 30000);
 
     // Wake the remote host display — it may have entered DPMS sleep during
     // the build/deploy phase, preventing the KVM from detecting an HDMI signal.

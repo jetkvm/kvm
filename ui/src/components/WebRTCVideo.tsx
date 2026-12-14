@@ -1,12 +1,15 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useResizeObserver } from "usehooks-ts";
+import { KeyboardIcon } from "@phosphor-icons/react/Keyboard";
 import { AnimatePresence, motion } from "framer-motion";
 
 import { cx } from "@/cva.config";
-import { isWindows } from "@/utils";
-import useGuestClipboard from "@hooks/useGuestClipboard";
+import { isMac, isWindows } from "@/utils";
+import useGuestClipboard, { takesClipboardChord } from "@hooks/useGuestClipboard";
 import useGuestFileDrop from "@hooks/useGuestFileDrop";
 import useKeyboard from "@hooks/useKeyboard";
+import useKeyboardLayout from "@hooks/useKeyboardLayout";
+import useTypeByCharacter from "@hooks/useTypeByCharacter";
 import useMouse from "@hooks/useMouse";
 import { useDevicePixelRatio } from "@hooks/useDevicePixelRatio";
 import {
@@ -15,6 +18,7 @@ import {
   useAgentStore,
   useCapability,
   useHidStore,
+  useMouseMode,
   useMouseStore,
   useRTCStore,
   useSettingsStore,
@@ -27,6 +31,7 @@ import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useHostMediaStore } from "@hooks/useHostMedia";
 import VirtualKeyboard from "@components/VirtualKeyboard";
 import VideoTouch from "@components/VideoTouch";
+import TypingField from "@components/TypingField";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import Actionbar from "@components/ActionBar";
 import MacroBar from "@components/MacroBar";
@@ -49,6 +54,7 @@ import { keys } from "@/keyboardMappings";
 import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
 
+const pointerLockOfferMs = 5000;
 const initialHdmiErrorGraceMs = 2500;
 // The device owns the switch between HDMI capture and OS Services video
 // and reports a switching source until the new path has a stable signal
@@ -56,15 +62,6 @@ const initialHdmiErrorGraceMs = 2500;
 // 30 s give-up); this longer timeout is only a safety net for a resolution
 // event that never reached this client.
 const sourceSwitchTimeoutMs = 45_000;
-
-// On a device with OS Services, Ctrl+Shift+V and Ctrl+Shift+C (Cmd on macOS)
-// move the clipboard between this browser and the target instead of reaching
-// the target as keystrokes.
-function isClipboardChord(e: KeyboardEvent) {
-  return (
-    (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.code === "KeyV" || e.code === "KeyC")
-  );
-}
 
 function isEditableTarget(target: EventTarget | null) {
   const element = target as HTMLElement | null;
@@ -88,12 +85,14 @@ export default function WebRTCVideo({
   deviceName,
   barLead,
   barTrail,
+  typingField,
 }: {
   screen: ReactNode;
   onRetryConnection: () => void;
   deviceName?: string | null;
   barLead?: ReactNode;
   barTrail?: ReactNode;
+  typingField: HTMLTextAreaElement | null;
 }) {
   // Video and stream related refs and states
   const videoElm = useRef<HTMLVideoElement>(null);
@@ -115,15 +114,16 @@ export default function WebRTCVideo({
 
   const { send: sendRpc } = useJsonRpc();
 
+  const hasRelativeMouse = useMouseStore(s => s.mice.relative);
   const isPointerLockPossible =
-    window.isSecureContext &&
+    hasRelativeMouse &&
     "requestPointerLock" in Element.prototype &&
     window.matchMedia("(any-pointer: fine)").matches;
 
   // Store hooks
   const settings = useSettingsStore();
-  const mouseMode = useMouseStore(s => s.mouseMode);
-  const { handleKeyPress, resetKeyboardState, releaseHeldKeys } = useKeyboard();
+  const mouseMode = useMouseMode();
+  const { handleKeyPress, resetKeyboardState, releaseHeldKeys, typeText } = useKeyboard();
   const watching = useAgentStore(agentWatching);
   const dragInProgressRef = useRef(false);
   const {
@@ -154,7 +154,7 @@ export default function WebRTCVideo({
 
   // OCR mode
   const { isOcrMode, setPendingPasteText } = useUiStore();
-  const { osServices, pasteViaGuest, copyFromGuest } = useGuestClipboard();
+  const { osServices, guestClipboard, pasteViaGuest, copyFromGuest } = useGuestClipboard();
   // Files dragged from the desktop onto the video go to the remote host.
   useGuestFileDrop(videoElm);
 
@@ -218,6 +218,17 @@ export default function WebRTCVideo({
   // AltGr Fix for Windows Clients
   const altGrSyntheticThresholdMs = 3;
   const isWindowsClient = useMemo(() => isWindows(), []);
+  const isMacClient = useMemo(() => isMac(), []);
+  const keyboardLayout = useKeyboardLayout();
+  const [fullscreenField, setFullscreenField] = useState<HTMLTextAreaElement | null>(null);
+  const activeTypingField = isFullscreen ? fullscreenField : typingField;
+  const typing = useTypeByCharacter({
+    field: isOcrMode || watching ? null : activeTypingField,
+    macClient: isMacClient,
+    layout: keyboardLayout,
+    typeText,
+    handleKeyPress,
+  });
   const lastKeyDownRef = useRef<{ hidKey: number; time: number } | null>(null);
   const altGrLoopRef = useRef(false);
 
@@ -361,7 +372,8 @@ export default function WebRTCVideo({
   }, []);
 
   useEffect(() => {
-    if (!isPointerLockPossible || !videoElm.current) return;
+    if (!videoElm.current) return;
+    if (!isPointerLockPossible && document.pointerLockElement) document.exitPointerLock();
 
     const handlePointerLockChange = () => {
       const locked = document.pointerLockElement !== null;
@@ -493,17 +505,22 @@ export default function WebRTCVideo({
       .catch(() => {});
   }, [audioAutoplayBlocked]);
 
+  const clipboardChordCodes = useRef(new Set<string>());
   const keyDownHandler = useCallback(
     (e: KeyboardEvent) => {
       if (isOcrMode) return; // Let OCR overlay handle keys
       retryBlockedAudio();
+      if (!e.repeat) {
+        if (takesClipboardChord(e, guestClipboard)) clipboardChordCodes.current.add(e.code);
+        else clipboardChordCodes.current.delete(e.code);
+      }
       const agent = useAgentStore.getState();
       if (agentWatching(agent)) {
         e.preventDefault();
         if (!e.repeat) agent.noteBlockedInput();
         return;
       }
-      if (osServices && isClipboardChord(e)) {
+      if (clipboardChordCodes.current.has(e.code)) {
         // Ctrl+Shift+V keeps its default action so the browser fires `paste`;
         // Ctrl+Shift+C is handled here. Neither chord reaches the target, and
         // a held chord transfers once: cancelling the repeat also cancels the
@@ -512,9 +529,10 @@ export default function WebRTCVideo({
         if (!e.repeat && e.code === "KeyC") void copyFromGuest();
         return;
       }
-      e.preventDefault();
       const code = getAdjustedKeyCode(e);
-      const hidKey = keys[code];
+      const hidKey = typing.hidKey(e, code, true);
+      if (typing.keyDown(e)) return;
+      e.preventDefault();
 
       if (hidKey === undefined) {
         console.warn(`Key down not mapped: ${code}`);
@@ -533,7 +551,7 @@ export default function WebRTCVideo({
               lastKeyDownRef.current.time === controlLeftDownTime
             ) {
               lastKeyDownRef.current = null;
-              handleKeyPress(keys.ControlLeft, true);
+              if (!agentWatching(useAgentStore.getState())) handleKeyPress(keys.ControlLeft, true);
             }
           }, altGrSyntheticThresholdMs);
           return;
@@ -556,6 +574,8 @@ export default function WebRTCVideo({
           return;
         }
       }
+
+      if (typing.beforePress(hidKey)) return;
 
       // When pressing the meta key + another key, the key will never trigger a keyup
       // event, so we need to clear the keys after a short delay
@@ -586,8 +606,9 @@ export default function WebRTCVideo({
       isOcrMode,
       isWindowsClient,
       retryBlockedAudio,
-      osServices,
+      guestClipboard,
       copyFromGuest,
+      typing,
     ],
   );
 
@@ -595,12 +616,16 @@ export default function WebRTCVideo({
     async (e: KeyboardEvent) => {
       if (isOcrMode) return; // Let OCR overlay handle keys
       // The clipboard chords never reached the target on keydown.
-      if (osServices && isClipboardChord(e)) return;
+      if (clipboardChordCodes.current.delete(e.code)) return;
       e.preventDefault();
       const agent = useAgentStore.getState();
-      if (agentWatching(agent)) return;
+      if (agentWatching(agent)) {
+        lastKeyDownRef.current = null;
+        return;
+      }
       const code = getAdjustedKeyCode(e);
-      const hidKey = keys[code];
+      const hidKey = typing.hidKey(e, code, false);
+      if (typing.keyUp(e, hidKey)) return;
 
       if (hidKey === undefined) {
         console.warn(`Key up not mapped: ${code}`);
@@ -635,7 +660,7 @@ export default function WebRTCVideo({
       console.debug(`Key up: ${hidKey}`);
       handleKeyPress(hidKey, false);
     },
-    [handleKeyPress, isOcrMode, isWindowsClient, osServices],
+    [handleKeyPress, isOcrMode, isWindowsClient, typing],
   );
 
   const videoKeyUpHandler = useCallback((e: KeyboardEvent) => {
@@ -743,7 +768,8 @@ export default function WebRTCVideo({
   // request to paste this browser's clipboard into the target.
   const pasteHandler = useCallback(
     (e: ClipboardEvent) => {
-      if (isOcrMode || isEditableTarget(e.target)) return;
+      const typingTarget = e.target === typingField || e.target === fullscreenField;
+      if (isOcrMode || (isEditableTarget(e.target) && !typingTarget)) return;
       e.preventDefault();
       if (agentWatching(useAgentStore.getState())) return;
       const text = e.clipboardData?.getData("text/plain") ?? "";
@@ -751,13 +777,15 @@ export default function WebRTCVideo({
         notifications.error(m.clipboard_paste_empty());
         return;
       }
-      void pasteViaGuest(text).then(result => {
+      void pasteViaGuest(text).then(async result => {
+        if (result !== "unavailable") return;
         // Without an OS Services clipboard the paste popover types the text,
         // showing which characters the keyboard layout cannot produce.
-        if (result === "unavailable") setPendingPasteText(text);
+        if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+        setPendingPasteText(text);
       });
     },
-    [isOcrMode, pasteViaGuest, setPendingPasteText],
+    [fullscreenField, isOcrMode, pasteViaGuest, setPendingPasteText, typingField],
   );
 
   // Setup Keyboard Events
@@ -768,7 +796,7 @@ export default function WebRTCVideo({
 
       document.addEventListener("keydown", keyDownHandler, { signal });
       document.addEventListener("keyup", keyUpHandler, { signal });
-      if (osServices) document.addEventListener("paste", pasteHandler, { signal });
+      if (osServices || typingField) document.addEventListener("paste", pasteHandler, { signal });
 
       const resetKeyboard = () => {
         if (!agentWatching(useAgentStore.getState())) void resetKeyboardState();
@@ -780,7 +808,7 @@ export default function WebRTCVideo({
         abortController.abort();
       };
     },
-    [keyDownHandler, keyUpHandler, osServices, pasteHandler, resetKeyboardState],
+    [keyDownHandler, keyUpHandler, osServices, pasteHandler, resetKeyboardState, typingField],
   );
 
   // Setup Video Event Listeners
@@ -1001,18 +1029,33 @@ export default function WebRTCVideo({
       .catch(() => undefined);
   }
 
-  const showPointerLockBanner =
+  const videoHidden =
+    showDiagnosis || isVideoLoading || hdmiError || !!screen || peerConnectionState !== "connected";
+  const videoShown = !videoHidden && !heldByKvm;
+  const setVideoShown = useAgentStore(state => state.setVideoShown);
+  useEffect(() => {
+    setVideoShown(videoShown);
+    return () => setVideoShown(false);
+  }, [videoShown, setVideoShown]);
+
+  const offersPointerLock =
     isPointerLockPossible &&
     isFullscreen &&
     !isPointerLockActive &&
-    isPlaying &&
+    videoShown &&
     videoWidth > 0 &&
     videoHeight > 0 &&
-    !hdmiError &&
-    !watching &&
-    !showSourceSwitchOverlay &&
-    !updatePausesVideo &&
-    !downloadPausesVideo;
+    !watching;
+  const [pointerLockOfferEnded, setPointerLockOfferEnded] = useState(false);
+  useEffect(() => {
+    if (!offersPointerLock) return;
+    const timeout = window.setTimeout(() => setPointerLockOfferEnded(true), pointerLockOfferMs);
+    return () => {
+      window.clearTimeout(timeout);
+      setPointerLockOfferEnded(false);
+    };
+  }, [offersPointerLock]);
+  const showPointerLockBanner = offersPointerLock && !pointerLockOfferEnded;
 
   // Conditionally set the filter style so we don't fallback to software rendering if these values are default of 1.0
   const videoStyle = useMemo(() => {
@@ -1084,16 +1127,30 @@ export default function WebRTCVideo({
                           {
                             "cursor-none": settings.isCursorHidden && !watching,
                             "pointer-events-none": isOcrMode,
-                            "scale-[0.985] opacity-0!":
-                              showDiagnosis ||
-                              isVideoLoading ||
-                              hdmiError ||
-                              !!screen ||
-                              peerConnectionState !== "connected",
+                            "scale-[0.985] opacity-0!": videoHidden,
                           },
                         )}
                       />
                       {audioEnabled && <audio ref={audioElm} autoPlay playsInline hidden />}
+                      {typingField && <TypingField ref={setFullscreenField} />}
+                      {typingField && (
+                        <div
+                          role="status"
+                          aria-live="polite"
+                          className="pointer-events-none absolute bottom-3 left-1/2 z-10 -translate-x-1/2"
+                        >
+                          {typing.skipped && (
+                            <div
+                              data-testid="type-by-character-skipped"
+                              className="flex items-center gap-2 rounded-lg bg-column px-3 py-1.5 text-xs whitespace-nowrap text-ink-muted shadow-panel"
+                            >
+                              <KeyboardIcon className="size-4 shrink-0" aria-hidden />
+                              <span>{typing.skipped}</span>
+                              <span className="text-ink-subtle">· {keyboardLayout?.name}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <OcrOverlay />
                       <AgentVideoOverlay />
                       <VideoTouch

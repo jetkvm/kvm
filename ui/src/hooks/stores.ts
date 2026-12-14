@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import { MAX_STEPS_PER_MACRO, MAX_TOTAL_MACROS, MAX_KEYS_PER_STEP } from "@/constants/macros";
+import { MAX_STEPS_PER_MACRO, MAX_TOTAL_MACROS } from "@/constants/macros";
 
 // Define the JsonRpc types for better type checking
 interface JsonRpcResponse {
@@ -178,8 +178,8 @@ export interface MouseMove {
 export type MouseMode = "absolute" | "relative";
 
 export interface MouseState {
-  mouseMode: MouseMode;
-  setMouseMode: (mode: MouseMode) => void;
+  mice: Record<MouseMode, boolean>;
+  setMice: (mice: Record<MouseMode, boolean>) => void;
   mouseX: number;
   mouseY: number;
   mouseMove?: MouseMove;
@@ -188,8 +188,8 @@ export interface MouseState {
 }
 
 export const useMouseStore = create<MouseState>(set => ({
-  mouseMode: "absolute",
-  setMouseMode: mode => set({ mouseMode: mode }),
+  mice: { absolute: true, relative: true },
+  setMice: mice => set({ mice }),
   mouseX: 0,
   mouseY: 0,
   setMouseMove: move => set({ mouseMove: move }),
@@ -219,6 +219,8 @@ export interface GuestClipboardState {
   os: "windows" | "macos" | "linux" | "unknown";
 }
 
+export type TargetSystem = "windows" | "linux" | "macos";
+
 // Live OS Services state as the KVM reports it in every video state.
 export interface OsServicesStatus {
   // The KVM has the OS Services USB interface (the switch in the settings).
@@ -240,6 +242,7 @@ export interface OsServicesStatus {
   // This KVM's key, as the sender's approval dialog shows it; empty until
   // the first sender connects.
   fingerprint: string;
+  os?: TargetSystem;
 }
 
 const noOsServices: OsServicesStatus = {
@@ -411,6 +414,9 @@ export interface SettingsState {
   isCursorHidden: boolean;
   setCursorVisibility: (enabled: boolean) => void;
 
+  mouseMode: MouseMode;
+  setMouseMode: (mode: MouseMode) => void;
+
   debugMode: boolean;
   setDebugMode: (enabled: boolean) => void;
 
@@ -432,6 +438,9 @@ export interface SettingsState {
 
   showPressedKeys: boolean;
   setShowPressedKeys: (show: boolean) => void;
+
+  typeByCharacter: boolean;
+  setTypeByCharacter: (enabled: boolean) => void;
 
   // Video enhancement settings
   videoSaturation: number;
@@ -455,6 +464,9 @@ export const useSettingsStore = create(
     set => ({
       isCursorHidden: false,
       setCursorVisibility: (enabled: boolean) => set({ isCursorHidden: enabled }),
+
+      mouseMode: "absolute",
+      setMouseMode: (mode: MouseMode) => set({ mouseMode: mode }),
 
       debugMode: import.meta.env.DEV,
       setDebugMode: (enabled: boolean) => set({ debugMode: enabled }),
@@ -482,6 +494,9 @@ export const useSettingsStore = create(
       showPressedKeys: true,
       setShowPressedKeys: (show: boolean) => set({ showPressedKeys: show }),
 
+      typeByCharacter: false,
+      setTypeByCharacter: (enabled: boolean) => set({ typeByCharacter: enabled }),
+
       // Video enhancement settings with default values (1.0 = normal)
       videoSaturation: 1.0,
       setVideoSaturation: (value: number) => set({ videoSaturation: value }),
@@ -504,6 +519,13 @@ export const useSettingsStore = create(
     },
   ),
 );
+
+export function useMouseMode(): MouseMode {
+  const chosen = useSettingsStore(state => state.mouseMode);
+  const mice = useMouseStore(state => state.mice);
+  const other = chosen === "absolute" ? "relative" : "absolute";
+  return !mice[chosen] && mice[other] ? other : chosen;
+}
 
 export interface RemoteVirtualMediaState {
   source: "HTTP" | "Storage" | "Builtin" | null;
@@ -1032,18 +1054,6 @@ export const useMacrosStore = create<MacrosState>((set, get) => ({
           `Cannot save: macro "${macro.name}" exceeds maximum of ${MAX_STEPS_PER_MACRO} steps`,
         );
       }
-
-      for (let i = 0; i < macro.steps.length; i++) {
-        const step = macro.steps[i];
-        if (step.keys && step.keys.length > MAX_KEYS_PER_STEP) {
-          console.error(
-            `Cannot save: macro "${macro.name}" step ${i + 1} exceeds maximum of ${MAX_KEYS_PER_STEP} keys`,
-          );
-          throw new Error(
-            `Cannot save: macro "${macro.name}" step ${i + 1} exceeds maximum of ${MAX_KEYS_PER_STEP} keys`,
-          );
-        }
-      }
     }
 
     set({ loading: true });
@@ -1116,17 +1126,20 @@ export interface AgentState {
   } | null;
   otherTokens: number;
   personControl: boolean;
+  videoShown: boolean;
   nudge: number;
   applyActivity: (activity: AgentActivity) => void;
   setPersonControl: (personControl: boolean) => void;
+  setVideoShown: (videoShown: boolean) => void;
   noteBlockedInput: () => void;
 }
 
-const agentIdleMs = 60_000;
+const agentIdleMs = 20_000;
 const agentLastSeen = new Map<string, number>();
 let agentIdleTimer: ReturnType<typeof setTimeout> | undefined;
 
-export const agentWatching = (state: AgentState) => state.active && !state.personControl;
+export const agentWatching = (state: AgentState) =>
+  state.active && !state.personControl && state.videoShown;
 
 export const useAgentStore = create<AgentState>((set, get) => ({
   activity: null,
@@ -1134,6 +1147,7 @@ export const useAgentStore = create<AgentState>((set, get) => ({
   pointer: null,
   otherTokens: 0,
   personControl: false,
+  videoShown: false,
   nudge: 0,
   applyActivity: activity => {
     const now = Date.now();
@@ -1159,5 +1173,6 @@ export const useAgentStore = create<AgentState>((set, get) => ({
     }, agentIdleMs);
   },
   setPersonControl: personControl => set({ personControl }),
+  setVideoShown: videoShown => set({ videoShown }),
   noteBlockedInput: () => set(state => ({ nudge: state.nudge + 1 })),
 }));

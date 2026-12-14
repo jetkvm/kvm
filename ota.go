@@ -91,11 +91,12 @@ func GetLocalVersion() (systemVersion *semver.Version, appVersion *semver.Versio
 	return systemVersion, appVersion, nil
 }
 
-func getUpdateStatus(includePreRelease bool) (*ota.UpdateStatus, error) {
+func getUpdateStatus(includePreRelease bool, manual bool) (*ota.UpdateStatus, error) {
 	updateStatus, err := otaState.GetUpdateStatus(context.Background(), ota.UpdateParams{
 		DeviceID:          GetDeviceID(),
 		SKU:               GetDeviceSKU(),
 		IncludePreRelease: includePreRelease,
+		Manual:            manual,
 		RequestID:         uuid.New().String(),
 	})
 
@@ -133,7 +134,7 @@ func rpcSetDevChannelState(enabled bool) error {
 }
 
 func rpcGetUpdateStatus() (*ota.UpdateStatus, error) {
-	return getUpdateStatus(config.IncludePreRelease)
+	return getUpdateStatus(config.IncludePreRelease, true)
 }
 
 func rpcGetLocalVersion() (*ota.LocalMetadata, error) {
@@ -152,6 +153,14 @@ type updateParams struct {
 	Components map[string]string `json:"components,omitempty"`
 }
 
+func tryAutoUpdate() error {
+	return otaState.TryUpdate(context.Background(), ota.UpdateParams{
+		DeviceID:          GetDeviceID(),
+		SKU:               GetDeviceSKU(),
+		IncludePreRelease: config.IncludePreRelease,
+	})
+}
+
 func rpcTryUpdate() error {
 	return rpcTryUpdateComponents(updateParams{
 		Components: make(map[string]string),
@@ -164,6 +173,7 @@ func rpcCheckUpdateComponents(params updateParams, includePreRelease bool) (*ota
 		DeviceID:          GetDeviceID(),
 		SKU:               GetDeviceSKU(),
 		IncludePreRelease: includePreRelease,
+		Manual:            true,
 		Components:        params.Components,
 	}
 	info, err := otaState.GetUpdateStatus(context.Background(), updateParams)
@@ -178,6 +188,7 @@ func rpcTryUpdateComponents(params updateParams, includePreRelease bool, resetCo
 		DeviceID:          GetDeviceID(),
 		SKU:               GetDeviceSKU(),
 		IncludePreRelease: includePreRelease,
+		Manual:            true,
 		ResetConfig:       resetConfig,
 		Components:        params.Components,
 	}

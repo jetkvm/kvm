@@ -27,7 +27,7 @@ func TestAudioGadgetConfigFollowsEnabledDevice(t *testing.T) {
 
 func TestBaseGadgetConfigItemsAlwaysEnabled(t *testing.T) {
 	u := &UsbGadget{}
-	for _, item := range []string{"base", "base_info", "wake_hid"} {
+	for _, item := range []string{"base", "base_info"} {
 		if !u.isGadgetConfigItemEnabled(item) {
 			t.Fatalf("%s should always be enabled", item)
 		}

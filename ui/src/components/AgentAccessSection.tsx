@@ -174,6 +174,7 @@ export default function AgentAccessSection() {
       tokens={tokens}
       addresses={addresses}
       defaultAddress={defaultAddress}
+      hostname={hostname}
       throughCloud={!isOnDevice}
       onEnabledChange={enabled => void change("setApiAccessEnabled", { enabled })}
       onCreate={async (name, role, client, expiresInDays) => {

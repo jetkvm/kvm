@@ -113,7 +113,7 @@ func runLocalAuthExpirySweeper() {
 }
 
 func checkLocalAuthCookie(c *gin.Context) localAuthCookieState {
-	token, err := c.Cookie("authToken")
+	token, err := c.Cookie(localAuthCookieName(c.Request))
 	if err != nil || token == "" {
 		return localAuthCookieInvalid
 	}

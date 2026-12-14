@@ -65,7 +65,7 @@ test.beforeAll(async ({ browser }) => {
   await ensureRpcReady(page);
   originalHardware = await captureHardwareState(page);
   await configureTestUSB(page, originalHardware);
-  await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 30_000);
+  await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 30_000);
 });
 
 test.afterAll(async () => {

@@ -155,7 +155,7 @@ export function keyFace(
     !!legends[0] && legends[0] !== legends[1] && legends[0].toUpperCase() === legends[1];
   const effective = capsLock && isLetter && layer < 2 ? layer ^ 1 : layer;
   const main = legends[effective] ?? "";
-  const dead = !!main && !!layout?.dead?.[code]?.includes(main);
+  const dead = !!main && !!layout?.dead?.[code]?.includes(effective);
   if (layer !== 0) return { main, dead };
   return {
     main,

@@ -41,7 +41,7 @@ func assertHIDSteps(t *testing.T, got, want []hidrpc.KeyboardMacroStep) {
 }
 
 func TestTextSteps(t *testing.T) {
-	layout, err := GetLayout("de-DE")
+	layout, err := GetLayout("de-DE", SystemWindows)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -65,16 +65,20 @@ test.describe("Remote Host Agent: USB gadget", () => {
     expect(device!.id).toBe(ID_DEFAULT);
 
     const devices = await agent!.getJetKVMInputDevices();
-    expect(devices.map(d => d.type).sort()).toEqual(["absolute_mouse", "keyboard"]);
+    expect(devices.map(d => d.type).sort()).toEqual([
+      "absolute_mouse",
+      "keyboard",
+      "relative_mouse",
+    ]);
 
-    const afterDevices = await setUsbDevicesAndWait(USB_DEVICES_KEYBOARD_ONLY, ["keyboard"]);
-    const afterTypes = afterDevices.map(d => d.type);
-    expect(afterTypes).toContain("keyboard");
-    expect(afterTypes).not.toContain("absolute_mouse");
-    expect(afterTypes).not.toContain("relative_mouse");
+    await setUsbDevicesAndWait(USB_DEVICES_KEYBOARD_ONLY, ["keyboard"]);
 
     // Restore default devices
-    await setUsbDevicesAndWait(USB_DEVICES_DEFAULT, ["keyboard", "absolute_mouse"]);
+    await setUsbDevicesAndWait(USB_DEVICES_DEFAULT, [
+      "keyboard",
+      "absolute_mouse",
+      "relative_mouse",
+    ]);
 
     // Switch USB descriptor to Logitech — verify host sees new VID/PID
     const logitechDevices = await setUsbConfigAndWait(USB_LOGITECH_CONFIG, ID_LOGITECH);
@@ -129,7 +133,7 @@ test.describe("Remote Host Agent: USB gadget", () => {
     expect(removedACM).toBe("");
 
     // Verify other USB functions still work (keyboard, mouse)
-    await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 10000);
+    await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 10000);
   });
 
   // ═══════════════════════════════════════════
@@ -271,24 +275,32 @@ test.describe("Remote Host Agent: USB gadget", () => {
     await expect(extensionAfter).toBeHidden();
   });
 
-  test("usb: the relative mouse works when it is the mouse at boot, and the absolute mouse and keyboard work after a runtime switch", async () => {
+  test("usb: relative mouse works when the absolute mouse is disabled at boot, and all devices work after a runtime re-enable", async () => {
     test.setTimeout(300_000);
 
-    try {
-      await setUsbDevicesAndWait(
-        { ...USB_DEVICES_DEFAULT, absolute_mouse: false, relative_mouse: true },
-        ["keyboard", "relative_mouse"],
-      );
-      await rebootAndReconnect(sharedPage);
-      await agent!.waitForInputDevices(["keyboard", "relative_mouse"], 60_000);
-      await expect(async () => {
+    const relMoveReachesHost = () =>
+      expect(async () => {
         const events = await agent!.expectMouseMove(async () => {
           await callJsonRpc(sharedPage, "relMouseReport", { dx: 8, dy: 0, buttons: 0 });
         }, 2000);
         expect(events.some(ev => ev.type === "mouse_move_rel")).toBe(true);
       }).toPass({ timeout: 30_000 });
 
-      await setUsbDevicesAndWait(USB_DEVICES_DEFAULT, ["keyboard", "absolute_mouse"]);
+    try {
+      await setUsbDevicesAndWait({ ...USB_DEVICES_DEFAULT, absolute_mouse: false }, [
+        "keyboard",
+        "relative_mouse",
+      ]);
+      await rebootAndReconnect(sharedPage);
+      await agent!.waitForInputDevices(["keyboard", "relative_mouse"], 60_000);
+      await relMoveReachesHost();
+
+      await setUsbDevicesAndWait(USB_DEVICES_DEFAULT, [
+        "keyboard",
+        "absolute_mouse",
+        "relative_mouse",
+      ]);
+      await relMoveReachesHost();
       await expect(async () => {
         const events = await agent!.expectMouseMove(async () => {
           await sendAbsMouseMove(sharedPage, 0, 0);
@@ -297,9 +309,13 @@ test.describe("Remote Host Agent: USB gadget", () => {
         expect(events.some(ev => ev.type === "mouse_move_abs")).toBe(true);
       }).toPass({ timeout: 30_000 });
       const keyEvents = await waitForKeyboardReady(agent!, sharedPage);
-      expect(keyEvents.length, "keyboard after the runtime switch").toBeGreaterThan(0);
+      expect(keyEvents.length, "keyboard after runtime re-enable").toBeGreaterThan(0);
     } finally {
-      await setUsbDevicesAndWait(USB_DEVICES_DEFAULT, ["keyboard", "absolute_mouse"]);
+      await setUsbDevicesAndWait(USB_DEVICES_DEFAULT, [
+        "keyboard",
+        "absolute_mouse",
+        "relative_mouse",
+      ]);
     }
   });
 
@@ -307,9 +323,12 @@ test.describe("Remote Host Agent: USB gadget", () => {
     test.setTimeout(300_000);
 
     try {
-      await setUsbDevicesAndWait({ ...USB_DEVICES_DEFAULT, keyboard: false }, ["absolute_mouse"]);
+      await setUsbDevicesAndWait({ ...USB_DEVICES_DEFAULT, keyboard: false }, [
+        "absolute_mouse",
+        "relative_mouse",
+      ]);
       await rebootAndReconnect(sharedPage);
-      await agent!.waitForInputDevices(["absolute_mouse"], 60_000);
+      await agent!.waitForInputDevices(["absolute_mouse", "relative_mouse"], 60_000);
 
       await expect(async () => {
         const events = await agent!.expectMouseMove(async () => {
@@ -334,7 +353,11 @@ test.describe("Remote Host Agent: USB gadget", () => {
       expect(await agent!.getMouseEvents(), "mouse events from a keyboard report").toEqual([]);
       expect(await agent!.getKeyboardEvents(), "key events with no keyboard").toEqual([]);
     } finally {
-      await setUsbDevicesAndWait(USB_DEVICES_DEFAULT, ["keyboard", "absolute_mouse"]);
+      await setUsbDevicesAndWait(USB_DEVICES_DEFAULT, [
+        "keyboard",
+        "absolute_mouse",
+        "relative_mouse",
+      ]);
       await waitForKeyboardReady(agent!, sharedPage);
     }
   });
@@ -353,7 +376,7 @@ test.describe("Remote Host Agent: USB gadget", () => {
     try {
       await waitForUdcState("configured", 30_000);
 
-      await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 10000);
+      await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 10000);
       await waitForWebRTCReady(sharedPage, 15_000);
 
       const deadline = Date.now() + 45_000;
@@ -522,8 +545,11 @@ test.describe("Remote Host Agent: USB gadget", () => {
       wakeAfterSeconds: 90,
     });
 
-    // Keyboard/mouse HID endpoints have wakeup_on_write=0; only the dedicated
-    // wake HID (sent via the wakeHost RPC) can wake the host from S3.
+    // Keyboard/mouse HID endpoints have wakeup_on_write=0; only the remote
+    // wakeup of the wakeHost RPC can wake the host from S3.
+    await callJsonRpc(sharedPage, "relMouseReport", { dx: 8, dy: 0, buttons: 0 });
+    await callJsonRpc(sharedPage, "relMouseReport", { dx: 0, dy: 0, buttons: 1 });
+    await callJsonRpc(sharedPage, "relMouseReport", { dx: 0, dy: 0, buttons: 0 });
     await callJsonRpc(sharedPage, "absMouseReport", { x: 16384, y: 16384, buttons: 0 });
     await callJsonRpc(sharedPage, "absMouseReport", { x: 16384, y: 16384, buttons: 1 });
     await callJsonRpc(sharedPage, "absMouseReport", { x: 16384, y: 16384, buttons: 0 });

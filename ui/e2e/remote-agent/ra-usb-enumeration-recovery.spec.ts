@@ -103,7 +103,7 @@ test.afterEach(async ({ page }, testInfo) => {
   }
 });
 
-async function startWithClasses(page: Page, devices: Devices) {
+async function restartWithClasses(page: Page, devices: Devices) {
   await callJsonRpc(page, "setUsbDevices", { devices });
   // Exercise startup from persisted settings, not just a live configuration edit.
   // Stop the old page reconnecting while the process restarts: otherwise it
@@ -112,10 +112,14 @@ async function startWithClasses(page: Page, devices: Devices) {
   await restartAppViaSSH();
   await page.goto("/", { waitUntil: "networkidle" });
   await ensureRpcReady(page);
+  expect(await callJsonRpc(page, "getUsbDevices")).toEqual(devices);
+}
+
+async function startWithClasses(page: Page, devices: Devices) {
+  await restartWithClasses(page, devices);
   await waitForUdcState("configured", 15_000);
   await expect.poll(() => agent!.expectJetKVMConnected(), { timeout: 15_000 }).toBeTruthy();
-  await agent!.waitForInputDevices(devices.keyboard ? ["keyboard"] : [], 15_000);
-  expect(await callJsonRpc(page, "getUsbDevices")).toEqual(devices);
+  await agent!.waitForInputDevices(["keyboard"], 15_000);
 }
 
 async function linkedFunctions(): Promise<string[]> {
@@ -126,7 +130,12 @@ async function linkedFunctions(): Promise<string[]> {
     )
   )
     .trim()
-    .split("\n");
+    .split("\n")
+    .filter(Boolean);
+}
+
+async function attachedController(): Promise<string> {
+  return (await sshExec("cat /sys/kernel/config/usb_gadget/jetkvm/UDC")).trim();
 }
 
 async function stallEnumeration() {
@@ -145,67 +154,80 @@ async function stallEnumeration() {
   expect((await sshExec(`cat ${UDC_STATE_PATH}`)).trim()).toBe("default");
 }
 
-for (const [name, devices, functions] of [
-  ["keyboard only", keyboardOnly, ["hid.usb0", "hid.usb3"]],
-  // The wake HID is intentionally always present, even when every optional
-  // class is disabled. No keyboard or mouse should be added by recovery.
-  ["all optional classes disabled", noOptionalClasses, ["hid.usb3"]],
-] as const) {
-  test(`stalled enumeration recovers after startup with ${name} @ssh`, async ({ page }) => {
-    test.setTimeout(180_000);
-    await startWithClasses(page, devices);
-    expect(await linkedFunctions()).toEqual(functions);
-    if (devices.keyboard) {
-      expect((await waitForKeyboardReady(agent!, page, 30_000)).length).toBeGreaterThan(0);
-    }
+test("stalled enumeration recovers after startup with keyboard only @ssh", async ({ page }) => {
+  test.setTimeout(180_000);
+  await startWithClasses(page, keyboardOnly);
+  expect(await linkedFunctions()).toEqual(["hid.usb0"]);
+  expect((await waitForKeyboardReady(agent!, page, 30_000)).length).toBeGreaterThan(0);
 
-    const interfaces = devices.keyboard ? ["03/00/00", "03/01/01"] : ["03/00/00"];
-    const before = hostDevice();
-    expect(before, "test rig must expose a USB device with manufacturer JetKVM").not.toBeNull();
-    expect(before?.interfaces).toEqual(interfaces);
-    await stallEnumeration();
+  const interfaces = ["03/01/01"];
+  const before = hostDevice();
+  expect(before, "test rig must expose a USB device with manufacturer JetKVM").not.toBeNull();
+  expect(before?.interfaces).toEqual(interfaces);
+  await stallEnumeration();
 
-    // This times out on the old binary: its poller ignores `default`, leaving
-    // the host disconnected. Do not manually rebind or reconnect in this path.
-    await waitForUdcState("configured", 40_000);
-    await expect.poll(() => agent!.expectJetKVMConnected(), { timeout: 15_000 }).toBeTruthy();
-    const recovered = hostDevice();
-    expect(recovered?.interfaces).toEqual(interfaces);
-    expect(recovered!.address, "host must observe a fresh enumeration").not.toBe(before!.address);
-    expect(await linkedFunctions()).toEqual(functions);
-    expect(await callJsonRpc(page, "getUsbDevices")).toEqual(devices);
-    if (devices.keyboard) {
-      expect(
-        (await waitForKeyboardReady(agent!, page, 15_000)).length,
-        "keyboard reports must reach the host after recovery",
-      ).toBeGreaterThan(0);
-    }
+  // This times out on the old binary: its poller ignores `default`, leaving
+  // the host disconnected. Do not manually rebind or reconnect in this path.
+  await waitForUdcState("configured", 40_000);
+  await expect.poll(() => agent!.expectJetKVMConnected(), { timeout: 15_000 }).toBeTruthy();
+  const recovered = hostDevice();
+  expect(recovered?.interfaces).toEqual(interfaces);
+  expect(recovered!.address, "host must observe a fresh enumeration").not.toBe(before!.address);
+  expect(await linkedFunctions()).toEqual(["hid.usb0"]);
+  expect(await callJsonRpc(page, "getUsbDevices")).toEqual(keyboardOnly);
+  expect(
+    (await waitForKeyboardReady(agent!, page, 15_000)).length,
+    "keyboard reports must reach the host after recovery",
+  ).toBeGreaterThan(0);
 
-    // More than a full watchdog grace period: successful recovery must not
-    // turn into repeated disconnects or silently restore disabled classes.
-    const until = Date.now() + 20_000;
-    while (Date.now() < until) {
-      expect(hostDevice()).toEqual(recovered);
-      await page.waitForTimeout(1_000);
-    }
-    expect(await linkedFunctions()).toEqual(functions);
+  // More than a full watchdog grace period: successful recovery must not
+  // turn into repeated disconnects or silently restore disabled classes.
+  const until = Date.now() + 20_000;
+  while (Date.now() < until) {
+    expect(hostDevice()).toEqual(recovered);
+    await page.waitForTimeout(1_000);
+  }
+  expect(await linkedFunctions()).toEqual(["hid.usb0"]);
 
-    if (devices.keyboard) {
-      // A successful enumeration must rearm the watchdog in this same process.
-      // Restarting the app here would hide a latch that never rearms.
-      await stallEnumeration();
-      await waitForUdcState("configured", 40_000);
-      await expect.poll(() => hostDevice()?.interfaces, { timeout: 15_000 }).toEqual(interfaces);
-      expect(hostDevice()!.address).not.toBe(recovered!.address);
-      expect((await waitForKeyboardReady(agent!, page, 15_000)).length).toBeGreaterThan(0);
-      expect(await linkedFunctions()).toEqual(functions);
-      expect(await callJsonRpc(page, "getUsbDevices")).toEqual(devices);
-    }
-    expect(await sshExec("cat /userdata/jetkvm/last.log")).not.toContain(
-      "automatic enumeration retry exhausted",
-    );
-  });
-}
+  // A successful enumeration must rearm the watchdog in this same process.
+  // Restarting the app here would hide a latch that never rearms.
+  await stallEnumeration();
+  await waitForUdcState("configured", 40_000);
+  await expect.poll(() => hostDevice()?.interfaces, { timeout: 15_000 }).toEqual(interfaces);
+  expect(hostDevice()!.address).not.toBe(recovered!.address);
+  expect((await waitForKeyboardReady(agent!, page, 15_000)).length).toBeGreaterThan(0);
+  expect(await linkedFunctions()).toEqual(["hid.usb0"]);
+  expect(await callJsonRpc(page, "getUsbDevices")).toEqual(keyboardOnly);
+  expect(await sshExec("cat /userdata/jetkvm/last.log")).not.toContain(
+    "automatic enumeration retry exhausted",
+  );
+});
+
+test("with every class disabled the gadget stays detached after startup, and recovery leaves it so @ssh", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await restartWithClasses(page, noOptionalClasses);
+  expect(await linkedFunctions()).toEqual([]);
+  expect(await attachedController()).toBe("");
+  await waitForUdcState("not attached", 15_000);
+  await expect.poll(() => agent!.expectJetKVMConnected(), { timeout: 15_000 }).toBeUndefined();
+  expect(hostDevice()).toBeNull();
+
+  const until = Date.now() + 20_000;
+  while (Date.now() < until) {
+    expect(hostDevice()).toBeNull();
+    expect(await attachedController()).toBe("");
+    await page.waitForTimeout(1_000);
+  }
+  expect(await sshExec("cat /userdata/jetkvm/last.log")).not.toContain("rebinding USB gadget");
+
+  await callJsonRpc(page, "setUsbDevices", { devices: keyboardOnly });
+  await waitForUdcState("configured", 15_000);
+  await expect.poll(() => hostDevice()?.interfaces, { timeout: 15_000 }).toEqual(["03/01/01"]);
+  expect(await linkedFunctions()).toEqual(["hid.usb0"]);
+  expect((await waitForKeyboardReady(agent!, page, 30_000)).length).toBeGreaterThan(0);
+});
 
 test("disabling USB during stalled enumeration cancels recovery until explicitly enabled @ssh", async ({
   page,
@@ -229,5 +251,5 @@ test("disabling USB during stalled enumeration cancels recovery until explicitly
   await callJsonRpc(page, "setUsbEmulationState", { enabled: true });
   await waitForUdcState("configured", 15_000);
   expect((await waitForKeyboardReady(agent!, page, 15_000)).length).toBeGreaterThan(0);
-  expect(await linkedFunctions()).toEqual(["hid.usb0", "hid.usb3"]);
+  expect(await linkedFunctions()).toEqual(["hid.usb0"]);
 });

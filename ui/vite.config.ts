@@ -66,6 +66,7 @@ export default defineConfig(({ mode, command }) => {
   const onDevice = mode === "device";
   const { JETKVM_PROXY_URL, JETKVM_DEV_LOCALES, USE_SSL } = process.env;
   const useSSL = USE_SSL === "true";
+  const deviceProxy = { target: JETKVM_PROXY_URL, changeOrigin: false };
 
   const plugins: PluginOption[] = [
     tailwindcss(),
@@ -125,13 +126,13 @@ export default defineConfig(({ mode, command }) => {
       fs: { allow: [".", "../internal/keyboard/layouts"] },
       proxy: JETKVM_PROXY_URL
         ? {
-            "/me": JETKVM_PROXY_URL,
-            "^/device(/|$)": JETKVM_PROXY_URL,
-            "/webrtc": JETKVM_PROXY_URL,
-            "/auth": JETKVM_PROXY_URL,
-            "/storage": JETKVM_PROXY_URL,
-            "/cloud": JETKVM_PROXY_URL,
-            "/developer": JETKVM_PROXY_URL,
+            "/me": deviceProxy,
+            "^/device(/|$)": deviceProxy,
+            "/webrtc": deviceProxy,
+            "/auth": deviceProxy,
+            "/storage": deviceProxy,
+            "/cloud": deviceProxy,
+            "/developer": deviceProxy,
           }
         : undefined,
     },

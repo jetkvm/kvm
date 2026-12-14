@@ -8,7 +8,9 @@ import { Button } from "@components/Button";
 import { Combobox, ComboboxOption } from "@components/Combobox";
 import FieldLabel from "@components/FieldLabel";
 import { Select } from "@components/Select";
-import { MAX_KEYS_PER_STEP, DEFAULT_DELAY } from "@/constants/macros";
+import { DEFAULT_DELAY } from "@/constants/macros";
+import { cx } from "@/cva.config";
+import { hidKeyBufferSize } from "@/hooks/stores";
 import { KeyboardLayout, keyLabel } from "@/keyboardLayouts";
 import { keys, modifiers } from "@/keyboardMappings";
 import { m } from "@localizations/messages.js";
@@ -202,7 +204,15 @@ export function MacroStepCard({
           <div className="flex items-center gap-1">
             <FieldLabel
               label={m.macro_step_keys_label()}
-              description={m.macro_step_keys_description({ max: MAX_KEYS_PER_STEP })}
+              description={
+                <span
+                  className={cx(
+                    ensureArray(step.keys).length > hidKeyBufferSize && "text-danger-ink",
+                  )}
+                >
+                  {m.macro_step_keys_description({ max: hidKeyBufferSize })}
+                </span>
+              }
             />
           </div>
 
@@ -237,12 +247,12 @@ export function MacroStepCard({
               displayValue={() => keyQuery}
               onInputChange={onKeyQueryChange}
               options={() => filteredKeys}
-              disabledMessage={m.macro_step_max_keys_reached({ max: MAX_KEYS_PER_STEP })}
+              disabledMessage={m.macro_step_max_keys_reached()}
               size="SM"
               immediate
-              disabled={ensureArray(step.keys).length >= MAX_KEYS_PER_STEP}
+              disabled={ensureArray(step.keys).length >= hidKeyBufferSize}
               placeholder={
-                ensureArray(step.keys).length >= MAX_KEYS_PER_STEP
+                ensureArray(step.keys).length >= hidKeyBufferSize
                   ? m.macro_step_max_keys_reached()
                   : m.macro_step_search_for_key()
               }

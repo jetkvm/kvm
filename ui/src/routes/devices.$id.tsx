@@ -29,6 +29,7 @@ import {
   useNetworkStateStore,
   User,
   useRTCStore,
+  useSettingsStore,
   useUiStore,
   useUpdateStore,
   useVideoStore,
@@ -47,6 +48,7 @@ import { Sheet } from "@components/Sheet";
 import type { VersionInfo as LocalVersion } from "@/utils/jsonrpc";
 import { useHiddenVideoStreamPause } from "@hooks/useHiddenVideoStreamPause";
 import WebRTCVideo from "@components/WebRTCVideo";
+import TypingField from "@components/TypingField";
 import { NavbarBrand, NavbarUser } from "@components/Header";
 const ConnectionStatsSidebar = lazy(() => import("@components/sidebar/connectionStats"));
 const Terminal = lazy(() => import("@components/Terminal"));
@@ -148,6 +150,8 @@ export default function KvmIdRoute() {
   } = useUiStore();
   const [queryParams] = useSearchParams();
 
+  const typeByCharacter = useSettingsStore(state => state.typeByCharacter);
+  const [typingField, setTypingField] = useState<HTMLTextAreaElement | null>(null);
   const isPhone = usePhoneLayout();
 
   const {
@@ -761,6 +765,8 @@ export default function KvmIdRoute() {
     failsafeReason,
   ]);
 
+  const typingTextField = !isPhone && typeByCharacter && <TypingField ref={setTypingField} />;
+
   const account = (
     <NavbarUser
       isLoggedIn={authMode === "password" || !!user}
@@ -808,6 +814,7 @@ export default function KvmIdRoute() {
         >
           <div className="absolute top-0">
             <button className="absolute top-0" tabIndex={-1} id="videoFocusTrap" />
+            {typingTextField}
           </div>
         </FocusTrap>
 
@@ -825,6 +832,7 @@ export default function KvmIdRoute() {
                 deviceName={deviceName ?? displayHostname}
                 barLead={<NavbarBrand />}
                 barTrail={account}
+                typingField={typingTextField ? typingField : null}
               />
             )}
             <SidebarContainer open={connectionStatsOpen} />

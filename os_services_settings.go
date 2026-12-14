@@ -25,7 +25,7 @@ type OSServicesConfig struct {
 	Adaptation       string `json:"adaptation,omitempty"`
 	ClipboardEnabled bool   `json:"clipboard_enabled"`
 	// AccessibilityEnabled: the sender describes the windows and controls on
-	// the screen, for the MCP results. Off by default.
+	// the screen, for the MCP results.
 	AccessibilityEnabled bool `json:"accessibility_enabled"`
 	// LastSenderVersion and LastSenderAt (RFC 3339) are the sender that had
 	// the last approved session. The KVM writes them; a settings request
@@ -55,12 +55,13 @@ const (
 
 func defaultOSServicesConfig() *OSServicesConfig {
 	return &OSServicesConfig{
-		TerminalEnabled:  true,
-		FilesEnabled:     true,
-		VideoEnabled:     true,
-		ClipboardEnabled: true,
-		Resolution:       osServicesDefaultResolution,
-		DisplayMode:      "extend",
+		TerminalEnabled:      true,
+		FilesEnabled:         true,
+		VideoEnabled:         true,
+		ClipboardEnabled:     true,
+		AccessibilityEnabled: true,
+		Resolution:           osServicesDefaultResolution,
+		DisplayMode:          "extend",
 	}
 }
 

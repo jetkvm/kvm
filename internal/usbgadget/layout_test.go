@@ -46,7 +46,7 @@ func TestEndpointLayoutOnTheDevice(t *testing.T) {
 			name:    "camera, microphone and serial console without mass storage",
 			devices: withDevices(func(d *Devices) { d.Camera, d.Microphone, d.SerialConsole, d.MassStorage = true, true, true, false }),
 			want: map[string][]int{
-				"keyboard": {1}, "absolute_mouse": {2}, "wake_hid": {3},
+				"keyboard": {1}, "absolute_mouse": {2}, "relative_mouse": {3},
 				"serial_console": {4, 5}, "camera": {6, 7}, "audio": {8, 9},
 			},
 			status: true,
@@ -54,12 +54,12 @@ func TestEndpointLayoutOnTheDevice(t *testing.T) {
 		{
 			name:    "camera without mass storage",
 			devices: withDevices(func(d *Devices) { d.Camera, d.MassStorage = true, false }),
-			want:    map[string][]int{"wake_hid": {3}, "camera": {4, 5}},
+			want:    map[string][]int{"relative_mouse": {3}, "camera": {4, 5}},
 		},
 		{
 			name:    "camera and microphone without mass storage",
 			devices: withDevices(func(d *Devices) { d.Camera, d.Microphone, d.MassStorage = true, true, false }),
-			want:    map[string][]int{"wake_hid": {3}, "camera": {4, 5}, "audio": {6, 7}},
+			want:    map[string][]int{"relative_mouse": {3}, "camera": {4, 5}, "audio": {6, 7}},
 			status:  true,
 		},
 		{
@@ -74,12 +74,13 @@ func TestEndpointLayoutOnTheDevice(t *testing.T) {
 			want:    map[string][]int{"mass_storage_base": {4}, "serial_console": {5, 6}, "audio": {7}, "camera": {8, 9}},
 		},
 		{
-			name:    "camera, microphone and serial console with the relative mouse",
+			name:    "camera, microphone and serial console with the relative mouse only",
 			devices: withRelativeMouse(withDevices(func(d *Devices) { d.Camera, d.Microphone, d.SerialConsole = true, true, true })),
 			want: map[string][]int{
-				"keyboard": {1}, "relative_mouse": {2}, "wake_hid": {3},
-				"mass_storage_base": {4}, "serial_console": {5, 6}, "audio": {7}, "camera": {8, 9},
+				"keyboard": {1}, "relative_mouse": {2},
+				"mass_storage_base": {3}, "serial_console": {4, 5}, "camera": {6, 7}, "audio": {8, 9},
 			},
+			status: true,
 		},
 	}
 	for _, c := range cases {
@@ -165,9 +166,6 @@ func TestEndpointLayoutKeepsGadgetsWithoutCameraOrMicrophone(t *testing.T) {
 			SerialConsole: set&16 != 0,
 			Audio:         set&32 != 0,
 		}
-		if devices.AbsoluteMouse && devices.RelativeMouse {
-			continue
-		}
 		u := layoutTestGadget(devices)
 		before := u.getOrderedConfigItems()
 		u.applyEndpointLayout()
@@ -207,25 +205,25 @@ func TestEndpointLayoutNumbers(t *testing.T) {
 		{
 			name:    "default devices",
 			devices: defaultUsbGadgetDevices,
-			want:    map[string][]int{"keyboard": {1}, "absolute_mouse": {2}, "wake_hid": {3}, "mass_storage_base": {4}},
+			want:    map[string][]int{"keyboard": {1}, "absolute_mouse": {2}, "relative_mouse": {3}, "mass_storage_base": {4}},
 		},
 		{
-			name:    "default devices with the relative mouse",
+			name:    "default devices with the relative mouse only",
 			devices: withRelativeMouse(defaultUsbGadgetDevices),
-			want:    map[string][]int{"keyboard": {1}, "relative_mouse": {2}, "wake_hid": {3}, "mass_storage_base": {4}},
+			want:    map[string][]int{"keyboard": {1}, "relative_mouse": {2}, "mass_storage_base": {3}},
 		},
 		{
 			name:    "camera and microphone",
 			devices: cameraAndMicrophone,
 			want: map[string][]int{
-				"keyboard": {1}, "absolute_mouse": {2}, "wake_hid": {3}, "mass_storage_base": {4}, "audio": {5}, "camera": {6, 7},
+				"keyboard": {1}, "absolute_mouse": {2}, "relative_mouse": {3}, "mass_storage_base": {4}, "audio": {5}, "camera": {6, 7},
 			},
 		},
 		{
 			name:    "camera, microphone and serial console",
 			devices: withDevices(func(d *Devices) { d.Camera, d.Microphone, d.SerialConsole = true, true, true }),
 			want: map[string][]int{
-				"keyboard": {1}, "absolute_mouse": {2}, "wake_hid": {3}, "mass_storage_base": {4},
+				"keyboard": {1}, "absolute_mouse": {2}, "relative_mouse": {3}, "mass_storage_base": {4},
 				"serial_console": {5, 6}, "audio": {7}, "camera": {8, 9},
 			},
 		},
@@ -234,7 +232,7 @@ func TestEndpointLayoutNumbers(t *testing.T) {
 			devices:  cameraAndMicrophone,
 			external: true,
 			want: map[string][]int{
-				"keyboard": {1}, "absolute_mouse": {2}, "wake_hid": {3}, "mass_storage_base": {4}, "audio": {5}, "camera": {6, 7},
+				"keyboard": {1}, "absolute_mouse": {2}, "relative_mouse": {3}, "mass_storage_base": {4}, "audio": {5}, "camera": {6, 7},
 				"os_services": {9},
 			},
 			spare: true,
@@ -294,24 +292,19 @@ func TestDeviceSetFixesNameTheSmallestChanges(t *testing.T) {
 			devices:  withDevices(func(d *Devices) { d.Camera, d.Microphone, d.SerialConsole, d.MassStorage = true, true, true, false }),
 			external: true,
 			keep:     []string{"os_services"},
-			want:     []string{"-absolute_mouse", "-camera", "-microphone", "-serial_console"},
+			want:     []string{"-absolute_mouse", "-camera", "-microphone", "-relative_mouse", "-serial_console"},
 		},
 		{
 			name:    "camera without audio",
 			devices: withDevices(func(d *Devices) { d.Camera = true }),
 			keep:    []string{"camera"},
-			want:    []string{"+audio", "-absolute_mouse", "-mass_storage"},
+			want:    []string{"+audio", "-absolute_mouse", "-mass_storage", "-relative_mouse"},
 		},
 		{
 			name:    "serial console with camera",
 			devices: withDevices(func(d *Devices) { d.Camera, d.SerialConsole = true, true }),
 			keep:    []string{"serial_console"},
-			want:    []string{"+audio", "-absolute_mouse", "-camera", "-mass_storage"},
-		},
-		{
-			name:    "both mice",
-			devices: withDevices(func(d *Devices) { d.RelativeMouse = true }),
-			want:    []string{"-absolute_mouse", "-relative_mouse"},
+			want:    []string{"+audio", "-absolute_mouse", "-camera", "-mass_storage", "-relative_mouse"},
 		},
 	}
 	for _, c := range cases {
@@ -340,11 +333,7 @@ func TestDeviceSetFixesMakeEverySetWork(t *testing.T) {
 		external := set&256 != 0
 		u := layoutTestGadget(devices)
 		u.configMap[f.Key] = f.configItem()
-		err := u.CheckDeviceSet(devices, external)
-		if twoMice := devices.AbsoluteMouse && devices.RelativeMouse; errors.Is(err, ErrTwoMice) != twoMice {
-			t.Errorf("%+v external=%v: CheckDeviceSet %v", devices, external, err)
-		}
-		if err == nil {
+		if u.CheckDeviceSet(devices, external) == nil {
 			continue
 		}
 		fixes := u.DeviceSetFixes(devices, external, nil)

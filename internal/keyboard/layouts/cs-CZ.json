@@ -54,19 +54,19 @@
     "Space": [" "," "]
   },
   "dead": {
-    "Backquote": ["°"],
-    "Digit2": ["ˇ"],
-    "Digit3": ["^"],
-    "Digit4": ["˘"],
-    "Digit5": ["°"],
-    "Digit6": ["˛"],
-    "Digit7": ["`"],
-    "Digit8": ["˙"],
-    "Digit9": ["´"],
-    "Digit0": ["˝"],
-    "Minus": ["¨"],
-    "Equal": ["´","ˇ","¸"],
-    "Backslash": ["¨"]
+    "Backquote": [1],
+    "Digit2": [2],
+    "Digit3": [2],
+    "Digit4": [2],
+    "Digit5": [2],
+    "Digit6": [2],
+    "Digit7": [2],
+    "Digit8": [2],
+    "Digit9": [2],
+    "Digit0": [2],
+    "Minus": [2],
+    "Equal": [0,1,2],
+    "Backslash": [0]
   },
   "compose": {
     "^": {" ":"^","A":"Â","E":"Ê","I":"Î","O":"Ô","U":"Û","a":"â","e":"ê","i":"î","o":"ô","u":"û"},

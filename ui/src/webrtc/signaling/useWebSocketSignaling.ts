@@ -85,6 +85,10 @@ export const useWebSocketSignaling: SignalingHook = ({
   // connection poll) must not reach the signaling socket or the store, which
   // now belong to its replacement.
   const activePeerRef = useRef<RTCPeerConnection | null>(null);
+  // The device trickles its candidates on its own goroutine and can send one
+  // before its answer. The browser rejects a candidate while the peer has no
+  // remote description, so the active peer's early candidates wait here.
+  const heldCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
   const deviceMetadataRef = useRef(0);
   const endVersionCheck = useCallback(() => {
     deviceMetadataRef.current++;
@@ -105,6 +109,7 @@ export const useWebSocketSignaling: SignalingHook = ({
       const pc = activePeerRef.current;
       // Invalidate ownership before close or any pending asynchronous callback.
       activePeerRef.current = null;
+      heldCandidatesRef.current = [];
       if (connectionPollRef.current !== null) {
         clearInterval(connectionPollRef.current);
         connectionPollRef.current = null;
@@ -150,6 +155,17 @@ export const useWebSocketSignaling: SignalingHook = ({
     [retirePeer],
   );
 
+  const addRemoteCandidate = useCallback(
+    (pc: RTCPeerConnection, candidate: RTCIceCandidateInit) => {
+      void pc.addIceCandidate(candidate).catch(error => {
+        if (isCurrentPeer(pc)) {
+          console.warn("[Websocket] Failed to add ICE candidate", error);
+        }
+      });
+    },
+    [isCurrentPeer],
+  );
+
   const setRemoteSessionDescription = useCallback(
     async function setRemoteSessionDescription(
       pc: RTCPeerConnection,
@@ -158,6 +174,9 @@ export const useWebSocketSignaling: SignalingHook = ({
       try {
         await pc.setRemoteDescription(new RTCSessionDescription(remoteDescription));
         if (!isCurrentPeer(pc)) return;
+        const held = heldCandidatesRef.current;
+        heldCandidatesRef.current = [];
+        for (const candidate of held) addRemoteCandidate(pc, candidate);
         useDiagnosisStore.getState().setAnswerState("accepted");
         useDiagnosisStore.getState().addKvmCandidates((remoteDescription.sdp ?? "").split("\n"));
         console.log(
@@ -213,7 +232,7 @@ export const useWebSocketSignaling: SignalingHook = ({
       }, 1000);
       connectionPollRef.current = checkInterval;
     },
-    [cleanupAndStopReconnecting, isCurrentPeer],
+    [addRemoteCandidate, cleanupAndStopReconnecting, isCurrentPeer],
   );
 
   const ignoreOffer = useRef(false);
@@ -380,11 +399,11 @@ export const useWebSocketSignaling: SignalingHook = ({
           console.debug("[Websocket] Received new-ice-candidate");
           const candidate = parsedMessage.data;
           useDiagnosisStore.getState().addKvmCandidates([candidate?.candidate ?? ""]);
-          void peerConnection.addIceCandidate(candidate).catch(error => {
-            if (isCurrentPeer(peerConnection)) {
-              console.warn("[Websocket] Failed to add ICE candidate", error);
-            }
-          });
+          if (peerConnection.remoteDescription) {
+            addRemoteCandidate(peerConnection, candidate);
+          } else {
+            heldCandidatesRef.current.push(candidate);
+          }
         }
       },
     },

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jetkvm/kvm/internal/hidrpc"
+	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/pion/webrtc/v4"
 	"github.com/rs/zerolog"
@@ -133,6 +134,7 @@ func TestPasteWaitsForEarlierTypedText(t *testing.T) {
 	defer cancelKeyboardMacro()
 	useUsbDevices(t, usbgadget.Devices{Keyboard: true})
 	config.KeyboardLayout = "en-US"
+	config.KeyboardTargetSystem = keyboard.SystemWindows
 	session := &Session{done: make(chan struct{})}
 	session.initQueues()
 	log := zerolog.Nop()
@@ -175,6 +177,7 @@ func TestUnfinishedPasteReleasesTheKeyboard(t *testing.T) {
 	defer cancelKeyboardMacro()
 	useUsbDevices(t, usbgadget.Devices{Keyboard: true})
 	config.KeyboardLayout = "en-US"
+	config.KeyboardTargetSystem = keyboard.SystemWindows
 	previousTimeout := pasteIdleTimeout
 	pasteIdleTimeout = 200 * time.Millisecond
 	defer func() { pasteIdleTimeout = previousTimeout }()
@@ -237,6 +240,7 @@ func TestPasteTypesLiteralTextAndKeepsTheHeldModifier(t *testing.T) {
 	defer cancelKeyboardMacro()
 	useUsbDevices(t, usbgadget.Devices{Keyboard: true})
 	config.KeyboardLayout = "en-US"
+	config.KeyboardTargetSystem = keyboard.SystemWindows
 	usbStateLock.Lock()
 	previousState := usbState
 	usbState = "configured"
@@ -275,6 +279,7 @@ func TestPasteTypesLiteralTextAndKeepsTheHeldModifier(t *testing.T) {
 func TestCancelStopsTypedText(t *testing.T) {
 	useUsbDevices(t, usbgadget.Devices{Keyboard: true})
 	config.KeyboardLayout = "en-US"
+	config.KeyboardTargetSystem = keyboard.SystemWindows
 	session := &Session{done: make(chan struct{})}
 	var message hidrpc.Message
 	data := append([]byte{byte(hidrpc.TypeTypeText), 0, 0, 0, 20}, strings.Repeat("a", 100)...)

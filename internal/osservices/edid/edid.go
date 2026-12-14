@@ -58,9 +58,13 @@ const (
 )
 
 const (
-	// vendorID is "JET" as a packed three-letter PNP ID. The sender finds the
-	// KVM's display by these bytes on every OS.
-	vendorID = 0x28B4
+	// vendorID is "CID" as a packed three-letter PNP ID, the same as in
+	// native.DefaultEDID. CID is reserved for a company without a PNP ID of
+	// its own; productInfoPayload names the company.
+	vendorID = 0x0D24
+	// productName is the monitor name. The sender finds the KVM's display by
+	// it on every OS.
+	productName = "JetKVM Guest"
 	// The display is manufactured in week 36 of 2026; the year counts from
 	// 1990.
 	manufactureWeek = 36
@@ -172,6 +176,12 @@ var chromaticity = [8]uint16{6400, 3300, 3000, 6000, 1500, 600, 3127, 3290}
 // every mode above 165 MHz, the 1440p one among them.
 var hdmiVSDBPayload = [...]byte{0x03, 0x0C, 0x00, 0x10, 0x00, 0x00, 600 / 5}
 
+// productInfoPayload is the Product Information Data Block: its extended tag
+// 0x21, the IEEE OUI that the vendor ID CID refers to (BuildJet, 30-52-53),
+// and version 0. It holds no product name: decoders do not agree on the
+// length of that field, and the base block holds the monitor name.
+var productInfoPayload = [...]byte{0x21, 0x30, 0x52, 0x53, 0x00}
+
 // ErrUnsupportedSize is the error Build returns for a size that the guest
 // display does not offer.
 var ErrUnsupportedSize = errors.New("unsupported guest display size")
@@ -192,7 +202,7 @@ func timingIndex(width, height int) int {
 }
 
 // Build returns the guest display EDID, Size bytes, with width x height at
-// 60 Hz as the preferred timing. The vendor ID is 0x28B4 ("JET"), which the
+// 60 Hz as the preferred timing. The monitor name is "JetKVM Guest", which the
 // sender uses to find the KVM display. The serial number decides whether the
 // guest OS knows the display again (the same serial) or takes it for a new
 // monitor (a new serial). For a size that Supported rejects, Build returns an
@@ -367,7 +377,7 @@ func buildBase(base []byte, t *timing, serial uint32) {
 		return base[start : start+descriptorLen]
 	}
 	putDetailedTiming(descriptor(0), t, widthMM, heightMM)
-	putText(descriptor(1), tagProductName, "JetKVM Guest")
+	putText(descriptor(1), tagProductName, productName)
 	putRangeLimits(descriptor(2))
 	// The serial number as text too, for OSes that show it.
 	putText(descriptor(3), tagSerialText, fmt.Sprintf("JKVG%08X", serial))
@@ -418,6 +428,10 @@ func buildCTA(cta []byte, preferred int) {
 	cta[offset] = byte(ctaVendorBlock<<5 | len(hdmiVSDBPayload))
 	offset++
 	offset += copy(cta[offset:], hdmiVSDBPayload[:])
+
+	cta[offset] = byte(ctaExtendedBlock<<5 | len(productInfoPayload))
+	offset++
+	offset += copy(cta[offset:], productInfoPayload[:])
 
 	// Detailed timings start after the data blocks: the modes without a VIC,
 	// except the preferred one, which the base block carries.

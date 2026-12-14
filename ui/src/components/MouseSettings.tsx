@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { type MouseMode, useMouseStore, useSettingsStore } from "@hooks/stores";
+import { type MouseMode, useMouseMode, useMouseStore, useSettingsStore } from "@hooks/stores";
 import { UsbDeviceFixes, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
 import Radio from "@components/Radio";
 import { Select } from "@components/Select";
@@ -59,12 +59,26 @@ export function MouseSettings() {
     setScrollThrottling,
     invertScroll,
     setInvertScroll,
+    setMouseMode,
   } = useSettingsStore();
 
-  const mouseMode = useMouseStore(s => s.mouseMode);
-  const usb = useUsbDeviceSwitch();
-  const chooseMouseMode = (mode: MouseMode) =>
-    usb.request({ absolute_mouse: mode === "absolute", relative_mouse: mode === "relative" });
+  const mouseMode = useMouseMode();
+  const mice = useMouseStore(s => s.mice);
+  const requestedMode = useRef<MouseMode | null>(null);
+  const usb = useUsbDeviceSwitch(
+    useCallback(() => {
+      if (requestedMode.current) setMouseMode(requestedMode.current);
+    }, [setMouseMode]),
+  );
+  const chooseMouseMode = (mode: MouseMode) => {
+    if (mice[mode]) {
+      requestedMode.current = null;
+      usb.dismiss();
+      return setMouseMode(mode);
+    }
+    requestedMode.current = mode;
+    usb.request({ [`${mode}_mouse`]: true });
+  };
 
   const [selectedJigglerOption, setSelectedJigglerOption] = useState<JigglerValues | null>(null);
   const [currentJigglerConfig, setCurrentJigglerConfig] = useState<JigglerConfig | null>(null);
@@ -230,7 +244,7 @@ export function MouseSettings() {
         )}
       </SettingsSection>
 
-      <SettingsSection title={m.mouse_modes_title()} footer={m.mouse_modes_reconnect()}>
+      <SettingsSection title={m.mouse_modes_title()}>
         <SettingsItem
           title={m.mouse_mode_absolute()}
           description={m.mouse_mode_absolute_description()}

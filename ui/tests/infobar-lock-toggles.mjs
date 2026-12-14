@@ -18,6 +18,7 @@ const bundle = await rolldown({
         if (source === "@hooks/useHidRpc" || source === "@/hooks/useHidRpc") return "\0hidrpc";
         if (source === "@/hooks/useJsonRpc") return "\0jsonrpc";
         if (source === "@localizations/messages.js") return "\0messages";
+        if (source === "@/notifications") return "\0notifications";
         if (source === "@hooks/useKeyboard") return `${src}hooks/useKeyboard.ts`;
         if (source.startsWith("@/")) {
           const path = `${src}${source.slice(2)}`;
@@ -31,12 +32,14 @@ const bundle = await rolldown({
         export const useHidStore = selector => pick(window.hid, selector);
         export const useRTCStore = selector => pick(window.rtc, selector);
         export const useMouseStore = selector => pick({}, selector);
+        export const useMouseMode = () => "absolute";
         export const useSettingsStore = selector => pick({ debugMode: false, showPressedKeys: false }, selector);
         export const useVideoStore = selector => pick({ width: 0, height: 0, clientWidth: 0, clientHeight: 0 }, selector);
         export const useCapability = () => false;
         export const hidKeyBufferSize = 6;
         export const hidErrorRollOver = 1;
       `;
+        if (id === "\0notifications") return "export default {};";
         if (id === "\0utils")
           return "export const sleep = ms => new Promise(r => setTimeout(r, ms));";
         if (id === "\0hidrpc")
@@ -62,11 +65,13 @@ const bundle = await rolldown({
         import { createElement } from "react";
         import { createRoot } from "react-dom/client";
         import { flushSync } from "react-dom";
+        import { createMemoryRouter, RouterProvider } from "react-router";
         import InfoBar from "../src/components/InfoBar";
         let root = null;
         window.mount = () => {
           root = createRoot(document.getElementById("root"));
-          flushSync(() => root.render(createElement(InfoBar)));
+          const router = createMemoryRouter([{ path: "*", element: createElement(InfoBar) }]);
+          flushSync(() => root.render(createElement(RouterProvider, { router })));
         };
         window.unmount = () => flushSync(() => root.unmount());
       `;

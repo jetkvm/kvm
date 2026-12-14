@@ -13,7 +13,7 @@ export interface KeyboardLayoutInfo {
 export interface KeyboardLayout extends KeyboardLayoutInfo {
   template: KeyboardTemplate;
   keys: Record<string, string[]>;
-  dead?: Record<string, string[]>;
+  dead?: Record<string, number[]>;
   chars: Record<string, KeyStroke[]>;
 }
 

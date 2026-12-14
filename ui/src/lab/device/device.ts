@@ -165,6 +165,7 @@ export function createLabDevice(scenario: string) {
       merge("getApiAccess", { tokens: access.tokens.filter(token => token.id !== id) });
     },
     setCloudUrl: ({ apiUrl, appUrl }) => merge("getCloudState", { url: apiUrl, appUrl }),
+    startCloudAdoption: () => "lab-adoption-code",
     getKeyboardLayoutData: () => keyboardLayout(values.getKeyboardLayout as string),
     checkUsbDevices: () => values.checkUsbDevices ?? { fits: true, fixes: [] },
     setUsbDevices: ({ devices }) => {

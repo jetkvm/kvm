@@ -81,7 +81,18 @@ export default function SettingsAccessCloudRoute() {
           return;
         }
 
-        window.location.href = cloudAdoptUrl(cloudAppUrl, deviceId);
+        send("startCloudAdoption", {}, (resp: JsonRpcResponse) => {
+          if ("error" in resp) {
+            notifications.error(
+              m.register_device_error({
+                error: resp.error.data || m.unknown_error(),
+              }),
+            );
+            return;
+          }
+
+          window.location.href = cloudAdoptUrl(cloudAppUrl, deviceId, resp.result as string);
+        });
       });
     },
     [deviceId, send],

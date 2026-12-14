@@ -57,6 +57,19 @@ export function clipboardShortcut(key: "V" | "C") {
   return isMac() ? `⌘⇧${key}` : `Ctrl+Shift+${key}`;
 }
 
+// Ctrl+Shift+V and Ctrl+Shift+C (Cmd on macOS) move the clipboard between
+// this browser and the target while OS Services on the target offers that
+// direction. Without it they reach the target as keystrokes.
+export function takesClipboardChord(
+  e: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "shiftKey" | "altKey" | "code">,
+  guest: Pick<GuestClipboardState, "read" | "write"> | null,
+) {
+  if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey) return false;
+  if (e.code === "KeyV") return guest?.write === true;
+  if (e.code === "KeyC") return guest?.read === true;
+  return false;
+}
+
 // The chord that pastes on the guest. A Linux terminal takes Ctrl+V for a
 // control character, so a sender that also wrote the primary selection gets
 // Shift+Insert: a terminal pastes the primary selection, and every other

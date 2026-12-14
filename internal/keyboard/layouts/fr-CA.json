@@ -54,10 +54,10 @@
     "Space": [" "," "]
   },
   "dead": {
-    "BracketLeft": ["^","^"],
-    "BracketRight": ["¸","¨"],
-    "Quote": ["`","`"],
-    "Slash": ["´"]
+    "BracketLeft": [0,1],
+    "BracketRight": [0,1],
+    "Quote": [0,1],
+    "Slash": [2]
   },
   "compose": {
     "^": {" ":"^","A":"Â","E":"Ê","I":"Î","O":"Ô","U":"Û","a":"â","e":"ê","i":"î","o":"ô","u":"û"},
