@@ -45,8 +45,8 @@ func TestEmbeddedLayoutsLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(infos) != 21 {
-		t.Errorf("got %d layouts, want 21", len(infos))
+	if len(infos) != 22 {
+		t.Errorf("got %d layouts, want 22", len(infos))
 	}
 	for _, info := range infos {
 		layout, err := GetLayout(info.ID, SystemWindows)
@@ -85,6 +85,7 @@ func TestLayoutsTypeLikeTheirHosts(t *testing.T) {
 		"pt-PT": {"]": "Digit9+AG"},
 		"ru-RU": {"ф": "KeyA", "Ф": "KeyA+S", "ё": "Backquote", "a": ""},
 		"pl-PL": {"ą": "KeyA+AG", "ń": "KeyN+AG", "~": "Backquote+S Space", "`": "Backquote"},
+		"uk-UA": {"'": "Backquote", "ґ": "IntlBackslash", "Ґ": "IntlBackslash+S", "є": "Quote", "Є": "Quote+S", "і": "KeyS", "І": "KeyS+S", "ї": "BracketRight", "Ї": "BracketRight+S", "₴": "Backquote+S", "a": ""},
 	}
 	for id, want := range tests {
 		layout, err := GetLayout(id, SystemWindows)
