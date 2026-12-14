@@ -5,6 +5,7 @@ import "./base.css";
 import { breadbin } from "./breadbin";
 import { extended } from "./extended";
 import { modelM } from "./model-m";
+import { lagoon, phosphor, rally } from "./sculpted";
 import type { KeySound } from "./sound";
 import { spectrum } from "./spectrum";
 import { xl } from "./xl";
@@ -37,6 +38,9 @@ export const keyboardThemes: Record<string, KeyboardTheme> = {
   extended,
   spectrum,
   breadbin,
+  rally,
+  phosphor,
+  lagoon,
 };
 
 export const keyboardThemeIds = Object.keys(keyboardThemes);

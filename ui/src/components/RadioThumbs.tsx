@@ -13,7 +13,12 @@ export function RadioThumbs<T extends string>({
   children: ReactNode;
 }) {
   return (
-    <RadioGroup aria-label={label} value={value} onChange={onChange} className="flex gap-x-2.5">
+    <RadioGroup
+      aria-label={label}
+      value={value}
+      onChange={onChange}
+      className="flex flex-wrap gap-x-2 gap-y-3"
+    >
       {children}
     </RadioGroup>
   );
