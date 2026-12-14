@@ -16,6 +16,7 @@ import (
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/network/types"
 	"github.com/jetkvm/kvm/internal/sync"
+	"github.com/jetkvm/kvm/internal/tesmart"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -135,6 +136,7 @@ type Config struct {
 	AudioEnabled         bool                 `json:"audio_enabled"`
 	OSServices           *OSServicesConfig    `json:"os_services"`
 	APIAccess            APIAccessConfig      `json:"api_access"`
+	HdmiSwitch           *tesmart.Config      `json:"hdmi_switch"`
 }
 
 // GetUpdateAPIURL returns the update API URL
@@ -231,6 +233,7 @@ func getDefaultConfig() Config {
 			EnableActions:     true,
 			DebounceMs:        500,
 		},
+		HdmiSwitch: tesmart.DefaultConfig(),
 	}
 }
 
@@ -321,6 +324,13 @@ func LoadConfig() {
 	if loadedConfig.MqttConfig == nil {
 		loadedConfig.MqttConfig = getDefaultConfig().MqttConfig
 	}
+	if loadedConfig.HdmiSwitch == nil {
+		loadedConfig.HdmiSwitch = getDefaultConfig().HdmiSwitch
+	}
+	// A persisted switch may carry zero-valued port/port_count. Normalize what
+	// the poller and setters use so it always agrees with the configuration
+	// getHdmiSwitchConfig reports back to the UI.
+	tesmart.NormalizeConfig(loadedConfig.HdmiSwitch)
 
 	if !slices.Contains(keyboard.Systems, loadedConfig.KeyboardTargetSystem) {
 		loadedConfig.KeyboardTargetSystem = keyboard.SystemWindows
@@ -393,6 +403,14 @@ func saveConfig(path string) error {
 	configLock.Lock()
 	defer configLock.Unlock()
 
+	return saveConfigLocked(path)
+}
+
+// saveConfigLocked writes the configuration to path. The caller holds
+// configLock, which lets a caller that must persist a configuration before
+// others can be saved keep whole-configuration saves from writing it in the
+// meantime.
+func saveConfigLocked(path string) error {
 	logger.Trace().Str("path", path).Msg("Saving config")
 
 	file, err := os.Create(path)
