@@ -29,8 +29,8 @@ interface UsbDeviceChoice {
 }
 
 const deviceNames: Partial<Record<keyof UsbDeviceSet, () => string>> = {
-  absolute_mouse: m.mouse_title,
-  relative_mouse: m.mouse_title,
+  absolute_mouse: m.usb_device_enable_absolute_mouse_title,
+  relative_mouse: m.usb_device_enable_relative_mouse_title,
   keyboard: m.usb_device_enable_keyboard_title,
   mass_storage: m.usb_device_enable_mass_storage_title,
   serial_console: m.usb_device_enable_serial_console_title,
@@ -49,8 +49,9 @@ export function syncUsbDevices(
   media.setShareDevices(devices.camera || devices.microphone);
   if (!devices.camera) media.stopCamera();
   if (!devices.microphone) media.stopMicrophone();
-  if (!devices.absolute_mouse && !devices.relative_mouse) return;
-  useMouseStore.getState().setMouseMode(devices.relative_mouse ? "relative" : "absolute");
+  useMouseStore
+    .getState()
+    .setMice({ absolute: devices.absolute_mouse, relative: devices.relative_mouse });
 }
 
 export function useUsbDeviceSwitch(onApplied?: (set: UsbDeviceSet) => void) {

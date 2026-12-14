@@ -635,6 +635,31 @@ test.describe("Remote Host Agent: keyboard", () => {
     expect(aPresses.length, "A should have been pressed").toBeGreaterThanOrEqual(1);
   });
 
+  test("keyboard: Ctrl+Shift+V and Ctrl+Shift+C reach a target without OS Services", async () => {
+    const video = (await callJsonRpc(sharedPage, "getVideoState")) as {
+      osServices?: { clipboard?: boolean };
+    };
+    test.skip(video.osServices?.clipboard === true, "OS Services takes these shortcuts");
+
+    await sharedPage.bringToFront();
+    await agent!.clearKeyboardEvents();
+    await sharedPage.keyboard.press("Control+Shift+KeyV");
+    await sharedPage.keyboard.press("Control+Shift+KeyC");
+    await new Promise(r => setTimeout(r, 300));
+
+    const presses = (await agent!.getKeyboardEvents())
+      .filter(ev => ev.type === "key_press")
+      .map(ev => ev.code);
+    expect(presses).toEqual([
+      KEY.LEFT_CTRL,
+      KEY.LEFT_SHIFT,
+      KEY.V,
+      KEY.LEFT_CTRL,
+      KEY.LEFT_SHIFT,
+      KEY.C,
+    ]);
+  });
+
   test("keepalive: modifier released before non-modifier (reversed release order)", async () => {
     // Shift down, A down, Shift up (while A still held), A up.
     // Tests that releasing the modifier first doesn't corrupt the key buffer.

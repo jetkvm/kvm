@@ -401,6 +401,68 @@ func TestSessionInfoReportsChanges(t *testing.T) {
 	}
 }
 
+func TestTargetDisplayIsCapturedWithoutAnHDMISource(t *testing.T) {
+	h := newHarness(t, hooksServices, defaultSettings())
+	h.openSession()
+	displays := func(list string) {
+		h.t.Helper()
+		h.send(svcSession, kInfo, []byte(`{"version":"1.0","displays":[`+list+`]}`))
+	}
+	expectDisplay := func(display string) {
+		h.t.Helper()
+		settings := h.s.Settings()
+		h.checkConfig(h.expect(svcSession, kConfig), settings.TerminalEnabled, settings.FilesEnabled, display)
+		h.expectNone()
+	}
+
+	displays(`"eDP-1","HDMI-A-1"`)
+	h.s.HDMISource(true)
+	h.expectNone()
+
+	h.f.now += hdmiAbsentMS - 1
+	h.s.HDMISource(false)
+	h.expectNone()
+	h.f.now++
+	h.s.HDMISource(false)
+	expectDisplay("eDP-1")
+	h.s.HDMISource(false)
+	h.expectNone()
+
+	displays(`"DP-2","eDP-1"`)
+	expectDisplay("DP-2")
+	displays(``)
+	expectDisplay("")
+	displays(`"DP-2"`)
+	expectDisplay("DP-2")
+
+	settings := h.s.Settings()
+	settings.CaptureDisplay = "HDMI-A-1"
+	h.s.ApplySettings(settings)
+	expectDisplay("HDMI-A-1")
+	displays(`"eDP-1","HDMI-A-1"`)
+	h.expectNone()
+	settings.CaptureDisplay = ""
+	h.s.ApplySettings(settings)
+	expectDisplay("eDP-1")
+	settings.CaptureDisplay = "eDP-1"
+	h.s.ApplySettings(settings)
+	h.expectNone()
+	settings.CaptureDisplay = ""
+	h.s.ApplySettings(settings)
+	h.expectNone()
+
+	h.s.HDMISource(true)
+	expectDisplay("")
+
+	h.f.now += hdmiAbsentMS
+	h.s.HDMISource(false)
+	expectDisplay("eDP-1")
+	h.s.End("test")
+	h.openSession()
+	displays(`"DP-1"`)
+	expectDisplay("DP-1")
+}
+
 func TestApprovalPending(t *testing.T) {
 	h := newHarness(t, hooksServices, defaultSettings())
 	h.openSession()

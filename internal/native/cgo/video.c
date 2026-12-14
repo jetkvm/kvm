@@ -975,7 +975,33 @@ void write_buffer_to_file(const uint8_t *buffer, size_t length, const char *file
     fclose(file);
 }
 
+static void *run_video_stream_body(void *arg);
+
+// release_capture_buffers gives back the memory blocks a capture setup took.
+// The pool holds only input_buffer_count blocks, so a setup that fails without
+// it leaves every later start unable to get them.
+static void release_capture_buffers(struct buffer *buffers)
+{
+    for (int i = 0; i < input_buffer_count; i++)
+    {
+        if (buffers[i].mb_blk != NULL)
+        {
+            RK_MPI_MB_ReleaseMB(buffers[i].mb_blk);
+            buffers[i].mb_blk = NULL;
+        }
+    }
+}
+
+// run_video_stream marks the stream stopped on every exit of its body, the
+// early error returns included, so a later start can reap the thread.
 void *run_video_stream(void *arg)
+{
+    void *result = run_video_stream_body(arg);
+    set_streaming_stopped(true);
+    return result;
+}
+
+static void *run_video_stream_body(void *arg)
 {
     enum v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
 
@@ -1069,6 +1095,7 @@ void *run_video_stream(void *arg)
             {
                 log_error("VIDIOC_QUERYBUF failed: %s", strerror(errno));
                 req.count = i;
+                release_capture_buffers(buffers);
                 close(video_dev_fd);
                 return (void *)errno;
             }
@@ -1081,6 +1108,7 @@ void *run_video_stream(void *arg)
             if (blk == NULL)
             {
                 log_error("get mb blk failed!");
+                release_capture_buffers(buffers);
                 close(video_dev_fd);
                 return (void *)errno;
             }
@@ -1092,6 +1120,7 @@ void *run_video_stream(void *arg)
             if (buf_fd < 0)
             {
                 log_error("RK_MPI_MB_Handle2Fd failed!");
+                release_capture_buffers(buffers);
                 close(video_dev_fd);
                 return (void *)errno;
             }
@@ -1111,6 +1140,7 @@ void *run_video_stream(void *arg)
             if (ioctl(video_dev_fd, VIDIOC_QBUF, &buf) < 0)
             {
                 log_error("VIDIOC_QBUF failed: %s", strerror(errno));
+                release_capture_buffers(buffers);
                 close(video_dev_fd);
                 return (void *)errno;
             }
@@ -1120,6 +1150,7 @@ void *run_video_stream(void *arg)
         if (ioctl(video_dev_fd, VIDIOC_STREAMON, &type) < 0)
         {
             log_error("VIDIOC_STREAMON failed: %s", strerror(errno));
+            release_capture_buffers(buffers);
             close(video_dev_fd);
             return (void *)errno;
         }
@@ -1292,13 +1323,18 @@ static void video_start_streaming_locked()
     log_info("starting video streaming");
     if (streaming_thread != NULL)
     {
-        bool stopped = get_streaming_stopped();
-        if (stopped == true) {
-            log_error("video streaming already stopped but streaming_thread is not NULL");
-            assert(stopped == true);
+        if (get_streaming_stopped() == false) {
+            log_warn("video streaming already started");
+            return;
         }
-        log_warn("video streaming already started");
-        return;
+        // The thread ended by itself: a capture setup step failed (for
+        // example VIDIOC_STREAMON) and it returned without being stopped. A
+        // select timeout does not end it. Reap it and start a new one:
+        // refusing here left video off until the app restarted.
+        log_warn("video streaming thread had exited on its own; starting it again");
+        pthread_join(*streaming_thread, NULL);
+        free(streaming_thread);
+        streaming_thread = NULL;
     }
 
     pthread_t *new_thread = malloc(sizeof(pthread_t));
@@ -1309,11 +1345,15 @@ static void video_start_streaming_locked()
     }
 
     set_streaming_flag(true);
+    // Running from now on: a start before the thread gets going must not take
+    // it for one that has ended and join it.
+    set_streaming_stopped(false);
     int result = pthread_create(new_thread, NULL, run_video_stream, NULL);
     if (result != 0)
     {
         log_error("Failed to create streaming thread: %s", strerror(result));
         set_streaming_flag(false);
+        set_streaming_stopped(true);
         free(new_thread);
         return;
     }

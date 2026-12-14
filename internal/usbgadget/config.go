@@ -55,7 +55,6 @@ var defaultGadgetConfig = withCameraConfigItems(map[string]gadgetConfigItem{
 	},
 	// keyboard HID
 	"keyboard": keyboardConfig,
-	"wake_hid": wakeHIDConfig,
 	// mouse HID
 	"absolute_mouse": absoluteMouseConfig,
 	// relative mouse HID
@@ -69,8 +68,27 @@ var defaultGadgetConfig = withCameraConfigItems(map[string]gadgetConfigItem{
 	"serial_console": serialConsoleConfig,
 })
 
+func (item gadgetConfigItem) isFunction() bool {
+	return item.device != "" && item.configPath != nil
+}
+
 func (u *UsbGadget) isGadgetConfigItemEnabled(itemKey string) bool {
 	return u.itemEnabled(itemKey, u.effectiveDevices, u.externalReady)
+}
+
+func (u *UsbGadget) hasFunction() bool {
+	for key, item := range u.configMap {
+		if item.isFunction() && u.isGadgetConfigItemEnabled(key) {
+			return true
+		}
+	}
+	return false
+}
+
+func (u *UsbGadget) HasFunction() bool {
+	u.configLock.Lock()
+	defer u.configLock.Unlock()
+	return u.hasFunction()
 }
 
 func (u *UsbGadget) loadGadgetConfig() {
@@ -257,6 +275,9 @@ func (u *UsbGadget) configureUsbGadgetLocked(resetUsb bool, forceRebind bool) (b
 		u.ResetHIDFiles()
 		_ = softDisconnect(u.udc)
 		disconnected = true
+		if !u.hasFunction() {
+			return nil
+		}
 		if !attachAfterCommit {
 			u.tx.RebindUsb(true)
 		}
@@ -268,7 +289,7 @@ func (u *UsbGadget) configureUsbGadgetLocked(resetUsb bool, forceRebind bool) (b
 			err = u.attachGadget()
 		}
 	}
-	if err != nil && disconnected {
+	if err != nil && disconnected && u.hasFunction() {
 		_ = softConnect(u.udc)
 	}
 	// Either the rebind or the reconnect above re-enumerated the host.

@@ -181,6 +181,7 @@ export function createDeviceState() {
         keys: [0, 0, 0, 0, 0, 0],
       },
       getKeyboardLayout: "en-US",
+      getKeyboardTargetSystem: "windows",
       getKeyboardLayouts: [
         {
           id: "cs-CZ",
@@ -516,7 +517,7 @@ export function createDeviceState() {
       },
       getUsbDevices: {
         absolute_mouse: true,
-        relative_mouse: false,
+        relative_mouse: true,
         keyboard: true,
         mass_storage: true,
         serial_console: false,

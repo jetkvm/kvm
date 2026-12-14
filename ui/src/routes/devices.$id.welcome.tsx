@@ -310,6 +310,7 @@ export function WelcomeRemoteRoute() {
   const [cloud, setCloud] = useState<CloudState | null>(null);
   const [deviceId, setDeviceId] = useState("");
   const [connecting, setConnecting] = useState(false);
+  const [adopting, setAdopting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const loginTab = useRef<Window | null>(null);
 
@@ -371,6 +372,26 @@ export function WelcomeRemoteRoute() {
     }
   };
 
+  const adoptCloud = () => {
+    if (!cloud) return;
+    const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
+    setAdopting(true);
+    setError(null);
+
+    void send("startCloudAdoption", {}, resp => {
+      setAdopting(false);
+      if ("error" in resp) {
+        setError(errorText(resp));
+        tab?.close();
+        return;
+      }
+      const url = cloudAdoptUrl(cloud.appUrl, deviceId, resp.result as string);
+      if (tab && !tab.closed) tab.location.href = url;
+      else window.location.href = url;
+    });
+  };
+
   const tailscaleOn = Boolean(status?.running && status.self);
   const cloudOn = Boolean(cloud?.connected);
 
@@ -412,7 +433,8 @@ export function WelcomeRemoteRoute() {
       <LinkCard
         {...card}
         description={m.welcome_remote_cloud()}
-        href={cloudAdoptUrl(cloud.appUrl, deviceId)}
+        onClick={adoptCloud}
+        loading={adopting}
         testId="welcome-cloud"
       />
     );

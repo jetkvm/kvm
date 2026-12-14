@@ -98,7 +98,7 @@ test.beforeAll(async ({ browser }) => {
 
   page = await browser.newPage();
   await reconnect();
-  await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 30_000);
+  await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 30_000);
 });
 
 test.afterAll(async () => {
@@ -247,7 +247,7 @@ test("a gadget the previous process left soft-disconnected is rebound @ssh", asy
 
   await waitForReenumeration(before, 20_000);
   await reconnect();
-  await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 30_000);
+  await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 30_000);
   expect(
     (await waitForKeyboardReady(agent!, page, 30_000)).length,
     "keyboard must work after the rebind",
@@ -275,7 +275,7 @@ test("a forced rebind drops the inherited absolute mouse press @ssh", async () =
   const devices = await callJsonRpc(page, "getUsbDevices");
   await callJsonRpc(page, "setUsbDevices", { devices });
   const after = await waitForReenumeration(before, 30_000);
-  await agent!.waitForInputDevices(["keyboard", "absolute_mouse"], 30_000);
+  await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 30_000);
 
   // The restart adopts the gadget. The fresh host device sits at (0, 0), so
   // a replayed release at the press position would show up as a move.

@@ -27,6 +27,10 @@ func getUdcs() []string {
 	return udcs
 }
 
+func (u *UsbGadget) WakeHost() error {
+	return os.WriteFile(path.Join(udcClassPath, u.udc, "srp"), []byte("1"), 0200)
+}
+
 // hidgDevicePath is the chardev used to verify HID function health after rebind.
 const hidgDevicePath = "/dev/hidg0"
 
@@ -149,6 +153,9 @@ func isHidgChardevHealthy() bool {
 }
 
 func (u *UsbGadget) rebindUsb(ignoreUnbindError bool) error {
+	if !u.hasFunction() {
+		return nil
+	}
 	u.log.Info().Str("udc", u.udc).Msg("rebinding USB gadget to UDC")
 	// f_hid re-initialises the same cdev on every bind. Descriptors left open
 	// from the previous bind would drop the fresh refcount to zero when they

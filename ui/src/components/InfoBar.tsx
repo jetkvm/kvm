@@ -3,6 +3,7 @@ import { type ReactNode, useMemo } from "react";
 import {
   useCapability,
   useHidStore,
+  useMouseMode,
   useMouseStore,
   useRTCStore,
   useSettingsStore,
@@ -112,7 +113,8 @@ function Light({ on, label }: { on: boolean; label: string }) {
 
 export default function InfoBar({ deviceName }: { deviceName?: string | null }) {
   const { keysDownState, isPasteInProgress, keyboardLedState, usbState } = useHidStore();
-  const { mouseX, mouseY, mouseMove, mouseMode } = useMouseStore();
+  const { mouseX, mouseY, mouseMove } = useMouseStore();
+  const mouseMode = useMouseMode();
   const { rpcHidStatus, rpcHidReady } = useHidRpc();
   const { handleKeyPress } = useKeyboard();
   const isPhone = usePhoneLayout();

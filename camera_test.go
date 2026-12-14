@@ -118,7 +118,7 @@ func useUsbDevices(t *testing.T, current usbgadget.Devices) {
 }
 
 func TestSetUsbDevicesRefusesASetThatDoesNotFit(t *testing.T) {
-	current := usbgadget.Devices{AbsoluteMouse: true, Keyboard: true, MassStorage: true}
+	current := usbgadget.Devices{AbsoluteMouse: true, RelativeMouse: true, Keyboard: true, MassStorage: true}
 	useUsbDevices(t, current)
 
 	refused := current

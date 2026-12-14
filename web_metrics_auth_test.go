@@ -130,6 +130,7 @@ func TestMetricsBasicAuthOnDeviceWithoutPasswordDoesNotLockOutSetup(t *testing.T
 	}
 
 	req := httptest.NewRequest(http.MethodPost, "/device/setup", strings.NewReader("not json"))
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	setupRouter().ServeHTTP(rec, req)
 	expectStatus(t, rec, http.StatusBadRequest, "setup with an invalid body after the scrapes")

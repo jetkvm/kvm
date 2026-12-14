@@ -331,7 +331,7 @@ func mcpPointer(token *APIToken, x, y int, buttons uint8) error {
 		return apiErr
 	}
 	if !config.UsbDevices.AbsoluteMouse {
-		return errors.New("the pointer needs the absolute mouse, and it is off. A person can choose the absolute mode in the Mouse settings of the JetKVM")
+		return errors.New("the pointer needs the absolute mouse, and it is off. A person can turn it on in the USB device settings of the JetKVM")
 	}
 	return rpcAbsMouseReport(x, y, buttons)
 }
@@ -344,8 +344,9 @@ func mcpTypeText(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	if utf8.RuneCountInString(text) > mcpMaxTypeText {
 		return nil, fmt.Errorf("text must have at most %d characters. Send the rest in a second call", mcpMaxTypeText)
 	}
-	name := config.KeyboardLayout
-	layout, err := keyboard.GetLayout(name)
+	system := keyboardTargetSystem()
+	name := fmt.Sprintf("%s layout for %s", config.KeyboardLayout, system)
+	layout, err := keyboard.GetLayout(config.KeyboardLayout, system)
 	if err != nil {
 		return nil, err
 	}
@@ -354,13 +355,13 @@ func mcpTypeText(token *APIToken, args mcpArgs) (*mcpResult, error) {
 		for i, char := range missing {
 			quoted[i] = strconv.Quote(char)
 		}
-		return nil, fmt.Errorf("the keyboard layout cannot type %s (JetKVM keyboard layout: %s)", strings.Join(quoted, ", "), name)
+		return nil, fmt.Errorf("the keyboard layout cannot type %s (JetKVM keyboard: %s)", strings.Join(quoted, ", "), name)
 	}
 	reportAPIActivity(token, fmt.Sprintf("Typed \u201c%s\u201d", mcpActionText(text)), nil, false)
 	if err := executeTokenKeyboardMacro(token, layout.TextSteps(text, 0, mcpTypeDelayMs)); err != nil {
 		return nil, err
 	}
-	return mcpAfterAction(fmt.Sprintf("Typed %d character(s) with the %s layout.", len([]rune(text)), name))
+	return mcpAfterAction(fmt.Sprintf("Typed %d character(s) with the %s.", len([]rune(text)), name))
 }
 
 func mcpActionText(text string) string {

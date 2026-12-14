@@ -49,6 +49,7 @@ interface AgentAccessSettingsProps {
   readonly tokens: AgentToken[];
   readonly addresses: AgentAddress[];
   readonly defaultAddress: string;
+  readonly hostname?: string;
   readonly throughCloud: boolean;
   readonly onEnabledChange: (enabled: boolean) => void;
   readonly onCreate: (
@@ -80,7 +81,7 @@ interface AgentClient {
   color?: string;
   instruction: string;
   status?: { waiting: string; connected: string };
-  fields: (deviceUrl: string, secret: string) => ConnectField[];
+  fields: (deviceUrl: string, secret: string, serverName: string) => ConnectField[];
   note?: { text: string; linkText: string; href: string };
 }
 
@@ -97,9 +98,9 @@ const agentClients: (AgentClient & { maker: string; defaultName: string })[] = [
       connected: "Claude Code is connected",
     },
     instruction: "Run this command in your terminal.",
-    fields: (deviceUrl, secret) => [
+    fields: (deviceUrl, secret, serverName) => [
       {
-        text: `claude mcp add --transport http jetkvm ${deviceUrl}/api/mcp --header "Authorization: Bearer ${secret}"`,
+        text: `claude mcp add --transport http ${serverName} ${deviceUrl}/api/mcp --header "Authorization: Bearer ${secret}"`,
       },
     ],
   },
@@ -114,11 +115,14 @@ const agentClients: (AgentClient & { maker: string; defaultName: string })[] = [
       connected: "Codex is connected",
     },
     instruction: "Run these commands in your terminal.",
-    fields: (deviceUrl, secret) => [
-      {
-        text: `export JETKVM_TOKEN=${secret}\ncodex mcp add jetkvm --url ${deviceUrl}/api/mcp --bearer-token-env-var JETKVM_TOKEN`,
-      },
-    ],
+    fields: (deviceUrl, secret, serverName) => {
+      const variable = `JETKVM_TOKEN_${serverName.replace(/-/g, "_").toUpperCase()}`;
+      return [
+        {
+          text: `export ${variable}=${secret}\ncodex mcp add ${serverName} --url ${deviceUrl}/api/mcp --bearer-token-env-var ${variable}`,
+        },
+      ];
+    },
   },
   {
     id: "other",
@@ -414,12 +418,13 @@ function ConnectFlow({
   tokens,
   addresses,
   defaultAddress,
+  hostname,
   throughCloud,
   onCreate,
   onClose,
 }: Pick<
   AgentAccessSettingsProps,
-  "tokens" | "addresses" | "defaultAddress" | "throughCloud" | "onCreate"
+  "tokens" | "addresses" | "defaultAddress" | "hostname" | "throughCloud" | "onCreate"
 > & {
   kind: ConnectKind;
   onClose: () => void;
@@ -434,6 +439,7 @@ function ConnectFlow({
   const [url, setUrl] = useState<string | null>(null);
   const selectedHost = hostOf(url ?? defaultAddress);
   const address = addresses.find(option => hostOf(option.url) === selectedHost) ?? addresses[0];
+  const serverName = hostname?.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "") || "jetkvm";
   const localOnlyThroughCloud =
     throughCloud && addresses.every(option => option.network === "local");
 
@@ -731,7 +737,7 @@ function ConnectFlow({
                 </div>
               </div>
             )}
-            {client.fields(address.url, connection.secret).map((field, index) => (
+            {client.fields(address.url, connection.secret, serverName).map((field, index) => (
               <Snippet
                 key={field.label ?? index}
                 {...field}
@@ -776,6 +782,7 @@ export default function AgentAccessSettings({
   tokens,
   addresses,
   defaultAddress,
+  hostname,
   throughCloud,
   onEnabledChange,
   onCreate,
@@ -929,6 +936,7 @@ export default function AgentAccessSettings({
           tokens={tokens}
           addresses={addresses}
           defaultAddress={defaultAddress}
+          hostname={hostname}
           throughCloud={throughCloud}
           onCreate={async (...token) => {
             const created = await onCreate(...token);

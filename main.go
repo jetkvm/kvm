@@ -10,8 +10,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jetkvm/kvm/internal/ota"
-
 	"github.com/erikdubbelboer/gspt"
 	"github.com/gwatts/rootcerts"
 	"github.com/rs/zerolog"
@@ -163,13 +161,7 @@ func Main() {
 				continue
 			}
 
-			includePreRelease := config.IncludePreRelease
-			err = otaState.TryUpdate(context.Background(), ota.UpdateParams{
-				DeviceID:          GetDeviceID(),
-				SKU:               GetDeviceSKU(),
-				IncludePreRelease: includePreRelease,
-			})
-			if err != nil {
+			if err := tryAutoUpdate(); err != nil {
 				logger.Warn().Err(err).Msg("failed to auto update")
 			}
 
