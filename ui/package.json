@@ -88,7 +88,7 @@
     "postcss": "^8.5.23",
     "tailwindcss": "^4.1.18",
     "typescript": "^5.9.3",
-    "vite": "^8.1.6"
+    "vite": "^8.1.7"
   },
   "lint-staged": {
     "*.{ts,tsx}": "oxlint --fix --deny-warnings",
