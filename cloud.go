@@ -29,7 +29,6 @@ type CloudRegisterRequest struct {
 	Token      string `json:"token"`
 	CloudAPI   string `json:"cloudApi"`
 	OidcGoogle string `json:"oidcGoogle"`
-	ClientId   string `json:"clientId"`
 	State      string `json:"state"`
 }
 
@@ -299,7 +298,8 @@ func handleCloudRegister(c *gin.Context) {
 	}
 
 	var tokenResp struct {
-		SecretToken string `json:"secretToken"`
+		SecretToken    string `json:"secretToken"`
+		GoogleClientID string `json:"googleClientId"`
 	}
 	if err := json.NewDecoder(apiResp.Body).Decode(&tokenResp); err != nil {
 		c.JSON(500, gin.H{"error": "Failed to parse token response: " + err.Error()})
@@ -311,6 +311,11 @@ func handleCloudRegister(c *gin.Context) {
 		return
 	}
 
+	if tokenResp.GoogleClientID == "" {
+		c.JSON(500, gin.H{"error": "The cloud did not send its Google client ID"})
+		return
+	}
+
 	provider, err := oidc.NewProvider(c, googleOIDCIssuer)
 	if err != nil {
 		cloudLogger.Error().Err(err).Msg("failed to initialize OIDC provider")
@@ -319,7 +324,7 @@ func handleCloudRegister(c *gin.Context) {
 	}
 
 	oidcConfig := &oidc.Config{
-		ClientID: req.ClientId,
+		ClientID: tokenResp.GoogleClientID,
 	}
 
 	verifier := provider.Verifier(oidcConfig)

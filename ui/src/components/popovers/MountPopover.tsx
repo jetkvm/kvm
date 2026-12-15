@@ -24,6 +24,7 @@ import { cx } from "@/cva.config";
 import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
 import { formatters } from "@/utils";
+import { remainingTime } from "@/utils/uploadEta";
 import { m } from "@localizations/messages.js";
 
 type Mode = RemoteVirtualMediaState["mode"];
@@ -159,6 +160,13 @@ function downloadFileName(name: string): string {
 
 const rowTitle = "truncate text-[13px] leading-5 font-medium text-ink";
 const rowDetail = "truncate text-[12.5px] leading-5 text-ink-muted tabular-nums";
+
+function timeLeft(seconds: number): string {
+  const time = remainingTime(seconds);
+  if (time.unit === "s") return m.mount_upload_time_left_seconds({ seconds: time.seconds });
+  if (time.unit === "min") return m.mount_upload_time_left_minutes({ minutes: time.minutes });
+  return m.mount_upload_time_left_hours({ hours: time.hours, minutes: time.minutes });
+}
 
 function Transfer({
   label,
@@ -598,6 +606,8 @@ export default function MountPopover() {
                           `${Math.round(uploader.upload.percent)}%`,
                           uploader.upload.speed !== null &&
                             `${formatters.bytes(uploader.upload.speed, 1)}/s`,
+                          uploader.upload.secondsLeft !== null &&
+                            timeLeft(uploader.upload.secondsLeft),
                         ]
                           .filter(Boolean)
                           .join(" · ")}

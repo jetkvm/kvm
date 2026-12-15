@@ -57,7 +57,7 @@ const InputField = forwardRef<HTMLInputElement, InputFieldProps>(function InputF
             sizeClasses,
             TrailingElm ? "pr-2" : "",
             className,
-            "block min-w-0 flex-1 border-0 bg-transparent leading-none text-ink placeholder:text-ink-faint focus:ring-0",
+            "block min-w-0 flex-1 border-0 bg-transparent leading-none text-ink placeholder:text-ink-faint focus:ring-0 disabled:text-ink-faint",
           )}
           {...props}
         />

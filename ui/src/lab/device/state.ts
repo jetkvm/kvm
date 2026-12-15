@@ -101,6 +101,11 @@ export function createDeviceState() {
         dim_after: 120,
         off_after: 1800,
       },
+      getDisplaySchedule: {
+        dim: { enabled: false, start: "20:00", end: "23:00" },
+        off: { enabled: false, start: "22:00", end: "06:00" },
+        timezone: "",
+      },
       getCameraState: {
         enabled: true,
         active: false,

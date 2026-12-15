@@ -81,6 +81,7 @@ const devicePages = [
   page("Settings: Video", "/settings/video"),
   page("Settings: Menu", "/settings"),
   page("Settings: Screen and power", "/settings/hardware"),
+  page("Settings: Screen and power with a schedule", "/settings/hardware", "display-schedule"),
   page("Settings: USB", "/settings/usb"),
   page("Settings: Network", "/settings/network"),
   page("Settings: Access", "/settings/access"),

@@ -13,6 +13,7 @@ import "./index.css";
 import { WarningIcon } from "@phosphor-icons/react/Warning";
 
 import { initTestHooks } from "@/test/testHooks";
+import { reloadOnPreloadError } from "@/preloadErrorReload";
 import { CLOUD_API, CLOUD_ENABLE_VERSIONED_UI, DEVICE_API } from "@/ui.config";
 import api, { localLoginPath } from "@/api";
 import Root from "@/root";
@@ -73,6 +74,8 @@ export const isInCloud = !isOnDevice;
 
 // Initialize E2E test hooks (safe to call in all environments)
 initTestHooks();
+
+reloadOnPreloadError();
 
 export async function checkCloudAuth() {
   const res = await fetch(`${CLOUD_API}/me`, {
