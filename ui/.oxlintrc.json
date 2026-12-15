@@ -8,22 +8,39 @@
     "correctness": "error"
   },
   "rules": {
-    "typescript/no-unused-vars": ["warn", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }],
+    "typescript/no-unused-vars": [
+      "warn",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_"
+      }
+    ],
     "typescript/no-floating-promises": "off",
     "typescript/restrict-template-expressions": "warn",
     "typescript/no-base-to-string": "warn",
-    "import/order": [
-      "error",
-      {
-        "groups": ["builtin", "external", "internal", "parent", "sibling"],
-        "newlines-between": "ignore"
-      }
-    ]
+    "react/rules-of-hooks": "error",
+    "react/set-state-in-effect": "off",
+    "react/refs": "off",
+    "react/immutability": "off",
+    "react/purity": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/void-use-memo": "off",
+    "react/static-components": "off",
+    "react/incompatible-library": "off"
   },
   "settings": {
     "react": {
       "version": "19"
     }
   },
-  "ignorePatterns": ["dist", "tailwind.config.js", "postcss.config.js"]
+  "ignorePatterns": ["dist", "tailwind.config.js", "postcss.config.js"],
+  "overrides": [
+    {
+      "files": ["e2e/**", "tests/**"],
+      "rules": {
+        "typescript/unbound-method": "off",
+        "react/rules-of-hooks": "off"
+      }
+    }
+  ]
 }

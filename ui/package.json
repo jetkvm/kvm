@@ -13,9 +13,12 @@
     "build:staging": "npm run i18n:compile && tsc -b && vite build --mode=cloud-staging",
     "build:prod": "npm run i18n:compile && tsc -b && vite build --mode=cloud-production",
     "lint": "npm run i18n:compile && npm run lint:only",
-    "lint:only": "oxlint ./src",
+    "lint:only": "oxlint --deny-warnings",
     "lint:fix": "npm run i18n:compile && npm run lint:fixonly",
-    "lint:fixonly": "oxlint ./src --fix",
+    "lint:fixonly": "oxlint --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "typecheck": "npm run i18n:compile && tsc -b",
     "i18n": "npm run i18n:resort && npm run i18n:validate && npm run i18n:compile",
     "i18n:resort": "python3 tools/resort_messages.py",
     "i18n:validate": "inlang validate --project ./localization/jetKVM.UI.inlang",
@@ -79,28 +82,28 @@
     "@types/react-dom": "^19.2.3",
     "@types/semver": "^7.7.1",
     "@types/validator": "^13.15.10",
-    "@vitejs/plugin-react": "^6.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "autoprefixer": "^10.4.23",
     "husky": "^9.1.7",
     "lint-staged": "^16.4.0",
-    "oxfmt": "^0.42.0",
-    "oxlint": "^1.57.0",
-    "oxlint-tsgolint": "^0.18.1",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "postcss": "^8.5.23",
     "tailwindcss": "^4.1.18",
-    "typescript": "^5.9.3",
-    "vite": "^8.1.6"
-  },
-  "lint-staged": {
-    "*.{ts,tsx}": "oxlint --fix --deny-warnings",
-    "*.{ts,tsx,js,jsx,css,md}": "oxfmt",
-    "localization/messages/*.json": "npm run i18n:resort"
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
   },
   "overrides": {
     "kysely": "^0.28.17",
-    "uuid": "^11.1.1",
+    "postcss-selector-parser": "^6.1.5",
     "tinypool": "2.1.2",
-    "postcss-selector-parser": "^6.1.5"
+    "uuid": "^11.1.1"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,mjs}": "oxlint --fix --deny-warnings",
+    "*.{ts,tsx,js,jsx,css,md}": "oxfmt",
+    "localization/messages/*.json": "npm run i18n:resort"
   },
   "engines": {
     "node": "^22.21.1"
