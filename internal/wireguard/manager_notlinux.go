@@ -11,9 +11,6 @@ import (
 // InterfaceName is the WireGuard interface the device creates.
 const InterfaceName = "wg0"
 
-// Supported reports whether the kernel has WireGuard; only Linux does.
-func Supported() bool { return false }
-
 // Manager is a stub on platforms without kernel WireGuard.
 type Manager struct{}
 

@@ -9,7 +9,7 @@ import (
 
 var wireguardManager = wireguard.NewManager(wireguardLogger)
 
-// wireguardSettingsLock makes saving the settings and applying them one step,
+// wireguardSettingsLock makes applying the settings and saving them one step,
 // so concurrent requests cannot leave older settings live than the saved ones.
 var wireguardSettingsLock sync.Mutex
 
@@ -43,8 +43,30 @@ func initWireguard() {
 	}()
 }
 
+func storedWireguardConfig() wireguard.Config {
+	wireguardSettingsLock.Lock()
+	defer wireguardSettingsLock.Unlock()
+	return *config.WireguardConfig
+}
+
 func rpcGetWireguardSettings() (wireguard.Config, error) {
-	return config.WireguardConfig.Masked(), nil
+	return storedWireguardConfig().Masked(), nil
+}
+
+func replaceWireguardConfig(next wireguard.Config) error {
+	previous := config.WireguardConfig
+	if err := wireguardManager.Replace(*previous, next); err != nil {
+		return fmt.Errorf("the tunnel could not be updated, so nothing was saved: %w", err)
+	}
+	config.WireguardConfig = &next
+	if err := SaveConfig(); err != nil {
+		config.WireguardConfig = previous
+		if restoreErr := wireguardManager.Apply(*previous); restoreErr != nil {
+			return fmt.Errorf("failed to save config: %w; the previous tunnel could not be restored: %v", err, restoreErr)
+		}
+		return fmt.Errorf("failed to save config: %w", err)
+	}
+	return nil
 }
 
 func rpcSetWireguardSettings(settings wireguard.Config) error {
@@ -57,34 +79,7 @@ func rpcSetWireguardSettings(settings wireguard.Config) error {
 	if err := settings.Validate(); err != nil {
 		return err
 	}
-
-	// Turning WireGuard off removes the tunnel before saving, so a failed
-	// removal does not leave the tunnel up while the settings say off.
-	if !settings.Enabled {
-		if err := wireguardManager.Apply(settings); err != nil {
-			return fmt.Errorf("the tunnel could not be removed, so the settings were not saved: %w", err)
-		}
-	}
-
-	previous := config.WireguardConfig
-	config.WireguardConfig = &settings
-	if err := SaveConfig(); err != nil {
-		config.WireguardConfig = previous
-		// the tunnel was removed above, but the saved settings still say on
-		if !settings.Enabled && previous.Enabled {
-			if restoreErr := wireguardManager.Apply(*previous); restoreErr != nil {
-				return fmt.Errorf("failed to save config: %w; restoring the tunnel also failed: %v", err, restoreErr)
-			}
-		}
-		return fmt.Errorf("failed to save config: %w", err)
-	}
-
-	if settings.Enabled {
-		if err := wireguardManager.Apply(settings); err != nil {
-			return fmt.Errorf("settings saved, but the tunnel could not be updated: %w", err)
-		}
-	}
-	return nil
+	return replaceWireguardConfig(settings)
 }
 
 // rpcGenerateWireguardKey replaces the device's private key and returns the
@@ -102,24 +97,13 @@ func rpcGenerateWireguardKey() (string, error) {
 		return "", err
 	}
 
-	previous := config.WireguardConfig
-	updated := *previous
+	updated := *config.WireguardConfig
 	updated.PrivateKey = privateKey
-	config.WireguardConfig = &updated
-	if err := SaveConfig(); err != nil {
-		config.WireguardConfig = previous
-		return "", fmt.Errorf("failed to save config: %w", err)
+	if err := updated.Validate(); err != nil {
+		return "", err
 	}
-
-	if updated.Enabled {
-		// the stored settings can be invalid, for example after an update
-		// that validates more strictly
-		if err := updated.Validate(); err != nil {
-			return "", fmt.Errorf("key saved, but the settings are invalid, so the tunnel was not updated: %w", err)
-		}
-		if err := wireguardManager.Apply(updated); err != nil {
-			return "", fmt.Errorf("key saved, but the tunnel could not be updated: %w", err)
-		}
+	if err := replaceWireguardConfig(updated); err != nil {
+		return "", err
 	}
 	return publicKey, nil
 }
@@ -128,7 +112,7 @@ func rpcGetWireguardStatus() (wireguard.Status, error) {
 	status := wireguardManager.Status()
 	// show the stored key's public key also while the tunnel is off
 	status.PublicKey = ""
-	if privateKey := config.WireguardConfig.PrivateKey; privateKey != "" {
+	if privateKey := storedWireguardConfig().PrivateKey; privateKey != "" {
 		status.PublicKey, _ = wireguard.PublicKey(privateKey)
 	}
 	return status, nil

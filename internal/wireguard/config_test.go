@@ -72,6 +72,8 @@ func TestValidateRejects(t *testing.T) {
 		{"bad allowed IP", func(c *Config) { c.Peers[0].AllowedIPs = []string{"10.8.0.0/33"} }, "not a valid IP range"},
 		{"keepalive range", func(c *Config) { c.Peers[0].PersistentKeepalive = -1 }, "keepalive"},
 		{"listen port range", func(c *Config) { c.ListenPort = 70000 }, "listen port"},
+		{"MTU below the IPv6 minimum", func(c *Config) { c.MTU = 1279 }, "MTU must be between 1280 and 1500"},
+		{"MTU above Ethernet", func(c *Config) { c.MTU = 1501 }, "MTU must be between 1280 and 1500"},
 		{"duplicate peers", func(c *Config) { c.Peers = append(c.Peers, c.Peers[0]) }, "same public key"},
 		{"own key as peer", func(c *Config) {
 			own, _ := PublicKey(testPrivateKey)
@@ -86,6 +88,14 @@ func TestValidateRejects(t *testing.T) {
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.errMsg)
 		})
+	}
+}
+
+func TestValidateAcceptsMTU(t *testing.T) {
+	for _, mtu := range []int{0, 1280, 1420, 1500} {
+		cfg := validConfig()
+		cfg.MTU = mtu
+		require.NoError(t, cfg.Validate(), mtu)
 	}
 }
 

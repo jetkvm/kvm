@@ -24,7 +24,7 @@ type ImportResult struct {
 
 // options that wg-quick understands but this device does not use
 var ignoredInterfaceOptions = map[string]bool{
-	"mtu": true, "table": true, "fwmark": true, "saveconfig": true,
+	"table": true, "fwmark": true, "saveconfig": true,
 	"preup": true, "postup": true, "predown": true, "postdown": true,
 }
 
@@ -87,6 +87,12 @@ func ParseConf(text string) (*ImportResult, error) {
 					return nil, fmt.Errorf("line %d: ListenPort must be a number", lineNo)
 				}
 				cfg.ListenPort = port
+			case key == "mtu":
+				mtu, err := strconv.Atoi(value)
+				if err != nil {
+					return nil, fmt.Errorf("line %d: MTU must be a number", lineNo)
+				}
+				cfg.MTU = mtu
 			case key == "dns":
 				warn("dns_ignored", value)
 			case ignoredInterfaceOptions[key]:

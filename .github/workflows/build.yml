@@ -44,6 +44,10 @@ jobs:
       - name: Run tests
         id: tests
         run: GODEBUG=gotestjsonbuildtext=1 go test -race ./... -json > testreport.json
+      - name: Run WireGuard interface tests
+        run: |
+          go test -race -c -o wireguard.test ./internal/wireguard/
+          sudo ./wireguard.test -test.v
       - uses: becheran/go-testreport@v0.3.2
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         with:

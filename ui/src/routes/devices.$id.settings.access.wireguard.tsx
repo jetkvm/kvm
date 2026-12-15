@@ -37,6 +37,7 @@ interface WireguardSettings {
   private_key?: string;
   addresses: string[];
   listen_port?: number;
+  mtu?: number;
   peers: WireguardPeer[];
 }
 
@@ -47,6 +48,8 @@ interface WireguardPeerStatus {
   secondsSinceHandshake?: number;
   rxBytes: number;
   txBytes: number;
+  unresolvedHost?: string;
+  unanswered?: boolean;
 }
 
 interface WireguardStatus {
@@ -91,6 +94,7 @@ interface Form {
   privateKey: string;
   addresses: string;
   listenPort: string;
+  mtu: string;
   peers: PeerForm[];
 }
 
@@ -113,6 +117,7 @@ function toForm(settings: WireguardSettings): Form {
     privateKey: settings.private_key ?? "",
     addresses: (settings.addresses ?? []).join(", "),
     listenPort: settings.listen_port ? String(settings.listen_port) : "",
+    mtu: settings.mtu ? String(settings.mtu) : "",
     peers: (settings.peers ?? []).map(peer => ({
       name: peer.name ?? "",
       publicKey: peer.public_key,
@@ -130,6 +135,7 @@ function fromForm(form: Form): WireguardSettings {
     private_key: form.privateKey,
     addresses: splitList(form.addresses),
     listen_port: Number(form.listenPort) || 0,
+    mtu: Number(form.mtu) || 0,
     peers: form.peers.map(peer => ({
       name: peer.name.trim(),
       public_key: peer.publicKey.trim(),
@@ -295,8 +301,6 @@ export default function SettingsAccessWireguardRoute() {
       setSaving(false);
       if ("error" in resp) {
         notifications.error(m.wireguard_save_failed({ error: rpcErrorMessage(resp.error) }));
-        // a failed apply still saved the settings; keep the form for fixing
-        loadSettings(true);
         refreshStatus();
         return;
       }
@@ -343,6 +347,7 @@ export default function SettingsAccessWireguardRoute() {
         privateKey: imported.privateKey || current?.privateKey || "",
         addresses: imported.addresses || current?.addresses || "",
         listenPort: imported.listenPort || current?.listenPort || "",
+        mtu: imported.mtu || current?.mtu || "",
         peers: imported.peers.length > 0 ? imported.peers : (current?.peers ?? []),
       }));
       setImportWarnings(result.warnings ?? []);
@@ -557,6 +562,19 @@ export default function SettingsAccessWireguardRoute() {
             onChange={e => updateForm({ listenPort: e.target.value })}
           />
 
+          <InputFieldWithLabel
+            size="SM"
+            type="number"
+            min={1280}
+            max={1500}
+            id="wireguard-mtu"
+            label={m.wireguard_mtu_label()}
+            description={m.wireguard_mtu_description()}
+            placeholder="1420"
+            value={form.mtu}
+            onChange={e => updateForm({ mtu: e.target.value })}
+          />
+
           <SettingsSectionHeader
             title={m.wireguard_peers_title()}
             description={m.wireguard_peers_description()}
@@ -591,6 +609,7 @@ export default function SettingsAccessWireguardRoute() {
           text={saveButtonText()}
           data-testid="wireguard-save"
           loading={saving}
+          disabled={!dirty && !status.error}
           onClick={save}
         />
         {dirty && (
@@ -653,6 +672,12 @@ function PeerFields({
       </div>
 
       {status && <PeerStatusRows status={status} />}
+      {status?.unresolvedHost && (
+        <Notice tone="warning">
+          {m.wireguard_peer_unresolved({ host: status.unresolvedHost })}
+        </Notice>
+      )}
+      {status?.unanswered && <Notice tone="warning">{m.wireguard_peer_unanswered()}</Notice>}
 
       <InputFieldWithLabel
         size="SM"
@@ -782,7 +807,10 @@ function StatusBadge({ status }: { status: WireguardStatus }) {
   }
 
   return (
-    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${state.className}`}>
+    <span
+      data-testid="wireguard-status"
+      className={`rounded-full px-2 py-0.5 text-xs font-medium ${state.className}`}
+    >
       {state.label}
     </span>
   );

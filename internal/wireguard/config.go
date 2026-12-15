@@ -26,6 +26,9 @@ const (
 	maxAddresses    = 4
 	maxPeerNameLen  = 64
 	maxKeepaliveSec = 65535
+	minMTU          = 1280
+	maxMTU          = 1500
+	defaultMTU      = 1420
 )
 
 // Config is the WireGuard section of the device config.
@@ -36,6 +39,7 @@ type Config struct {
 	// Only the address itself is used; the prefix length is kept as entered.
 	Addresses  []string `json:"addresses"`
 	ListenPort int      `json:"listen_port,omitempty"`
+	MTU        int      `json:"mtu,omitempty"`
 	Peers      []Peer   `json:"peers"`
 }
 
@@ -82,6 +86,10 @@ func (c *Config) Validate() error {
 
 	if c.ListenPort < 0 || c.ListenPort > 65535 {
 		return errors.New("listen port must be between 1 and 65535, or empty")
+	}
+
+	if c.MTU != 0 && (c.MTU < minMTU || c.MTU > maxMTU) {
+		return fmt.Errorf("MTU must be between %d and %d, or empty", minMTU, maxMTU)
 	}
 
 	if len(c.Peers) > maxPeers {

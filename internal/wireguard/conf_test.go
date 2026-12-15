@@ -33,6 +33,7 @@ PersistentKeepalive = 25
 	assert.Equal(t, testPrivateKey, cfg.PrivateKey)
 	assert.Equal(t, []string{"10.8.0.5/24", "fd00::5/64"}, cfg.Addresses)
 	assert.Equal(t, 51820, cfg.ListenPort)
+	assert.Equal(t, 1380, cfg.MTU)
 	require.Len(t, cfg.Peers, 1)
 	assert.Equal(t, Peer{
 		PublicKey:           testPeerKey,
@@ -44,7 +45,6 @@ PersistentKeepalive = 25
 
 	assert.Equal(t, []ImportWarning{
 		{Code: "dns_ignored", Detail: "10.8.0.1"},
-		{Code: "option_ignored", Detail: "MTU"},
 		{Code: "option_ignored", Detail: "PostUp"},
 		{Code: "default_route_removed", Detail: "0.0.0.0/0"},
 		{Code: "default_route_removed", Detail: "::/0"},
@@ -87,6 +87,7 @@ func TestParseConfErrors(t *testing.T) {
 		{"unknown interface option", "[Interface]\nColour = blue", "unknown option Colour"},
 		{"unknown peer option", "[Peer]\nColour = blue", "unknown option Colour"},
 		{"bad listen port", "[Interface]\nListenPort = abc", "ListenPort"},
+		{"bad MTU", "[Interface]\nMTU = big", "MTU must be a number"},
 		{"bad keepalive", "[Peer]\nPersistentKeepalive = soon", "PersistentKeepalive"},
 	}
 	for _, tt := range tests {

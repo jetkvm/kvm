@@ -22,4 +22,6 @@ type PeerStatus struct {
 	SecondsSinceHandshake *int64 `json:"secondsSinceHandshake,omitempty"`
 	RxBytes               int64  `json:"rxBytes"`
 	TxBytes               int64  `json:"txBytes"`
+	UnresolvedHost        string `json:"unresolvedHost,omitempty"`
+	Unanswered            bool   `json:"unanswered,omitempty"`
 }

@@ -25,7 +25,6 @@ import (
 	"github.com/jetkvm/kvm/internal/osservices"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/jetkvm/kvm/internal/utils"
-	"github.com/jetkvm/kvm/internal/wireguard"
 )
 
 type JSONRPCRequest struct {
@@ -454,8 +453,6 @@ type SSHKeyState struct {
 // Tailscale card (Network page), each shown only when reported.
 // storage_download: the device can download an image from a URL into its
 // storage (startStorageDownload); the mount page hides the control without it.
-// wireguard: the WireGuard settings page; reported only when the kernel
-// has WireGuard.
 func rpcGetDeviceCapabilities() ([]string, error) {
 	capabilities := []string{
 		"shell", "extensions", "usb_serial", "custom_edid", "upload_channel", "video_during_update",
@@ -465,9 +462,6 @@ func rpcGetDeviceCapabilities() ([]string, error) {
 	}
 	if osServices != nil {
 		capabilities = append(capabilities, "os_services")
-	}
-	if wireguard.Supported() {
-		capabilities = append(capabilities, "wireguard")
 	}
 	return capabilities, nil
 }

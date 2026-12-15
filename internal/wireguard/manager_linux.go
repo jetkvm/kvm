@@ -48,32 +48,8 @@ const (
 	resolveInterval = 30 * time.Second
 	staleHandshake  = 3 * time.Minute
 	resolveTimeout  = 5 * time.Second
+	answerGrace     = 15 * time.Second
 )
-
-// Supported reports whether the kernel has WireGuard, either loaded or as a
-// module that can be loaded.
-func Supported() bool {
-	if _, err := os.Stat("/sys/module/" + moduleName); err == nil {
-		return true
-	}
-	var uts unix.Utsname
-	if err := unix.Uname(&uts); err != nil {
-		return false
-	}
-	release := unix.ByteSliceToString(uts.Release[:])
-	dep, err := os.ReadFile("/lib/modules/" + release + "/modules.dep")
-	if err != nil {
-		return false
-	}
-	for _, line := range strings.Split(string(dep), "\n") {
-		name, _, _ := strings.Cut(line, ":")
-		name = name[strings.LastIndexByte(name, '/')+1:]
-		if name == moduleName+".ko" || strings.HasPrefix(name, moduleName+".ko.") {
-			return true
-		}
-	}
-	return false
-}
 
 // Manager keeps the WireGuard interface in line with a Config.
 type Manager struct {
@@ -87,11 +63,24 @@ type Manager struct {
 	// stopResolver stops the endpoint resolver of the applied config and
 	// waits for it to exit, so it cannot write an endpoint after Apply.
 	stopResolver func()
+	appliedAt    time.Time
+	unresolved   map[string]string
+
+	lookupIP        func(ctx context.Context, host string) ([]net.IP, error)
+	resolveInterval time.Duration
+	answerGrace     time.Duration
 }
 
 // NewManager returns a Manager. Nothing changes on the device until Apply.
 func NewManager(logger *zerolog.Logger) *Manager {
-	return &Manager{logger: logger}
+	return &Manager{
+		logger: logger,
+		lookupIP: func(ctx context.Context, host string) ([]net.IP, error) {
+			return net.DefaultResolver.LookupIP(ctx, "ip", host)
+		},
+		resolveInterval: resolveInterval,
+		answerGrace:     answerGrace,
+	}
 }
 
 // Apply brings the interface in line with cfg, which must have been
@@ -104,12 +93,17 @@ func (m *Manager) Apply(cfg Config) error {
 	m.mu.Lock()
 	stop := m.stopResolver
 	m.stopResolver = nil
-	m.cfg = cfg
-	m.lastErr = ""
 	m.mu.Unlock()
 	if stop != nil {
 		stop()
 	}
+
+	m.mu.Lock()
+	m.cfg = cfg
+	m.lastErr = ""
+	m.appliedAt = time.Now()
+	m.unresolved = map[string]string{}
+	m.mu.Unlock()
 
 	var err error
 	if cfg.Enabled {
@@ -159,7 +153,11 @@ func (m *Manager) setUp(cfg Config) error {
 		return err
 	}
 
-	link, err := ensureLink()
+	mtu := cfg.MTU
+	if mtu == 0 {
+		mtu = defaultMTU
+	}
+	link, err := ensureLink(mtu)
 	if err != nil {
 		return err
 	}
@@ -223,7 +221,8 @@ func (m *Manager) deviceConfig(cfg Config) (*wgtypes.Config, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ep, err := resolveEndpoint(context.Background(), p.Endpoint)
+			ep, err := m.resolveEndpoint(context.Background(), p.Endpoint)
+			m.setUnresolved(p, err)
 			if err != nil {
 				m.logger.Warn().Err(err).Str("endpoint", p.Endpoint).Msg("failed to resolve WireGuard endpoint, will retry")
 				return
@@ -282,7 +281,7 @@ func loadModule() error {
 	}
 	out, err := exec.Command("modprobe", moduleName).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("failed to load the WireGuard kernel module: %w: %s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("this device's system has no WireGuard, update the system to the latest version: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -291,7 +290,7 @@ func loadModule() error {
 // exist, and marks it as the manager's. An existing WireGuard interface, such
 // as one set up by hand, is taken over: turning WireGuard on in the UI hands
 // it to the manager.
-func ensureLink() (netlink.Link, error) {
+func ensureLink(mtu int) (netlink.Link, error) {
 	link, err := netlink.LinkByName(InterfaceName)
 	if err != nil {
 		var notFound netlink.LinkNotFoundError
@@ -313,6 +312,11 @@ func ensureLink() (netlink.Link, error) {
 	if link.Attrs().Alias != LinkAlias {
 		if err := netlink.LinkSetAlias(link, LinkAlias); err != nil {
 			return nil, fmt.Errorf("failed to mark %s: %w", InterfaceName, err)
+		}
+	}
+	if link.Attrs().MTU != mtu {
+		if err := netlink.LinkSetMTU(link, mtu); err != nil {
+			return nil, fmt.Errorf("failed to set the MTU of %s to %d: %w", InterfaceName, mtu, err)
 		}
 	}
 	return link, nil
@@ -348,7 +352,7 @@ func reconcileAddresses(link netlink.Link, addrs []netip.Prefix) error {
 		addr := &netlink.Addr{IPNet: prefixToIPNet(netip.PrefixFrom(ip, ip.BitLen()))}
 		if ip.Is6() {
 			// no duplicate address detection: the tunnel has no other hosts
-			addr.Flags = unix.IFA_F_NODAD
+			addr.Flags = unix.IFA_F_NODAD | unix.IFA_F_NOPREFIXROUTE
 		}
 		if err := netlink.AddrAdd(link, addr); err != nil {
 			return fmt.Errorf("failed to add address %s to %s: %w", ip, InterfaceName, err)
@@ -465,7 +469,7 @@ func tearDown() error {
 // no recent handshake, so the tunnel recovers when DNS was not ready at boot
 // or the server's address changed.
 func (m *Manager) resolveEndpoints(ctx context.Context, cfg Config) {
-	ticker := time.NewTicker(resolveInterval)
+	ticker := time.NewTicker(m.resolveInterval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -510,7 +514,13 @@ func (m *Manager) resolveEndpoints(ctx context.Context, cfg Config) {
 					continue
 				}
 			}
-			ep, err := resolveEndpoint(ctx, p.Endpoint)
+			ep, err := m.resolveEndpoint(ctx, p.Endpoint)
+			if ctx.Err() != nil {
+				continue
+			}
+			if peer.Endpoint == nil {
+				m.setUnresolved(p, err)
+			}
 			if err != nil {
 				m.logger.Debug().Err(err).Str("endpoint", p.Endpoint).Msg("failed to resolve WireGuard endpoint")
 				continue
@@ -535,7 +545,18 @@ func (m *Manager) resolveEndpoints(ctx context.Context, cfg Config) {
 	}
 }
 
-func resolveEndpoint(ctx context.Context, endpoint string) (*net.UDPAddr, error) {
+func (m *Manager) setUnresolved(p Peer, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err == nil {
+		delete(m.unresolved, p.PublicKey)
+		return
+	}
+	host, _, _ := splitEndpoint(p.Endpoint)
+	m.unresolved[p.PublicKey] = host
+}
+
+func (m *Manager) resolveEndpoint(ctx context.Context, endpoint string) (*net.UDPAddr, error) {
 	host, port, err := splitEndpoint(endpoint)
 	if err != nil {
 		return nil, err
@@ -545,7 +566,7 @@ func resolveEndpoint(ctx context.Context, endpoint string) (*net.UDPAddr, error)
 	}
 	ctx, cancel := context.WithTimeout(ctx, resolveTimeout)
 	defer cancel()
-	ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
+	ips, err := m.lookupIP(ctx, host)
 	if err != nil {
 		return nil, err
 	}
@@ -566,12 +587,17 @@ func (m *Manager) Status() Status {
 	m.mu.Lock()
 	cfg := m.cfg
 	lastErr := m.lastErr
+	graceOver := time.Since(m.appliedAt) >= m.answerGrace
+	unresolved := make(map[string]string, len(m.unresolved))
+	for key, host := range m.unresolved {
+		unresolved[key] = host
+	}
 	m.mu.Unlock()
 
 	st := Status{Enabled: cfg.Enabled, Error: lastErr, Peers: []PeerStatus{}}
-	names := make(map[string]string, len(cfg.Peers))
+	configured := make(map[string]Peer, len(cfg.Peers))
 	for _, p := range cfg.Peers {
-		names[p.PublicKey] = p.Name
+		configured[p.PublicKey] = p
 	}
 
 	link, err := netlink.LinkByName(InterfaceName)
@@ -591,11 +617,13 @@ func (m *Manager) Status() Status {
 	}
 	st.ListenPort = dev.ListenPort
 	for _, p := range dev.Peers {
+		key := p.PublicKey.String()
 		ps := PeerStatus{
-			Name:      names[p.PublicKey.String()],
-			PublicKey: p.PublicKey.String(),
-			RxBytes:   p.ReceiveBytes,
-			TxBytes:   p.TransmitBytes,
+			Name:           configured[key].Name,
+			PublicKey:      key,
+			RxBytes:        p.ReceiveBytes,
+			TxBytes:        p.TransmitBytes,
+			UnresolvedHost: unresolved[key],
 		}
 		if p.Endpoint != nil {
 			ps.Endpoint = p.Endpoint.String()
@@ -604,6 +632,10 @@ func (m *Manager) Status() Status {
 			secs := int64(time.Since(p.LastHandshakeTime).Seconds())
 			ps.SecondsSinceHandshake = &secs
 		}
+		neverAnswered := p.LastHandshakeTime.IsZero() && p.TransmitBytes > 0
+		stoppedAnswering := !p.LastHandshakeTime.IsZero() && configured[key].PersistentKeepalive > 0 &&
+			time.Since(p.LastHandshakeTime) >= staleHandshake
+		ps.Unanswered = p.Endpoint != nil && graceOver && (neverAnswered || stoppedAnswering)
 		st.Peers = append(st.Peers, ps)
 	}
 	return st

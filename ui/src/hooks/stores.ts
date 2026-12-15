@@ -856,8 +856,7 @@ export type Capability =
   | "log_level" // default log level can be changed
   | "tailscale" // Tailscale client
   | "os_services" // USB link to the OS Services sender on the remote host (clipboard, file drop, shell)
-  | "storage_download" // device downloads an image from a URL into its storage
-  | "wireguard"; // kernel WireGuard tunnel
+  | "storage_download"; // device downloads an image from a URL into its storage
 
 export const useDeviceStore = create<DeviceState>(set => ({
   appVersion: null,
