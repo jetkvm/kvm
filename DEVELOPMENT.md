@@ -239,8 +239,8 @@ The code and GDB server will be deployed automatically.
 # Run all tests
 ./dev_deploy.sh -r <IP> --run-go-tests
 
-# Frontend linting
-cd ui && npm run lint
+# Frontend checks, the same three that CI runs
+cd ui && npm run format:check && npm run lint && npm run typecheck
 ```
 
 ### API Testing
@@ -369,9 +369,9 @@ short reads fail instead of accepting an incomplete image.
 Static checks:
 
 ```sh
-# From ui/
-./node_modules/.bin/tsc -p tsconfig.e2e.json
-./node_modules/.bin/oxlint -c .oxlintrc.json e2e --tsconfig tsconfig.e2e.json
+# From ui/. Both cover src, e2e and tests.
+npm run typecheck
+npm run lint
 # From the repository root
 (cd e2e/remote-agent && go test -race ./...)
 ```

@@ -6,6 +6,7 @@
   "arrowParens": "avoid",
   "singleQuote": false,
   "printWidth": 100,
+  "ignorePatterns": ["localization"],
   "sortTailwindcss": {
     "functions": ["clsx", "cx"],
     "stylesheet": "./src/index.css",

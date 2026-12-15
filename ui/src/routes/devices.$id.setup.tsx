@@ -31,8 +31,10 @@ const loader: LoaderFunction = async ({ params }: LoaderFunctionArgs) => {
 };
 
 const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
-  // Handle form submission
-  const { name, id, returnTo } = Object.fromEntries(await request.formData());
+  const form = await request.formData();
+  const name = form.get("name");
+  const id = form.get("id") as string;
+  const returnTo = form.get("returnTo") as string | null;
 
   if (!name || name === "") {
     return { error: m.register_device_no_name() };
@@ -42,7 +44,7 @@ const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
     const res = await api.PUT(`${CLOUD_API}/devices/${id}`, { name });
 
     if (res.ok) {
-      return redirect(returnTo?.toString() ?? `/devices/${id}`);
+      return redirect(returnTo ?? `/devices/${id}`);
     } else {
       return { error: m.register_device_error({ error: res.statusText }) };
     }

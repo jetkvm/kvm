@@ -16,7 +16,7 @@ import { CLOUD_API } from "@/ui.config";
 import { m } from "@localizations/messages.js";
 
 const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
-  const { deviceId } = Object.fromEntries(await request.formData());
+  const deviceId = (await request.formData()).get("deviceId") as string;
 
   try {
     const res = await fetch(`${CLOUD_API}/devices/${deviceId}`, {

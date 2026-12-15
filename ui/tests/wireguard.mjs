@@ -1,14 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
-const require = createRequire(new URL("../package.json", import.meta.url));
-const ts = require("typescript");
 
 const source = readFileSync(new URL("../src/utils/wireguard.ts", import.meta.url), "utf8");
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-});
+const outputText = stripTypeScriptTypes(source);
 const { configText, fromConfig, peerState, peerTitle, plainError, vpnAddress } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`
 );

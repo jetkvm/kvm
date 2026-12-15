@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { stripTypeScriptTypes } from "node:module";
 const packageJson = new URL("../package.json", import.meta.url);
-const require = createRequire(packageJson);
-const ts = require("typescript");
 
 const source = readFileSync(new URL("../src/cloudVersion.ts", import.meta.url), "utf8").replace(
   'import semver from "semver";',
   `import { createRequire } from "node:module";\nconst semver = createRequire(${JSON.stringify(packageJson.href)})("semver");`,
 );
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-});
+const outputText = stripTypeScriptTypes(source);
 const cloudVersionModule = `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`;
 const { selectCloudUiVersion, versionedCloudPath } = await import(cloudVersionModule);
 
@@ -62,11 +58,9 @@ async function loadDeviceVersion({ versionedUi }) {
     .replace('"@/cloudVersion"', JSON.stringify(cloudVersionModule))
     .replace('"@/main"', '"data:text/javascript,export const isOnDevice=false;"');
   return import(
-    `data:text/javascript;base64,${Buffer.from(
-      ts.transpileModule(signalingSource, {
-        compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-      }).outputText,
-    ).toString("base64")}`
+    `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(signalingSource)).toString(
+      "base64",
+    )}`
   );
 }
 const { leaveForDeviceVersion } = await loadDeviceVersion({ versionedUi: true });
