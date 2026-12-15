@@ -1,4 +1,3 @@
-import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Combobox,
   ComboboxButton,
@@ -8,7 +7,10 @@ import {
 } from "@headlessui/react";
 import { CaretUpDownIcon } from "@phosphor-icons/react/CaretUpDown";
 import { CheckIcon } from "@phosphor-icons/react/Check";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { cx } from "@/cva.config";
+import { timeChoices, timeFormat } from "@/utils/timeOfDay";
 import { FluidHighlight } from "@components/FluidHighlight";
 import {
   controlShell,
@@ -17,8 +19,6 @@ import {
   optionSizes,
   type SelectSize,
 } from "@components/Select";
-import { cx } from "@/cva.config";
-import { timeChoices, timeFormat } from "@/utils/timeOfDay";
 
 const heights = {
   XS: "h-7 rounded-md",

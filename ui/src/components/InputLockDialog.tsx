@@ -1,15 +1,15 @@
-import { useEffect, useId, useRef } from "react";
-import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRightIcon } from "@phosphor-icons/react/ArrowRight";
 import { CursorIcon } from "@phosphor-icons/react/Cursor";
 import { KeyboardIcon } from "@phosphor-icons/react/Keyboard";
 import { LockSimpleIcon } from "@phosphor-icons/react/LockSimple";
+import { AnimatePresence, motion } from "framer-motion";
+import { useEffect, useId, useRef } from "react";
 
+import { cx } from "@/cva.config";
+import { isMac } from "@/utils";
 import { Button } from "@components/Button";
 import { keycap } from "@components/LinkCardArt";
 import { useUiStore } from "@hooks/stores";
-import { cx } from "@/cva.config";
-import { isMac } from "@/utils";
 import { m } from "@localizations/messages.js";
 
 const chords = () =>

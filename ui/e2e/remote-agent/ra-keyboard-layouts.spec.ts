@@ -1,11 +1,7 @@
-import {
-  captureHardwareState,
-  configureTestUSB,
-  restoreHardwareState,
-  type HardwareState,
-} from "../helpers/hardware-state";
 import { readdirSync } from "node:fs";
+
 import { test, expect, type Page } from "@playwright/test";
+
 import {
   callJsonRpc,
   closePasteModal,
@@ -16,6 +12,12 @@ import {
   startPaste,
   waitForWebRTCReady,
 } from "../helpers";
+import {
+  captureHardwareState,
+  configureTestUSB,
+  restoreHardwareState,
+  type HardwareState,
+} from "../helpers/hardware-state";
 import { KEY, createRemoteAgent, skipWithoutRemoteHost } from "./remote-agent";
 
 const agent = createRemoteAgent();

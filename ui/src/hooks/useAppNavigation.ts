@@ -1,6 +1,6 @@
+import { useCallback, useMemo } from "react";
 import { useNavigate, useParams } from "react-router";
 import type { NavigateOptions } from "react-router";
-import { useCallback, useMemo } from "react";
 
 import { isOnDevice } from "../main";
 

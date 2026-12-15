@@ -1,12 +1,12 @@
 import { ArrowsCounterClockwiseIcon } from "@phosphor-icons/react/ArrowsCounterClockwise";
 import { useCallback, useEffect, useState } from "react";
 
-import { SettingsSection } from "@components/SettingsSection";
-import { PublicIP } from "@hooks/stores";
-import { m } from "@localizations/messages.js";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import notifications from "@/notifications";
 import { formatters } from "@/utils";
+import { SettingsSection } from "@components/SettingsSection";
+import { PublicIP } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { m } from "@localizations/messages.js";
 
 const TimeAgoLabel = ({ date }: { date: Date }) => {
   const [timeAgo, setTimeAgo] = useState<string | undefined>(formatters.timeAgo(date));

@@ -1,5 +1,7 @@
 import { type ReactNode, useEffect } from "react";
 
+import { healthy } from "@/diagnosis/cases";
+import { diagnose, type Facts } from "@/diagnosis/diagnose";
 import DiagnosisCard from "@components/DiagnosisCard";
 import { FailSafeModeOverlay } from "@components/FailSafeModeOverlay";
 import {
@@ -10,8 +12,6 @@ import {
   VideoBanners,
   VideoPausedOverlay,
 } from "@components/VideoOverlay";
-import { healthy } from "@/diagnosis/cases";
-import { diagnose, type Facts } from "@/diagnosis/diagnose";
 
 import { Case } from "../../Case";
 import { VideoFrame as Screen } from "../../VideoFrame";

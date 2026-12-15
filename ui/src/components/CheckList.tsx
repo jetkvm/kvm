@@ -2,8 +2,8 @@ import { CheckIcon } from "@phosphor-icons/react/Check";
 import { XCircleIcon } from "@phosphor-icons/react/XCircle";
 import type { ReactNode } from "react";
 
-import LoadingSpinner from "@components/LoadingSpinner";
 import { cx } from "@/cva.config";
+import LoadingSpinner from "@components/LoadingSpinner";
 
 export type CheckState = "passed" | "failed" | "running" | "pending";
 

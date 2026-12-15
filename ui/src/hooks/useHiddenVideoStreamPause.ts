@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-import { useVideoStreamPause } from "@hooks/useVideoStreamPause";
 import { isInCloud } from "@/main";
+import { useVideoStreamPause } from "@hooks/useVideoStreamPause";
 
 export function useHiddenVideoStreamPause(): void {
   const [paused, setPaused] = useState(false);

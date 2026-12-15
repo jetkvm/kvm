@@ -1,12 +1,14 @@
+import { execSync } from "child_process";
+import * as crypto from "crypto";
+import * as fs from "fs";
 import * as http from "http";
 import * as https from "https";
-import * as fs from "fs";
-import * as crypto from "crypto";
 import * as os from "os";
 import * as path from "path";
-import { execSync } from "child_process";
+
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+
 import { sshExec } from "./ssh";
 
 export interface MockUpdateServerConfig {

@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
-import { Navigate } from "react-router";
-import { useDebounceValue } from "usehooks-ts";
-
 import { AppleLogoIcon } from "@phosphor-icons/react/AppleLogo";
 import { LinuxLogoIcon } from "@phosphor-icons/react/LinuxLogo";
 import { WarningIcon } from "@phosphor-icons/react/Warning";
 import { WindowsLogoIcon } from "@phosphor-icons/react/WindowsLogo";
+import { useCallback, useEffect, useState } from "react";
+import { Navigate } from "react-router";
+import { useDebounceValue } from "usehooks-ts";
 
+import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import { CopyField } from "@components/CopyField";
 import { FeatureCards } from "@components/FeatureTiles";
@@ -22,14 +22,13 @@ import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
 import { UsbDeviceFixes, UsbDeviceSet, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
+import { OsServicesSettings, useCapability, useDeviceStore, useVideoStore } from "@hooks/stores";
+import { clipboardShortcut } from "@hooks/useGuestClipboard";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import {
   useOsServicesInstaller,
   useOsServicesInstallerProgress,
 } from "@hooks/useOsServicesInstaller";
-import { OsServicesSettings, useCapability, useDeviceStore, useVideoStore } from "@hooks/stores";
-import { clipboardShortcut } from "@hooks/useGuestClipboard";
-import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
 
 const formatResolution = (value: string) => value.replace("x", " × ");

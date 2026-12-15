@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
-import { useJsonRpc } from "@hooks/useJsonRpc";
 import { useRTCStore } from "@hooks/stores";
+import { useJsonRpc } from "@hooks/useJsonRpc";
 
 interface PauseLeases {
   view: number;

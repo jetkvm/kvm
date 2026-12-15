@@ -1,4 +1,3 @@
-import { type FC, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { ClipboardTextIcon } from "@solar-icons/react/linear/clipboard-text";
 import { CodeSquareIcon } from "@solar-icons/react/linear/code-square";
@@ -14,8 +13,18 @@ import { SsdRoundIcon } from "@solar-icons/react/linear/ssd-round";
 import { TextSelectionIcon } from "@solar-icons/react/linear/text-selection";
 import { VolumeCrossIcon } from "@solar-icons/react/linear/volume-cross";
 import { VolumeLoudIcon } from "@solar-icons/react/linear/volume-loud";
+import { type FC, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { cx } from "@/cva.config";
+import { Button } from "@components/Button";
+import Container from "@components/Container";
+import { Menu, type MenuTriggerProps } from "@components/Menu";
+import { Popover, type PopoverTriggerProps } from "@components/Popover";
+import ExtensionPopover from "@components/popovers/ExtensionPopover";
+import HostMediaPopover from "@components/popovers/HostMediaPopover";
+import MountPopover from "@components/popovers/MountPopover";
+import PasteModal from "@components/popovers/PasteModal";
+import WakeOnLanModal from "@components/popovers/WakeOnLan/Index";
 import {
   AvailableTerminalTypes,
   useHidStore,
@@ -26,17 +35,8 @@ import {
   useVideoStore,
 } from "@hooks/stores";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import usePhoneLayout from "@hooks/usePhoneLayout";
-import { Button } from "@components/Button";
-import { Menu, type MenuTriggerProps } from "@components/Menu";
-import { Popover, type PopoverTriggerProps } from "@components/Popover";
-import Container from "@components/Container";
-import PasteModal from "@components/popovers/PasteModal";
-import WakeOnLanModal from "@components/popovers/WakeOnLan/Index";
-import MountPopover from "@components/popovers/MountPopover";
-import ExtensionPopover from "@components/popovers/ExtensionPopover";
-import HostMediaPopover from "@components/popovers/HostMediaPopover";
 import { useHostMediaStore } from "@hooks/useHostMedia";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 import { m } from "@localizations/messages.js";
 
 type Group = "keyboard" | "media" | "power" | "terminal";

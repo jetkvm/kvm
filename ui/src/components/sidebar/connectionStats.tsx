@@ -1,18 +1,7 @@
-import { CopyIcon } from "@phosphor-icons/react/Copy";
 import { CheckCircleIcon } from "@phosphor-icons/react/CheckCircle";
+import { CopyIcon } from "@phosphor-icons/react/Copy";
 import { WarningIcon } from "@phosphor-icons/react/Warning";
 
-import { m } from "@localizations/messages.js";
-import { useUiStore } from "@hooks/stores";
-import { Button } from "@components/Button";
-import { CheckMark, type CheckState, checkTone } from "@components/CheckList";
-import { Metric } from "@components/Metric";
-import { SettingsSection } from "@components/SettingsSection";
-import SidebarHeader from "@components/SidebarHeader";
-import { ScreenHeading } from "@components/VideoScreen";
-import { useCopyToClipboard } from "@components/useCopyToClipBoard";
-import notifications from "@/notifications";
-import { cx } from "@/cva.config";
 import {
   assess,
   measure,
@@ -22,6 +11,17 @@ import {
   type Verdict,
 } from "@/connection/quality";
 import { useConnectionStatsStore } from "@/connection/store";
+import { cx } from "@/cva.config";
+import notifications from "@/notifications";
+import { Button } from "@components/Button";
+import { CheckMark, type CheckState, checkTone } from "@components/CheckList";
+import { Metric } from "@components/Metric";
+import { SettingsSection } from "@components/SettingsSection";
+import SidebarHeader from "@components/SidebarHeader";
+import { useCopyToClipboard } from "@components/useCopyToClipBoard";
+import { ScreenHeading } from "@components/VideoScreen";
+import { useUiStore } from "@hooks/stores";
+import { m } from "@localizations/messages.js";
 
 function Row({ label, value, state }: { label: string; value: string; state?: CheckState }) {
   return (

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type LocalAccess, type TailscaleStatus, useCapability } from "@hooks/stores";
 import { Navigate, useLoaderData, type LoaderFunction } from "react-router";
 
-import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import { JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import api from "@/api";
+import { isOnDevice } from "@/main";
+import notifications from "@/notifications";
+import { DEVICE_API } from "@/ui.config";
 import { Button } from "@components/Button";
 import { ConfirmDialog, DialogList } from "@components/ConfirmDialog";
 import { Select } from "@components/Select";
@@ -20,10 +21,9 @@ import {
   tailnetState,
 } from "@components/TailscaleHttps";
 import { TextAreaWithLabel } from "@components/TextArea";
-import api from "@/api";
-import notifications from "@/notifications";
-import { DEVICE_API } from "@/ui.config";
-import { isOnDevice } from "@/main";
+import { type LocalAccess, type TailscaleStatus, useCapability } from "@hooks/stores";
+import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
+import { JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 import { LocalDevice } from "./devices.$id";

@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { usePopoverClose } from "@components/Popover";
 
-import { m } from "@localizations/messages.js";
-import { Panel } from "@components/Card";
-import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { useRTCStore } from "@hooks/stores";
 import notifications from "@/notifications";
+import { Panel } from "@components/Card";
+import { usePopoverClose } from "@components/Popover";
+import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { useRTCStore } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { m } from "@localizations/messages.js";
 
-import EmptyStateCard from "./EmptyStateCard";
-import DeviceList, { StoredDevice } from "./DeviceList";
 import AddDeviceForm from "./AddDeviceForm";
+import DeviceList, { StoredDevice } from "./DeviceList";
+import EmptyStateCard from "./EmptyStateCard";
 
 export default function WakeOnLanModal() {
   const [storedDevices, setStoredDevices] = useState<StoredDevice[]>([]);

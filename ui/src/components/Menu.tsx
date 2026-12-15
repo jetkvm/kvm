@@ -11,8 +11,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { FluidHighlight } from "@components/FluidHighlight";
 import { cx } from "@/cva.config";
+import { FluidHighlight } from "@components/FluidHighlight";
 
 export interface MenuItem {
   id: string;

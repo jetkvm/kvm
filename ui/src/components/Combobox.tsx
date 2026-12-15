@@ -1,15 +1,15 @@
-import { type ReactNode, useRef } from "react";
-import clsx from "clsx";
 import {
   Combobox as HeadlessCombobox,
   ComboboxInput,
   ComboboxOption,
   ComboboxOptions,
 } from "@headlessui/react";
+import clsx from "clsx";
+import { type ReactNode, useRef } from "react";
 
+import { cva } from "@/cva.config";
 import { FluidHighlight } from "@components/FluidHighlight";
 import { m } from "@localizations/messages.js";
-import { cva } from "@/cva.config";
 
 export interface ComboboxOption {
   value: string;

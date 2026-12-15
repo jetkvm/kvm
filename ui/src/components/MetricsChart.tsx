@@ -9,9 +9,9 @@ import {
   YAxis,
 } from "recharts";
 
-import { getLocale } from "@localizations/runtime.js";
-import CustomTooltip, { CustomTooltipProps } from "@components/CustomTooltip";
 import { HISTORY_MS, type ChartPoint } from "@/connection/quality";
+import CustomTooltip, { CustomTooltipProps } from "@components/CustomTooltip";
+import { getLocale } from "@localizations/runtime.js";
 
 const MINUTE_MS = 60_000;
 

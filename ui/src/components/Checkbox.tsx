@@ -1,9 +1,9 @@
+import clsx from "clsx";
 import type { Ref } from "react";
 import React, { forwardRef, JSX } from "react";
-import clsx from "clsx";
 
-import FieldLabel from "@components/FieldLabel";
 import { cva, cx } from "@/cva.config";
+import FieldLabel from "@components/FieldLabel";
 
 const sizes = {
   SM: "size-4",

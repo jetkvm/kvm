@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useVideoStore, useUiStore } from "@hooks/stores";
+import notifications from "@/notifications";
 import { Panel } from "@components/Card";
 import { ConfirmDialog } from "@components/ConfirmDialog";
 import TextArea from "@components/TextArea";
-import notifications from "@/notifications";
+import { useVideoStore, useUiStore } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
 
 interface Rect {

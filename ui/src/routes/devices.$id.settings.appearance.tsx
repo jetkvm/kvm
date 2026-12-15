@@ -1,5 +1,8 @@
 import { useMemo, useState } from "react";
 
+import notifications from "@/notifications";
+import { deleteCookie, map_locale_code_to_name } from "@/utils";
+import { keyboardThemeIds, keyboardThemes } from "@components/keyboardThemes";
 import { RadioThumb, RadioThumbs } from "@components/RadioThumbs";
 import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
@@ -8,14 +11,11 @@ import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
 import { ThemeArt } from "@components/ThemeArt";
 import { KeyboardThemeArt } from "@components/VirtualKeyboard";
-import { keyboardThemeIds, keyboardThemes } from "@components/keyboardThemes";
 import { useSettingsStore } from "@hooks/stores";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import { type Theme, useTheme } from "@hooks/useTheme";
-import notifications from "@/notifications";
-import { getLocale, setLocale, locales, baseLocale } from "@localizations/runtime.js";
 import { m } from "@localizations/messages.js";
-import { deleteCookie, map_locale_code_to_name } from "@/utils";
+import { getLocale, setLocale, locales, baseLocale } from "@localizations/runtime.js";
 
 export default function SettingsAppearanceRoute() {
   const [currentTheme, setTheme] = useTheme();

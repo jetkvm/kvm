@@ -1,9 +1,8 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router";
 
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import { useCapability, useFailsafeModeStore } from "@hooks/stores";
+import notifications from "@/notifications";
+import { sleep } from "@/utils";
 import { Button } from "@components/Button";
 import { ConfirmDialog, DialogList } from "@components/ConfirmDialog";
 import { DeviceUpdate } from "@components/DeviceUpdate";
@@ -11,8 +10,9 @@ import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
-import notifications from "@/notifications";
-import { sleep } from "@/utils";
+import { useCapability, useFailsafeModeStore } from "@hooks/stores";
+import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 const REBOOT_REDIRECT_DELAY_MS = 7000;

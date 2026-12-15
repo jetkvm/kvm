@@ -1,16 +1,16 @@
 import { useEffect, useRef } from "react";
 
-import { m } from "@localizations/messages.js";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import notifications from "@/notifications";
+import { Button } from "@components/Button";
 import { Panel } from "@components/Card";
-import { usePopoverClose } from "@components/Popover";
-import { useUiStore } from "@hooks/stores";
-import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { ATXPowerControl } from "@components/extensions/ATXPowerControl";
 import { DCPowerControl } from "@components/extensions/DCPowerControl";
 import { SerialConsole } from "@components/extensions/SerialConsole";
-import { Button } from "@components/Button";
-import notifications from "@/notifications";
+import { usePopoverClose } from "@components/Popover";
+import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { useUiStore } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { m } from "@localizations/messages.js";
 
 interface Extension {
   id: string;

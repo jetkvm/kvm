@@ -1,15 +1,15 @@
 import { ArrowsClockwiseIcon } from "@phosphor-icons/react/ArrowsClockwise";
 import { WarningIcon } from "@phosphor-icons/react/Warning";
 
+import { cx } from "@/cva.config";
+import { questionNames, type CardAction, type Diagnosis, type Step } from "@/diagnosis/diagnose";
 import { Button, LinkButton } from "@components/Button";
+import { CheckList, type CheckState } from "@components/CheckList";
 import ExtLink from "@components/ExtLink";
 import { GitHubIcon } from "@components/Icons";
-import { CheckList, type CheckState } from "@components/CheckList";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsSection } from "@components/SettingsSection";
 import { ScreenHeading, ScreenStatus, VideoScreen } from "@components/VideoScreen";
-import { cx } from "@/cva.config";
-import { questionNames, type CardAction, type Diagnosis, type Step } from "@/diagnosis/diagnose";
 import { m } from "@localizations/messages.js";
 
 const ISSUE_URL = "https://github.com/jetkvm/kvm/issues/new/choose";

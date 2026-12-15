@@ -1,5 +1,9 @@
 import { type ReactNode, useMemo } from "react";
 
+import { useConnectionStatsStore } from "@/connection/store";
+import { cx } from "@/cva.config";
+import { downKeyNames, keys } from "@/keyboardMappings";
+import { Button } from "@components/Button";
 import {
   useCapability,
   useHidStore,
@@ -14,10 +18,6 @@ import {
 import { useHidRpc } from "@hooks/useHidRpc";
 import useKeyboard from "@hooks/useKeyboard";
 import usePhoneLayout from "@hooks/usePhoneLayout";
-import { downKeyNames, keys } from "@/keyboardMappings";
-import { cx } from "@/cva.config";
-import { Button } from "@components/Button";
-import { useConnectionStatsStore } from "@/connection/store";
 import { m } from "@localizations/messages.js";
 
 function Dot({ on }: { on: boolean }) {

@@ -1,6 +1,6 @@
-import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { Button } from "@components/Button";
 import { StatusCard } from "@components/StatusCard";
+import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { m } from "@localizations/messages.js";
 
 export default function UpdateInProgressStatusCard() {

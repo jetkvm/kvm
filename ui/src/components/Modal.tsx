@@ -1,5 +1,5 @@
-import React from "react";
 import { Dialog, DialogBackdrop, DialogPanel } from "@headlessui/react";
+import React from "react";
 
 import { cx } from "@/cva.config";
 

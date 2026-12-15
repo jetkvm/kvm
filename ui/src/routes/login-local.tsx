@@ -1,18 +1,18 @@
+import { EyeIcon } from "@phosphor-icons/react/Eye";
+import { EyeSlashIcon } from "@phosphor-icons/react/EyeSlash";
 import { useState } from "react";
 import { Form, redirect, useActionData, useLoaderData, useSearchParams } from "react-router";
 import type { ActionFunction, ActionFunctionArgs, LoaderFunction } from "react-router";
-import { EyeIcon } from "@phosphor-icons/react/Eye";
-import { EyeSlashIcon } from "@phosphor-icons/react/EyeSlash";
 
+import api from "@/api";
+import { DEVICE_API } from "@/ui.config";
 import { Button } from "@components/Button";
 import ExtLink from "@components/ExtLink";
 import Fieldset from "@components/Fieldset";
 import { FlowPage } from "@components/FlowPage";
 import { InputFieldWithLabel } from "@components/InputField";
-import { DeviceStatus } from "@routes/welcome-local";
-import { DEVICE_API } from "@/ui.config";
-import api from "@/api";
 import { m } from "@localizations/messages.js";
+import { DeviceStatus } from "@routes/welcome-local";
 
 const loader: LoaderFunction = async () => {
   const res = await api

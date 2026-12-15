@@ -9,8 +9,10 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { fileURLToPath } from "url";
+
 import { test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+
 import { HID_KEY, tapKey } from "../helpers";
 
 export interface KeyboardEvent {

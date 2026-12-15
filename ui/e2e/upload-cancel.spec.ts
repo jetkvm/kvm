@@ -1,9 +1,10 @@
-import { expectHostImageHash } from "./helpers/storage-readback";
 import { createHash, randomBytes } from "crypto";
 import { mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
+
 import { test, expect, type Locator, type Page } from "@playwright/test";
+
 import {
   callJsonRpc,
   ensureNoPasswordViaAPI,
@@ -11,6 +12,7 @@ import {
   deviceShellAvailable,
   sshExec,
 } from "./helpers";
+import { expectHostImageHash } from "./helpers/storage-readback";
 
 // Cancelling an upload has to stop the request that is streaming the file,
 // not just reset the view. The device keeps the partial file for a resume,

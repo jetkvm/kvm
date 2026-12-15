@@ -1,21 +1,21 @@
-import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownIcon } from "@phosphor-icons/react/ArrowDown";
 import { ArrowLeftIcon } from "@phosphor-icons/react/ArrowLeft";
 import { ArrowLineDownIcon } from "@phosphor-icons/react/ArrowLineDown";
 import { ArrowRightIcon } from "@phosphor-icons/react/ArrowRight";
-import { ArrowUpIcon } from "@phosphor-icons/react/ArrowUp";
 import { ArrowsOutCardinalIcon } from "@phosphor-icons/react/ArrowsOutCardinal";
+import { ArrowUpIcon } from "@phosphor-icons/react/ArrowUp";
 import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "@/cva.config";
+import { type KeyboardLayout } from "@/keyboardLayouts";
+import { keys, latchingKeys, modifiers } from "@/keyboardMappings";
 import { sleep } from "@/utils";
+import ScrollFade from "@components/ScrollFade";
+import { keyFace, phoneFunctionKeys } from "@components/virtualKeyboardTemplates";
 import { useHidStore, useMacrosStore } from "@hooks/stores";
 import type useKeyboard from "@hooks/useKeyboard";
 import useTextCapture, { sentinel } from "@hooks/useTextCapture";
-import ScrollFade from "@components/ScrollFade";
-import { keyFace, phoneFunctionKeys } from "@components/virtualKeyboardTemplates";
-import { type KeyboardLayout } from "@/keyboardLayouts";
-import { keys, latchingKeys, modifiers } from "@/keyboardMappings";
 import { m } from "@localizations/messages.js";
 
 type Keyboard = ReturnType<typeof useKeyboard>;

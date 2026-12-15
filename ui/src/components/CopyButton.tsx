@@ -1,9 +1,9 @@
 import { CheckIcon } from "@phosphor-icons/react/Check";
 import { CopyIcon } from "@phosphor-icons/react/Copy";
 
+import { cx } from "@/cva.config";
 import { useCopyToClipboard } from "@components/useCopyToClipBoard";
 import { m } from "@localizations/messages.js";
-import { cx } from "@/cva.config";
 
 const glyph =
   "col-start-1 row-start-1 size-4 transition-[opacity,scale,filter] duration-150 ease-out motion-reduce:transition-none";

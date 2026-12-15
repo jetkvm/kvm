@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useState } from "react";
 import { PowerIcon } from "@phosphor-icons/react/Power";
+import { useCallback, useEffect, useState } from "react";
 
-import { m } from "@localizations/messages.js";
 import { JsonRpcResponse, useJsonRpc } from "@/hooks/useJsonRpc";
 import { Button } from "@components/Button";
 import { InlineError } from "@components/InlineError";
-import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { SettingsSection } from "@components/SettingsSection";
 import LoadingSpinner from "@components/LoadingSpinner";
 import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
+import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { SettingsSection } from "@components/SettingsSection";
+import { m } from "@localizations/messages.js";
 
 interface DCPowerState {
   isOn: boolean;

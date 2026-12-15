@@ -1,15 +1,15 @@
-import { Link } from "react-router";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { ArrowRightIcon } from "@phosphor-icons/react/ArrowRight";
 import { DotsThreeIcon } from "@phosphor-icons/react/DotsThree";
 import { useMemo } from "react";
+import { Link } from "react-router";
 
+import { cx } from "@/cva.config";
+import { buildCloudUrl } from "@/utils";
 import DeviceImage from "@assets/jetkvm-device-still.webp";
 import { Button, LinkButton } from "@components/Button";
 import { FluidHighlight } from "@components/FluidHighlight";
-import { cx } from "@/cva.config";
 import { m } from "@localizations/messages.js";
-import { buildCloudUrl } from "@/utils";
 
 const menuItem =
   "relative block rounded-md px-2 py-1.5 text-[13px] leading-5 font-medium outline-none select-none";

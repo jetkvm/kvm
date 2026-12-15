@@ -2,10 +2,10 @@ import { CloseButton } from "@headlessui/react";
 import { WarningIcon } from "@phosphor-icons/react/Warning";
 import { WarningCircleIcon } from "@phosphor-icons/react/WarningCircle";
 
-import { m } from "@localizations/messages.js";
+import { cx } from "@/cva.config";
 import { Button } from "@components/Button";
 import Modal from "@components/Modal";
-import { cx } from "@/cva.config";
+import { m } from "@localizations/messages.js";
 
 type Variant = "danger" | "success" | "warning" | "info";
 

@@ -1,14 +1,14 @@
-import { useState } from "react";
 import { PlusIcon } from "@phosphor-icons/react/Plus";
+import { useState } from "react";
 
-import { hidKeyBufferSize, KeySequence } from "@hooks/stores";
-import useKeyboardLayout from "@hooks/useKeyboardLayout";
+import { DEFAULT_DELAY, MAX_STEPS_PER_MACRO } from "@/constants/macros";
 import { Button } from "@components/Button";
 import Fieldset from "@components/Fieldset";
 import { InputFieldWithLabel, FieldError } from "@components/InputField";
 import { MacroStepCard } from "@components/MacroStepCard";
 import { SettingsSection } from "@components/SettingsSection";
-import { DEFAULT_DELAY, MAX_STEPS_PER_MACRO } from "@/constants/macros";
+import { hidKeyBufferSize, KeySequence } from "@hooks/stores";
+import useKeyboardLayout from "@hooks/useKeyboardLayout";
 import { m } from "@localizations/messages.js";
 
 interface ValidationErrors {

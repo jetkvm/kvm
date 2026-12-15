@@ -1,5 +1,5 @@
-import { ArrowLineDownIcon } from "@phosphor-icons/react/ArrowLineDown";
 import { ArrowElbowDownLeftIcon } from "@phosphor-icons/react/ArrowElbowDownLeft";
+import { ArrowLineDownIcon } from "@phosphor-icons/react/ArrowLineDown";
 import { DiscIcon } from "@phosphor-icons/react/Disc";
 import { FileArchiveIcon } from "@phosphor-icons/react/FileArchive";
 import { FileTextIcon } from "@phosphor-icons/react/FileText";
@@ -9,8 +9,8 @@ import { LaptopIcon } from "@phosphor-icons/react/Laptop";
 import { MonitorIcon } from "@phosphor-icons/react/Monitor";
 import { TimerIcon } from "@phosphor-icons/react/Timer";
 
-import { JetKVMMarkIcon, TailscaleIcon } from "@components/Icons";
 import { isMac } from "@/utils";
+import { JetKVMMarkIcon, TailscaleIcon } from "@components/Icons";
 
 const bar = "block h-1.5 rounded-full";
 

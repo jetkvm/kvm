@@ -1,8 +1,8 @@
 import { type ReactNode, useLayoutEffect, useState } from "react";
 
+import { keyboardThemeIds, keyboardThemes } from "@components/keyboardThemes";
 import VirtualKeyboard from "@components/VirtualKeyboard";
 import PhoneKeyboard from "@components/VirtualKeyboardPhone";
-import { keyboardThemeIds, keyboardThemes } from "@components/keyboardThemes";
 import {
   useHidStore,
   useKeyWearStore,

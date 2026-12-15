@@ -1,9 +1,9 @@
 import { useLocation, useSearchParams } from "react-router";
 
-import { Button, LinkButton } from "@components/Button";
-import { GoogleIcon } from "@components/Icons";
-import { FlowPage } from "@components/FlowPage";
 import { CLOUD_API } from "@/ui.config";
+import { Button, LinkButton } from "@components/Button";
+import { FlowPage } from "@components/FlowPage";
+import { GoogleIcon } from "@components/Icons";
 
 interface AuthLayoutProps {
   title: string;

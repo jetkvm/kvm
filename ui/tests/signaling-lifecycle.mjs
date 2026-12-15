@@ -2,9 +2,10 @@
 // No request or peer connection is made to a physical device.
 // Run from ui/ after npm run build:device: node tests/signaling-lifecycle.mjs [build dir]
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
 import { access, readFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { resolve, extname } from "node:path";
+
 import { chromium } from "@playwright/test";
 
 const dist = resolve(process.argv[2] || "../static");

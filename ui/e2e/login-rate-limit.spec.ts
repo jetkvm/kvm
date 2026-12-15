@@ -1,4 +1,5 @@
 import { test, expect, type BrowserContext } from "@playwright/test";
+
 import { ensureNoPasswordViaAPI, ensureLocalAuthMode, rebootAndReconnect } from "./helpers";
 
 const TEST_PASSWORD = "TestPassword123";

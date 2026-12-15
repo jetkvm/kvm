@@ -1,15 +1,15 @@
 import { useState } from "react";
 
-import { Button } from "@components/Button";
-import { Checkbox } from "@components/Checkbox";
-import DiagnosisCard from "@components/DiagnosisCard";
-import { Select } from "@components/Select";
-import { SettingsSection } from "@components/SettingsSection";
 import { cx } from "@/cva.config";
 import { cases, healthy } from "@/diagnosis/cases";
 import { diagnose, WAIT_LIMIT_MS, type Facts } from "@/diagnosis/diagnose";
 import { runSelfTest, type SelfTestResult } from "@/diagnosis/selfTest";
 import { VideoFrame } from "@/lab/VideoFrame";
+import { Button } from "@components/Button";
+import { Checkbox } from "@components/Checkbox";
+import DiagnosisCard from "@components/DiagnosisCard";
+import { Select } from "@components/Select";
+import { SettingsSection } from "@components/SettingsSection";
 
 type FactValue = Facts[keyof Facts];
 

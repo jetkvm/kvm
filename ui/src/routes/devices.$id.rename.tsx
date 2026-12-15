@@ -11,12 +11,12 @@ import {
 } from "react-router";
 import type { ActionFunction, ActionFunctionArgs } from "react-router";
 
+import api from "@/api";
+import { CLOUD_API } from "@/ui.config";
 import { ConfirmDialog } from "@components/ConfirmDialog";
 import InputField from "@components/InputField";
-import type { CloudDevice } from "@routes/devices";
-import { CLOUD_API } from "@/ui.config";
-import api from "@/api";
 import { m } from "@localizations/messages";
+import type { CloudDevice } from "@routes/devices";
 
 const action: ActionFunction = async ({ params, request }: ActionFunctionArgs) => {
   const { id } = params;

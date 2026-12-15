@@ -1,3 +1,8 @@
+import { CursorIcon } from "@phosphor-icons/react/Cursor";
+import { KeyboardIcon } from "@phosphor-icons/react/Keyboard";
+import { SpeakerXIcon } from "@phosphor-icons/react/SpeakerX";
+import { WarningIcon } from "@phosphor-icons/react/Warning";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   type ComponentType,
   type ReactNode,
@@ -6,19 +11,14 @@ import {
   useRef,
   useCallback,
 } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { CursorIcon } from "@phosphor-icons/react/Cursor";
-import { KeyboardIcon } from "@phosphor-icons/react/Keyboard";
-import { SpeakerXIcon } from "@phosphor-icons/react/SpeakerX";
-import { WarningIcon } from "@phosphor-icons/react/Warning";
 
-import { m } from "@localizations/messages.js";
-import { Button } from "@components/Button";
-import { ScreenHeading, ScreenStatus, VideoScreen } from "@components/VideoScreen";
 import { useRTCStore, PostRebootAction } from "@/hooks/stores";
 import { isOnDevice } from "@/main";
 import { sleep, buildCloudUrl } from "@/utils";
 import { getLocalVersion } from "@/utils/jsonrpc";
+import { Button } from "@components/Button";
+import { ScreenHeading, ScreenStatus, VideoScreen } from "@components/VideoScreen";
+import { m } from "@localizations/messages.js";
 
 const fade = {
   initial: { opacity: 0 },

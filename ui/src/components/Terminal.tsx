@@ -1,23 +1,23 @@
 import { CaretDownIcon } from "@phosphor-icons/react/CaretDown";
 import { PauseIcon } from "@phosphor-icons/react/Pause";
 import { PlayIcon } from "@phosphor-icons/react/Play";
-import { MutableRefObject, useEffect, useMemo, useCallback, useRef, useState } from "react";
-import { useXTerm } from "react-xtermjs";
+import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { ClipboardAddon } from "@xterm/addon-clipboard";
+import { MutableRefObject, useEffect, useMemo, useCallback, useRef, useState } from "react";
+import { useXTerm } from "react-xtermjs";
 
-import { m } from "@localizations/messages.js";
+import { CommandInput } from "@/components/CommandInput";
 import { cx } from "@/cva.config";
 import { AvailableTerminalTypes, useUiStore, useTerminalStore } from "@/hooks/stores";
-import { CommandInput } from "@/components/CommandInput";
 import { JsonRpcResponse, useJsonRpc } from "@/hooks/useJsonRpc";
 import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import { KeyBar, PhoneKey } from "@components/VirtualKeyboardPhone";
 import usePhoneLayout from "@hooks/usePhoneLayout";
+import { m } from "@localizations/messages.js";
 
 const isWebGl2Supported = !!document.createElement("canvas").getContext("webgl2");
 

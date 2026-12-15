@@ -1,17 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import { LockIcon } from "@phosphor-icons/react/Lock";
 import { PlusIcon } from "@phosphor-icons/react/Plus";
 import { TrashIcon } from "@phosphor-icons/react/Trash";
-import { useRTCStore } from "@hooks/stores";
-import { useJsonRpc } from "@hooks/useJsonRpc";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { cx } from "@/cva.config";
+import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import Card from "@components/Card";
 import { ConfirmDialog, DialogList } from "@components/ConfirmDialog";
 import { FieldError, InputFieldWithLabel } from "@components/InputField";
 import { SettingsSection } from "@components/SettingsSection";
 import WifiBandCard from "@components/WifiBandCard";
-import notifications from "@/notifications";
-import { cx } from "@/cva.config";
+import { useRTCStore } from "@hooks/stores";
+import { useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages";
 
 interface SavedNetwork {

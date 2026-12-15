@@ -4,21 +4,6 @@ import { ClipboardTextIcon } from "@phosphor-icons/react/ClipboardText";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
-import { Button } from "@components/Button";
-import { ConfirmDialog } from "@components/ConfirmDialog";
-import { CopyField } from "@components/CopyField";
-import { InfoRow } from "@components/InfoRow";
-import { InlineError } from "@components/InlineError";
-import { LinkCard, LinkCards } from "@components/LinkCard";
-import { WireguardArt } from "@components/LinkCardArt";
-import LoadingSpinner from "@components/LoadingSpinner";
-import { SettingsItem } from "@components/SettingsItem";
-import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { SettingsSection } from "@components/SettingsSection";
-import Switch from "@components/Switch";
-import { TextAreaWithLabel } from "@components/TextArea";
-import { useCapability, useRTCStore } from "@hooks/stores";
-import { useJsonRpc } from "@hooks/useJsonRpc";
 import api from "@/api";
 import { cx } from "@/cva.config";
 import { isOnDevice } from "@/main";
@@ -40,6 +25,21 @@ import {
   type WireguardSettings,
   type WireguardStatus,
 } from "@/utils/wireguard";
+import { Button } from "@components/Button";
+import { ConfirmDialog } from "@components/ConfirmDialog";
+import { CopyField } from "@components/CopyField";
+import { InfoRow } from "@components/InfoRow";
+import { InlineError } from "@components/InlineError";
+import { LinkCard, LinkCards } from "@components/LinkCard";
+import { WireguardArt } from "@components/LinkCardArt";
+import LoadingSpinner from "@components/LoadingSpinner";
+import { SettingsItem } from "@components/SettingsItem";
+import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { SettingsSection } from "@components/SettingsSection";
+import Switch from "@components/Switch";
+import { TextAreaWithLabel } from "@components/TextArea";
+import { useCapability, useRTCStore } from "@hooks/stores";
+import { useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 import type { LocalDevice } from "@routes/devices.$id";
 

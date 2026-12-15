@@ -6,13 +6,13 @@ import type {
   LoaderFunctionArgs,
 } from "react-router";
 
+import api from "@/api";
+import { checkAuth } from "@/main";
+import { CLOUD_API } from "@/ui.config";
+import { Button } from "@components/Button";
 import Fieldset from "@components/Fieldset";
 import { FlowPage } from "@components/FlowPage";
 import { InputFieldWithLabel } from "@components/InputField";
-import { Button } from "@components/Button";
-import { checkAuth } from "@/main";
-import api from "@/api";
-import { CLOUD_API } from "@/ui.config";
 import { m } from "@localizations/messages.js";
 
 const loader: LoaderFunction = async ({ params }: LoaderFunctionArgs) => {

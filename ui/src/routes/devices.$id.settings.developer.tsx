@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { useCapability, useDeviceStore, useSettingsStore } from "@hooks/stores";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { isOnDevice } from "@/main";
+import notifications from "@/notifications";
 import { LinkButton } from "@components/Button";
-import { SshArt, VersionArt } from "@components/LinkCardArt";
-import { LinkCard, LinkCards } from "@components/LinkCard";
 import { ConfirmDialog, DialogList } from "@components/ConfirmDialog";
+import { LinkCard, LinkCards } from "@components/LinkCard";
+import { SshArt, VersionArt } from "@components/LinkCardArt";
+import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
-import { Select } from "@components/Select";
-import { isOnDevice } from "@/main";
-import notifications from "@/notifications";
+import { useCapability, useDeviceStore, useSettingsStore } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 export default function SettingsDeveloperRoute() {

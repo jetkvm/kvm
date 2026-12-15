@@ -1,11 +1,11 @@
-import { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { useEffect } from "react";
 
 import { formatters } from "@/utils";
-import { m } from "@localizations/messages.js";
 import { Button } from "@components/Button";
 import { StatusCard } from "@components/StatusCard";
 import { useGuestFileTransferStore } from "@hooks/useGuestFileDrop";
+import { m } from "@localizations/messages.js";
 
 // How long a completed transfer stays on screen before it clears itself.
 const doneVisibleMs = 2000;

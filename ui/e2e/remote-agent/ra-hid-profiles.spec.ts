@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+
 import {
   callJsonRpc,
   ensureRpcReady,
@@ -8,8 +9,8 @@ import {
   skipWithoutRpc,
   withRpcPage,
 } from "../helpers";
-import { agent, registerSharedSession, setUsbDevicesAndWait } from "./shared";
 import { skipWithoutRemoteHost, waitForKeyboardReady } from "./remote-agent";
+import { agent, registerSharedSession, setUsbDevicesAndWait } from "./shared";
 
 // A macro and a jiggler schedule entered in the settings UI are stored as
 // entered, survive a reboot, and act on the USB host: the jiggler moves the

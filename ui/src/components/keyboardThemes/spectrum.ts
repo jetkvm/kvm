@@ -1,4 +1,5 @@
 import type { KeyboardTheme } from ".";
+
 import "./spectrum.css";
 
 export const spectrum: KeyboardTheme = {

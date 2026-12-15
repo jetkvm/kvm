@@ -1,8 +1,8 @@
 import { redirect } from "react-router";
 import type { LoaderFunction, LoaderFunctionArgs } from "react-router";
 
-import { DEVICE_API } from "@/ui.config";
 import api from "@/api";
+import { DEVICE_API } from "@/ui.config";
 
 export interface CloudState {
   connected: boolean;
