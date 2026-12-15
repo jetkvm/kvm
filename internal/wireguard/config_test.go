@@ -37,13 +37,13 @@ func TestValidateNormalizes(t *testing.T) {
 	cfg.Addresses = []string{" 10.8.0.5 ", "fd00::5/64"}
 	cfg.Peers[0].PublicKey = " " + testPeerKey + " "
 	cfg.Peers[0].Endpoint = " [2001:db8::1]:51820 "
-	cfg.Peers[0].AllowedIPs = []string{"10.8.0.7/24", "192.168.1.10", "fd00::/64"}
+	cfg.Peers[0].AllowedIPs = []string{"10.8.0.7/24", "192.168.1.10", "fd00::/64", "0.0.0.0/0", "::/0"}
 
 	require.NoError(t, cfg.Validate())
 	assert.Equal(t, []string{"10.8.0.5/32", "fd00::5/64"}, cfg.Addresses)
 	assert.Equal(t, testPeerKey, cfg.Peers[0].PublicKey)
 	assert.Equal(t, "[2001:db8::1]:51820", cfg.Peers[0].Endpoint)
-	assert.Equal(t, []string{"10.8.0.0/24", "192.168.1.10/32", "fd00::/64"}, cfg.Peers[0].AllowedIPs)
+	assert.Equal(t, []string{"10.8.0.0/24", "192.168.1.10/32", "fd00::/64", "0.0.0.0/0", "::/0"}, cfg.Peers[0].AllowedIPs)
 }
 
 func TestValidateRejects(t *testing.T) {
@@ -52,8 +52,6 @@ func TestValidateRejects(t *testing.T) {
 		modify func(*Config)
 		errMsg string
 	}{
-		{"default route v4", func(c *Config) { c.Peers[0].AllowedIPs = []string{"10.8.0.0/24", "0.0.0.0/0"} }, "not supported"},
-		{"default route v6", func(c *Config) { c.Peers[0].AllowedIPs = []string{"::/0"} }, "not supported"},
 		{"bad private key", func(c *Config) { c.PrivateKey = "nope" }, "private key"},
 		{"zero private key", func(c *Config) { c.PrivateKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" }, "private key"},
 		{"zero peer key", func(c *Config) { c.Peers[0].PublicKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" }, "public key"},
@@ -122,8 +120,8 @@ func TestValidateDisabledAllowsIncompleteConfig(t *testing.T) {
 	require.NoError(t, cfg.Validate())
 
 	// but values that are set must still be well-formed
-	cfg.Peers[0].AllowedIPs = []string{"0.0.0.0/0"}
-	require.ErrorIs(t, cfg.Validate(), ErrDefaultRoute)
+	cfg.Peers[0].AllowedIPs = []string{"10.8.0.0/33"}
+	require.ErrorContains(t, cfg.Validate(), "not a valid IP range")
 }
 
 func TestMaskAndUnmask(t *testing.T) {

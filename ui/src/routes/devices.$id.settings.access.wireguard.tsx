@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LuCopy, LuFileUp, LuPlus, LuTrash2 } from "react-icons/lu";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { LuCopy, LuPlus, LuTrash2 } from "react-icons/lu";
+import { Link } from "react-router";
 
 import { Button } from "@components/Button";
+import { GridCard } from "@components/Card";
 import { Checkbox } from "@components/Checkbox";
 import { ConfirmDialog } from "@components/ConfirmDialog";
 import { InfoRow } from "@components/InfoRow";
@@ -61,24 +63,12 @@ interface WireguardStatus {
   peers: WireguardPeerStatus[];
 }
 
-interface ImportWarning {
-  code: "dns_ignored" | "option_ignored" | "default_route_removed";
-  detail: string;
-}
-
-interface ImportResult {
-  config: WireguardSettings;
-  warnings: ImportWarning[];
-}
-
-/* The device sends this in place of a stored key; sending it back keeps the key. */
 const SECRET_MASK = "********";
-/* WireGuard re-handshakes every two minutes on an active tunnel. */
 const RECENT_HANDSHAKE_SEC = 180;
-const STATUS_POLL_MS = 5000;
+const STATUS_POLL_CONNECTED_MS = 5000;
+const STATUS_POLL_WAITING_MS = 1000;
 const DEFAULT_KEEPALIVE = 25;
 
-/* Lists are edited as comma-separated text. */
 interface PeerForm {
   name: string;
   publicKey: string;
@@ -90,7 +80,6 @@ interface PeerForm {
 
 interface Form {
   enabled: boolean;
-  /* "" (none), SECRET_MASK (the stored key) or a key from an imported file */
   privateKey: string;
   addresses: string;
   listenPort: string;
@@ -147,116 +136,74 @@ function fromForm(form: Form): WireguardSettings {
   };
 }
 
-type SaveAction = "connect" | "reconnect" | "disconnect" | "save";
-
-/* What saving does to the tunnel, from its saved state and the checkbox. */
-function saveAction(wasEnabled: boolean, enabled: boolean): SaveAction {
-  if (enabled) return wasEnabled ? "reconnect" : "connect";
-  return wasEnabled ? "disconnect" : "save";
+function isConnected(peer?: WireguardPeerStatus) {
+  return (
+    peer?.secondsSinceHandshake !== undefined && peer.secondsSinceHandshake < RECENT_HANDSHAKE_SEC
+  );
 }
 
-const saveButtonTexts: Record<SaveAction, () => string> = {
-  connect: () => m.wireguard_save_connect_button(),
-  reconnect: () => m.wireguard_save_reconnect_button(),
-  disconnect: () => m.wireguard_save_disconnect_button(),
-  save: () => m.wireguard_save_button(),
-};
-
-const savedMessages: Record<SaveAction, () => string> = {
-  connect: () => m.wireguard_saved_connect(),
-  reconnect: () => m.wireguard_saved_reconnect(),
-  disconnect: () => m.wireguard_saved_disconnect(),
-  save: () => m.wireguard_saved(),
-};
-
-function rpcErrorMessage(error: { message: string; data?: unknown }) {
-  return typeof error.data === "string" ? error.data : error.message;
-}
-
-function importWarningText(warning: ImportWarning) {
-  switch (warning.code) {
-    case "dns_ignored":
-      return m.wireguard_import_dns_ignored({ dns: warning.detail });
-    case "default_route_removed":
-      return m.wireguard_import_default_route_removed({
-        range: warning.detail,
-      });
-    default:
-      return m.wireguard_import_option_ignored({ option: warning.detail });
-  }
+function errorText(error: unknown) {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export default function SettingsAccessWireguardRoute() {
   const { send } = useJsonRpc();
   const hasLocalLoopback = useCapability("local_loopback");
   const { copy } = useCopyToClipboard();
-
-  const [status, setStatus] = useState<WireguardStatus | null>(null);
-  const [saved, setSaved] = useState<Form | null>(null);
-  const [form, setForm] = useState<Form | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [generating, setGenerating] = useState(false);
-  const [confirmRegenerate, setConfirmRegenerate] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
-  const [importText, setImportText] = useState("");
-  const fileInput = useRef<HTMLInputElement>(null);
-  // The form as it is now, for a save's reply to see edits made meanwhile.
-  const formRef = useRef(form);
-  formRef.current = form;
   const rpcDataChannel = useRTCStore(state => state.rpcDataChannel);
 
-  // A request that was in flight when the connection dropped gets no reply,
-  // so clear its busy state once the connection is new.
-  useEffect(() => {
-    setSaving(false);
-    setGenerating(false);
-  }, [rpcDataChannel]);
-  const [importWarnings, setImportWarnings] = useState<ImportWarning[]>([]);
+  const [settings, setSettings] = useState<WireguardSettings | null>(null);
+  const [status, setStatus] = useState<WireguardStatus | null>(null);
+  const [form, setForm] = useState<Form | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [pasteText, setPasteText] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmNewKey, setConfirmNewKey] = useState(false);
   const [noPassword, setNoPassword] = useState(false);
   const [loopbackOnly, setLoopbackOnly] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
 
-  const refreshStatus = useCallback(() => {
-    send("getWireguardStatus", {}, resp => {
-      if ("error" in resp) return;
-      setStatus(resp.result as WireguardStatus);
-    });
-  }, [send]);
-
-  // Whether the form has been filled from the device yet.
-  const formLoaded = useRef(false);
-
-  /* keepForm leaves unsaved edits in place and only updates what is saved. */
-  const loadSettings = useCallback(
-    (keepForm = false) => {
-      send("getWireguardSettings", {}, resp => {
-        if ("error" in resp) {
-          notifications.error(m.wireguard_load_failed({ error: rpcErrorMessage(resp.error) }));
-          return;
-        }
-        const next = toForm(resp.result as WireguardSettings);
-        setSaved(next);
-        if (!keepForm) {
-          setForm(next);
-          formLoaded.current = true;
-        }
-      });
-    },
+  const call = useCallback(
+    <T,>(method: string, params: unknown = {}) =>
+      new Promise<T>((resolve, reject) => {
+        send(method, params, resp => {
+          if ("error" in resp) {
+            const { data, message } = resp.error;
+            reject(new Error(typeof data === "string" ? data : message));
+            return;
+          }
+          resolve(resp.result as T);
+        });
+      }),
     [send],
   );
 
-  // This runs again when the connection is renewed; only the first load
-  // fills the form, so unsaved edits survive a reconnect.
-  useEffect(() => {
-    loadSettings(formLoaded.current);
-    refreshStatus();
-  }, [loadSettings, refreshStatus]);
+  const refreshStatus = useCallback(() => {
+    call<WireguardStatus>("getWireguardStatus")
+      .then(setStatus)
+      .catch(() => undefined);
+  }, [call]);
 
-  // Keep the handshake and traffic numbers current while the tunnel is on.
+  useEffect(() => {
+    setBusy(false);
+    call<WireguardSettings>("getWireguardSettings")
+      .then(setSettings)
+      .catch(e => notifications.error(m.wireguard_load_failed({ error: errorText(e) })));
+    refreshStatus();
+  }, [call, refreshStatus, rpcDataChannel]);
+
+  const connected = status?.peers.some(isConnected) ?? false;
   useEffect(() => {
     if (!status?.enabled) return;
-    const timer = setInterval(refreshStatus, STATUS_POLL_MS);
+    const timer = setInterval(
+      refreshStatus,
+      connected ? STATUS_POLL_CONNECTED_MS : STATUS_POLL_WAITING_MS,
+    );
     return () => clearInterval(timer);
-  }, [status?.enabled, refreshStatus]);
+  }, [status?.enabled, connected, refreshStatus]);
 
   useEffect(() => {
     if (!isOnDevice) return;
@@ -269,95 +216,100 @@ export default function SettingsAccessWireguardRoute() {
 
   useEffect(() => {
     if (!hasLocalLoopback) return;
-    send("getLocalLoopbackOnly", {}, resp => {
-      if ("error" in resp) return;
-      setLoopbackOnly(resp.result as boolean);
-    });
-  }, [send, hasLocalLoopback]);
+    call<boolean>("getLocalLoopbackOnly")
+      .then(setLoopbackOnly)
+      .catch(() => undefined);
+  }, [call, hasLocalLoopback]);
 
-  const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(saved), [form, saved]);
+  const apply = useCallback(
+    async (next: WireguardSettings) => {
+      setBusy(true);
+      setError("");
+      try {
+        await call("setWireguardSettings", { settings: next });
+        const [savedSettings, newStatus] = await Promise.all([
+          call<WireguardSettings>("getWireguardSettings"),
+          call<WireguardStatus>("getWireguardStatus"),
+        ]);
+        setSettings(savedSettings);
+        setStatus(newStatus);
+        return true;
+      } catch (e) {
+        setError(errorText(e));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [call],
+  );
 
-  const updateForm = useCallback((changes: Partial<Form>) => {
-    setForm(current => (current ? { ...current, ...changes } : current));
-  }, []);
-
-  const updatePeer = useCallback((index: number, changes: Partial<PeerForm>) => {
-    setForm(current =>
-      current
-        ? {
-            ...current,
-            peers: current.peers.map((peer, i) => (i === index ? { ...peer, ...changes } : peer)),
-          }
-        : current,
-    );
-  }, []);
-
-  const save = useCallback(() => {
-    if (!form) return;
-    const action = saveAction(saved?.enabled ?? false, form.enabled);
-    const submitted = JSON.stringify(form);
-    setSaving(true);
-    send("setWireguardSettings", { settings: fromForm(form) }, resp => {
-      setSaving(false);
-      if ("error" in resp) {
-        notifications.error(m.wireguard_save_failed({ error: rpcErrorMessage(resp.error) }));
+  const openForm = useCallback(
+    async (next: Form) => {
+      if (next.privateKey !== "") {
+        setForm(next);
+        return;
+      }
+      try {
+        await call("generateWireguardKey");
+        setSettings(current => (current ? { ...current, private_key: SECRET_MASK } : current));
         refreshStatus();
+        setForm({ ...next, privateKey: SECRET_MASK });
+      } catch (e) {
+        setError(m.wireguard_generate_key_failed({ error: errorText(e) }));
+      }
+    },
+    [call, refreshStatus],
+  );
+
+  const addConfig = useCallback(
+    async (text: string) => {
+      setBusy(true);
+      setError("");
+      let next: WireguardSettings;
+      try {
+        const parsed = await call<WireguardSettings>("parseWireguardConfig", { text });
+        next = {
+          enabled: true,
+          private_key: parsed.private_key || settings?.private_key || "",
+          addresses: parsed.addresses?.length ? parsed.addresses : (settings?.addresses ?? []),
+          listen_port: parsed.listen_port ?? 0,
+          mtu: parsed.mtu ?? 0,
+          peers: parsed.peers ?? [],
+        };
+      } catch (e) {
+        setError(m.wireguard_import_failed({ error: errorText(e) }));
+        setBusy(false);
         return;
       }
-      notifications.success(savedMessages[action]());
-      setImportWarnings([]);
-      // keep edits made while the save was in flight
-      loadSettings(JSON.stringify(formRef.current) !== submitted);
+      setPasteText(null);
+      if (await apply(next)) setAdding(false);
+      else await openForm(toForm(next));
+    },
+    [call, apply, openForm, settings],
+  );
+
+  const newKey = useCallback(async () => {
+    setConfirmNewKey(false);
+    setBusy(true);
+    setError("");
+    try {
+      await call("generateWireguardKey");
+      setSettings(current => (current ? { ...current, private_key: SECRET_MASK } : current));
+      setForm(current => (current ? { ...current, privateKey: SECRET_MASK } : current));
       refreshStatus();
-    });
-  }, [form, saved?.enabled, send, loadSettings, refreshStatus]);
+    } catch (e) {
+      setError(m.wireguard_generate_key_failed({ error: errorText(e) }));
+    } finally {
+      setBusy(false);
+    }
+  }, [call, refreshStatus]);
 
-  const generateKey = useCallback(() => {
-    setConfirmRegenerate(false);
-    setGenerating(true);
-    send("generateWireguardKey", {}, resp => {
-      setGenerating(false);
-      if ("error" in resp) {
-        notifications.error(
-          m.wireguard_generate_key_failed({
-            error: rpcErrorMessage(resp.error),
-          }),
-        );
-        return;
-      }
-      // The new key is stored on the device; keep any other unsaved edits.
-      setSaved(current => (current ? { ...current, privateKey: SECRET_MASK } : current));
-      updateForm({ privateKey: SECRET_MASK });
-      refreshStatus();
-    });
-  }, [send, updateForm, refreshStatus]);
+  const copyPublicKey = useCallback(async () => {
+    if (await copy(status?.publicKey ?? "")) notifications.success(m.wireguard_copied());
+  }, [copy, status?.publicKey]);
 
-  const importConf = useCallback(() => {
-    send("parseWireguardConfig", { text: importText }, resp => {
-      if ("error" in resp) {
-        notifications.error(m.wireguard_import_failed({ error: rpcErrorMessage(resp.error) }));
-        return;
-      }
-      const result = resp.result as ImportResult;
-      const imported = toForm(result.config);
-      // A file can hold only an [Interface] or only a [Peer] section; keep
-      // what it leaves out.
-      setForm(current => ({
-        enabled: current?.enabled ?? false,
-        privateKey: imported.privateKey || current?.privateKey || "",
-        addresses: imported.addresses || current?.addresses || "",
-        listenPort: imported.listenPort || current?.listenPort || "",
-        mtu: imported.mtu || current?.mtu || "",
-        peers: imported.peers.length > 0 ? imported.peers : (current?.peers ?? []),
-      }));
-      setImportWarnings(result.warnings ?? []);
-      setImportText("");
-      setImportOpen(false);
-      notifications.success(m.wireguard_import_success());
-    });
-  }, [send, importText]);
-
-  if (status === null || form === null) {
+  if (settings === null || status === null) {
     return (
       <div className="space-y-4">
         <SettingsPageHeader title={m.wireguard_title()} description={m.wireguard_description()} />
@@ -368,450 +320,554 @@ export default function SettingsAccessWireguardRoute() {
     );
   }
 
-  const saveButtonText = () =>
-    saving ? m.saving() : saveButtonTexts[saveAction(saved?.enabled ?? false, form.enabled)]();
+  const isSetUp = settings.peers.length > 0;
+  const errorLine = error && (
+    <p data-testid="wireguard-error" className="text-sm text-red-600 dark:text-red-400">
+      {error}
+    </p>
+  );
 
-  const hasStoredKey = form.privateKey === SECRET_MASK;
-  const hasImportedKey = form.privateKey !== "" && !hasStoredKey;
+  if (form) {
+    return (
+      <div className="space-y-4">
+        <SettingsPageHeader title={m.wireguard_title()} description={m.wireguard_description()} />
+        <SettingsForm
+          form={form}
+          publicKey={form.privateKey === SECRET_MASK ? status.publicKey : undefined}
+          onChange={setForm}
+          onCopyPublicKey={copyPublicKey}
+          onNewKey={() => (isSetUp ? setConfirmNewKey(true) : newKey())}
+        />
+        {errorLine}
+        <div className="flex items-center gap-x-2">
+          <Button
+            size="SM"
+            theme="primary"
+            type="button"
+            text={isSetUp ? m.wireguard_save_button() : m.wireguard_connect()}
+            data-testid="wireguard-save"
+            loading={busy}
+            onClick={async () => {
+              if (await apply(fromForm(form))) setForm(null);
+            }}
+          />
+          <Button
+            size="SM"
+            theme="light"
+            type="button"
+            text={m.cancel()}
+            data-testid="wireguard-cancel"
+            disabled={busy}
+            onClick={() => {
+              setError("");
+              setForm(null);
+            }}
+          />
+        </div>
+        <ConfirmDialog
+          open={confirmNewKey}
+          onClose={() => setConfirmNewKey(false)}
+          title={m.wireguard_regenerate_confirm_title()}
+          description={m.wireguard_regenerate_confirm_description()}
+          variant="warning"
+          confirmText={m.wireguard_regenerate_key()}
+          onConfirm={newKey}
+        />
+      </div>
+    );
+  }
+
   const peerStatus = new Map(status.peers.map(peer => [peer.publicKey, peer]));
 
   return (
     <div className="space-y-4">
-      <SettingsPageHeader
-        title={m.wireguard_title()}
-        description={m.wireguard_description()}
-        action={form.enabled ? <StatusBadge status={status} /> : undefined}
-      />
+      <SettingsPageHeader title={m.wireguard_title()} description={m.wireguard_description()} />
 
-      {form.enabled && noPassword && (
-        <Notice tone="warning">{m.wireguard_warning_no_password()}</Notice>
-      )}
-      {form.enabled && loopbackOnly && (
-        <Notice tone="warning">{m.wireguard_warning_loopback()}</Notice>
-      )}
-      {status.error && <Notice tone="error">{m.wireguard_error({ error: status.error })}</Notice>}
-
-      <SettingsItem
-        title={m.wireguard_enable_title()}
-        description={m.wireguard_enable_description()}
-      >
+      <SettingsItem title={m.wireguard_enable_title()}>
         <Checkbox
-          checked={form.enabled}
-          onChange={e => updateForm({ enabled: e.target.checked })}
+          aria-label={m.wireguard_enable_title()}
+          data-testid="wireguard-enabled"
+          checked={isSetUp ? settings.enabled : adding}
+          disabled={busy}
+          onChange={async e => {
+            setError("");
+            setPasteText(null);
+            if (!isSetUp) {
+              setAdding(e.target.checked);
+              return;
+            }
+            const next = { ...settings, enabled: e.target.checked };
+            if (!(await apply(next))) await openForm(toForm(next));
+          }}
         />
       </SettingsItem>
 
-      {form.enabled && (
+      {!isSetUp && adding && (
         <>
-          <div className="flex items-start justify-between gap-x-2">
-            <SettingsSectionHeader
-              title={m.wireguard_interface_title()}
-              description={m.wireguard_interface_description()}
-            />
-            <Button
-              size="SM"
-              theme="light"
-              type="button"
-              text={m.wireguard_import()}
-              data-testid="wireguard-import"
-              LeadingIcon={LuFileUp}
-              onClick={() => setImportOpen(open => !open)}
-            />
-          </div>
-
-          {importOpen && (
-            <NestedSettingsGroup>
-              <input
-                ref={fileInput}
-                type="file"
-                accept=".conf,.txt,text/plain"
-                className="hidden"
-                onChange={e => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!file) return;
-                  file
-                    .text()
-                    .then(setImportText)
-                    .catch(() => notifications.error(m.wireguard_import_file_failed()));
-                }}
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".conf,.txt,text/plain"
+            className="hidden"
+            data-testid="wireguard-file"
+            onChange={e => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              file
+                .text()
+                .then(addConfig)
+                .catch(() => setError(m.wireguard_import_file_failed()));
+            }}
+          />
+          {pasteText === null ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="SM"
+                theme="primary"
+                type="button"
+                text={m.wireguard_add_file()}
+                data-testid="wireguard-add-file"
+                loading={busy}
+                onClick={() => fileInput.current?.click()}
               />
+              <Button
+                size="SM"
+                theme="light"
+                type="button"
+                text={m.wireguard_paste()}
+                data-testid="wireguard-paste"
+                disabled={busy}
+                onClick={() => setPasteText("")}
+              />
+              <Button
+                size="SM"
+                theme="light"
+                type="button"
+                text={m.wireguard_manual()}
+                data-testid="wireguard-manual"
+                disabled={busy}
+                onClick={() =>
+                  openForm({
+                    enabled: true,
+                    privateKey: settings.private_key ?? "",
+                    addresses: "",
+                    listenPort: "",
+                    mtu: "",
+                    peers: [{ ...emptyPeer }],
+                  })
+                }
+              />
+            </div>
+          ) : (
+            <>
               <TextAreaWithLabel
-                id="wireguard-import"
+                id="wireguard-paste-text"
                 label={m.wireguard_import_label()}
-                description={m.wireguard_import_description()}
-                rows={8}
+                rows={10}
                 className="font-mono text-xs"
-                value={importText}
-                onChange={e => setImportText(e.target.value)}
+                placeholder={"[Interface]\nPrivateKey = …\nAddress = 10.8.0.5/24\n\n[Peer]\n…"}
+                value={pasteText}
+                onChange={e => setPasteText(e.target.value)}
                 spellCheck={false}
                 autoComplete="off"
+                autoFocus
               />
               <div className="flex items-center gap-x-2">
                 <Button
                   size="SM"
                   theme="primary"
                   type="button"
-                  text={m.wireguard_import_apply()}
-                  data-testid="wireguard-import-apply"
-                  disabled={importText.trim() === ""}
-                  onClick={importConf}
-                />
-                <Button
-                  size="SM"
-                  theme="light"
-                  type="button"
-                  text={m.wireguard_import_file()}
-                  data-testid="wireguard-import-file"
-                  onClick={() => fileInput.current?.click()}
+                  text={m.wireguard_connect()}
+                  data-testid="wireguard-paste-connect"
+                  loading={busy}
+                  disabled={pasteText.trim() === ""}
+                  onClick={() => addConfig(pasteText)}
                 />
                 <Button
                   size="SM"
                   theme="light"
                   type="button"
                   text={m.cancel()}
-                  data-testid="wireguard-import-cancel"
+                  disabled={busy}
                   onClick={() => {
-                    setImportText("");
-                    setImportOpen(false);
+                    setError("");
+                    setPasteText(null);
                   }}
                 />
               </div>
-            </NestedSettingsGroup>
+            </>
           )}
-
-          {importWarnings.length > 0 && (
-            <Notice tone="info">
-              <ul className="list-disc space-y-1 pl-4">
-                {importWarnings.map((warning, i) => (
-                  <li key={i}>{importWarningText(warning)}</li>
-                ))}
-              </ul>
-            </Notice>
-          )}
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-x-2">
-              <div>
-                <div className="text-sm font-semibold">{m.wireguard_public_key_title()}</div>
-                <div className="text-xs text-slate-600 dark:text-slate-400">
-                  {m.wireguard_public_key_description()}
-                </div>
-              </div>
-              <Button
-                size="XS"
-                theme="light"
-                type="button"
-                text={hasStoredKey ? m.wireguard_regenerate_key() : m.wireguard_generate_key()}
-                data-testid="wireguard-generate-key"
-                loading={generating}
-                onClick={() =>
-                  hasStoredKey || hasImportedKey ? setConfirmRegenerate(true) : generateKey()
-                }
-              />
-            </div>
-            {hasImportedKey ? (
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                {m.wireguard_public_key_imported()}
-              </p>
-            ) : hasStoredKey && status.publicKey ? (
-              <div className="flex items-center gap-x-2">
-                <code className="min-w-0 flex-1 truncate rounded-sm bg-slate-100 px-2 py-1 font-mono text-[13px] dark:bg-slate-800">
-                  {status.publicKey}
-                </code>
-                <Button
-                  size="XS"
-                  theme="light"
-                  type="button"
-                  text={m.wireguard_copy()}
-                  data-testid="wireguard-copy-public-key"
-                  LeadingIcon={LuCopy}
-                  onClick={async () => {
-                    if (await copy(status.publicKey ?? "")) {
-                      notifications.success(m.wireguard_copied());
-                    }
-                  }}
-                />
-              </div>
-            ) : (
-              <p className="text-sm text-slate-600 dark:text-slate-400">
-                {m.wireguard_public_key_none()}
-              </p>
-            )}
-          </div>
-
-          <InputFieldWithLabel
-            size="SM"
-            id="wireguard-addresses"
-            label={m.wireguard_addresses_label()}
-            description={m.wireguard_addresses_description()}
-            placeholder="10.8.0.5/24"
-            value={form.addresses}
-            onChange={e => updateForm({ addresses: e.target.value })}
-          />
-
-          <InputFieldWithLabel
-            size="SM"
-            type="number"
-            min={1}
-            max={65535}
-            id="wireguard-listen-port"
-            label={m.wireguard_listen_port_label()}
-            description={m.wireguard_listen_port_description()}
-            value={form.listenPort}
-            onChange={e => updateForm({ listenPort: e.target.value })}
-          />
-
-          <InputFieldWithLabel
-            size="SM"
-            type="number"
-            min={1280}
-            max={1500}
-            id="wireguard-mtu"
-            label={m.wireguard_mtu_label()}
-            description={m.wireguard_mtu_description()}
-            placeholder="1420"
-            value={form.mtu}
-            onChange={e => updateForm({ mtu: e.target.value })}
-          />
-
-          <SettingsSectionHeader
-            title={m.wireguard_peers_title()}
-            description={m.wireguard_peers_description()}
-          />
-          {form.peers.map((peer, index) => (
-            <PeerFields
-              key={index}
-              index={index}
-              peer={peer}
-              status={peerStatus.get(peer.publicKey.trim())}
-              onChange={changes => updatePeer(index, changes)}
-              onRemove={() => updateForm({ peers: form.peers.filter((_, i) => i !== index) })}
-            />
-          ))}
-          <Button
-            size="SM"
-            theme="light"
-            type="button"
-            text={m.wireguard_peer_add()}
-            data-testid="wireguard-add-peer"
-            LeadingIcon={LuPlus}
-            onClick={() => updateForm({ peers: [...form.peers, { ...emptyPeer }] })}
-          />
         </>
       )}
 
-      <div className="flex items-center gap-x-2 border-t border-slate-800/10 pt-4 dark:border-slate-300/20">
-        <Button
-          size="SM"
-          theme="primary"
-          type="button"
-          text={saveButtonText()}
-          data-testid="wireguard-save"
-          loading={saving}
-          disabled={!dirty && !status.error}
-          onClick={save}
-        />
-        {dirty && (
-          <Button
-            size="SM"
-            theme="light"
-            type="button"
-            text={m.wireguard_discard()}
-            data-testid="wireguard-discard"
-            disabled={saving}
-            onClick={() => {
-              setForm(saved);
-              setImportWarnings([]);
-            }}
-          />
-        )}
-      </div>
+      {errorLine}
+      {status.error && (
+        <p data-testid="wireguard-tunnel-error" className="text-sm text-red-600 dark:text-red-400">
+          {m.wireguard_error({ error: status.error })}
+        </p>
+      )}
+      {settings.enabled && (
+        <>
+          {noPassword && (
+            <Warning text={m.wireguard_no_password()} to=".." link={m.wireguard_set_password()} />
+          )}
+          {loopbackOnly && (
+            <Warning
+              text={m.wireguard_loopback_only()}
+              to="../../advanced"
+              link={m.wireguard_open_advanced()}
+            />
+          )}
+
+          <GridCard>
+            <div className="space-y-2 p-4 text-black dark:text-white">
+              {settings.peers.map((peer, index) => (
+                <PeerRow
+                  key={peer.public_key}
+                  first={index === 0}
+                  title={
+                    peer.name || peer.endpoint || m.wireguard_peer_title({ number: index + 1 })
+                  }
+                  endpoint={peer.name ? peer.endpoint : undefined}
+                  status={peerStatus.get(peer.public_key)}
+                  dials={Boolean(peer.endpoint)}
+                />
+              ))}
+              <InfoRow label={m.wireguard_addresses_label()}>
+                {settings.addresses.join(", ")}
+              </InfoRow>
+              {status.publicKey && (
+                <InfoRow label={m.wireguard_public_key_title()} className="font-mono text-[13px]">
+                  <button
+                    type="button"
+                    title={m.wireguard_copy()}
+                    data-testid="wireguard-copy-public-key"
+                    className="inline-flex cursor-pointer items-center gap-x-2 text-right hover:text-blue-700 dark:hover:text-blue-400"
+                    onClick={copyPublicKey}
+                  >
+                    {status.publicKey}
+                    <LuCopy className="h-3.5 w-3.5 shrink-0" />
+                  </button>
+                </InfoRow>
+              )}
+            </div>
+          </GridCard>
+
+          <div className="flex items-center gap-x-2">
+            <Button
+              size="SM"
+              theme="light"
+              type="button"
+              text={m.wireguard_edit()}
+              data-testid="wireguard-edit"
+              disabled={busy}
+              onClick={() => {
+                setError("");
+                openForm(toForm(settings));
+              }}
+            />
+            <Button
+              size="SM"
+              theme="light"
+              type="button"
+              text={m.wireguard_peer_remove()}
+              data-testid="wireguard-remove"
+              LeadingIcon={LuTrash2}
+              disabled={busy}
+              onClick={() => setConfirmRemove(true)}
+            />
+          </div>
+        </>
+      )}
 
       <ConfirmDialog
-        open={confirmRegenerate}
-        onClose={() => setConfirmRegenerate(false)}
-        title={m.wireguard_regenerate_confirm_title()}
-        description={m.wireguard_regenerate_confirm_description()}
-        variant="warning"
-        confirmText={m.wireguard_regenerate_key()}
-        onConfirm={generateKey}
+        open={confirmRemove}
+        onClose={() => setConfirmRemove(false)}
+        title={m.wireguard_remove_confirm_title()}
+        description={m.wireguard_remove_confirm_description()}
+        variant="danger"
+        confirmText={m.wireguard_peer_remove()}
+        onConfirm={() => {
+          setConfirmRemove(false);
+          apply({
+            enabled: false,
+            private_key: settings.private_key,
+            addresses: [],
+            listen_port: 0,
+            mtu: 0,
+            peers: [],
+          });
+        }}
       />
     </div>
   );
 }
 
-function PeerFields({
-  index,
-  peer,
+function Warning({ text, to, link }: { text: string; to: string; link: string }) {
+  return (
+    <p className="text-sm text-amber-700 dark:text-amber-400">
+      {text}{" "}
+      <Link to={to} relative="path" className="font-medium underline">
+        {link}
+      </Link>
+    </p>
+  );
+}
+
+function PeerRow({
+  first,
+  title,
+  endpoint,
   status,
-  onChange,
-  onRemove,
+  dials,
 }: {
-  index: number;
-  peer: PeerForm;
+  first: boolean;
+  title: string;
+  endpoint?: string;
   status?: WireguardPeerStatus;
-  onChange: (changes: Partial<PeerForm>) => void;
-  onRemove: () => void;
+  dials: boolean;
 }) {
-  return (
-    <NestedSettingsGroup>
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-medium">
-          {peer.name.trim() || m.wireguard_peer_title({ number: index + 1 })}
-        </span>
-        <Button
-          size="XS"
-          theme="light"
-          type="button"
-          text={m.wireguard_peer_remove()}
-          data-testid="wireguard-remove-peer"
-          LeadingIcon={LuTrash2}
-          onClick={onRemove}
-        />
-      </div>
-
-      {status && <PeerStatusRows status={status} />}
-      {status?.unresolvedHost && (
-        <Notice tone="warning">
-          {m.wireguard_peer_unresolved({ host: status.unresolvedHost })}
-        </Notice>
-      )}
-      {status?.unanswered && <Notice tone="warning">{m.wireguard_peer_unanswered()}</Notice>}
-
-      <InputFieldWithLabel
-        size="SM"
-        id={`wireguard-peer-${index}-name`}
-        label={m.wireguard_peer_name_label()}
-        placeholder={m.wireguard_peer_name_placeholder()}
-        value={peer.name}
-        onChange={e => onChange({ name: e.target.value })}
-      />
-      <InputFieldWithLabel
-        size="SM"
-        id={`wireguard-peer-${index}-public-key`}
-        label={m.wireguard_peer_public_key_label()}
-        className="font-mono"
-        value={peer.publicKey}
-        onChange={e => onChange({ publicKey: e.target.value })}
-        spellCheck={false}
-        autoComplete="off"
-      />
-      <InputFieldWithLabel
-        size="SM"
-        id={`wireguard-peer-${index}-endpoint`}
-        label={m.wireguard_peer_endpoint_label()}
-        description={m.wireguard_peer_endpoint_description()}
-        placeholder="vpn.example.com:51820"
-        value={peer.endpoint}
-        onChange={e => onChange({ endpoint: e.target.value })}
-        spellCheck={false}
-      />
-      <InputFieldWithLabel
-        size="SM"
-        id={`wireguard-peer-${index}-allowed-ips`}
-        label={m.wireguard_peer_allowed_ips_label()}
-        description={m.wireguard_peer_allowed_ips_description()}
-        placeholder="10.8.0.0/24"
-        value={peer.allowedIPs}
-        onChange={e => onChange({ allowedIPs: e.target.value })}
-        spellCheck={false}
-      />
-      <InputFieldWithLabel
-        size="SM"
-        type="number"
-        min={0}
-        max={65535}
-        id={`wireguard-peer-${index}-keepalive`}
-        label={m.wireguard_peer_keepalive_label()}
-        description={m.wireguard_peer_keepalive_description()}
-        value={peer.keepalive}
-        onChange={e => onChange({ keepalive: e.target.value })}
-      />
-      <InputFieldWithLabel
-        size="SM"
-        type="password"
-        id={`wireguard-peer-${index}-preshared-key`}
-        label={m.wireguard_peer_preshared_key_label()}
-        description={m.wireguard_peer_preshared_key_description()}
-        className="font-mono"
-        value={peer.presharedKey}
-        onChange={e => onChange({ presharedKey: e.target.value })}
-        autoComplete="new-password"
-      />
-    </NestedSettingsGroup>
-  );
-}
-
-function PeerStatusRows({ status }: { status: WireguardPeerStatus }) {
-  const handshake =
-    status.secondsSinceHandshake === undefined
-      ? m.wireguard_peer_handshake_never()
-      : (formatters.timeAgo(new Date(Date.now() - status.secondsSinceHandshake * 1000)) ?? "");
-  const rows: [string, string][] = [[m.wireguard_peer_handshake(), handshake]];
-  if (status.endpoint) rows.push([m.wireguard_peer_endpoint_label(), status.endpoint]);
-  rows.push([
-    m.wireguard_peer_transfer(),
-    `${formatters.bytes(status.rxBytes)} / ${formatters.bytes(status.txBytes)}`,
-  ]);
-
-  return (
-    <div className="space-y-2">
-      {rows.map(([label, value]) => (
-        <InfoRow key={label} label={label}>
-          {value}
-        </InfoRow>
-      ))}
-    </div>
-  );
-}
-
-function Notice({
-  tone,
-  children,
-}: {
-  tone: "info" | "warning" | "error";
-  children: React.ReactNode;
-}) {
-  const tones = {
-    info: "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-900/50 dark:bg-blue-900/20 dark:text-blue-300",
-    warning:
-      "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-300",
-    error:
-      "border-red-200 bg-red-50 text-red-800 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-300",
-  };
-  return <div className={`rounded-sm border px-3 py-2 text-sm ${tones[tone]}`}>{children}</div>;
-}
-
-/* Same look as the Tailscale page's status badge, its neighbour under Access. */
-function StatusBadge({ status }: { status: WireguardStatus }) {
-  const connected = status.peers.some(
-    peer =>
-      peer.secondsSinceHandshake !== undefined && peer.secondsSinceHandshake < RECENT_HANDSHAKE_SEC,
-  );
   const tone = {
     green: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
     amber: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
-    red: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
     slate: "bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-400",
   };
-  let state: { className: string; label: string };
-  if (status.error) {
-    state = { className: tone.red, label: m.wireguard_status_error() };
-  } else if (!status.enabled) {
-    state = { className: tone.slate, label: m.wireguard_status_off() };
-  } else if (status.up && connected) {
+  let state: { className: string; label: string; hint?: string } | undefined;
+  if (!status) {
+    state = undefined;
+  } else if (status.unresolvedHost) {
+    state = {
+      className: tone.amber,
+      label: m.wireguard_peer_not_found(),
+      hint: m.wireguard_peer_not_found_hint({ host: status.unresolvedHost }),
+    };
+  } else if (isConnected(status)) {
     state = { className: tone.green, label: m.wireguard_status_connected() };
+  } else if (status.unanswered) {
+    state = {
+      className: tone.amber,
+      label: m.wireguard_peer_no_answer(),
+      hint: m.wireguard_peer_no_answer_hint(),
+    };
+  } else if (status.secondsSinceHandshake !== undefined) {
+    state = {
+      className: tone.slate,
+      label: m.wireguard_peer_last_seen({
+        time: formatters.timeAgo(new Date(Date.now() - status.secondsSinceHandshake * 1000)) ?? "",
+      }),
+    };
+  } else if (dials) {
+    state = { className: tone.slate, label: m.wireguard_status_connecting() };
   } else {
-    state = { className: tone.amber, label: m.wireguard_status_connecting() };
+    state = { className: tone.slate, label: m.wireguard_peer_not_connected() };
   }
+  const detail = state?.hint ?? endpoint;
 
   return (
-    <span
-      data-testid="wireguard-status"
-      className={`rounded-full px-2 py-0.5 text-xs font-medium ${state.className}`}
+    <div
+      data-testid="wireguard-peer"
+      className={first ? "pb-1" : "border-t border-slate-800/10 pt-2 pb-1 dark:border-slate-300/20"}
     >
-      {state.label}
-    </span>
+      <div className="flex items-center justify-between gap-x-4">
+        <span className="min-w-0 truncate text-sm font-semibold">{title}</span>
+        {state && (
+          <span
+            data-testid="wireguard-peer-status"
+            className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${state.className}`}
+          >
+            {state.label}
+          </span>
+        )}
+      </div>
+      {detail && (
+        <div
+          data-testid="wireguard-peer-detail"
+          className="text-xs break-all text-slate-600 dark:text-slate-400"
+        >
+          {detail}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SettingsForm({
+  form,
+  publicKey,
+  onChange,
+  onCopyPublicKey,
+  onNewKey,
+}: {
+  form: Form;
+  publicKey?: string;
+  onChange: (form: Form) => void;
+  onCopyPublicKey: () => void;
+  onNewKey: () => void;
+}) {
+  const updatePeer = (index: number, changes: Partial<PeerForm>) =>
+    onChange({
+      ...form,
+      peers: form.peers.map((peer, i) => (i === index ? { ...peer, ...changes } : peer)),
+    });
+
+  return (
+    <>
+      <SettingsSectionHeader title={m.wireguard_interface_title()} />
+      {publicKey && (
+        <div className="space-y-1">
+          <div className="text-[13px] font-semibold">{m.wireguard_public_key_title()}</div>
+          <div className="flex items-center gap-x-2">
+            <code
+              data-testid="wireguard-public-key"
+              className="min-w-0 flex-1 truncate rounded-sm bg-slate-100 px-2 py-1 font-mono text-[13px] dark:bg-slate-800"
+            >
+              {publicKey}
+            </code>
+            <Button
+              size="XS"
+              theme="light"
+              type="button"
+              text={m.wireguard_copy()}
+              LeadingIcon={LuCopy}
+              onClick={onCopyPublicKey}
+            />
+            <Button
+              size="XS"
+              theme="light"
+              type="button"
+              text={m.wireguard_regenerate_key()}
+              data-testid="wireguard-new-key"
+              onClick={onNewKey}
+            />
+          </div>
+        </div>
+      )}
+      <InputFieldWithLabel
+        size="SM"
+        id="wireguard-addresses"
+        label={m.wireguard_addresses_label()}
+        placeholder="10.8.0.5/24"
+        value={form.addresses}
+        onChange={e => onChange({ ...form, addresses: e.target.value })}
+        spellCheck={false}
+      />
+      <div className="grid grid-cols-2 gap-x-4">
+        <InputFieldWithLabel
+          size="SM"
+          type="number"
+          min={1}
+          max={65535}
+          id="wireguard-listen-port"
+          label={m.wireguard_listen_port_label()}
+          placeholder={m.wireguard_listen_port_placeholder()}
+          value={form.listenPort}
+          onChange={e => onChange({ ...form, listenPort: e.target.value })}
+        />
+        <InputFieldWithLabel
+          size="SM"
+          type="number"
+          min={1280}
+          max={1500}
+          id="wireguard-mtu"
+          label={m.wireguard_mtu_label()}
+          placeholder="1420"
+          value={form.mtu}
+          onChange={e => onChange({ ...form, mtu: e.target.value })}
+        />
+      </div>
+
+      <SettingsSectionHeader title={m.wireguard_peers_title()} />
+      {form.peers.map((peer, index) => (
+        <NestedSettingsGroup key={index}>
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium">
+              {peer.name.trim() || m.wireguard_peer_title({ number: index + 1 })}
+            </span>
+            <Button
+              size="XS"
+              theme="light"
+              type="button"
+              text={m.wireguard_peer_remove()}
+              data-testid="wireguard-remove-peer"
+              LeadingIcon={LuTrash2}
+              onClick={() => onChange({ ...form, peers: form.peers.filter((_, i) => i !== index) })}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-x-4">
+            <InputFieldWithLabel
+              size="SM"
+              id={`wireguard-peer-${index}-name`}
+              label={m.wireguard_peer_name_label()}
+              placeholder={m.wireguard_peer_name_placeholder()}
+              value={peer.name}
+              onChange={e => updatePeer(index, { name: e.target.value })}
+            />
+            <InputFieldWithLabel
+              size="SM"
+              id={`wireguard-peer-${index}-endpoint`}
+              label={m.wireguard_peer_endpoint_label()}
+              placeholder="vpn.example.com:51820"
+              value={peer.endpoint}
+              onChange={e => updatePeer(index, { endpoint: e.target.value })}
+              spellCheck={false}
+            />
+          </div>
+          <InputFieldWithLabel
+            size="SM"
+            id={`wireguard-peer-${index}-public-key`}
+            label={m.wireguard_peer_public_key_label()}
+            className="font-mono"
+            value={peer.publicKey}
+            onChange={e => updatePeer(index, { publicKey: e.target.value })}
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <div className="grid grid-cols-2 gap-x-4">
+            <InputFieldWithLabel
+              size="SM"
+              id={`wireguard-peer-${index}-allowed-ips`}
+              label={m.wireguard_peer_allowed_ips_label()}
+              placeholder="10.8.0.0/24"
+              value={peer.allowedIPs}
+              onChange={e => updatePeer(index, { allowedIPs: e.target.value })}
+              spellCheck={false}
+            />
+            <InputFieldWithLabel
+              size="SM"
+              type="number"
+              min={0}
+              max={65535}
+              id={`wireguard-peer-${index}-keepalive`}
+              label={m.wireguard_peer_keepalive_label()}
+              value={peer.keepalive}
+              onChange={e => updatePeer(index, { keepalive: e.target.value })}
+            />
+          </div>
+          <InputFieldWithLabel
+            size="SM"
+            type="password"
+            id={`wireguard-peer-${index}-preshared-key`}
+            label={m.wireguard_peer_preshared_key_label()}
+            placeholder={m.wireguard_optional()}
+            className="font-mono"
+            value={peer.presharedKey}
+            onChange={e => updatePeer(index, { presharedKey: e.target.value })}
+            autoComplete="new-password"
+          />
+        </NestedSettingsGroup>
+      ))}
+      <div>
+        <Button
+          size="SM"
+          theme="light"
+          type="button"
+          text={m.wireguard_peer_add()}
+          data-testid="wireguard-add-peer"
+          LeadingIcon={LuPlus}
+          onClick={() => onChange({ ...form, peers: [...form.peers, { ...emptyPeer }] })}
+        />
+      </div>
+    </>
   );
 }

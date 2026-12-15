@@ -25,10 +25,9 @@ Endpoint = vpn.example.com:51820
 AllowedIPs = 10.8.0.0/24, 0.0.0.0/0, ::/0  # everything
 PersistentKeepalive = 25
 `
-	res, err := ParseConf(text)
+	cfg, err := ParseConf(text)
 	require.NoError(t, err)
 
-	cfg := res.Config
 	assert.False(t, cfg.Enabled)
 	assert.Equal(t, testPrivateKey, cfg.PrivateKey)
 	assert.Equal(t, []string{"10.8.0.5/24", "fd00::5/64"}, cfg.Addresses)
@@ -39,16 +38,9 @@ PersistentKeepalive = 25
 		PublicKey:           testPeerKey,
 		PresharedKey:        testPeerKey2,
 		Endpoint:            "vpn.example.com:51820",
-		AllowedIPs:          []string{"10.8.0.0/24"},
+		AllowedIPs:          []string{"10.8.0.0/24", "0.0.0.0/0", "::/0"},
 		PersistentKeepalive: 25,
 	}, cfg.Peers[0])
-
-	assert.Equal(t, []ImportWarning{
-		{Code: "dns_ignored", Detail: "10.8.0.1"},
-		{Code: "option_ignored", Detail: "PostUp"},
-		{Code: "default_route_removed", Detail: "0.0.0.0/0"},
-		{Code: "default_route_removed", Detail: "::/0"},
-	}, res.Warnings)
 
 	cfg.Enabled = true
 	require.NoError(t, cfg.Validate())
@@ -66,12 +58,11 @@ persistentkeepalive=off
 PublicKey=` + testPeerKey2 + `
 AllowedIPs=10.8.0.2/32
 `
-	res, err := ParseConf(text)
+	cfg, err := ParseConf(text)
 	require.NoError(t, err)
-	require.Len(t, res.Config.Peers, 2)
-	assert.Equal(t, 0, res.Config.Peers[0].PersistentKeepalive)
-	assert.Equal(t, testPeerKey2, res.Config.Peers[1].PublicKey)
-	assert.Empty(t, res.Warnings)
+	require.Len(t, cfg.Peers, 2)
+	assert.Equal(t, 0, cfg.Peers[0].PersistentKeepalive)
+	assert.Equal(t, testPeerKey2, cfg.Peers[1].PublicKey)
 }
 
 func TestParseConfErrors(t *testing.T) {

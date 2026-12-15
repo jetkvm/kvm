@@ -208,19 +208,12 @@ func parseAddress(s string) (netip.Prefix, error) {
 	return p, nil
 }
 
-// ErrDefaultRoute is returned for an allowed IP of 0.0.0.0/0 or ::/0. Sending
-// all of the device's traffic through the VPN is not supported.
-var ErrDefaultRoute = errors.New("sending all traffic through the VPN (0.0.0.0/0 or ::/0) is not supported; enter the VPN's own address range")
-
 // parseAllowedIP parses an allowed IP such as 10.8.0.0/24, or a bare address
 // meaning that address alone, and returns it with the host bits cleared.
 func parseAllowedIP(s string) (netip.Prefix, error) {
 	p, err := parseAddress(s)
 	if err != nil {
 		return netip.Prefix{}, fmt.Errorf("allowed IP %q is not a valid IP range", strings.TrimSpace(s))
-	}
-	if p.Bits() == 0 {
-		return netip.Prefix{}, ErrDefaultRoute
 	}
 	return p.Masked(), nil
 }

@@ -120,6 +120,6 @@ func rpcGetWireguardStatus() (wireguard.Status, error) {
 
 // rpcParseWireguardConfig parses a pasted .conf for the UI to fill in its
 // form; nothing is saved.
-func rpcParseWireguardConfig(text string) (*wireguard.ImportResult, error) {
+func rpcParseWireguardConfig(text string) (*wireguard.Config, error) {
 	return wireguard.ParseConf(text)
 }

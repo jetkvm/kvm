@@ -398,6 +398,25 @@ func TestOnlyRepliesFromTheTunnelAddressUseTheTunnel(t *testing.T) {
 	assert.Equal(t, lanName, outgoingLink(t, peerV4, ""))
 }
 
+func TestAllAddressesAsAllowedIPsKeepTheDevicesOwnTrafficOffTheTunnel(t *testing.T) {
+	b := newBench(t, 0)
+	mainBefore := routes(t, unix.RT_TABLE_MAIN)
+	cfg := b.config()
+	cfg.Peers[0].AllowedIPs = []string{"0.0.0.0/0", "::/0"}
+	require.NoError(t, cfg.Validate())
+	require.NoError(t, b.manager.Apply(cfg))
+
+	b.requireReachable(peerV4, deviceV4)
+	b.requireReachable(peerOutside, deviceV4)
+	b.requireReachable(peerV6, deviceV6)
+
+	assert.Equal(t, mainBefore, routes(t, unix.RT_TABLE_MAIN))
+	assert.Equal(t, InterfaceName, outgoingLink(t, "203.0.113.7", deviceV4))
+	assert.Equal(t, lanName, outgoingLink(t, "203.0.113.7", lanAddress))
+	assert.Equal(t, lanName, outgoingLink(t, "203.0.113.7", ""))
+	assert.Equal(t, lanName, outgoingLink(t, peerV4, ""))
+}
+
 func TestApplyReplacesAddressesRoutesRulesAndMTU(t *testing.T) {
 	b := newBench(t, 0)
 	require.NoError(t, b.manager.Apply(b.config()))
