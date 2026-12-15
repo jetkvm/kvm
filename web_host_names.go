@@ -79,6 +79,8 @@ func ownHostNames() []string {
 	if tailnet := tailscaleHostNames.Load(); tailnet != nil {
 		names = append(names, *tailnet...)
 	}
+	extraHostnamesMu.Lock()
+	defer extraHostnamesMu.Unlock()
 	return append(names, config.ExtraHostnames...)
 }
 
@@ -162,6 +164,8 @@ func normalizeHostname(name string) (string, bool) {
 }
 
 func rpcGetExtraHostnames() []string {
+	extraHostnamesMu.Lock()
+	defer extraHostnamesMu.Unlock()
 	return append([]string{}, config.ExtraHostnames...)
 }
 
@@ -185,5 +189,5 @@ func rpcSetExtraHostnames(hostnames []string) ([]string, error) {
 		config.ExtraHostnames = previous
 		return nil, fmt.Errorf("failed to save the names: %w", err)
 	}
-	return rpcGetExtraHostnames(), nil
+	return append([]string{}, names...), nil
 }

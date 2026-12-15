@@ -92,6 +92,7 @@ export default function SettingsAccessIndexRoute() {
   }, [send]);
 
   useEffect(() => {
+    setHostnames(null);
     send("getExtraHostnames", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) return console.error(resp.error);
       setHostnames((resp.result as string[]).join("\n"));
@@ -366,6 +367,7 @@ export default function SettingsAccessIndexRoute() {
         description={m.access_extra_hostnames_description()}
       />
       <TextAreaWithLabel
+        id="extra-hostnames"
         label={m.access_extra_hostnames_label()}
         rows={3}
         placeholder={"kvm.example.lan"}
