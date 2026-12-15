@@ -63,6 +63,9 @@ export default function ExtensionPopover() {
             error: resp.error.data || m.unknown_error(),
           }),
         );
+        send("getActiveExtension", {}, (current: JsonRpcResponse) => {
+          if (!("error" in current)) setActiveExtension(current.result as string);
+        });
         return;
       }
       setActiveExtension(extension?.id ?? "");
