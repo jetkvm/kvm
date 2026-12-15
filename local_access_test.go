@@ -362,6 +362,18 @@ func TestTheLastRemoteWayInSavesTheSameControlServer(t *testing.T) {
 	assert.ErrorIs(t, rpcSetTailscaleControlURL("https://other.example.com"), errLastRemoteWay)
 }
 
+func TestLinkHoldsOnlyAddressesTheKernelHasOnThatLink(t *testing.T) {
+	is := func(want string) func(netip.Addr) bool {
+		return func(ip netip.Addr) bool { return ip.String() == want }
+	}
+	_, ok := linkHolds("lo", is("127.0.0.1"))
+	assert.True(t, ok)
+	_, ok = linkHolds("lo", is("100.64.0.9"))
+	assert.False(t, ok)
+	_, ok = linkHolds("no-such-link0", is("127.0.0.1"))
+	assert.False(t, ok)
+}
+
 func TestANewCloudURLStopsCountingTheOldConnection(t *testing.T) {
 	withLocalAccessGate(t)
 	withTailscaleLoggedIn()

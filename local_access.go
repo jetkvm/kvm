@@ -138,16 +138,24 @@ func throughTunnel(local, remote netip.Addr) bool {
 	return throughLink(tailscale.TunName, local, remote) || throughLink(wireguard.InterfaceName, local, remote)
 }
 
-func throughLink(name string, local, remote netip.Addr) bool {
+func linkHolds(name string, holds func(netip.Addr) bool) (netlink.Link, bool) {
 	nl, err := netlink.LinkByName(name)
 	if err != nil {
-		return false
+		return nil, false
 	}
 	addrs, err := netlink.AddrList(nl, netlink.FAMILY_ALL)
-	if err != nil || !slices.ContainsFunc(addrs, func(addr netlink.Addr) bool {
+	if err != nil {
+		return nil, false
+	}
+	return nl, slices.ContainsFunc(addrs, func(addr netlink.Addr) bool {
 		ip, ok := netip.AddrFromSlice(addr.IP)
-		return ok && ip.Unmap() == local.WithZone("")
-	}) {
+		return ok && holds(ip.Unmap())
+	})
+}
+
+func throughLink(name string, local, remote netip.Addr) bool {
+	nl, ok := linkHolds(name, func(ip netip.Addr) bool { return ip == local.WithZone("") })
+	if !ok {
 		return false
 	}
 	if remote.Zone() != "" {
@@ -180,7 +188,13 @@ func tailscaleConnectedLocked() bool {
 		return false
 	}
 	status := tailscaleNode.Status()
-	return status.Running && status.Self != nil && len(status.Self.TailscaleIPs) > 0
+	if !status.Running || status.Self == nil {
+		return false
+	}
+	_, ok := linkHolds(tailscale.TunName, func(ip netip.Addr) bool {
+		return slices.Contains(status.Self.TailscaleIPs, ip.String())
+	})
+	return ok
 }
 
 var wireguardUp = func() bool {
