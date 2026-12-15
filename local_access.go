@@ -191,6 +191,19 @@ var wireguardUp = func() bool {
 	return status.Up && status.Error == ""
 }
 
+func webServesWireguard() bool {
+	return slices.ContainsFunc(storedWireguardConfig().Addresses, func(address string) bool {
+		prefix, err := netip.ParsePrefix(address)
+		if err != nil {
+			return false
+		}
+		if prefix.Addr().Is4() {
+			return config.NetworkConfig.IPv4Mode.String != "disabled"
+		}
+		return config.NetworkConfig.IPv6Mode.String != "disabled"
+	})
+}
+
 func cloudConnected() bool {
 	return config.CloudToken != "" && config.CloudURL != "" && getCloudConnectionState() == CloudConnectionStateConnected
 }
@@ -200,7 +213,7 @@ func remoteWaysIn() []remoteWay {
 	if tailscaleLoggedIn() {
 		ways = append(ways, remoteWayTailscale)
 	}
-	if wireguardUp() {
+	if wireguardUp() && webServesWireguard() {
 		ways = append(ways, remoteWayWireguard)
 	}
 	if cloudConnected() {
@@ -221,7 +234,7 @@ func keepRemoteWayIn(way remoteWay) error {
 
 func localAccessFor(session *Session) LocalAccess {
 	return LocalAccess{
-		Enabled:       !config.LocalAccessDisabled,
+		Enabled:       webGate.localAccess(),
 		RemoteSession: session.remote(),
 	}
 }

@@ -362,6 +362,32 @@ func TestTheLastRemoteWayInSavesTheSameControlServer(t *testing.T) {
 	assert.ErrorIs(t, rpcSetTailscaleControlURL("https://other.example.com"), errLastRemoteWay)
 }
 
+func TestWireguardCountsOnlyWithAnAddressTheWebInterfaceServes(t *testing.T) {
+	withLocalAccessGate(t)
+	withTailscaleLoggedIn()
+	config.WireguardConfig = &wireguard.Config{Enabled: true, Addresses: []string{"fd00:99::5/64"}, Peers: []wireguard.Peer{}}
+	config.LocalAccessDisabled = true
+
+	config.NetworkConfig.IPv6Mode.String = "disabled"
+	assert.ErrorIs(t, rpcSetTailscaleEnabled(false), errLastRemoteWay)
+
+	config.NetworkConfig.IPv6Mode.String = "slaac"
+	require.NoError(t, rpcSetTailscaleEnabled(false))
+	assert.False(t, storedConfig(t).TailscaleEnabled)
+}
+
+func TestANewCloudURLStopsCountingTheOldConnection(t *testing.T) {
+	withLocalAccessGate(t)
+	withTailscaleLoggedIn()
+	withCloudAdopted(t)
+	config.LocalAccessDisabled = true
+
+	require.NoError(t, rpcSetCloudUrl("https://cloud.example.com", "https://app.example.com"))
+
+	assert.ErrorIs(t, rpcSetTailscaleEnabled(false), errLastRemoteWay)
+	assert.True(t, config.TailscaleEnabled)
+}
+
 func TestAWayInThatDoesNotWorkDoesNotCount(t *testing.T) {
 	withLocalAccessGate(t)
 	withTailscaleLoggedIn()

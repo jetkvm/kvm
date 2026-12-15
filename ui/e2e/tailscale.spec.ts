@@ -199,17 +199,8 @@ async function switchToBuiltinInUI(page: Page, tailnetIPv4: string) {
   expect(await scriptTailscaledRunning()).toBe(false);
 }
 
+const OTHER_CONTROL_URL = CONTROL_URL ? "" : "https://controlplane.example.com";
 const LAST_REMOTE_WAY = "turn on local network access first: this is the last remote way in";
-
-async function tailscaleIsTheOnlyRemoteWay(page: Page) {
-  const cloud = (await callJsonRpc(page, "getCloudState")) as {
-    connected: boolean;
-  };
-  const wireguard = (await callJsonRpc(page, "getWireguardSettings")) as {
-    enabled: boolean;
-  };
-  return !cloud.connected && !wireguard.enabled;
-}
 
 function answerOnNewConnection(
   port: number,
@@ -399,7 +390,14 @@ test("local network access turns off only through a remote way and then refuses 
 
   const tailnetIPv4 = await joinTailnet(page);
   const controlURL = (await tailscaleStatus(page)).controlURL;
-  const onlyTailscale = await tailscaleIsTheOnlyRemoteWay(page);
+  expect(
+    ((await callJsonRpc(page, "getWireguardSettings")) as { enabled: boolean }).enabled,
+    "WireGuard must be off so that Tailscale is the only remote way in",
+  ).toBe(false);
+  expect(
+    ((await callJsonRpc(page, "getCloudState")) as { connected: boolean }).connected,
+    "JetKVM Cloud must be off so that Tailscale is the only remote way in",
+  ).toBe(false);
   const tlsWasOff = ["", "disabled"].includes(
     ((await callJsonRpc(page, "getTLSState")) as { mode: string }).mode,
   );
@@ -463,21 +461,19 @@ test("local network access turns off only through a remote way and then refuses 
         await expect(
           callJsonRpc(tailnetPage, "setLocalLoopbackOnly", { enabled: true }),
         ).rejects.toThrow("turn on local network access first");
-        if (onlyTailscale) {
-          for (const [method, params] of [
-            ["setTailscaleEnabled", { enabled: false }],
-            ["logoutTailscale", {}],
-            ["loginTailscale", { authKey: AUTH_KEY }],
-            ["setTailscaleControlURL", { controlURL: "" }],
-          ] as const) {
-            await expect(callJsonRpc(tailnetPage, method, params), method).rejects.toThrow(
-              LAST_REMOTE_WAY,
-            );
-          }
-          const status = await tailscaleStatus(tailnetPage);
-          expect(status.running).toBe(true);
-          expect(status.controlURL).toBe(controlURL);
+        for (const [method, params] of [
+          ["setTailscaleEnabled", { enabled: false }],
+          ["logoutTailscale", {}],
+          ["loginTailscale", { authKey: AUTH_KEY }],
+          ["setTailscaleControlURL", { controlURL: OTHER_CONTROL_URL }],
+        ] as const) {
+          await expect(callJsonRpc(tailnetPage, method, params), method).rejects.toThrow(
+            LAST_REMOTE_WAY,
+          );
         }
+        const status = await tailscaleStatus(tailnetPage);
+        expect(status.running).toBe(true);
+        expect(status.controlURL).toBe(controlURL);
         expect(await callJsonRpc(tailnetPage, "getLocalAccess")).toEqual({
           enabled: false,
           remoteSession: true,

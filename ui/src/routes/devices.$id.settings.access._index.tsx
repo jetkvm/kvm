@@ -102,6 +102,8 @@ export default function SettingsAccessIndexRoute() {
   }, [send]);
 
   useEffect(() => {
+    setIsSavingLocalAccess(false);
+    setConfirmLocalAccessOff(false);
     const eventsBefore = localAccessEvents.current;
     send("getLocalAccess", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp || localAccessEvents.current !== eventsBefore) return;

@@ -1116,6 +1116,7 @@ func rpcSetCloudUrl(apiUrl string, appUrl string) error {
 
 	if currentCloudURL != apiUrl {
 		disconnectCloud(fmt.Errorf("cloud url changed from %s to %s", currentCloudURL, apiUrl))
+		setCloudConnectionState(CloudConnectionStateDisconnected)
 	}
 
 	if publicIPState != nil {
