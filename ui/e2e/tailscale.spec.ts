@@ -192,27 +192,34 @@ async function switchToBuiltinInUI(page: Page, tailnetIPv4: string) {
 
 const TURN_OFF_FIRST = 'turn off "Web Interface Through Tailscale Only" first';
 
-function answerOnNewConnection(port: number, secure: boolean): Promise<string> {
+function answerOnNewConnection(
+  port: number,
+  secure: boolean,
+  host = getDeviceHost(),
+): Promise<string> {
   return new Promise(resolve => {
-    const host = getDeviceHost();
     const socket = secure
       ? tls.connect({ host, port, rejectUnauthorized: false })
       : net.connect({ host, port });
     let received = "";
+    let secured = false;
     const done = (result: string) => {
       socket.destroy();
       resolve(result);
     };
+    const closed = () =>
+      done(received ? received.split("\r\n")[0] : secured ? "closed after TLS" : "closed");
     socket.setTimeout(10_000, () => done("timeout"));
-    socket.on(secure ? "secureConnect" : "connect", () =>
-      socket.write(`GET /device/status HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`),
-    );
+    socket.on(secure ? "secureConnect" : "connect", () => {
+      secured = secure;
+      socket.write(`GET /device/status HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`);
+    });
     socket.on("data", chunk => {
       received += chunk.toString();
       if (received.includes("\r\n")) done(received.split("\r\n")[0]);
     });
-    socket.on("error", () => done(received ? received.split("\r\n")[0] : "closed"));
-    socket.on("close", () => done(received ? received.split("\r\n")[0] : "closed"));
+    socket.on("error", closed);
+    socket.on("close", closed);
   });
 }
 
@@ -224,18 +231,18 @@ function openSignalingSocket(): Promise<WebSocket> {
   });
 }
 
-function signalingSocketOpens(): Promise<boolean> {
+function signalingSocket(): Promise<"open" | "closed" | "timeout"> {
   return new Promise(resolve => {
     const socket = new WebSocket(`ws://${getDeviceHost()}/webrtc/signaling/client`);
-    const timer = setTimeout(() => resolve(false), 10_000);
+    const timer = setTimeout(() => resolve("timeout"), 10_000);
     socket.onopen = () => {
       clearTimeout(timer);
       socket.close();
-      resolve(true);
+      resolve("open");
     };
     socket.onerror = () => {
       clearTimeout(timer);
-      resolve(false);
+      resolve("closed");
     };
   });
 }
@@ -419,8 +426,9 @@ test("web interface through Tailscale only refuses the local network until it is
             expect(await answerOnNewConnection(port, port === 443), `port ${port}`).toBe("closed");
           }
         }
+        expect(await answerOnNewConnection(443, true, tailnetIPv4)).toMatch(/ 200 /);
         await openLanSocketClosed;
-        expect(await signalingSocketOpens()).toBe(false);
+        expect(await signalingSocket()).toBe("closed");
         await expect(
           lanPage.evaluate(() =>
             fetch("/device/status", { cache: "no-store" }).then(r => r.status),
@@ -455,7 +463,7 @@ test("web interface through Tailscale only refuses the local network until it is
 
     expect(await answerOnNewConnection(80, false)).toMatch(/ 200 /);
     expect(await answerOnNewConnection(443, true)).toMatch(/ 200 /);
-    expect(await signalingSocketOpens()).toBe(true);
+    expect(await signalingSocket()).toBe("open");
   } finally {
     if (tlsWasOff) {
       await ensureRpcReady(page, { navigateFirst: true, timeoutMs: 60_000 });
