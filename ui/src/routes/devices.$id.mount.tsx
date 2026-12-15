@@ -19,6 +19,13 @@ import Card, { GridCard } from "@components/Card";
 import Fieldset from "@components/Fieldset";
 import { InputFieldWithLabel } from "@/components/InputField";
 import { formatters } from "@/utils";
+import {
+  addRateSample,
+  remainingSeconds,
+  remainingTime,
+  uploadRate,
+  type RateSample,
+} from "@/utils/uploadEta";
 import { DEVICE_API } from "@/ui.config";
 import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
@@ -991,6 +998,13 @@ function DeviceFileView({
 
 const START_STORAGE_UPLOAD_TIMEOUT_MS = 30_000;
 
+function formatTimeLeft(seconds: number): string {
+  const time = remainingTime(seconds);
+  if (time.unit === "s") return m.mount_upload_time_left_seconds({ seconds: time.seconds });
+  if (time.unit === "min") return m.mount_upload_time_left_minutes({ minutes: time.minutes });
+  return m.mount_upload_time_left_hours({ hours: time.hours, minutes: time.minutes });
+}
+
 function UploadFileView({
   onBack,
   onCancelUpload,
@@ -1005,6 +1019,7 @@ function UploadFileView({
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [uploadedFileSize, setUploadedFileSize] = useState<number | null>(null);
   const [uploadSpeed, setUploadSpeed] = useState<number | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
@@ -1023,11 +1038,50 @@ function UploadFileView({
 
   useEffect(() => abortUpload, [abortUpload]);
 
+  const progressRef = useRef<{ samples: RateSample[]; bytes: number; size: number }>({
+    samples: [],
+    bytes: 0,
+    size: 0,
+  });
+
+  function startProgress(alreadyUploadedBytes: number, size: number) {
+    progressRef.current = { samples: [], bytes: alreadyUploadedBytes, size };
+    addRateSample(progressRef.current.samples, performance.now(), alreadyUploadedBytes);
+    setUploadProgress((alreadyUploadedBytes / size) * 100);
+  }
+
+  function recordProgress(bytes: number) {
+    const progress = progressRef.current;
+    addRateSample(progress.samples, performance.now(), bytes);
+    progress.bytes = bytes;
+    setUploadProgress((bytes / progress.size) * 100);
+  }
+
+  useEffect(() => {
+    if (uploadState !== "uploading") return;
+    const update = () => {
+      const { samples, bytes, size } = progressRef.current;
+      const rate = uploadRate(samples, performance.now());
+      setUploadSpeed(rate);
+      setSecondsLeft(remainingSeconds(rate, size - bytes));
+    };
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [uploadState]);
+
+  function resetProgress() {
+    progressRef.current = { samples: [], bytes: 0, size: 0 };
+    setUploadProgress(0);
+    setUploadSpeed(null);
+    setSecondsLeft(null);
+  }
+
   function failUpload(error: string) {
     abortUpload();
     setUploadError(error);
     setUploadState("idle");
-    setUploadSpeed(null);
+    resetProgress();
   }
 
   function handleWebRTCUpload(
@@ -1060,39 +1114,12 @@ function UploadFileView({
     const highWaterMark = 1 * 1024 * 1024;
     rtcDataChannel.bufferedAmountLowThreshold = lowWaterMark;
 
-    let lastUploadedBytes = alreadyUploadedBytes;
-    let lastUpdateTime = Date.now();
-    const speedHistory: number[] = [];
+    startProgress(alreadyUploadedBytes, file.size);
 
     rtcDataChannel.onmessage = e => {
       try {
-        const { AlreadyUploadedBytes, Size } = JSON.parse(e.data) as {
-          AlreadyUploadedBytes: number;
-          Size: number;
-        };
-
-        const now = Date.now();
-        const timeDiff = (now - lastUpdateTime) / 1000; // in seconds
-        const bytesDiff = AlreadyUploadedBytes - lastUploadedBytes;
-
-        if (timeDiff > 0) {
-          const instantSpeed = bytesDiff / timeDiff; // bytes per second
-
-          // Add to speed history, keeping last 5 readings
-          speedHistory.push(instantSpeed);
-          if (speedHistory.length > 5) {
-            speedHistory.shift();
-          }
-
-          // Calculate average speed
-          const averageSpeed = speedHistory.reduce((a, b) => a + b, 0) / speedHistory.length;
-
-          setUploadSpeed(averageSpeed);
-          setUploadProgress((AlreadyUploadedBytes / Size) * 100);
-        }
-
-        lastUploadedBytes = AlreadyUploadedBytes;
-        lastUpdateTime = now;
+        const { AlreadyUploadedBytes } = JSON.parse(e.data) as { AlreadyUploadedBytes: number };
+        recordProgress(AlreadyUploadedBytes);
       } catch (e) {
         console.error("Error processing RTC Data channel message:", e);
       }
@@ -1162,38 +1189,10 @@ function UploadFileView({
     xhr.open("POST", uploadUrl, true);
     signal.addEventListener("abort", () => xhr.abort());
 
-    let lastUploadedBytes = alreadyUploadedBytes;
-    let lastUpdateTime = Date.now();
-    const speedHistory: number[] = [];
+    startProgress(alreadyUploadedBytes, file.size);
 
     xhr.upload.onprogress = event => {
-      if (event.lengthComputable) {
-        const totalUploaded = alreadyUploadedBytes + event.loaded;
-        const totalSize = file.size;
-
-        const now = Date.now();
-        const timeDiff = (now - lastUpdateTime) / 1000; // in seconds
-        const bytesDiff = totalUploaded - lastUploadedBytes;
-
-        if (timeDiff > 0) {
-          const instantSpeed = bytesDiff / timeDiff; // bytes per second
-
-          // Add to speed history, keeping last 5 readings
-          speedHistory.push(instantSpeed);
-          if (speedHistory.length > 5) {
-            speedHistory.shift();
-          }
-
-          // Calculate average speed
-          const averageSpeed = speedHistory.reduce((a, b) => a + b, 0) / speedHistory.length;
-
-          setUploadSpeed(averageSpeed);
-          setUploadProgress((totalUploaded / totalSize) * 100);
-        }
-
-        lastUploadedBytes = totalUploaded;
-        lastUpdateTime = now;
-      }
+      if (event.lengthComputable) recordProgress(alreadyUploadedBytes + event.loaded);
     };
 
     xhr.onload = () => {
@@ -1375,7 +1374,11 @@ function UploadFileView({
                           ></div>
                         </div>
                         <div className="flex justify-between text-xs text-slate-600 dark:text-slate-400">
-                          <span>{m.mount_uploading()}</span>{" "}
+                          <span data-testid="upload-time-left">
+                            {secondsLeft !== null
+                              ? formatTimeLeft(secondsLeft)
+                              : m.mount_uploading()}
+                          </span>{" "}
                           <span>
                             {uploadSpeed !== null
                               ? `${formatters.bytes(uploadSpeed)}/s`
@@ -1447,10 +1450,9 @@ function UploadFileView({
                 abortUpload();
                 onCancelUpload();
                 setUploadState("idle");
-                setUploadProgress(0);
                 setUploadedFileName(null);
                 setUploadedFileSize(null);
-                setUploadSpeed(null);
+                resetProgress();
               }}
             />
           ) : (
