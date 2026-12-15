@@ -8,6 +8,8 @@ async function start(page: Page) {
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await ensureLocalAuthMode(page, { mode: "noPassword" });
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
   await waitForWebRTCReady(page);
 }
 
