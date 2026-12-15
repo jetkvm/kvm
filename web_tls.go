@@ -55,24 +55,25 @@ func initCertStore() {
 func getCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	switch config.TLSMode {
 	case "self-signed":
-		if isTimeSyncNeeded() || !timeSync.IsSyncSuccess() {
-			return nil, fmt.Errorf("time is not synced")
-		}
-		return certSigner.GetCertificate(info)
+		return selfSignedCertificate(info)
 	case "custom":
 		return certStore.GetCertificate(webSecureCustomCertificateName), nil
 	case tlsModeTailscale:
 		if cert := tailscaleCert.certificateFor(info.ServerName); cert != nil {
 			return cert, nil
 		}
-		if isTimeSyncNeeded() || !timeSync.IsSyncSuccess() {
-			return nil, fmt.Errorf("time is not synced")
-		}
-		return certSigner.GetCertificate(info)
+		return selfSignedCertificate(info)
 	}
 
 	websecureLogger.Info().Msg("TLS mode is disabled but WebSecure is running, returning nil")
 	return nil, nil
+}
+
+func selfSignedCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	if !certSigner.HasCertificate(info) && (isTimeSyncNeeded() || !timeSync.IsSyncSuccess()) {
+		return nil, fmt.Errorf("time is not synced")
+	}
+	return certSigner.GetCertificate(info)
 }
 
 func getTLSState() TLSState {
