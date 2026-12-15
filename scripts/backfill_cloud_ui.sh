@@ -30,8 +30,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [ ${#VERSIONS[@]} -eq 0 ]; then
-  while read -r tag; do VERSIONS+=("$tag"); done < <(git tag -l 'release/*' |
-    sed -n -E 's|^release/([0-9]+\.[0-9]+\.[0-9]+)$|\1|p' | sort -V | sed -n '/^0\.5\.0$/,$p')
+  while read -r tag; do
+    printf '%s\n' 0.5.0 "$tag" | sort -C -V && VERSIONS+=("$tag")
+  done < <(git tag -l 'release/*' | sed -n -E 's|^release/([0-9]+\.[0-9]+\.[0-9]+)$|\1|p' | sort -V)
+  [ ${#VERSIONS[@]} -gt 0 ] || { msg_err "No release tag from 0.5.0 on. Run git fetch --tags."; exit 1; }
 fi
 
 mkdir -p "$OUT_DIR"
