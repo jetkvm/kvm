@@ -16,7 +16,11 @@ const clouds = {
   failing: [500, JSON.stringify({ error: "Internal Server Error" })],
   "not-json": [200, "<html></html>"],
   "no-issuer": [200, JSON.stringify({})],
+  "fails-first": [200, JSON.stringify({ issuer: "https://auth.example.com/" })],
   "asked-twice": [200, JSON.stringify({ issuer: "https://auth.example.com/" })],
+};
+const laterAnswers = {
+  "fails-first": [[503, "<html>Service Unavailable</html>"]],
 };
 
 const requests = {};
@@ -27,7 +31,7 @@ const server = createServer((req, res) => {
     res.writeHead(500).end();
     return;
   }
-  const [status, body] = clouds[cloud];
+  const [status, body] = laterAnswers[cloud]?.shift() ?? clouds[cloud];
   res.writeHead(status, { "Content-Type": "application/json" }).end(body);
 });
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -60,4 +64,10 @@ test("a second login page asks the cloud only once", async () => {
   assert.equal(await cloudLoginIsGoogle(`${base}/asked-twice`), false);
   assert.equal(await cloudLoginIsGoogle(`${base}/asked-twice`), false);
   assert.equal(requests["asked-twice"], 1);
+});
+
+test("a failed answer is asked again on the next login page", async () => {
+  assert.equal(await cloudLoginIsGoogle(`${base}/fails-first`), true);
+  assert.equal(await cloudLoginIsGoogle(`${base}/fails-first`), false);
+  assert.equal(requests["fails-first"], 2);
 });
