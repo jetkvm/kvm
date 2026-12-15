@@ -419,3 +419,35 @@ func TestCloudSessionRefusesALoginWithoutAudience(t *testing.T) {
 		t.Fatal("session accepted a login without audience")
 	}
 }
+
+func TestCloudLoginWithSeveralAudiencesIsBoundToTheCloudsClientID(t *testing.T) {
+	register, _ := setupCloudRegisterTest(t)
+	startFakeGoogle(t)
+	provider := startFakeIssuer(t)
+	cloudAnswersTokenExchange(t, `{"secretToken":"new-token","googleClientId":"cloud-client","oidcIssuer":"`+provider.url+`"}`)
+	adoptionLogin := provider.signedToken(t, gin.H{"aud": []string{"account", "cloud-client"}, "sub": "user-1"})
+
+	rec := register(`{"token":"temp","oidcGoogle":"` + adoptionLogin + `","state":"` + startAdoption(t) + `"}`)
+	expectStatus(t, rec, http.StatusOK, "login with several audiences")
+	if config.GoogleIdentity != "cloud-client:user-1" {
+		t.Fatalf("saved identity is %q, want cloud-client:user-1", config.GoogleIdentity)
+	}
+
+	cases := map[string]struct {
+		audience []string
+		accepted bool
+	}{
+		"same audiences in another order":        {audience: []string{"cloud-client", "account"}, accepted: true},
+		"login for another client of the issuer": {audience: []string{"account", "other-client"}},
+	}
+	for what, c := range cases {
+		t.Run(what, func(t *testing.T) {
+			device, _ := signalingPair(t)
+			req := WebRTCSessionRequest{OidcGoogle: provider.signedToken(t, gin.H{"aud": c.audience, "sub": "user-1"})}
+			err := authenticateSession(context.Background(), device, req)
+			if (err == nil) != c.accepted {
+				t.Fatalf("session accepted is %v, want %v (error: %v)", err == nil, c.accepted, err)
+			}
+		})
+	}
+}

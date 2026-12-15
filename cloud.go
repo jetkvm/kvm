@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jetkvm/kvm/internal/sync"
@@ -355,7 +357,7 @@ func handleCloudRegister(c *gin.Context) {
 	}
 
 	config.CloudToken = tokenResp.SecretToken
-	config.GoogleIdentity = idToken.Audience[0] + ":" + idToken.Subject
+	config.GoogleIdentity = tokenResp.GoogleClientID + ":" + idToken.Subject
 	config.CloudOIDCIssuer = tokenResp.OIDCIssuer
 
 	// Save the updated configuration
@@ -499,13 +501,8 @@ func authenticateSession(ctx context.Context, c *websocket.Conn, req WebRTCSessi
 		return err
 	}
 
-	if len(idToken.Audience) == 0 {
-		_ = wsjson.Write(context.Background(), c, gin.H{"error": "login token has no audience"})
-		return fmt.Errorf("login token has no audience")
-	}
-
-	googleIdentity := idToken.Audience[0] + ":" + idToken.Subject
-	if config.GoogleIdentity != googleIdentity {
+	clientID, subject, found := strings.Cut(config.GoogleIdentity, ":")
+	if !found || idToken.Subject != subject || !slices.Contains(idToken.Audience, clientID) {
 		_ = wsjson.Write(context.Background(), c, gin.H{"error": "google identity mismatch"})
 		return fmt.Errorf("google identity mismatch")
 	}
