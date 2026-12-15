@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { m } from "@localizations/messages.js";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
@@ -45,14 +45,17 @@ export default function ExtensionPopover() {
   const setTerminalType = useUiStore(state => state.setTerminalType);
   const close = usePopoverClose();
 
+  const changed = useRef(false);
+
   // Load active extension on component mount
   useEffect(() => {
     send("getActiveExtension", {}, (resp: JsonRpcResponse) => {
-      if (!("error" in resp)) setActiveExtension(resp.result as string);
+      if (!("error" in resp) && !changed.current) setActiveExtension(resp.result as string);
     });
   }, [send, setActiveExtension]);
 
   const handleSetActiveExtension = (extension: Extension | null) => {
+    changed.current = true;
     send("setActiveExtension", { extensionId: extension?.id || "" }, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
         notifications.error(
