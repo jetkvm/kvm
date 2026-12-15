@@ -65,7 +65,7 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 				_ = rpcToggleDHCPClient()
 			case "turnOnLocalAccess":
 				nativeLogger.Info().Msg("Turn on local network access via native rpc event")
-				turnOnLocalAccessOnDisplay()
+				go turnOnLocalAccessOnDisplay()
 			default:
 				nativeLogger.Warn().Str("event", event).Msg("unknown rpc event received")
 			}

@@ -234,9 +234,10 @@ func rpcSetLocalAccess(session *Session, enabled bool) (LocalAccess, error) {
 
 func setLocalAccess(session *Session, enabled bool) error {
 	ensureConfigLoaded()
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+
 	if !enabled {
-		localAccessMu.Lock()
-		defer localAccessMu.Unlock()
 		if !session.remote() {
 			return errNotRemote
 		}
