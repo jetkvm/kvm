@@ -108,9 +108,9 @@ export default function SettingsAccessIndexRoute() {
     });
   }, [send]);
 
-  const changeLocalAccess = (enabled: boolean) => {
+  const changeLocalAccess = async (enabled: boolean) => {
     setIsSavingLocalAccess(true);
-    send("setLocalAccess", { enabled }, (resp: JsonRpcResponse) => {
+    const sent = await send("setLocalAccess", { enabled }, (resp: JsonRpcResponse) => {
       setIsSavingLocalAccess(false);
       setConfirmLocalAccessOff(false);
       if ("error" in resp) {
@@ -119,10 +119,12 @@ export default function SettingsAccessIndexRoute() {
             error: resp.error.data || resp.error.message || m.unknown_error(),
           }),
         );
-        return;
       }
-      setLocalAccess(resp.result as LocalAccess);
     });
+    if (!sent) {
+      setIsSavingLocalAccess(false);
+      setConfirmLocalAccessOff(false);
+    }
   };
 
   const hostnamesRead = useRef(0);
@@ -279,7 +281,7 @@ export default function SettingsAccessIndexRoute() {
             checked={localAccess.enabled}
             disabled={isSavingLocalAccess || (localAccess.enabled && !localAccess.remoteSession)}
             onChange={e => {
-              if (e.target.checked) changeLocalAccess(true);
+              if (e.target.checked) void changeLocalAccess(true);
               else setConfirmLocalAccessOff(true);
             }}
           />
@@ -294,7 +296,7 @@ export default function SettingsAccessIndexRoute() {
         description={m.access_local_access_dialog_description()}
         confirmText={m.access_local_access_dialog_confirm()}
         isConfirming={isSavingLocalAccess}
-        onConfirm={() => changeLocalAccess(false)}
+        onConfirm={() => void changeLocalAccess(false)}
       />
 
       {tls && (

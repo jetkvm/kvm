@@ -352,6 +352,16 @@ func TestARemoteWayInTurnsOffBesideAnother(t *testing.T) {
 	})
 }
 
+func TestTheLastRemoteWayInSavesTheSameControlServer(t *testing.T) {
+	withLocalAccessGate(t)
+	withTailscaleLoggedIn()
+	config.LocalAccessDisabled = true
+
+	require.NoError(t, rpcSetTailscaleControlURL(" https://headscale.example.com/ "))
+	assert.Equal(t, "https://headscale.example.com", storedConfig(t).TailscaleControlURL)
+	assert.ErrorIs(t, rpcSetTailscaleControlURL("https://other.example.com"), errLastRemoteWay)
+}
+
 func TestAWayInThatDoesNotWorkDoesNotCount(t *testing.T) {
 	withLocalAccessGate(t)
 	withTailscaleLoggedIn()

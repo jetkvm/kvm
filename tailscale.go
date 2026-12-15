@@ -307,8 +307,14 @@ func rpcSetTailscaleControlURL(controlURL string) error {
 	ensureConfigLoaded()
 	localAccessMu.Lock()
 	defer localAccessMu.Unlock()
-	if err := keepRemoteWayIn(remoteWayTailscale); err != nil {
+	requested, err := tailscale.NormalizeControlURL(controlURL)
+	if err != nil {
 		return err
+	}
+	if tailscale.EffectiveControlURL(requested) != tailscale.EffectiveControlURL(config.TailscaleControlURL) {
+		if err := keepRemoteWayIn(remoteWayTailscale); err != nil {
+			return err
+		}
 	}
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()

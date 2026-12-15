@@ -146,9 +146,12 @@ func throughLink(name string, local, remote netip.Addr) bool {
 	addrs, err := netlink.AddrList(nl, netlink.FAMILY_ALL)
 	if err != nil || !slices.ContainsFunc(addrs, func(addr netlink.Addr) bool {
 		ip, ok := netip.AddrFromSlice(addr.IP)
-		return ok && ip.Unmap() == local
+		return ok && ip.Unmap() == local.WithZone("")
 	}) {
 		return false
+	}
+	if remote.Zone() != "" {
+		return remote.Zone() == name
 	}
 	routes, err := netlink.RouteGetWithOptions(remote.AsSlice(), &netlink.RouteGetOptions{SrcAddr: local.AsSlice()})
 	return err == nil && len(routes) > 0 && routes[0].LinkIndex == nl.Attrs().Index
