@@ -128,6 +128,14 @@ export async function storeMouseMode(page: Page, mode: "absolute" | "relative"):
   }, mode);
 }
 
+export async function storeInputLockExplained(page: Page, explained: boolean): Promise<void> {
+  await page.evaluate(inputLockExplained => {
+    const settings = JSON.parse(localStorage.getItem("settings") ?? '{"state":{},"version":0}');
+    settings.state.inputLockExplained = inputLockExplained;
+    localStorage.setItem("settings", JSON.stringify(settings));
+  }, explained);
+}
+
 export async function captureVideoRegionFingerprint(
   page: Page,
   x: number,

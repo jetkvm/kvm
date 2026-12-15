@@ -122,7 +122,7 @@ async function openWireguardSettings(page: Page) {
   await ensureRpcReady(page, { navigateFirst: true });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("link", { name: "WireGuard", exact: true }).click();
-  await expect(page.getByText("Enable WireGuard", { exact: true })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "WireGuard", exact: true })).toBeVisible({
     timeout: 20_000,
   });
 }
@@ -148,10 +148,15 @@ async function savedOnDevice() {
   return config.wireguard_config as WireguardSettings;
 }
 
-async function saveEndpoint(page: Page, endpoint: string) {
+async function editConfig(page: Page, change: (text: string) => string) {
   await page.getByTestId("wireguard-edit").click();
-  await page.locator("#wireguard-peer-0-endpoint").fill(endpoint);
+  const config = page.locator("#wireguard-config");
+  await config.fill(change(await config.inputValue()));
   await page.getByTestId("wireguard-save").click();
+}
+
+async function saveEndpoint(page: Page, endpoint: string) {
+  await editConfig(page, text => text.replace(/^Endpoint = .*$/m, `Endpoint = ${endpoint}`));
   await expect(page.getByTestId("wireguard-edit")).toBeVisible({ timeout: 20_000 });
 }
 
@@ -221,7 +226,7 @@ test.afterAll(async ({ browser }) => {
   });
 });
 
-test("a config that cannot be used opens the fields with the error, and nothing is turned on", async ({
+test("with no setup there is one card and no switch, and a config that cannot be used keeps its text with the error", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -236,22 +241,19 @@ test("a config that cannot be used opens the fields with the error, and nothing 
   );
 
   await openWireguardSettings(page);
-  await expect(enableToggle(page)).not.toBeChecked();
-  await expect(page.getByTestId("wireguard-add-file")).toBeHidden();
+  await expect(page.getByTestId("wireguard-add-file")).toBeVisible();
+  await expect(enableToggle(page)).toBeHidden();
 
-  await enableToggle(page).click();
   await page.getByTestId("wireguard-paste").click();
-  await page
-    .locator("#wireguard-paste-text")
-    .fill(`[Interface]\nAddress = ${DEVICE_ADDRESS}/24\n\n[Peer]\nPublicKey = not-a-key\n`);
-  await page.getByTestId("wireguard-paste-connect").click();
+  const unusable = `[Interface]\nAddress = ${DEVICE_ADDRESS}/24\n\n[Peer]\nPublicKey = not-a-key\n`;
+  await page.locator("#wireguard-config").fill(unusable);
+  await page.getByTestId("wireguard-save").click();
 
-  await expect(page.getByTestId("wireguard-error")).toContainText(
-    "public key is not a valid WireGuard key",
+  await expect(page.getByTestId("wireguard-error")).toHaveText(
+    "Public key is not a valid WireGuard key",
     { timeout: 20_000 },
   );
-  await expect(page.locator("#wireguard-addresses")).toHaveValue(`${DEVICE_ADDRESS}/24`);
-  await expect(page.locator("#wireguard-peer-0-public-key")).toHaveValue("not-a-key");
+  await expect(page.locator("#wireguard-config")).toHaveValue(unusable);
 
   const stored = await savedOnDevice();
   expect(stored.enabled).toBe(false);
@@ -269,7 +271,6 @@ test("a client config file connects at once, and the web UI answers through the 
   const mainRoutesBefore = await sshExec("ip route show table main");
 
   await openWireguardSettings(page);
-  await enableToggle(page).click();
   await page.getByTestId("wireguard-file").setInputFiles({
     name: "jetkvm.conf",
     mimeType: "text/plain",
@@ -278,7 +279,9 @@ test("a client config file connects at once, and the web UI answers through the 
 
   await expect(peerStatus(page)).toHaveText("Connected", { timeout: 40_000 });
   await expect(enableToggle(page)).toBeChecked();
-  await expect(page.getByTestId("wireguard-copy-public-key")).toHaveText(devicePublicKey);
+  await expect(page.getByTestId("wireguard-peer")).toContainText(getLocalNetworkIP());
+  await expect(page.getByText(devicePublicKey, { exact: true })).toBeVisible();
+  await expect(page.getByText(peerPublicKey, { exact: true })).toBeVisible();
   await expect.poll(tunnelAnswers, { timeout: 20_000 }).toBe(true);
   const index = await throughTunnel("/");
   expect(index.status).toBe(200);
@@ -313,13 +316,15 @@ test("settings that cannot be applied are not saved, and the tunnel still works 
     .find(port => port !== ownPort);
   expect(usedPort, `a UDP port in use on the device:\n${sockets}`).toBeTruthy();
 
-  await page.getByTestId("wireguard-edit").click();
-  await page.locator("#wireguard-listen-port").fill(usedPort!);
-  await page.getByTestId("wireguard-save").click();
+  await editConfig(page, text =>
+    text.replace("[Interface]", `[Interface]\nListenPort = ${usedPort}`),
+  );
   await expect(page.getByTestId("wireguard-error")).toContainText("nothing was saved", {
     timeout: 20_000,
   });
-  await expect(page.locator("#wireguard-listen-port")).toHaveValue(usedPort!);
+  await expect(page.locator("#wireguard-config")).toHaveValue(
+    new RegExp(`^ListenPort = ${usedPort}$`, "m"),
+  );
 
   expect((await settings(page)).listen_port ?? 0).toBe(0);
   expect((await savedOnDevice()).listen_port ?? 0).toBe(0);
@@ -340,9 +345,9 @@ test("an endpoint name that does not resolve is named on the peer", async ({ pag
 
   await saveEndpoint(page, "no-such-host.invalid:51820");
 
-  await expect(peerStatus(page)).toHaveText("Not found", { timeout: 30_000 });
+  await expect(peerStatus(page)).toHaveText("Server not found", { timeout: 30_000 });
   await expect(page.getByTestId("wireguard-peer-detail")).toHaveText(
-    "The name no-such-host.invalid was not found.",
+    "The name no-such-host.invalid does not resolve.",
   );
   expect(await tunnelAnswers()).toBe(false);
 });
@@ -363,7 +368,7 @@ test("a peer that does not answer is reported, and the report goes away when it 
   await expect.poll(tunnelAnswers, { timeout: 20_000 }).toBe(true);
 });
 
-test("turning WireGuard off removes the tunnel and shows only the checkbox, and on connects again", async ({
+test("turning WireGuard off removes the tunnel and keeps the setup in view, and on connects again", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -373,8 +378,9 @@ test("turning WireGuard off removes the tunnel and shows only the checkbox, and 
 
   await enableToggle(page).click();
   await expect(enableToggle(page)).not.toBeChecked({ timeout: 20_000 });
-  await expect(page.getByTestId("wireguard-peer")).toBeHidden();
-  await expect(page.getByTestId("wireguard-edit")).toBeHidden();
+  await expect(peerStatus(page)).toHaveText("Off");
+  await expect(page.getByTestId("wireguard-edit")).toBeVisible();
+  await expect(page.getByTestId("wireguard-remove")).toBeVisible();
   await expect(page.getByTestId("wireguard-add-file")).toBeHidden();
 
   expect((await sshExec("ip link show wg0", true)).trim()).toBe("");
@@ -389,15 +395,24 @@ test("turning WireGuard off removes the tunnel and shows only the checkbox, and 
   await expect.poll(tunnelAnswers, { timeout: 20_000 }).toBe(true);
 });
 
-test("Remove deletes the config, stops the tunnel and keeps the device's key", async ({ page }) => {
+test("Remove shows when WireGuard is off, deletes the config and keeps the device's key", async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   await skipWithoutDeviceShell();
   await openWireguardSettings(page);
 
+  await expect(page.getByTestId("wireguard-remove")).toBeHidden();
+  await enableToggle(page).click();
   await page.getByTestId("wireguard-remove").click();
-  await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Remove", exact: true })
+    .last()
+    .click();
 
-  await expect(enableToggle(page)).not.toBeChecked({ timeout: 20_000 });
+  await expect(page.getByTestId("wireguard-add-file")).toBeVisible({ timeout: 20_000 });
+  await expect(enableToggle(page)).toBeHidden();
   await expect(page.getByTestId("wireguard-peer")).toBeHidden();
   expect((await sshExec("ip link show wg0", true)).trim()).toBe("");
   expect(await tunnelAnswers()).toBe(false);

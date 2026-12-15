@@ -1,4 +1,5 @@
-import { LuPause, LuPlay } from "react-icons/lu";
+import { PauseIcon } from "@phosphor-icons/react/Pause";
+import { PlayIcon } from "@phosphor-icons/react/Play";
 
 import { cx } from "@/cva.config";
 
@@ -99,7 +100,7 @@ export default function AgentOverlay({
             }}
             className="relative flex h-7 w-32 items-center justify-center gap-x-1.5 rounded-sm bg-white text-xs font-semibold text-(--agent) shadow-sm hover:bg-white/90 active:bg-white/80"
           >
-            {person ? <LuPlay className="h-3.5 w-3.5" /> : <LuPause className="h-3.5 w-3.5" />}
+            {person ? <PlayIcon className="h-3.5 w-3.5" /> : <PauseIcon className="h-3.5 w-3.5" />}
             {person ? "Resume" : "Take control"}
           </button>
         </span>

@@ -6,28 +6,16 @@ import FieldLabel from "@components/FieldLabel";
 import { cva, cx } from "@/cva.config";
 
 const sizes = {
-  SM: "w-4 h-4",
-  MD: "w-5 h-5",
+  SM: "size-4",
+  MD: "size-[18px]",
 };
 
 const checkboxVariants = cva({
   base: cx(
-    "form-checkbox block rounded",
-
-    // Colors
-    "border-slate-300 bg-slate-50 transition-colors checked:accent-blue-700 dark:border-slate-600 dark:bg-slate-800 checked:dark:accent-blue-500",
-
-    // Hover
-    "hover:bg-slate-200/50 dark:hover:bg-slate-700/50",
-
-    // Active
-    "active:bg-slate-200 dark:active:bg-slate-700",
-
-    // Focus
-    "focus:border-slate-300 focus:ring-2 focus:ring-blue-700 focus:ring-offset-2 focus:outline-hidden dark:focus:border-slate-600 dark:focus:ring-blue-500 dark:focus:ring-offset-slate-900",
-
-    // Disabled
-    "disabled:pointer-events-none disabled:opacity-30",
+    "form-checkbox block cursor-pointer rounded-[5px] border-line-strong bg-control text-accent shadow-xs transition-colors",
+    "hover:border-ink-faint",
+    "focus:ring-2 focus:ring-accent/40 focus:ring-offset-0 focus:outline-hidden",
+    "disabled:pointer-events-none disabled:opacity-40",
   ),
   variants: { size: sizes },
 });
@@ -45,28 +33,19 @@ const Checkbox = forwardRef<HTMLInputElement, CheckBoxProps>(function Checkbox(
 });
 Checkbox.displayName = "Checkbox";
 
-type CheckboxWithLabelProps = React.ComponentProps<typeof FieldLabel> &
-  CheckBoxProps & {
-    fullWidth?: boolean;
-    disabled?: boolean;
-  };
+type CheckboxWithLabelProps = Pick<
+  React.ComponentProps<typeof FieldLabel>,
+  "label" | "description"
+> &
+  CheckBoxProps;
 
 const CheckboxWithLabel = forwardRef<HTMLInputElement, CheckboxWithLabelProps>(
-  function CheckboxWithLabel(
-    { label, id, description, fullWidth, readOnly, ...props },
-    ref: Ref<HTMLInputElement>,
-  ) {
+  function CheckboxWithLabel({ label, description, ...props }, ref: Ref<HTMLInputElement>) {
     return (
-      <label
-        className={clsx(
-          "flex shrink-0 items-center justify-between gap-x-2",
-          fullWidth ? "flex" : "inline-flex",
-          readOnly ? "pointer-events-none opacity-50" : "",
-        )}
-      >
+      <label className="inline-flex shrink-0 items-center justify-between gap-x-2">
         <Checkbox ref={ref as never} {...props} />
         <div className="max-w-md">
-          <FieldLabel label={label} id={id} description={description} as="span" />
+          <FieldLabel label={label} description={description} as="span" />
         </div>
       </label>
     );

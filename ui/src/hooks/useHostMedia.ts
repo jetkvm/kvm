@@ -455,7 +455,7 @@ class CameraSender {
     this.lastSentAt = at;
     this.encodeAt(slot + this.stats.intervalMs - this.stats.encodeMs);
     try {
-      for (let next = 0; next < chunks.length; ) {
+      for (let next = 0; next < chunks.length;) {
         const due = chunksDue(
           performance.now() - at,
           this.stats.rate,

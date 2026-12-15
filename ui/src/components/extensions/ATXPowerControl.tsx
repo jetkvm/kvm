@@ -1,13 +1,17 @@
-import { useEffect, useState } from "react";
-import { LuHardDrive, LuPower, LuRotateCcw, LuTriangleAlert } from "react-icons/lu";
+import { useCallback, useEffect, useState } from "react";
+import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react/ArrowCounterClockwise";
+import { HardDriveIcon } from "@phosphor-icons/react/HardDrive";
+import { PowerIcon } from "@phosphor-icons/react/Power";
+import { WarningIcon } from "@phosphor-icons/react/Warning";
 
 import { m } from "@localizations/messages.js";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
-import Card from "@components/Card";
+import { InlineError } from "@components/InlineError";
 import LoadingSpinner from "@components/LoadingSpinner";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
-import notifications from "@/notifications";
+import { SettingsSection } from "@components/SettingsSection";
+import { cx } from "@/cva.config";
 
 const LONG_PRESS_DURATION = 3000; // 3 seconds for long press
 
@@ -17,12 +21,16 @@ interface ATXState {
   responding?: boolean;
 }
 
+const errorText = (resp: { error: { data?: string; message: string } }) =>
+  resp.error.data || resp.error.message || m.unknown_error();
+
 export function ATXPowerControl() {
   const [isPowerPressed, setIsPowerPressed] = useState(false);
   const [powerPressTimer, setPowerPressTimer] = useState<ReturnType<typeof setTimeout> | null>(
     null,
   );
   const [atxState, setAtxState] = useState<ATXState | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const { send } = useJsonRpc(function onRequest(resp) {
     if (resp.method === "atxState") {
@@ -30,66 +38,47 @@ export function ATXPowerControl() {
     }
   });
 
-  // Request initial state
-  useEffect(() => {
+  const loadState = useCallback(() => {
     send("getATXState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
-        notifications.error(
-          m.atx_power_control_get_state_error({ error: resp.error.data || m.unknown_error() }),
-        );
+        setError(m.atx_power_control_get_state_error({ error: errorText(resp) }));
         return;
       }
+      setError(null);
       setAtxState(resp.result as ATXState);
     });
   }, [send]);
 
+  useEffect(loadState, [loadState]);
+
+  const sendAction = (action: string, label: string, done?: () => void) => {
+    send("setATXPowerAction", { action }, (resp: JsonRpcResponse) => {
+      setError(
+        "error" in resp
+          ? m.atx_power_control_send_action_error({ action: label, error: errorText(resp) })
+          : null,
+      );
+      done?.();
+    });
+  };
+
   const handlePowerPress = (pressed: boolean) => {
-    // Prevent phantom releases
     if (!pressed && !isPowerPressed) return;
 
     setIsPowerPressed(pressed);
 
-    // Handle button press
     if (pressed) {
-      // Start long press timer
       const timer = setTimeout(() => {
-        // Send long press action
-        console.log("Sending long press ATX power action");
-        send("setATXPowerAction", { action: "power-long" }, (resp: JsonRpcResponse) => {
-          if ("error" in resp) {
-            notifications.error(
-              m.atx_power_control_send_action_error({
-                action: m.atx_power_control_long_power_button(),
-                error: resp.error.data || m.unknown_error(),
-              }),
-            );
-          }
-          setIsPowerPressed(false);
-        });
+        sendAction("power-long", m.atx_power_control_long_power_button(), () =>
+          setIsPowerPressed(false),
+        );
       }, LONG_PRESS_DURATION);
 
       setPowerPressTimer(timer);
-    }
-    // Handle button release
-    else {
-      // If timer exists, was a short press
-      if (powerPressTimer) {
-        clearTimeout(powerPressTimer);
-        setPowerPressTimer(null);
-
-        // Send short press action
-        console.log("Sending short press ATX power action");
-        send("setATXPowerAction", { action: "power-short" }, (resp: JsonRpcResponse) => {
-          if ("error" in resp) {
-            notifications.error(
-              m.atx_power_control_send_action_error({
-                action: m.atx_power_control_short_power_button(),
-                error: resp.error.data || m.unknown_error(),
-              }),
-            );
-          }
-        });
-      }
+    } else if (powerPressTimer) {
+      clearTimeout(powerPressTimer);
+      setPowerPressTimer(null);
+      sendAction("power-short", m.atx_power_control_short_power_button());
     }
   };
 
@@ -109,19 +98,22 @@ export function ATXPowerControl() {
         description={m.extensions_atx_power_control_description()}
       />
 
-      {atxState === null ? (
-        <Card className="flex min-h-[120px] items-center justify-center p-3">
-          <LoadingSpinner className="h-6 w-6 text-blue-500 dark:text-blue-400" />
-        </Card>
+      {atxState === null && error ? (
+        <SettingsSection>
+          <InlineError text={error} onRetry={loadState} />
+        </SettingsSection>
+      ) : atxState === null ? (
+        <div className="flex min-h-[120px] items-center justify-center rounded-xl bg-surface">
+          <LoadingSpinner className="size-5 text-accent-ink" />
+        </div>
       ) : (
-        <Card className="min-h-[120px] animate-fadeIn opacity-0">
-          <div className="space-y-4 p-3">
-            {/* Control Buttons */}
-            <div className="flex items-center space-x-2">
+        <SettingsSection>
+          <div className="space-y-2">
+            <div className="flex items-center gap-2">
               <Button
                 size="SM"
                 theme="light"
-                LeadingIcon={LuPower}
+                LeadingIcon={PowerIcon}
                 text={m.atx_power_control_power_button()}
                 onMouseDown={() => handlePowerPress(true)}
                 onMouseUp={() => handlePowerPress(false)}
@@ -131,66 +123,50 @@ export function ATXPowerControl() {
               <Button
                 size="SM"
                 theme="light"
-                LeadingIcon={LuRotateCcw}
+                LeadingIcon={ArrowCounterClockwiseIcon}
                 text={m.atx_power_control_reset_button()}
-                onClick={() => {
-                  send("setATXPowerAction", { action: "reset" }, (resp: JsonRpcResponse) => {
-                    if ("error" in resp) {
-                      notifications.error(
-                        m.atx_power_control_send_action_error({
-                          action: m.atx_power_control_reset_button(),
-                          error: resp.error.data || m.unknown_error(),
-                        }),
-                      );
-                      return;
-                    }
-                  });
-                }}
+                onClick={() => sendAction("reset", m.atx_power_control_reset_button())}
               />
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {m.atx_power_control_hold_hint()}
-            </p>
+            <p className="text-xs leading-4 text-ink-subtle">{m.atx_power_control_hold_hint()}</p>
+          </div>
 
-            <hr className="border-slate-700/30 dark:border-slate-600/30" />
-            {/* Status Indicators */}
-            <div className="flex items-center space-x-4">
-              <div className="flex items-center space-x-2">
-                <span className="text-sm text-slate-600 dark:text-slate-400">
-                  <LuPower
-                    strokeWidth={3}
-                    className={`mr-1 inline ${
-                      atxState?.power ? "text-green-600" : "text-slate-300"
-                    }`}
-                  />
-                  {m.atx_power_control_power_led()}
-                </span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-sm text-slate-600 dark:text-slate-400">
-                  <LuHardDrive
-                    strokeWidth={3}
-                    className={`mr-1 inline ${atxState?.hdd ? "text-blue-400" : "text-slate-300"}`}
-                  />
-                  {m.atx_power_control_hdd_led()}
-                </span>
+          <div className="flex items-center gap-x-5 text-[13px] leading-5 text-ink-muted">
+            <span className="flex items-center gap-x-1.5">
+              <PowerIcon
+                weight="bold"
+                className={cx("size-4", atxState.power ? "text-green-600" : "text-ink-faint")}
+              />
+              {m.atx_power_control_power_led()}
+            </span>
+            <span className="flex items-center gap-x-1.5">
+              <HardDriveIcon
+                weight="bold"
+                className={cx("size-4", atxState.hdd ? "text-accent-ink" : "text-ink-faint")}
+              />
+              {m.atx_power_control_hdd_led()}
+            </span>
+          </div>
+
+          {error && <InlineError text={error} />}
+
+          {atxState.responding === false && (
+            <div className="flex items-start gap-x-2">
+              <WarningIcon
+                weight="fill"
+                className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+              />
+              <div className="space-y-0.5">
+                <p className="text-[13px] leading-5 font-medium text-ink">
+                  {m.atx_power_control_board_not_responding()}
+                </p>
+                <p className="text-[12.5px] leading-[18px] text-ink-muted">
+                  {m.atx_power_control_board_not_responding_hint()}
+                </p>
               </div>
             </div>
-            {atxState.responding === false && (
-              <div className="flex items-start gap-x-2">
-                <LuTriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-500" />
-                <div className="space-y-0.5">
-                  <p className="text-sm font-medium text-amber-600 dark:text-amber-500">
-                    {m.atx_power_control_board_not_responding()}
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {m.atx_power_control_board_not_responding_hint()}
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
-        </Card>
+          )}
+        </SettingsSection>
       )}
     </div>
   );

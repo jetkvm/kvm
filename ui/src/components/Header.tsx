@@ -1,159 +1,101 @@
-import { useCallback } from "react";
 import { useNavigate } from "react-router";
-import { ArrowLeftEndOnRectangleIcon, ChevronDownIcon } from "@heroicons/react/16/solid";
-import { Button, Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
-import { LuMonitorSmartphone } from "react-icons/lu";
+import { DevicesIcon } from "@solar-icons/react/linear/devices";
+import { Logout2Icon } from "@solar-icons/react/linear/logout-2";
+import { UserCircleIcon } from "@solar-icons/react/linear/user-circle";
 
 import LogoBlueIcon from "@assets/logo-blue.svg";
 import LogoWhiteIcon from "@assets/logo-white.svg";
-import { useHidStore, useRTCStore, useUserStore } from "@hooks/stores";
-import Card from "@components/Card";
+import { useUiStore, useUserStore } from "@hooks/stores";
+import usePhoneLayout from "@hooks/usePhoneLayout";
+import { cx } from "@/cva.config";
+import { Button } from "@components/Button";
 import Container from "@components/Container";
-import { LinkButton } from "@components/Button";
-import PeerConnectionStatusCard from "@components/PeerConnectionStatusCard";
-import USBStateStatus from "@components/USBStateStatus";
+import { Menu } from "@components/Menu";
 import { CLOUD_API, DEVICE_API } from "@/ui.config";
 import api from "@/api";
 import { isOnDevice } from "@/main";
 import { m } from "@localizations/messages.js";
 
-interface NavbarProps {
+interface UserProps {
   isLoggedIn: boolean;
-  primaryLinks?: { title: string; to: string }[];
   userEmail?: string;
-  showConnectionStatus?: boolean;
   picture?: string;
-  kvmName?: string;
-  hostname?: string | null;
+  links?: { title: string; to: string }[];
 }
 
-export default function DashboardNavbar({
-  primaryLinks = [],
-  isLoggedIn,
-  showConnectionStatus,
-  userEmail,
-  picture,
-  kvmName,
-  hostname,
-}: NavbarProps) {
-  const peerConnectionState = useRTCStore(state => state.peerConnectionState);
+export function NavbarBrand() {
+  const isPhone = usePhoneLayout();
+  return (
+    <div className={cx("shrink-0 select-none", isPhone && "w-6 overflow-hidden")}>
+      <img src={LogoBlueIcon} alt="JetKVM" className="h-6 max-w-none dark:hidden" />
+      <img src={LogoWhiteIcon} alt="JetKVM" className="hidden h-6 max-w-none dark:block" />
+    </div>
+  );
+}
+
+export function NavbarUser({ isLoggedIn, userEmail, picture, links = [] }: UserProps) {
   const setUser = useUserStore(state => state.setUser);
+  const setDisableVideoFocusTrap = useUiStore(state => state.setDisableVideoFocusTrap);
   const navigate = useNavigate();
-  const onLogout = useCallback(async () => {
+
+  if (!isLoggedIn) return null;
+
+  const logOut = async () => {
     const logoutUrl = isOnDevice ? `${DEVICE_API}/auth/logout` : `${CLOUD_API}/logout`;
     const res = await api.POST(logoutUrl);
     if (!res.ok) return;
 
     setUser(null);
-    // The root route will redirect to appropriate login page, be it the local one or the cloud one
     navigate("/");
-  }, [navigate, setUser]);
-
-  const { usbState } = useHidStore();
-
-  // for testing
-  //userEmail = "user@example.org";
-  //picture = "https://placehold.co/32x32"
+  };
 
   return (
-    <div className="w-full border-b border-b-slate-800/20 bg-white select-none dark:border-b-slate-300/20 dark:bg-slate-900">
+    <div className="inline-flex shrink-0 items-center rounded-lg bg-surface p-0.5 [&_svg]:size-[18px]">
+      <Menu
+        label={m.navbar_account()}
+        align="end"
+        onOpenChange={setDisableVideoFocusTrap}
+        items={[
+          ...links.map(({ title, to }) => ({
+            id: to,
+            label: title,
+            section: userEmail,
+            icon: DevicesIcon,
+            onSelect: () => void navigate(to),
+          })),
+          {
+            id: "log-out",
+            label: m.log_out(),
+            section: userEmail,
+            icon: Logout2Icon,
+            onSelect: () => void logOut(),
+          },
+        ]}
+        trigger={props => (
+          <Button
+            {...props}
+            size="XS"
+            theme="blank"
+            aria-label={m.navbar_account()}
+            LeadingIcon={
+              picture
+                ? () => <img src={picture} alt="" className="size-[18px] rounded-full" />
+                : UserCircleIcon
+            }
+          />
+        )}
+      />
+    </div>
+  );
+}
+
+export default function DashboardNavbar(user: UserProps) {
+  return (
+    <div className="w-full border-b border-line bg-column">
       <Container>
         <div className="flex h-14 items-center justify-between">
-          <div className="flex shrink-0 items-center gap-x-8">
-            <div className="inline-block shrink-0">
-              <img src={LogoBlueIcon} alt="" className="h-6 dark:hidden" />
-              <img src={LogoWhiteIcon} alt="" className="hidden h-6 dark:block" />
-            </div>
-            {hostname && (
-              <span className="text-sm font-medium text-slate-600 dark:text-slate-300">
-                {hostname}
-              </span>
-            )}
-
-            <div className="flex gap-x-2">
-              {primaryLinks.map(({ title, to }, i) => {
-                return (
-                  <LinkButton
-                    key={i + title}
-                    theme="blank"
-                    size="SM"
-                    text={title}
-                    to={to}
-                    LeadingIcon={LuMonitorSmartphone}
-                  />
-                );
-              })}
-            </div>
-          </div>
-          <div className="flex w-full items-center justify-end gap-x-2">
-            <div className="flex shrink-0 items-center space-x-4">
-              <div className="hidden items-stretch gap-x-2 md:flex">
-                {showConnectionStatus && (
-                  <>
-                    <div className="w-[159px]">
-                      <PeerConnectionStatusCard state={peerConnectionState} title={kvmName} />
-                    </div>
-                    <div className="hidden w-[159px] md:block">
-                      <USBStateStatus state={usbState} peerConnectionState={peerConnectionState} />
-                    </div>
-                  </>
-                )}
-                {isLoggedIn ? (
-                  <>
-                    <hr className="h-5 w-px self-center border-none bg-slate-800/20 dark:bg-slate-300/20" />
-                    <div className="relative inline-block text-left">
-                      <Menu>
-                        <MenuButton as="div" className="h-full">
-                          <Button className="flex h-full items-center gap-x-3 rounded-md border border-slate-800/20 bg-white px-2 py-1.5 dark:border-slate-600 dark:bg-slate-800 dark:text-white">
-                            {picture ? (
-                              <img
-                                src={picture}
-                                alt="Avatar"
-                                className="size-6 rounded-full border-2 border-transparent transition-colors group-hover:border-blue-700"
-                              />
-                            ) : userEmail ? (
-                              <span className="max-w-[200px] truncate font-display text-sm/6 font-semibold">
-                                {userEmail}
-                              </span>
-                            ) : null}
-                            <ChevronDownIcon className="size-4 shrink-0 text-slate-900 dark:text-white" />
-                          </Button>
-                        </MenuButton>
-                        <MenuItems
-                          transition
-                          anchor="bottom end"
-                          className="right-0 mt-1 w-56 origin-top-right p-px focus:outline-hidden data-closed:opacity-0"
-                        >
-                          <MenuItem>
-                            <Card className="overflow-hidden">
-                              {userEmail && (
-                                <div className="space-y-1 p-1 dark:text-white">
-                                  <div className="border-b border-b-slate-800/20 dark:border-slate-300/20">
-                                    <div className="p-2">
-                                      <div className="font-display text-xs">{m.logged_in_as()}</div>
-                                      <div className="max-w-[200px] truncate font-display text-sm font-semibold">
-                                        {userEmail}
-                                      </div>
-                                    </div>
-                                  </div>
-                                </div>
-                              )}
-                              <div className="space-y-1 p-1 dark:text-white" onClick={onLogout}>
-                                <button className="group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-slate-100 dark:hover:bg-slate-700">
-                                  <ArrowLeftEndOnRectangleIcon className="size-4" />
-                                  <div className="font-display">{m.log_out()}</div>
-                                </button>
-                              </div>
-                            </Card>
-                          </MenuItem>
-                        </MenuItems>
-                      </Menu>
-                    </div>
-                  </>
-                ) : null}
-              </div>
-            </div>
-          </div>
+          <NavbarBrand />
+          <NavbarUser {...user} />
         </div>
       </Container>
     </div>

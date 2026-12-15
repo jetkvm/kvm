@@ -1,6 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { test, expect, type Page } from "@playwright/test";
-import { callJsonRpc, ensureRpcReady, rebootAndReconnect } from "../helpers";
+import { callJsonRpc, ensureRpcReady, rebootAndReconnect, selectOption } from "../helpers";
 import { agent, registerSharedSession } from "./shared";
 
 let page: Page;
@@ -56,15 +56,15 @@ test("custom NTP queries the configured host and persists across reboot @network
   });
   await page.waitForTimeout(2000); // allow deferred settings application to finish
   // Exercise the shared settings UI, not only its RPC.
-  await page.goto("/settings/network");
+  await page.goto("/settings/network?panel=time");
   await ensureRpcReady(page);
-  await page.locator('[name="time_sync_mode"]').selectOption("custom");
+  await selectOption(page.locator('[name="time_sync_mode"]'), "custom");
   const servers = page.locator('input[name^="time_sync_ntp_servers."]');
   await expect(servers.first()).toBeVisible();
   const entries = await servers.all();
   for (const entry of entries) await entry.fill(host);
   const configuredServers = entries.map(() => host);
-  await page.getByRole("button", { name: "Save Settings", exact: true }).first().click();
+  await page.getByRole("button", { name: "Save", exact: true }).first().click();
   // NTP changes save directly; only connectivity changes prompt for confirmation.
   await expect
     .poll(() => callJsonRpc(page, "getNetworkSettings"))

@@ -74,50 +74,71 @@ export async function resetDeviceToWelcome(page: Page): Promise<void> {
   await page.waitForTimeout(ANIMATION_DELAY);
 }
 
-export async function goToWelcomeMode(page: Page): Promise<void> {
-  const setupButton = page.getByRole("link", { name: /Set up your JetKVM/i });
+export async function startWelcome(page: Page): Promise<void> {
+  const setupButton = page.getByRole("link", { name: "Set up your JetKVM" });
   await expect(setupButton).toBeVisible({ timeout: 10000 });
   await setupButton.click();
 
-  await page.waitForURL("**/welcome/mode", { timeout: 10000 });
-}
-
-export async function selectWelcomeAuthMode(
-  page: Page,
-  mode: "password" | "noPassword",
-): Promise<void> {
-  const radio = page.locator(`input[type="radio"][value="${mode}"]`);
-  await expect(radio).toBeVisible({ timeout: 5000 });
-  await radio.click();
-
-  const continueButton = page.getByRole("button", { name: /Continue/i });
-  await expect(continueButton).toBeEnabled({ timeout: 5000 });
-  await continueButton.click();
+  await page.waitForURL("**/welcome/password", { timeout: 10000 });
 }
 
 export async function submitWelcomePassword(
   page: Page,
   password: string,
-  confirmPassword?: string,
   expectSuccess = true,
 ): Promise<void> {
   await page.waitForURL("**/welcome/password", { timeout: 10000 });
 
-  const passwordInput = page.locator('input[name="password"]');
-  const confirmPasswordInput = page.locator('input[name="confirmPassword"]');
+  await page.locator('input[name="password"]').fill(password);
 
-  await passwordInput.fill(password);
-  await confirmPasswordInput.fill(confirmPassword ?? password);
-
-  const submitButton = page.getByRole("button", { name: /Set Password/i });
+  const submitButton = page.getByRole("button", { name: "Continue", exact: true });
   await expect(submitButton).toBeEnabled({ timeout: 5000 });
   await submitButton.click();
 
   if (expectSuccess) {
-    await page.waitForURL("/", { timeout: 15000 });
+    await page.waitForURL("**/welcome/name", { timeout: 15000 });
   } else {
     await page.waitForTimeout(200);
   }
+}
+
+export async function continueWithoutPassword(page: Page): Promise<void> {
+  await page.waitForURL("**/welcome/password", { timeout: 10000 });
+  await page.getByRole("button", { name: "Continue without a password" }).click();
+  await page.waitForURL("**/welcome/name", { timeout: 15000 });
+}
+
+export async function finishWelcome(page: Page, hostname?: string): Promise<void> {
+  await page.waitForURL("**/welcome/name", { timeout: 15000 });
+  const name = page.getByRole("textbox", { name: "Hostname" });
+  await expect(name).toBeVisible({ timeout: 30000 });
+  if (hostname !== undefined) await name.fill(hostname);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+
+  await page.waitForURL("**/welcome/remote", { timeout: 15000 });
+  await expect(page.getByRole("heading", { name: "Use it from anywhere" })).toBeVisible();
+  await page.getByRole("button", { name: /^(Not now|Continue)$/ }).click();
+
+  await page.waitForURL(/\/welcome\/(update|https)$/, { timeout: 15000 });
+  const updateOffered = page.getByTestId("update-now-button");
+  const updateFailed = page.getByRole("heading", { name: "The update failed" });
+  await expect
+    .poll(
+      async () =>
+        new URL(page.url()).pathname === "/welcome/https" ||
+        (await updateOffered.isVisible()) ||
+        (await updateFailed.isVisible()),
+      { message: "update step must finish its check", timeout: 60000 },
+    )
+    .toBe(true);
+  if (new URL(page.url()).pathname === "/welcome/update") {
+    await page.getByRole("button", { name: /^(Not now|Continue)$/ }).click();
+    await page.waitForURL("**/welcome/https", { timeout: 15000 });
+  }
+
+  await expect(page.getByRole("heading", { name: "Turn on HTTPS" })).toBeVisible();
+  await page.getByRole("button", { name: "Not now", exact: true }).click();
+  await page.waitForURL(url => url.pathname === "/", { timeout: 15000 });
 }
 
 export async function loginLocal(
@@ -175,7 +196,7 @@ export async function loginLocal(
     return { success: true };
   }
 
-  const errorLocator = page.locator(".text-red-500, .text-red-600").first();
+  const errorLocator = page.locator(".text-danger-ink").first();
   const errorText = await errorLocator.textContent({ timeout: 1000 }).catch(() => null);
 
   if (expectSuccess) {
@@ -209,7 +230,7 @@ export async function dismissSessionTakeoverDialog(page: Page): Promise<void> {
 /** Wait for the auth loader to render a terminal local page, not network idle. */
 export async function waitForLocalAuthPage(page: Page): Promise<void> {
   await page
-    .locator('input[name="password"], a[href="/welcome/mode"], video')
+    .locator('input[name="password"], a[href="/welcome/password"], video')
     .first()
     .waitFor({ state: "attached", timeout: 15000 });
 }
@@ -219,7 +240,7 @@ export async function openAccessSettings(page: Page): Promise<void> {
   await dismissSessionTakeoverDialog(page);
 
   // Wait for the local auth section to appear (indicates loaderData is loaded)
-  const localSectionHeader = page.locator("text=Authentication Mode");
+  const localSectionHeader = page.getByRole("button", { name: /^(Set|Remove) password$/ });
   await expect(localSectionHeader).toBeVisible({ timeout: 15000 });
 }
 
@@ -229,7 +250,7 @@ export async function enablePasswordFromSettings(
   confirmPassword?: string,
   expectSuccess = true,
 ): Promise<void> {
-  const enablePasswordButton = page.getByRole("button").filter({ hasText: /Enable Password/i });
+  const enablePasswordButton = page.getByRole("button").filter({ hasText: /Set password/i });
   await expect(enablePasswordButton).toBeVisible({ timeout: 10000 });
   await enablePasswordButton.click();
 
@@ -242,15 +263,15 @@ export async function enablePasswordFromSettings(
   await confirmPasswordInput.fill(confirmPassword ?? password);
 
   const secureButton = page.getByRole("button", {
-    name: /Secure|Set Password/i,
+    name: /Set password/i,
   });
   await secureButton.click();
 
   if (expectSuccess) {
-    const successMessage = page.locator("text=Password Set Successfully");
+    const successMessage = page.getByText("Password set", { exact: true });
     await expect(successMessage).toBeVisible({ timeout: 5000 });
 
-    const closeButton = page.getByRole("button", { name: /Close/i });
+    const closeButton = page.getByRole("button", { name: "Close", exact: true });
     await closeButton.click();
   }
 }
@@ -262,7 +283,7 @@ export async function changePasswordFromSettings(
   confirmNewPassword?: string,
   expectSuccess = true,
 ): Promise<void> {
-  const changePasswordButton = page.getByRole("button").filter({ hasText: /Change Password/i });
+  const changePasswordButton = page.getByRole("button", { name: "Change", exact: true });
   await expect(changePasswordButton).toBeVisible({ timeout: 10000 });
   await changePasswordButton.click();
 
@@ -277,14 +298,14 @@ export async function changePasswordFromSettings(
   await newPasswordInput.fill(newPassword);
   await confirmNewPasswordInput.fill(confirmNewPassword ?? newPassword);
 
-  const updateButton = page.getByRole("button", { name: /Update Password/i });
+  const updateButton = page.getByRole("button", { name: "Change password", exact: true });
   await updateButton.click();
 
   if (expectSuccess) {
-    const successMessage = page.locator("text=Password Updated Successfully");
+    const successMessage = page.getByText("Password changed", { exact: true });
     await expect(successMessage).toBeVisible({ timeout: 5000 });
 
-    const closeButton = page.getByRole("button", { name: /Close/i });
+    const closeButton = page.getByRole("button", { name: "Close", exact: true });
     await closeButton.click();
   }
 }
@@ -294,7 +315,7 @@ export async function disablePasswordFromSettings(
   currentPassword: string,
   expectSuccess = true,
 ): Promise<void> {
-  const disableButton = page.getByRole("button").filter({ hasText: /Disable Protection/i });
+  const disableButton = page.getByRole("button").filter({ hasText: /Remove password/i });
   await expect(disableButton).toBeVisible({ timeout: 10000 });
   await disableButton.click();
 
@@ -304,20 +325,27 @@ export async function disablePasswordFromSettings(
   await passwordInput.fill(currentPassword);
 
   const confirmDisableButton = page.getByRole("button", {
-    name: /Disable.*Protection/i,
+    name: /Remove password/i,
   });
   await confirmDisableButton.click();
 
   if (expectSuccess) {
-    const successMessage = page.locator("text=Password Protection Disabled");
+    const successMessage = page.getByText("Password removed", { exact: true });
     await expect(successMessage).toBeVisible({ timeout: 5000 });
 
-    const closeButton = page.getByRole("button", { name: /Close/i });
+    const closeButton = page.getByRole("button", { name: "Close", exact: true });
     await closeButton.click();
   }
 }
 
 export type LocalAuthModeConfig = { mode: "noPassword" } | { mode: "password"; password: string };
+
+async function completeWelcome(page: Page, desired: LocalAuthModeConfig): Promise<void> {
+  await startWelcome(page);
+  if (desired.mode === "password") await submitWelcomePassword(page, desired.password);
+  else await continueWithoutPassword(page);
+  await finishWelcome(page);
+}
 
 /**
  * Ensure the device is in the desired local auth mode.
@@ -331,14 +359,7 @@ export async function ensureLocalAuthMode(page: Page, desired: LocalAuthModeConf
 
   if (currentUrl.includes("/welcome")) {
     // Device is in onboarding mode - complete setup
-    await goToWelcomeMode(page);
-    if (desired.mode === "noPassword") {
-      await selectWelcomeAuthMode(page, "noPassword");
-      await page.waitForURL("/", { timeout: 15000 });
-    } else {
-      await selectWelcomeAuthMode(page, "password");
-      await submitWelcomePassword(page, desired.password);
-    }
+    await completeWelcome(page, desired);
     return;
   }
 
@@ -383,15 +404,7 @@ export async function ensureLocalAuthMode(page: Page, desired: LocalAuthModeConf
     await restartAppViaSSH();
     await page.goto("/");
     await page.waitForLoadState("networkidle");
-    if (desired.mode === "password") {
-      await goToWelcomeMode(page);
-      await selectWelcomeAuthMode(page, "password");
-      await submitWelcomePassword(page, desired.password);
-    } else {
-      await goToWelcomeMode(page);
-      await selectWelcomeAuthMode(page, "noPassword");
-      await page.waitForURL("/", { timeout: 15000 });
-    }
+    await completeWelcome(page, desired);
     return;
   }
 
@@ -405,7 +418,7 @@ export async function ensureLocalAuthMode(page: Page, desired: LocalAuthModeConf
 
   const hasDisableButton = await page
     .getByRole("button")
-    .filter({ hasText: /Disable Protection/i })
+    .filter({ hasText: /Remove password/i })
     .isVisible({ timeout: 2000 })
     .catch(() => false);
 
@@ -462,18 +475,4 @@ export async function clearPasswordViaSSH(): Promise<void> {
     console.error("[E2E Cleanup] Error clearing password:", error);
     throw error; // Don't swallow errors silently
   }
-}
-
-export async function triggerRateLimit(page: Page, maxAttempts = 10): Promise<boolean> {
-  for (let i = 0; i < maxAttempts; i++) {
-    const result = await loginLocal(page, "wrongpassword123", false);
-
-    if (result.error && /too many|rate.?limit|try again/i.test(result.error)) {
-      return true;
-    }
-
-    await page.waitForTimeout(100);
-  }
-
-  return false;
 }

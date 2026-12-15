@@ -1,13 +1,10 @@
 import { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { LuCheck, LuCircleX } from "react-icons/lu";
 
-import { cx } from "@/cva.config";
 import { formatters } from "@/utils";
 import { m } from "@localizations/messages.js";
 import { Button } from "@components/Button";
-import { GridCard } from "@components/Card";
-import LoadingSpinner from "@components/LoadingSpinner";
+import { StatusCard } from "@components/StatusCard";
 import { useGuestFileTransferStore } from "@hooks/useGuestFileDrop";
 
 // How long a completed transfer stays on screen before it clears itself.
@@ -47,51 +44,28 @@ export default function GuestFileTransferStatusCard() {
           exit={{ opacity: 0, y: -20 }}
           transition={{ duration: 0.3, ease: "easeInOut" }}
         >
-          <div className="w-full opacity-100 transition-all duration-300 ease-in-out select-none">
-            <GridCard cardClassName="shadow-xl!">
-              <div className="flex items-center justify-between gap-x-3 px-2.5 py-2.5 text-black dark:text-white">
-                <div className="flex min-w-0 grow items-center gap-x-3">
-                  {sending ? (
-                    <LoadingSpinner className={cx("h-5 w-5", "shrink-0 text-blue-700")} />
-                  ) : failed ? (
-                    <LuCircleX className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400" />
-                  ) : (
-                    <LuCheck className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                  )}
-                  <div className="min-w-0 grow space-y-1.5">
-                    <div className="truncate text-sm leading-none font-semibold">
-                      {sending ? m.guest_file_transfer_title() : m.guest_file_transfer_done()}
-                    </div>
-                    <div className="truncate text-sm leading-none">
-                      {sending
-                        ? `${subject} — ${formatters.bytes(sent)} / ${formatters.bytes(size)}`
-                        : failed
-                          ? m.guest_file_status_failed()
-                          : m.guest_file_transfer_destination()}
-                    </div>
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                      <div
-                        className={cx("h-full rounded-full transition-[width] duration-200", {
-                          "bg-blue-600 dark:bg-blue-500": sending,
-                          "bg-red-500": !sending && failed,
-                          "bg-emerald-600 dark:bg-emerald-500": !sending && !failed,
-                        })}
-                        style={{ width: `${sending ? percent : 100}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-                <Button
-                  size="SM"
-                  className="pointer-events-auto"
-                  theme="light"
-                  text={sending ? m.cancel() : m.close()}
-                  onClick={() => (sending ? cancel?.() : hide())}
-                  data-testid="guest-file-transfer-dismiss"
-                />
-              </div>
-            </GridCard>
-          </div>
+          <StatusCard
+            state={sending ? "busy" : failed ? "failed" : "done"}
+            title={sending ? m.guest_file_transfer_title() : m.guest_file_transfer_done()}
+            description={
+              <span className="block truncate">
+                {sending
+                  ? `${subject} — ${formatters.bytes(sent)} / ${formatters.bytes(size)}`
+                  : failed
+                    ? m.guest_file_status_failed()
+                    : m.guest_file_transfer_destination()}
+              </span>
+            }
+            progress={sending ? percent : 100}
+          >
+            <Button
+              size="SM"
+              theme="light"
+              text={sending ? m.cancel() : m.close()}
+              onClick={() => (sending ? cancel?.() : hide())}
+              data-testid="guest-file-transfer-dismiss"
+            />
+          </StatusCard>
         </motion.div>
       )}
     </AnimatePresence>

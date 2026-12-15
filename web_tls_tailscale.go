@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -18,6 +19,7 @@ const (
 	tailscaleCertFetchTimeout = 3 * time.Minute
 	tailscaleCertRenewBefore  = 30 * 24 * time.Hour
 	tailscaleCertRenewEvery   = time.Hour
+	tailscaleCertRetryFirst   = 5 * time.Second
 )
 
 type TailscaleCertState struct {
@@ -33,11 +35,14 @@ type tailscaleCertificate struct {
 	cert     *tls.Certificate
 	fetching bool
 	asked    time.Time
+	failures int
+	retryAt  time.Time
 	state    TailscaleCertState
 
 	fetch    func(ctx context.Context, domain string) (*tls.Certificate, error)
 	now      func() time.Time
 	runFetch func(func())
+	after    func(time.Duration, func())
 }
 
 var errTailscaleNotRunning = errors.New("tailscale is not running")
@@ -46,6 +51,7 @@ var tailscaleCert = &tailscaleCertificate{
 	fetch:    fetchTailscaleCertificate,
 	now:      time.Now,
 	runFetch: func(f func()) { go f() },
+	after:    func(d time.Duration, f func()) { time.AfterFunc(d, f) },
 }
 
 func broadcastTLSState() {
@@ -84,6 +90,7 @@ func (t *tailscaleCertificate) setDomain(domain string) {
 	if domain != t.domain {
 		t.domain = domain
 		t.cert = nil
+		t.failures = 0
 		t.state = TailscaleCertState{}
 	}
 	t.mu.Unlock()
@@ -101,8 +108,7 @@ func (t *tailscaleCertificate) ensure(retry bool) {
 		t.state = TailscaleCertState{}
 	}
 	recently := t.now().Sub(t.asked) < tailscaleCertRenewEvery
-	failed := t.state.State == "failed"
-	waitAfterFailure := failed && !retry && (recently || t.now().Before(t.state.RetryAfter))
+	waitAfterFailure := t.state.State == "failed" && !retry && t.now().Before(t.retryAt)
 	if t.cert != nil && (!t.needsRenewal() || recently) || waitAfterFailure {
 		t.mu.Unlock()
 		return
@@ -139,21 +145,31 @@ func (t *tailscaleCertificate) fetchFor(domain string) {
 		t.ensure(false)
 		return
 	}
+	var retryIn time.Duration
 	switch {
 	case err == nil:
 		t.cert = cert
+		t.failures = 0
 		t.state = TailscaleCertState{State: "on", Domain: domain}
 	case t.cert != nil:
 		websecureLogger.Warn().Err(err).Str("domain", domain).Msg("failed to renew the Tailscale certificate")
 	default:
-		websecureLogger.Warn().Err(err).Str("domain", domain).Msg("failed to get the Tailscale certificate")
 		t.state = TailscaleCertState{State: "failed", Domain: domain, Error: err.Error()}
-		if after, ok := tailscale.CertificateRetryAfter(err); ok {
-			t.state.RetryAfter = t.now().Add(after)
+		if limit, ok := tailscale.CertificateRetryAfter(err); ok {
+			retryIn = cmp.Or(limit, tailscaleCertRenewEvery)
+			t.state.RetryAfter = t.now().Add(retryIn)
+		} else {
+			retryIn = min(tailscaleCertRetryFirst<<min(t.failures, 10), tailscaleCertRenewEvery)
+			t.failures++
 		}
+		t.retryAt = t.now().Add(retryIn)
+		websecureLogger.Warn().Err(err).Str("domain", domain).Dur("retryIn", retryIn).Msg("failed to get the Tailscale certificate")
 	}
 	t.mu.Unlock()
 	broadcastTLSState()
+	if retryIn > 0 {
+		t.after(retryIn, func() { t.ensure(false) })
+	}
 }
 
 func (t *tailscaleCertificate) certificateFor(serverName string) *tls.Certificate {

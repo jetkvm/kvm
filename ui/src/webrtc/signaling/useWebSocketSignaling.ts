@@ -16,7 +16,11 @@ import type { SignalingHook } from "./types";
 // React Router matches the route with a trailing slash and in any case.
 const isOtherSessionPath = (path: string) => /\/other-session\/?$/i.test(path);
 
-const useWebSocket = pkg.default ?? pkg;
+function unwrapCjsDefault(exports: typeof pkg | { default: typeof pkg }) {
+  return typeof exports === "function" ? exports : exports.default;
+}
+
+const useWebSocket = unwrapCjsDefault(pkg);
 
 /**
  * Removes H.265 from each video transceiver's preferred codec list so the

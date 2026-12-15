@@ -11,7 +11,6 @@ export default function LoginRoute() {
   if (deviceId) {
     return (
       <AuthLayout
-        showCounter={true}
         title={m.auth_connect_to_cloud()}
         description={m.auth_connect_to_cloud_description()}
         action={m.auth_connect_to_cloud_action()}

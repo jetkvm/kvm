@@ -65,11 +65,13 @@ const bundle = await rolldown({
         import { createElement } from "react";
         import { createRoot } from "react-dom/client";
         import { flushSync } from "react-dom";
+        import { createMemoryRouter, RouterProvider } from "react-router";
         import InfoBar from "../src/components/InfoBar";
         let root = null;
         window.mount = () => {
           root = createRoot(document.getElementById("root"));
-          flushSync(() => root.render(createElement(InfoBar)));
+          const router = createMemoryRouter([{ path: "*", element: createElement(InfoBar) }]);
+          flushSync(() => root.render(createElement(RouterProvider, { router })));
         };
         window.unmount = () => flushSync(() => root.unmount());
       `;

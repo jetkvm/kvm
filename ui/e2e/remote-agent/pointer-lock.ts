@@ -8,6 +8,7 @@ import {
 import {
   callJsonRpc,
   ensureNoPasswordViaAPI,
+  storeInputLockExplained,
   storeMouseMode,
   waitForWebRTCReady,
 } from "../helpers";
@@ -42,12 +43,19 @@ async function setMice(page: Page, set: Mice) {
   await callJsonRpc(page, "setUsbDevices", { devices: { ...devices, ...set } }, 30_000);
 }
 
-async function openSession(page: Page, set: Mice, mode: "absolute" | "relative", secure: boolean) {
+async function openSession(
+  page: Page,
+  set: Mice,
+  mode: "absolute" | "relative",
+  secure: boolean,
+  lockExplained = true,
+) {
   await page.goto("/", { waitUntil: "networkidle" });
   expect(await page.evaluate(() => window.isSecureContext)).toBe(secure);
   await waitForWebRTCReady(page);
   await setMice(page, set);
   await storeMouseMode(page, mode);
+  await storeInputLockExplained(page, lockExplained);
   await page.reload({ waitUntil: "networkidle" });
   await waitForWebRTCReady(page);
   await waitForVideoDimensions(page, 30_000);
@@ -67,7 +75,7 @@ const pointerLocked = (page: Page) =>
 const inFullscreen = (page: Page) => page.evaluate(() => document.fullscreenElement !== null);
 
 const fullscreenButton = (page: Page) =>
-  page.getByRole("button", { name: "Fullscreen", exact: true });
+  page.getByRole("button", { name: "Full screen", exact: true });
 
 async function lockPointer(page: Page) {
   await page.getByTestId("pointer-lock").click();
@@ -144,8 +152,8 @@ async function mouseEventsSettled() {
 async function fastMoveReachesTarget(page: Page) {
   const REL_X = 0x00;
   const box = (await page.locator("video").boundingBox())!;
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
+  const x = Math.round(box.x + box.width / 2);
+  const y = Math.round(box.y + box.height / 2);
   await agent!.expectMouseMove(() => page.mouse.move(x - 150, y), 2000);
   await mouseEventsSettled();
   await agent!.clearMouseEvents();
@@ -248,6 +256,42 @@ export function pointerLockTests(secure: boolean) {
 
     expect(await mice(page)).toEqual(BOTH);
     expect(await agent!.expectJetKVMConnected()).toEqual(connected);
+  });
+
+  test("the first fullscreen explains the locks in a dialog and later ones offer the banner", async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await openSession(page, BOTH, "absolute", secure, false);
+    const dialog = page.getByTestId("input-lock-dialog");
+
+    await fullscreenButton(page).click();
+    await expect.poll(() => inFullscreen(page)).toBe(true);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("go to the target computer")).toHaveCount(secure ? 1 : 0);
+    await page.waitForTimeout(6000);
+    await expect(dialog).toBeVisible();
+    expect(await pointerLocked(page)).toBe(false);
+
+    await dialog.getByTestId("pointer-lock").click();
+    await expect.poll(() => pointerLocked(page)).toBe(true);
+    await expect(dialog).toHaveCount(0);
+    await pointerMoveReachesTarget(page, "relative mouse");
+
+    await unlockPointer(page);
+    await expect(page.getByTestId("pointer-lock")).toBeVisible();
+    await expect(
+      page.getByText(
+        secure ? "Keyboard locked. Hold Esc to unlock." : "Keep the pointer on the target computer",
+      ),
+    ).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+
+    await leaveFullscreen(page);
+    await fullscreenButton(page).click();
+    await expect.poll(() => inFullscreen(page)).toBe(true);
+    await expect(page.getByTestId("pointer-lock")).toBeVisible();
+    await expect(dialog).toHaveCount(0);
   });
 
   test("pointer lock in relative mode moves the relative mouse", async ({ page }) => {

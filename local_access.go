@@ -29,8 +29,8 @@ const (
 )
 
 var (
-	errLocalAccessOff = errors.New(`turn on "Local Network Access" first`)
-	errLastRemoteWay  = errors.New(`turn on "Local Network Access" first: this is the last remote way in`)
+	errLocalAccessOff = errors.New(`turn on local network access first`)
+	errLastRemoteWay  = errors.New(`turn on local network access first: this is the last remote way in`)
 	errNotRemote      = errors.New("open the web interface through Tailscale, WireGuard or JetKVM Cloud to turn this off")
 	errNoRemoteWayIn  = errors.New("connect Tailscale, WireGuard or JetKVM Cloud first")
 	errLoopbackOnlyOn = errors.New("turn off loopback-only mode first")

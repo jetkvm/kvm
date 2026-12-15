@@ -274,7 +274,6 @@ export function useDiagnosisEngine({
   const rpcOpen = useRTCStore(state => state.rpcDataChannel?.readyState === "open");
   const hdmiState = useVideoStore(state => state.hdmiState);
   const usbState = useHidStore(state => state.usbState);
-  const overrides = useDiagnosisStore(state => state.overrides);
   const playError = useDiagnosisStore(state => state.playError);
   const answerState = useDiagnosisStore(state => state.answerState);
   const kvmHostAddresses = useDiagnosisStore(state => state.kvmHostAddresses);
@@ -339,8 +338,7 @@ export function useDiagnosisEngine({
     ],
   );
 
-  const merged = useMemo(() => ({ ...live, ...overrides }), [live, overrides]);
-  const first = diagnose({ ...merged, msWaiting: 0 });
+  const first = diagnose({ ...live, msWaiting: 0 });
   const openQuestion = first.status === "waiting" ? first.question : 0;
   const heldVideo = held && openQuestion > 5;
   const running = openQuestion !== 0 && !heldVideo && !paused && !pageHidden;
@@ -396,8 +394,6 @@ export function useDiagnosisEngine({
     const { elapsed, since } = clock.current;
     const msWaiting =
       openQuestion === 0 ? 0 : elapsed + (since === null ? 0 : Math.max(0, now - since));
-    const liveFacts = { ...live, msWaiting };
-    const facts = { ...liveFacts, ...overrides };
-    publish(liveFacts, facts, paused ? { status: "ok" } : diagnose(facts));
-  }, [live, overrides, openQuestion, running, now, paused, publish]);
+    publish(paused ? { status: "ok" } : diagnose({ ...live, msWaiting }));
+  }, [live, openQuestion, running, now, paused, publish]);
 }

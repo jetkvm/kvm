@@ -24,15 +24,15 @@ test("other names for the KVM are stored from the access settings and work at on
     await waitForWebRTCReady(page);
     const names = page.getByPlaceholder("kvm.example.lan");
     await names.fill("KVM.Lab.Example\n\n rack-3 ");
-    await page.getByRole("button", { name: "Save Names", exact: true }).click();
+    await page.getByRole("button", { name: "Save names", exact: true }).click();
     await expect(names).toHaveValue("kvm.lab.example\nrack-3");
     expect(await callJsonRpc(page, "getExtraHostnames")).toEqual(["kvm.lab.example", "rack-3"]);
     expect(await statusUnder(page, "kvm.lab.example")).toBe(200);
     expect(await statusUnder(page, "RACK-3:80")).toBe(200);
 
     await names.fill("kvm.lab.example\nbad_name");
-    await page.getByRole("button", { name: "Save Names", exact: true }).click();
-    await expect(page.getByText(/Failed to update names/)).toBeVisible();
+    await page.getByRole("button", { name: "Save names", exact: true }).click();
+    await expect(page.getByText(/"bad_name" is not a valid name/)).toBeVisible();
     expect(await callJsonRpc(page, "getExtraHostnames")).toEqual(["kvm.lab.example", "rack-3"]);
 
     await page.reload();

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { useClose } from "@headlessui/react";
+import { usePopoverClose } from "@components/Popover";
 
 import { m } from "@localizations/messages.js";
-import { GridCard } from "@components/Card";
+import { Panel } from "@components/Card";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { useRTCStore, useUiStore } from "@hooks/stores";
+import { useRTCStore } from "@hooks/stores";
 import notifications from "@/notifications";
 
 import EmptyStateCard from "./EmptyStateCard";
@@ -15,17 +15,11 @@ import AddDeviceForm from "./AddDeviceForm";
 export default function WakeOnLanModal() {
   const [storedDevices, setStoredDevices] = useState<StoredDevice[]>([]);
   const [showAddForm, setShowAddForm] = useState(false);
-  const { setDisableVideoFocusTrap } = useUiStore();
   const { rpcDataChannel } = useRTCStore();
   const { send } = useJsonRpc();
-  const close = useClose();
+  const close = usePopoverClose();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [addDeviceErrorMessage, setAddDeviceErrorMessage] = useState<string | null>(null);
-
-  const onCancelWakeOnLanModal = useCallback(() => {
-    setDisableVideoFocusTrap(false);
-    close();
-  }, [close, setDisableVideoFocusTrap]);
 
   const onSendMagicPacket = useCallback(
     (macAddress: string, broadcastIP?: string) => {
@@ -47,12 +41,11 @@ export default function WakeOnLanModal() {
           }
         } else {
           notifications.success(m.wake_on_lan_magic_sent_success());
-          setDisableVideoFocusTrap(false);
           close();
         }
       });
     },
-    [close, rpcDataChannel?.readyState, send, setDisableVideoFocusTrap],
+    [close, rpcDataChannel?.readyState, send],
   );
 
   const syncStoredDevices = useCallback(() => {
@@ -95,7 +88,6 @@ export default function WakeOnLanModal() {
       const newDevice: StoredDevice = { name, macAddress };
       if (broadcastIP) newDevice.broadcastIP = broadcastIP;
       const updatedDevices = [...storedDevices, newDevice];
-      console.log("updatedDevices", updatedDevices);
       send(
         "setWakeOnLanDevices",
         { params: { devices: updatedDevices } },
@@ -114,37 +106,30 @@ export default function WakeOnLanModal() {
   );
 
   return (
-    <GridCard>
-      <div className="space-y-4 p-4 py-3">
-        <div className="grid h-full grid-rows-(--grid-headerBody)">
-          <div className="space-y-4">
-            <SettingsPageHeader title={m.wake_on_lan()} description={m.wake_on_lan_description()} />
+    <Panel>
+      <div data-stagger className="space-y-4 p-4">
+        <SettingsPageHeader title={m.wake_on_lan()} description={m.wake_on_lan_description()} />
 
-            {showAddForm ? (
-              <AddDeviceForm
-                setShowAddForm={setShowAddForm}
-                errorMessage={addDeviceErrorMessage}
-                setErrorMessage={setAddDeviceErrorMessage}
-                onAddDevice={onAddDevice}
-              />
-            ) : storedDevices.length === 0 ? (
-              <EmptyStateCard
-                onCancelWakeOnLanModal={onCancelWakeOnLanModal}
-                setShowAddForm={setShowAddForm}
-              />
-            ) : (
-              <DeviceList
-                storedDevices={storedDevices}
-                errorMessage={errorMessage}
-                onSendMagicPacket={onSendMagicPacket}
-                onDeleteDevice={onDeleteDevice}
-                onCancelWakeOnLanModal={onCancelWakeOnLanModal}
-                setShowAddForm={setShowAddForm}
-              />
-            )}
-          </div>
-        </div>
+        {showAddForm ? (
+          <AddDeviceForm
+            setShowAddForm={setShowAddForm}
+            errorMessage={addDeviceErrorMessage}
+            setErrorMessage={setAddDeviceErrorMessage}
+            onAddDevice={onAddDevice}
+          />
+        ) : storedDevices.length === 0 ? (
+          <EmptyStateCard onClose={close} setShowAddForm={setShowAddForm} />
+        ) : (
+          <DeviceList
+            storedDevices={storedDevices}
+            errorMessage={errorMessage}
+            onSendMagicPacket={onSendMagicPacket}
+            onDeleteDevice={onDeleteDevice}
+            onClose={close}
+            setShowAddForm={setShowAddForm}
+          />
+        )}
       </div>
-    </GridCard>
+    </Panel>
   );
 }

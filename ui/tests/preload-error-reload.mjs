@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-const require = createRequire(new URL("../package.json", import.meta.url));
-const ts = require("typescript");
+import { stripTypeScriptTypes } from "node:module";
 
 const source = readFileSync(new URL("../src/preloadErrorReload.ts", import.meta.url), "utf8");
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-});
+const outputText = stripTypeScriptTypes(source);
 const { reloadOnPreloadError, RELOAD_GUARD_MS } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`
 );

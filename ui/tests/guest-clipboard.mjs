@@ -5,22 +5,17 @@
 // Run from ui/: node tests/guest-clipboard.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-const require = createRequire(new URL("../package.json", import.meta.url));
-const ts = require("typescript");
+import { stripTypeScriptTypes } from "node:module";
 
 // Loads a source file with each import taken from deps instead.
 const deps = (globalThis.guestClipboardDeps = {});
 async function load(path) {
-  const source = readFileSync(new URL(path, import.meta.url), "utf8").replace(
+  const source = stripTypeScriptTypes(readFileSync(new URL(path, import.meta.url), "utf8")).replace(
     /^import (\w+)?,? ?(\{[^}]*\})? from "([^"]+)";$/gm,
     (_, name, names, from) =>
       `const ${(names ?? "{}").replace("{", `{ ${name ? `default: ${name},` : ""}`)} = globalThis.guestClipboardDeps["${from}"];`,
   );
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-  });
-  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+  return import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 }
 
 class Channel extends EventTarget {
