@@ -31,6 +31,9 @@ const (
 var (
 	errLocalAccessOff = errors.New(`turn on "Local Network Access" first`)
 	errLastRemoteWay  = errors.New(`turn on "Local Network Access" first: this is the last remote way in`)
+	errNotRemote      = errors.New("open the web interface through Tailscale, WireGuard or JetKVM Cloud to turn this off")
+	errNoRemoteWayIn  = errors.New("connect Tailscale, WireGuard or JetKVM Cloud first")
+	errLoopbackOnlyOn = errors.New("turn off loopback-only mode first")
 )
 
 var localAccessMu sync.Mutex
@@ -177,15 +180,27 @@ func tailscaleConnectedLocked() bool {
 	return status.Running && status.Self != nil && len(status.Self.TailscaleIPs) > 0
 }
 
+var wireguardUp = func() bool {
+	if !storedWireguardConfig().Enabled {
+		return false
+	}
+	status := wireguardManager.Status()
+	return status.Up && status.Error == ""
+}
+
+func cloudConnected() bool {
+	return config.CloudToken != "" && config.CloudURL != "" && getCloudConnectionState() == CloudConnectionStateConnected
+}
+
 func remoteWaysIn() []remoteWay {
 	var ways []remoteWay
 	if tailscaleLoggedIn() {
 		ways = append(ways, remoteWayTailscale)
 	}
-	if storedWireguardConfig().Enabled {
+	if wireguardUp() {
 		ways = append(ways, remoteWayWireguard)
 	}
-	if config.CloudToken != "" && config.CloudURL != "" {
+	if cloudConnected() {
 		ways = append(ways, remoteWayCloud)
 	}
 	return ways
@@ -219,18 +234,17 @@ func rpcSetLocalAccess(session *Session, enabled bool) (LocalAccess, error) {
 
 func setLocalAccess(session *Session, enabled bool) error {
 	ensureConfigLoaded()
-	localAccessMu.Lock()
-	defer localAccessMu.Unlock()
-
 	if !enabled {
+		localAccessMu.Lock()
+		defer localAccessMu.Unlock()
 		if !session.remote() {
-			return errors.New("open the web interface through Tailscale, WireGuard or JetKVM Cloud to turn this off")
+			return errNotRemote
 		}
 		if len(remoteWaysIn()) == 0 {
-			return errors.New("turn on Tailscale, WireGuard or JetKVM Cloud first")
+			return errNoRemoteWayIn
 		}
 		if config.LocalLoopbackOnly {
-			return errors.New("turn off loopback-only mode first")
+			return errLoopbackOnlyOn
 		}
 	}
 	if err := webGate.setLocalAccess(enabled); err != nil {

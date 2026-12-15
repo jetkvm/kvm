@@ -27,15 +27,24 @@ var tunnelPeer = netip.MustParseAddr("127.0.0.2")
 func withLocalAccessGate(t *testing.T) string {
 	t.Helper()
 	withScriptInstalledTailscale(t, false, "")
-	previousThroughTunnel, previousNative, previousLoggedIn := webGate.throughTunnel, nativeInstance, tailscaleLoggedIn
+	previousThroughTunnel, previousNative := webGate.throughTunnel, nativeInstance
+	previousLoggedIn, previousWireguardUp := tailscaleLoggedIn, wireguardUp
+	cloudConnectionStateLock.Lock()
+	previousCloudState := cloudConnectionState
+	cloudConnectionStateLock.Unlock()
 	t.Cleanup(func() {
-		webGate.throughTunnel, nativeInstance, tailscaleLoggedIn = previousThroughTunnel, previousNative, previousLoggedIn
+		webGate.throughTunnel, nativeInstance = previousThroughTunnel, previousNative
+		tailscaleLoggedIn, wireguardUp = previousLoggedIn, previousWireguardUp
+		cloudConnectionStateLock.Lock()
+		cloudConnectionState = previousCloudState
+		cloudConnectionStateLock.Unlock()
 	})
 	webGate.throughTunnel = func(local, remote netip.Addr) bool {
 		return local.IsValid() && remote == tunnelPeer
 	}
 	nativeInstance = &native.EmptyNativeInterface{}
 	tailscaleLoggedIn = func() bool { return false }
+	wireguardUp = func() bool { return storedWireguardConfig().Enabled }
 
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/ws" {
@@ -73,6 +82,9 @@ func withCloudAdopted(t *testing.T) chan string {
 	t.Cleanup(cloud.Close)
 	config.CloudURL = cloud.URL
 	config.CloudToken = "cloud-token"
+	cloudConnectionStateLock.Lock()
+	cloudConnectionState = CloudConnectionStateConnected
+	cloudConnectionStateLock.Unlock()
 	return requests
 }
 
@@ -178,19 +190,19 @@ func TestLocalAccessTurnsOffOnlyFromARemoteSessionWithARemoteWayIn(t *testing.T)
 	for name, c := range map[string]struct {
 		session *Session
 		setUp   func(t *testing.T)
-		allowed bool
+		refused error
 	}{
-		"no session":                      {session: nil, setUp: func(*testing.T) { withWireguardOn() }},
-		"local network":                   {session: &Session{local: true}, setUp: func(*testing.T) { withWireguardOn() }},
-		"through a tunnel with no way on": {session: &Session{local: true, throughTunnel: true}, setUp: func(*testing.T) {}},
-		"cloud with no way on":            {session: &Session{}, setUp: func(*testing.T) {}},
+		"no session":                      {session: nil, setUp: func(*testing.T) { withWireguardOn() }, refused: errNotRemote},
+		"local network":                   {session: &Session{local: true}, setUp: func(*testing.T) { withWireguardOn() }, refused: errNotRemote},
+		"through a tunnel with no way on": {session: &Session{local: true, throughTunnel: true}, setUp: func(*testing.T) {}, refused: errNoRemoteWayIn},
+		"cloud with no way on":            {session: &Session{}, setUp: func(*testing.T) {}, refused: errNoRemoteWayIn},
 		"through a tunnel with loopback-only": {session: &Session{local: true, throughTunnel: true}, setUp: func(*testing.T) {
 			withWireguardOn()
 			config.LocalLoopbackOnly = true
-		}},
-		"through WireGuard": {session: &Session{local: true, throughTunnel: true}, setUp: func(*testing.T) { withWireguardOn() }, allowed: true},
-		"through Tailscale": {session: &Session{local: true, throughTunnel: true}, setUp: func(*testing.T) { withTailscaleLoggedIn() }, allowed: true},
-		"through the cloud": {session: &Session{}, setUp: func(t *testing.T) { withCloudAdopted(t) }, allowed: true},
+		}, refused: errLoopbackOnlyOn},
+		"through WireGuard": {session: &Session{local: true, throughTunnel: true}, setUp: func(*testing.T) { withWireguardOn() }},
+		"through Tailscale": {session: &Session{local: true, throughTunnel: true}, setUp: func(*testing.T) { withTailscaleLoggedIn() }},
+		"through the cloud": {session: &Session{}, setUp: func(t *testing.T) { withCloudAdopted(t) }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			withLocalAccessGate(t)
@@ -198,13 +210,13 @@ func TestLocalAccessTurnsOffOnlyFromARemoteSessionWithARemoteWayIn(t *testing.T)
 
 			state, err := rpcSetLocalAccess(c.session, false)
 
-			if c.allowed {
+			if c.refused == nil {
 				require.NoError(t, err)
 				assert.Equal(t, LocalAccess{Enabled: false, RemoteSession: true}, state)
 				assert.True(t, storedConfig(t).LocalAccessDisabled)
 				return
 			}
-			require.Error(t, err)
+			require.ErrorIs(t, err, c.refused)
 			assert.True(t, state.Enabled)
 			assert.False(t, config.LocalAccessDisabled)
 		})
@@ -338,6 +350,22 @@ func TestARemoteWayInTurnsOffBesideAnother(t *testing.T) {
 		require.NoError(t, rpcDeregisterDevice())
 		assert.Empty(t, storedConfig(t).CloudToken)
 	})
+}
+
+func TestAWayInThatDoesNotWorkDoesNotCount(t *testing.T) {
+	withLocalAccessGate(t)
+	withTailscaleLoggedIn()
+	requests := withCloudAdopted(t)
+	cloudConnectionStateLock.Lock()
+	cloudConnectionState = CloudConnectionStateDisconnected
+	cloudConnectionStateLock.Unlock()
+	withWireguardOn()
+	wireguardUp = func() bool { return false }
+	config.LocalAccessDisabled = true
+
+	assert.ErrorIs(t, rpcSetTailscaleEnabled(false), errLastRemoteWay)
+	assert.True(t, config.TailscaleEnabled)
+	assert.Empty(t, requests)
 }
 
 func TestLoopbackOnlyIsRefusedWhileLocalAccessIsOff(t *testing.T) {
