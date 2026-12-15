@@ -227,7 +227,7 @@ func keepRemoteWayIn(way remoteWay) error {
 	if !config.LocalAccessDisabled {
 		return nil
 	}
-	if slices.Equal(remoteWaysIn(), []remoteWay{way}) {
+	if !slices.ContainsFunc(remoteWaysIn(), func(other remoteWay) bool { return other != way }) {
 		return errLastRemoteWay
 	}
 	return nil

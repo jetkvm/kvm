@@ -402,6 +402,19 @@ func TestAWayInThatDoesNotWorkDoesNotCount(t *testing.T) {
 	assert.Empty(t, requests)
 }
 
+func TestAWayInIsKeptWhenNoWayInCanBeConfirmed(t *testing.T) {
+	withLocalAccessGate(t)
+	config.TailscaleEnabled = true
+	withWireguardOn()
+	wireguardUp = func() bool { return false }
+	config.LocalAccessDisabled = true
+
+	assert.ErrorIs(t, rpcSetTailscaleEnabled(false), errLastRemoteWay)
+	assert.True(t, config.TailscaleEnabled)
+	assert.ErrorIs(t, rpcSetWireguardSettings(wireguard.Config{}), errLastRemoteWay)
+	assert.True(t, storedWireguardConfig().Enabled)
+}
+
 func TestLoopbackOnlyIsRefusedWhileLocalAccessIsOff(t *testing.T) {
 	withLocalAccessGate(t)
 	withWireguardOn()
