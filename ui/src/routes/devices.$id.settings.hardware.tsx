@@ -5,6 +5,12 @@ import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { Checkbox } from "@components/Checkbox";
 import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { SettingsItem } from "@components/SettingsItem";
+import {
+  DisplayRuleGroup,
+  DisplayScheduleTimezone,
+  DisplayWindowSetting,
+  useDisplaySchedule,
+} from "@components/DisplayScheduleSetting";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
 import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
@@ -17,6 +23,7 @@ export default function SettingsHardwareRoute() {
   const { send } = useJsonRpc();
   const settings = useSettingsStore();
   const { setDisplayRotation } = useSettingsStore();
+  const schedule = useDisplaySchedule();
   const [powerSavingEnabled, setPowerSavingEnabled] = useState(false);
 
   const handleDisplayRotationChange = (rotation: string) => {
@@ -166,51 +173,68 @@ export default function SettingsHardwareRoute() {
         </SettingsItem>
         {backlightSettings.max_brightness != 0 && (
           <NestedSettingsGroup>
-            <SettingsItem
-              title={m.hardware_dim_display_after_title()}
-              description={m.hardware_dim_display_after_description()}
-            >
-              <SelectMenuBasic
+            <DisplayRuleGroup title={m.hardware_display_schedule_dim_title()}>
+              <SettingsItem
                 size="SM"
-                label=""
-                value={backlightSettings.dim_after.toString()}
-                options={[
-                  { value: "0", label: m.hardware_time_never() },
-                  { value: "60", label: m.hardware_time_1_minute() },
-                  { value: "300", label: m.hardware_time_5_minutes() },
-                  { value: "600", label: m.hardware_time_10_minutes() },
-                  { value: "1800", label: m.hardware_time_30_minutes() },
-                  { value: "3600", label: m.hardware_time_1_hour() },
-                ]}
-                onChange={e => {
-                  handleBacklightDimAfterChange(Number.parseInt(e.target.value));
-                }}
+                title={m.hardware_display_schedule_inactivity_title()}
+                description={m.hardware_dim_display_after_description()}
+              >
+                <SelectMenuBasic
+                  size="SM"
+                  label=""
+                  value={backlightSettings.dim_after.toString()}
+                  options={[
+                    { value: "0", label: m.hardware_time_never() },
+                    { value: "60", label: m.hardware_time_1_minute() },
+                    { value: "300", label: m.hardware_time_5_minutes() },
+                    { value: "600", label: m.hardware_time_10_minutes() },
+                    { value: "1800", label: m.hardware_time_30_minutes() },
+                    { value: "3600", label: m.hardware_time_1_hour() },
+                  ]}
+                  onChange={e => {
+                    handleBacklightDimAfterChange(Number.parseInt(e.target.value));
+                  }}
+                />
+              </SettingsItem>
+              <DisplayWindowSetting
+                name="dim"
+                description={m.hardware_display_schedule_dim_between_description()}
+                state={schedule}
               />
-            </SettingsItem>
-            <SettingsItem
-              title={m.hardware_turn_off_display_after_title()}
-              description={m.hardware_turn_off_display_after_description()}
-            >
-              <SelectMenuBasic
+            </DisplayRuleGroup>
+            <DisplayRuleGroup title={m.hardware_display_schedule_off_title()}>
+              <SettingsItem
                 size="SM"
-                label=""
-                value={backlightSettings.off_after.toString()}
-                options={[
-                  { value: "0", label: m.hardware_time_never() },
-                  { value: "300", label: m.hardware_time_5_minutes() },
-                  { value: "600", label: m.hardware_time_10_minutes() },
-                  { value: "1800", label: m.hardware_time_30_minutes() },
-                  { value: "3600", label: m.hardware_time_1_hour() },
-                ]}
-                onChange={e => {
-                  handleBacklightOffAfterChange(Number.parseInt(e.target.value));
-                }}
+                title={m.hardware_display_schedule_inactivity_title()}
+                description={m.hardware_turn_off_display_after_description()}
+              >
+                <SelectMenuBasic
+                  size="SM"
+                  label=""
+                  value={backlightSettings.off_after.toString()}
+                  options={[
+                    { value: "0", label: m.hardware_time_never() },
+                    { value: "300", label: m.hardware_time_5_minutes() },
+                    { value: "600", label: m.hardware_time_10_minutes() },
+                    { value: "1800", label: m.hardware_time_30_minutes() },
+                    { value: "3600", label: m.hardware_time_1_hour() },
+                  ]}
+                  onChange={e => {
+                    handleBacklightOffAfterChange(Number.parseInt(e.target.value));
+                  }}
+                />
+              </SettingsItem>
+              <DisplayWindowSetting
+                name="off"
+                description={m.hardware_display_schedule_off_between_description()}
+                state={schedule}
               />
-            </SettingsItem>
+            </DisplayRuleGroup>
+            <DisplayScheduleTimezone state={schedule} />
           </NestedSettingsGroup>
         )}
         <p className="text-xs text-slate-600 dark:text-slate-400">
-          {m.hardware_display_wake_up_note()}
+          {m.hardware_display_schedule_note()}
         </p>
       </div>
 
