@@ -39,9 +39,11 @@ export default function SettingsAccessTailscaleRoute() {
   const [confirmOnlyAccess, setConfirmOnlyAccess] = useState(false);
 
   const statusEvents = useRef(0);
+  const onlyAccessEvents = useRef(0);
 
   const onStatusEvent = useCallback((payload: JsonRpcRequest) => {
     if (payload.method === "tailscaleOnlyAccess") {
+      onlyAccessEvents.current++;
       setOnlyAccess(payload.params as TailscaleOnlyAccess);
       return;
     }
@@ -57,8 +59,10 @@ export default function SettingsAccessTailscaleRoute() {
       if ("error" in resp || statusEvents.current !== eventsBefore) return;
       setStatus(resp.result as TailscaleStatus);
     });
+    const onlyAccessEventsBefore = onlyAccessEvents.current;
     void send("getTailscaleOnlyAccess", {}, resp => {
-      if (!("error" in resp)) setOnlyAccess(resp.result as TailscaleOnlyAccess);
+      if ("error" in resp || onlyAccessEvents.current !== onlyAccessEventsBefore) return;
+      setOnlyAccess(resp.result as TailscaleOnlyAccess);
     });
   }, [send]);
 

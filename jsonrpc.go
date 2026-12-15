@@ -1299,6 +1299,9 @@ func rpcGetLocalLoopbackOnly() (bool, error) {
 }
 
 func rpcSetLocalLoopbackOnly(enabled bool) error {
+	tailscaleMu.Lock()
+	defer tailscaleMu.Unlock()
+
 	// Check if the setting is actually changing
 	if config.LocalLoopbackOnly == enabled {
 		return nil
