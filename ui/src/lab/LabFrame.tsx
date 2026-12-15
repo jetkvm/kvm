@@ -6,12 +6,12 @@ import {
   type USBStates,
   useDeviceStore,
   useHidStore,
-  useRTCStore,
   useUpdateStore,
   useVideoStore,
 } from "@hooks/stores";
 
 import { CaseContext } from "./caseContext";
+import { connectDirect } from "./direct";
 import { caseModules } from "./registry";
 
 const subscribe = (notify: () => void) => {
@@ -51,22 +51,7 @@ function useLabDeviceRpc() {
     let close = () => undefined as void;
     void window.labDevice?.then(device => {
       if (!mounted) return;
-      const { channel, open } = device.directChannel();
-      channel.addEventListener("message", applyDeviceEvent);
-      const connect = () => {
-        const { rpcDataChannel, peerConnectionState } = useRTCStore.getState();
-        if (rpcDataChannel === channel && peerConnectionState === "connected") return;
-        useRTCStore.setState({ rpcDataChannel: channel, peerConnectionState: "connected" });
-      };
-      connect();
-      const stop = useRTCStore.subscribe(connect);
-      open();
-      close = () => {
-        stop();
-        channel.close();
-        useRTCStore.getState().setRpcDataChannel(null);
-        useRTCStore.getState().setPeerConnectionState("closed");
-      };
+      close = connectDirect(device, applyDeviceEvent);
     });
     return () => {
       mounted = false;

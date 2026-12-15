@@ -8,6 +8,8 @@ declare global {
 
 const [marker, theme, scenario = "default", , ...entryState] = window.name.split(":");
 
+const WEBRTC_GRACE_MS = 4000;
+
 if (marker === "lab") {
   document.documentElement.classList.toggle("dark", theme === "dark");
 
@@ -47,6 +49,9 @@ if (marker === "lab") {
         }
         this.readyState = 1;
         this.fire(new Event("open"));
+        window.setTimeout(() => {
+          void import("../direct").then(module => module.connectDirectWithoutWebRTC(labDevice));
+        }, WEBRTC_GRACE_MS);
         return labDevice.signaling({
           deliver: data => {
             if (this.readyState === 1) this.fire(new MessageEvent("message", { data }));
