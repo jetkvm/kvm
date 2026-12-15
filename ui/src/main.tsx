@@ -64,6 +64,9 @@ const SettingsAccessTailscaleRoute = lazy(
 const SettingsAccessCloudRoute = lazy(() => import("@routes/devices.$id.settings.access.cloud"));
 const SettingsAccessAgentsRoute = lazy(() => import("@routes/devices.$id.settings.access.agents"));
 const SettingsMqttRoute = lazy(() => import("@routes/devices.$id.settings.mqtt"));
+const SettingsAccessWireguardRoute = lazy(
+  () => import("@routes/devices.$id.settings.access.wireguard"),
+);
 const SettingsMacrosRoute = lazy(() => import("@routes/devices.$id.settings.macros"));
 const SettingsMacrosAddRoute = lazy(() => import("@routes/devices.$id.settings.macros.add"));
 const SettingsMacrosEditRoute = lazy(() => import("@routes/devices.$id.settings.macros.edit"));
@@ -206,6 +209,10 @@ const getDeviceRoute = (r: Omit<RouteObject, "children" | "index">): RouteObject
             {
               path: "tailscale",
               element: <SettingsAccessTailscaleRoute />,
+            },
+            {
+              path: "wireguard",
+              element: <SettingsAccessWireguardRoute />,
             },
             {
               path: "agents",
