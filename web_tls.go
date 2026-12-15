@@ -6,7 +6,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 
 	"github.com/jetkvm/kvm/internal/sync"
@@ -190,7 +189,6 @@ func runWebSecureServer(listening chan<- struct{}) {
 	bindAddress := getBindAddress(443)
 
 	server := &http.Server{
-		Addr:              bindAddress,
 		Handler:           r,
 		ReadHeaderTimeout: webReadHeaderTimeout,
 		TLSConfig: &tls.Config{
@@ -210,13 +208,13 @@ func runWebSecureServer(listening chan<- struct{}) {
 		}
 	}()
 
-	listener, err := net.Listen("tcp", bindAddress)
+	ln, err := listenWeb(bindAddress)
 	if err != nil {
 		panic(err)
 	}
 	close(listening)
 
-	err = server.ServeTLS(listener, "", "")
+	err = server.ServeTLS(ln, "", "")
 	if !errors.Is(err, http.ErrServerClosed) {
 		panic(err)
 	}

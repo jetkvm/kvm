@@ -234,6 +234,9 @@ write the list.
 - The JetKVM stores a hash of each token. It cannot show a token again.
 - With `http://`, the token is sent as clear text. Use the API on a network that
   you trust, or use the Tailscale address of the JetKVM.
+- While **Local network access** is off, the JetKVM accepts API calls only
+  through Tailscale and WireGuard. It closes other connections without an
+  answer.
 - Give each script its own token with the lowest role that works. Revoke a token
   when you stop using it.
 - An Admin token can change the network settings, install an update, and reset
@@ -418,9 +421,11 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `createApiToken` | `name`: string, `role`: string, `client`: string, `expiresInDays?`: number | object |
 | `emitTestLog` | `level`: string |  |
 | `getApiAccess` |  | object |
+| `getLocalAccess` |  | object |
 | `revokeApiToken` | `id`: string |  |
 | `setApiAccessEnabled` | `enabled`: boolean |  |
 | `setDevModeState` | `enabled`: boolean |  |
+| `setLocalAccess` | `enabled`: boolean | object |
 | `setPersonControl` | `held`: boolean |  |
 | `setSSHKeyState` | `sshKey`: string |  |
 | `setVideoStreamPaused` | `paused`: boolean, `hiddenTab`: boolean |  |

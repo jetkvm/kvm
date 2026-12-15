@@ -454,7 +454,7 @@ func runWebsocketClient() error {
 	wsResetMetrics(true, "cloud", wsURL.Host)
 
 	// we don't have a source for the cloud connection
-	return handleWebRTCSignalWsMessages(c, true, wsURL.Host, connectionId, "", "", scopedLogger)
+	return handleWebRTCSignalWsMessages(c, true, wsURL.Host, connectionId, "", "", false, scopedLogger)
 }
 
 func authenticateSession(ctx context.Context, c *websocket.Conn, req WebRTCSessionRequest) error {
@@ -517,12 +517,13 @@ func handleSessionRequest(
 	}
 
 	session, err := newSession(SessionConfig{
-		ws:         c,
-		IsCloud:    isCloudConnection,
-		LocalIP:    req.IP,
-		ICEServers: req.ICEServers,
-		Logger:     scopedLogger,
-		MDNSMode:   config.NetworkConfig.MDNSMode.String,
+		ws:            c,
+		IsCloud:       isCloudConnection,
+		LocalIP:       req.IP,
+		ICEServers:    req.ICEServers,
+		ThroughTunnel: req.ThroughTunnel,
+		Logger:        scopedLogger,
+		MDNSMode:      config.NetworkConfig.MDNSMode.String,
 	})
 	if err != nil {
 		_ = wsjson.Write(context.Background(), c, gin.H{"error": err})
@@ -615,6 +616,15 @@ func removeDeviceFromCloud(cloudURL string, cloudToken string) error {
 }
 
 func rpcDeregisterDevice() error {
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+	if err := keepRemoteWayIn(remoteWayCloud); err != nil {
+		return err
+	}
+	return deregisterDevice()
+}
+
+func deregisterDevice() error {
 	if config.CloudToken == "" || config.CloudURL == "" {
 		return fmt.Errorf("cloud token or URL is not set")
 	}

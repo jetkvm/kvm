@@ -11,10 +11,10 @@ import (
 	"tailscale.com/net/tstun"
 )
 
-const tunName = "tailscale0"
+const TunName = "tailscale0"
 
 func OpenTUN(logf func(format string, args ...any)) (*Link, error) {
-	dev, name, err := tstun.New(logf, tunName)
+	dev, name, err := tstun.New(logf, TunName)
 	if err != nil {
 		return nil, err
 	}

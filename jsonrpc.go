@@ -836,7 +836,7 @@ func rpcFactoryReset() error {
 	logger.Info().Msg("Factory reset initiated, removing all user data")
 
 	if config.CloudToken != "" && config.CloudURL != "" {
-		if err := rpcDeregisterDevice(); err != nil {
+		if err := deregisterDevice(); err != nil {
 			logger.Warn().Err(err).Msg("failed to deregister device from cloud during factory reset")
 		}
 	}
@@ -1103,12 +1103,20 @@ func rpcSetUsbDevices(set usbDeviceSet) error {
 }
 
 func rpcSetCloudUrl(apiUrl string, appUrl string) error {
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
 	currentCloudURL := config.CloudURL
+	if currentCloudURL != apiUrl {
+		if err := keepRemoteWayIn(remoteWayCloud); err != nil {
+			return err
+		}
+	}
 	config.CloudURL = apiUrl
 	config.CloudAppURL = appUrl
 
 	if currentCloudURL != apiUrl {
 		disconnectCloud(fmt.Errorf("cloud url changed from %s to %s", currentCloudURL, apiUrl))
+		setCloudConnectionState(CloudConnectionStateDisconnected)
 	}
 
 	if publicIPState != nil {
@@ -1291,9 +1299,15 @@ func rpcGetLocalLoopbackOnly() (bool, error) {
 }
 
 func rpcSetLocalLoopbackOnly(enabled bool) error {
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+
 	// Check if the setting is actually changing
 	if config.LocalLoopbackOnly == enabled {
 		return nil
+	}
+	if enabled && config.LocalAccessDisabled {
+		return errLocalAccessOff
 	}
 
 	// Update the setting
@@ -1704,6 +1718,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"runKeyboardMacro":           {Func: rpcRunKeyboardMacro, Params: []string{"macro"}, Role: APIRoleControl},
 	"getLocalLoopbackOnly":       {Func: rpcGetLocalLoopbackOnly},
 	"setLocalLoopbackOnly":       {Func: rpcSetLocalLoopbackOnly, Params: []string{"enabled"}},
+	"getLocalAccess":             {Func: rpcGetLocalAccess, Role: APIRoleWebUI},
+	"setLocalAccess":             {Func: rpcSetLocalAccess, Params: []string{"enabled"}, Role: APIRoleWebUI},
 	"getExtraHostnames":          {Func: rpcGetExtraHostnames},
 	"setExtraHostnames":          {Func: rpcSetExtraHostnames, Params: []string{"hostnames"}},
 	"getDefaultLogLevel":         {Func: rpcGetDefaultLogLevel},

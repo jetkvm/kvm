@@ -48,6 +48,8 @@ type WebRTCSessionRequest struct {
 	OidcGoogle string   `json:"OidcGoogle,omitempty"`
 	IP         string   `json:"ip,omitempty"`
 	ICEServers []string `json:"iceServers,omitempty"`
+
+	ThroughTunnel bool `json:"-"`
 }
 
 type SetPasswordRequest struct {
@@ -304,7 +306,8 @@ func handleLocalWebRTCSignal(c *gin.Context) {
 
 	localAuthToken, _ := c.Cookie(localAuthCookieName(c.Request))
 	externalIP := externalIPFromHost(c.Request.Host, ownIPAddrs())
-	err = handleWebRTCSignalWsMessages(wsCon, false, source, connectionID, localAuthToken, externalIP, &scopedLogger)
+	throughTunnel := webGate.requestThroughTunnel(c.Request)
+	err = handleWebRTCSignalWsMessages(wsCon, false, source, connectionID, localAuthToken, externalIP, throughTunnel, &scopedLogger)
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("websocket session ended with error")
 	}
@@ -346,6 +349,7 @@ func handleWebRTCSignalWsMessages(
 	connectionID string,
 	localAuthToken string,
 	localExternalIP string,
+	throughTunnel bool,
 	scopedLogger *zerolog.Logger,
 ) error {
 	runCtx, cancelRun := context.WithCancel(context.Background())
@@ -478,6 +482,7 @@ func handleWebRTCSignalWsMessages(
 			}
 			if !isCloudConnection {
 				req.IP = localExternalIP
+				req.ThroughTunnel = throughTunnel
 			}
 
 			if req.OidcGoogle != "" {
@@ -765,11 +770,14 @@ func RunWebServer() {
 
 	logger.Info().Str("bindAddress", bindAddress).Bool("loopbackOnly", config.LocalLoopbackOnly).Msg("Starting web server")
 	server := &http.Server{
-		Addr:              bindAddress,
 		Handler:           r.Handler(),
 		ReadHeaderTimeout: webReadHeaderTimeout,
 	}
-	if err := server.ListenAndServe(); err != nil {
+	ln, err := listenWeb(bindAddress)
+	if err != nil {
+		panic(err)
+	}
+	if err := server.Serve(ln); err != nil {
 		panic(err)
 	}
 }

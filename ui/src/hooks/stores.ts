@@ -914,6 +914,11 @@ export interface TailscaleStatus {
   error?: string;
 }
 
+export interface LocalAccess {
+  enabled: boolean;
+  remoteSession: boolean;
+}
+
 export interface NetworkState {
   interface_name?: string;
   mac_address?: string;

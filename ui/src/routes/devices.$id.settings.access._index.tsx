@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type TailscaleStatus, useCapability } from "@hooks/stores";
+import { type LocalAccess, type TailscaleStatus, useCapability } from "@hooks/stores";
 import { Navigate, useLoaderData, type LoaderFunction } from "react-router";
 
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
+import { ConfirmDialog, DialogList } from "@components/ConfirmDialog";
 import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
+import Switch from "@components/Switch";
 import {
   certState,
   type TailscaleCertState,
@@ -68,9 +70,16 @@ export default function SettingsAccessIndexRoute() {
   const [tailscaleCert, setTailscaleCert] = useState<TailscaleCertState | undefined>();
   const [tailscaleStatus, setTailscaleStatus] = useState<TailscaleStatus | null>(null);
   const [confirmTailscale, setConfirmTailscale] = useState(false);
+  const [localAccess, setLocalAccess] = useState<LocalAccess | null>(null);
+  const [confirmLocalAccessOff, setConfirmLocalAccessOff] = useState(false);
+  const [isSavingLocalAccess, setIsSavingLocalAccess] = useState(false);
+  const localAccessEvents = useRef(0);
 
   const onEvent = useCallback((event: JsonRpcRequest) => {
-    if (event.method === "tlsState") {
+    if (event.method === "localAccess") {
+      localAccessEvents.current++;
+      setLocalAccess(event.params as LocalAccess);
+    } else if (event.method === "tlsState") {
       setTailscaleCert((event.params as TLSState).tailscale);
     } else if (event.method === "tailscaleStatus") {
       setTailscaleStatus(event.params as TailscaleStatus);
@@ -91,6 +100,35 @@ export default function SettingsAccessIndexRoute() {
       setSessionTimeout(String(resp.result as number));
     });
   }, [send]);
+
+  useEffect(() => {
+    setIsSavingLocalAccess(false);
+    setConfirmLocalAccessOff(false);
+    const eventsBefore = localAccessEvents.current;
+    send("getLocalAccess", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp || localAccessEvents.current !== eventsBefore) return;
+      setLocalAccess(resp.result as LocalAccess);
+    });
+  }, [send]);
+
+  const changeLocalAccess = async (enabled: boolean) => {
+    setIsSavingLocalAccess(true);
+    const sent = await send("setLocalAccess", { enabled }, (resp: JsonRpcResponse) => {
+      setIsSavingLocalAccess(false);
+      setConfirmLocalAccessOff(false);
+      if ("error" in resp) {
+        notifications.error(
+          m.access_local_access_update_failed({
+            error: resp.error.data || resp.error.message || m.unknown_error(),
+          }),
+        );
+      }
+    });
+    if (!sent) {
+      setIsSavingLocalAccess(false);
+      setConfirmLocalAccessOff(false);
+    }
+  };
 
   const hostnamesRead = useRef(0);
   useEffect(() => {
@@ -214,6 +252,29 @@ export default function SettingsAccessIndexRoute() {
   return (
     <>
       <SettingsPageHeader title={m.access_title()} description={m.access_description()} />
+
+      {localAccess && (
+        <SettingsSection>
+          <SettingsItem
+            title={m.access_local_access_title()}
+            description={
+              localAccess.enabled && !localAccess.remoteSession
+                ? m.access_local_access_local_session()
+                : m.access_local_access_description()
+            }
+          >
+            <Switch
+              aria-label={m.access_local_access_title()}
+              checked={localAccess.enabled}
+              disabled={isSavingLocalAccess || (localAccess.enabled && !localAccess.remoteSession)}
+              onChange={e => {
+                if (e.target.checked) void changeLocalAccess(true);
+                else setConfirmLocalAccessOff(true);
+              }}
+            />
+          </SettingsItem>
+        </SettingsSection>
+      )}
 
       <SettingsSection>
         <SettingsItem
@@ -379,6 +440,27 @@ export default function SettingsAccessIndexRoute() {
           />
         </div>
       </SettingsSection>
+
+      <ConfirmDialog
+        open={confirmLocalAccessOff}
+        onClose={() => setConfirmLocalAccessOff(false)}
+        variant="danger"
+        title={m.access_local_access_dialog_title()}
+        description={m.access_local_access_dialog_description()}
+        confirmText={m.access_local_access_dialog_confirm()}
+        isConfirming={isSavingLocalAccess}
+        onConfirm={() => void changeLocalAccess(false)}
+      >
+        <DialogList
+          title={m.access_local_access_dialog_way_back()}
+          items={[
+            {
+              when: m.access_local_access_dialog_way_back_where(),
+              then: m.access_local_access_dialog_way_back_path(),
+            },
+          ]}
+        />
+      </ConfirmDialog>
 
       <TailscaleHttpsDialog
         open={confirmTailscale}
