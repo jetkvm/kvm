@@ -176,6 +176,8 @@ export default function SettingsAccessWireguardRoute() {
             return;
           }
           resolve(resp.result as T);
+        }).then(sent => {
+          if (!sent) reject(new Error(m.peer_connection_disconnected()));
         });
       }),
     [send],
@@ -189,6 +191,7 @@ export default function SettingsAccessWireguardRoute() {
 
   useEffect(() => {
     setBusy(false);
+    if (!rpcDataChannel) return;
     call<WireguardSettings>("getWireguardSettings")
       .then(setSettings)
       .catch(e => notifications.error(m.wireguard_load_failed({ error: errorText(e) })));
