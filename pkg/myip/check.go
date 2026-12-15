@@ -85,11 +85,6 @@ func (ps *PublicIPState) checkCloudflare(ctx context.Context, family int) (*Publ
 	}, nil
 }
 
-// checkAPI uses the API endpoint to get the public IP address
-func (ps *PublicIPState) checkAPI(_ context.Context, _ int) (*PublicIP, error) {
-	return nil, fmt.Errorf("not implemented")
-}
-
 // checkIPs checks both IPv4 and IPv6 public IP addresses in parallel
 // and updates the IPAddresses slice with the results
 func (ps *PublicIPState) checkIPs(ctx context.Context, checkIPv4, checkIPv6 bool) error {
@@ -142,13 +137,6 @@ func (ps *PublicIPState) checkIPs(ctx context.Context, checkIPv4, checkIPv6 bool
 }
 
 func (ps *PublicIPState) checkIPForFamily(ctx context.Context, family int) (*PublicIP, error) {
-	if ps.apiEndpoint != "" {
-		ip, err := ps.checkAPI(ctx, family)
-		if err == nil && ip != nil {
-			return ip, nil
-		}
-	}
-
 	if ps.cloudflareEndpoint != "" {
 		ip, err := ps.checkCloudflare(ctx, family)
 		if err == nil && ip != nil {
