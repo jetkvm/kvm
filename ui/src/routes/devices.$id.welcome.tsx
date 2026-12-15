@@ -283,16 +283,25 @@ export function WelcomeNameRoute() {
             error={invalid ? m.welcome_name_invalid() : null}
           />
           {error && <InlineError text={error} />}
-          <Button
-            size="LG"
-            theme="primary"
-            fullWidth
-            textAlign="center"
-            type="submit"
-            text={m.continue()}
-            loading={saving}
-            disabled={!name.trim()}
-          />
+          <div className="flex flex-col items-center gap-2">
+            <Button
+              size="LG"
+              theme="primary"
+              fullWidth
+              textAlign="center"
+              type="submit"
+              text={m.continue()}
+              loading={saving}
+              disabled={!name.trim()}
+            />
+            <Button
+              size="SM"
+              theme="subtle"
+              text={m.welcome_name_later()}
+              disabled={saving}
+              onClick={() => navigate("/welcome/remote")}
+            />
+          </div>
         </form>
       ) : error ? (
         <InlineError text={error} onRetry={load} />

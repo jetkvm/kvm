@@ -13,14 +13,56 @@ let entered = false;
 const spotlight =
   "radial-gradient(70% 60% at 50% 40%, #ffffff 0%, rgba(255,255,255,0.7) 40%, rgba(255,255,255,0) 75%)";
 
+const keyRows = [15, 15, 15, 15];
+const keyCount = keyRows.reduce((sum, row) => sum + row, 0);
+
+function Keys() {
+  const [lit, setLit] = useState(37);
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = window.setInterval(() => setLit(current => (current * 17 + 23) % keyCount), 450);
+    return () => window.clearInterval(timer);
+  }, []);
+  let index = 0;
+  const key = "h-10 rounded-lg bg-column/50 ring-1 ring-line transition-colors duration-300";
+  return (
+    <div
+      aria-hidden
+      className="absolute inset-x-0 bottom-0 flex flex-col items-center gap-2 pb-6"
+      style={{ maskImage: "linear-gradient(to top, black 10%, transparent 85%)" }}
+    >
+      {keyRows.map((count, row) => (
+        <div key={row} className="flex gap-2" style={{ marginLeft: row * 14 }}>
+          {Array.from({ length: count }, () => {
+            const position = index++;
+            return (
+              <span
+                key={position}
+                className={cx(
+                  key,
+                  "w-10 shrink-0",
+                  position === lit && "bg-accent/15 ring-accent/50",
+                )}
+              />
+            );
+          })}
+        </div>
+      ))}
+      <span className={cx(key, "w-80")} />
+    </div>
+  );
+}
+
 function ProductTile({
   src,
   className,
   delay,
+  keys,
 }: {
   src: string;
   className: string;
   delay?: number;
+  keys?: boolean;
 }) {
   return (
     <div
@@ -34,6 +76,7 @@ function ProductTile({
         className="absolute inset-0 dark:opacity-[0.06]"
         style={{ backgroundImage: spotlight }}
       />
+      {keys && <Keys />}
       <img
         src={src}
         alt=""
@@ -49,13 +92,18 @@ function ProductTile({
 
 const render = (sku?: string) => (sku?.startsWith("jetkvm-mini") ? MiniRender : JetKVMRender);
 
-function Products({ sku, enter }: { sku?: string; enter: boolean }) {
+function Products({ sku, enter, keys }: { sku?: string; enter: boolean; keys?: boolean }) {
   const frame = "grid h-full min-h-[560px] gap-3";
   const delay = (index: number) => (enter ? 210 + index * 170 : undefined);
   if (sku) {
     return (
       <div className={frame}>
-        <ProductTile src={render(sku)} className="w-[38%] max-w-[360px]" delay={delay(0)} />
+        <ProductTile
+          src={render(sku)}
+          className="w-[38%] max-w-[360px]"
+          delay={delay(0)}
+          keys={keys}
+        />
       </div>
     );
   }
@@ -179,7 +227,7 @@ export function FlowPage({
         </div>
       )}
       <div className="col-start-2 row-start-1 hidden p-3 lg:block">
-        <Products sku={sku} enter={enter} />
+        <Products sku={sku} enter={enter} keys={intro} />
       </div>
     </div>
   );

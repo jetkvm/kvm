@@ -129,7 +129,7 @@ export default function VideoOverlaysLab() {
       <Case title="Pointer lock offered in fullscreen" className="">
         <Screen>
           <VideoBanners>
-            <PointerLockBanner show onLock={noop} />
+            <PointerLockBanner show keyboard={false} onLock={noop} />
           </VideoBanners>
         </Screen>
       </Case>
@@ -138,7 +138,7 @@ export default function VideoOverlaysLab() {
         <Screen>
           <VideoBanners>
             <AudioPermissionBanner show onEnableAudio={noop} />
-            <PointerLockBanner show onLock={noop} />
+            <PointerLockBanner show keyboard={false} onLock={noop} />
           </VideoBanners>
         </Screen>
       </Case>

@@ -8,6 +8,7 @@ import {
 } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { CursorIcon } from "@phosphor-icons/react/Cursor";
+import { KeyboardIcon } from "@phosphor-icons/react/Keyboard";
 import { SpeakerXIcon } from "@phosphor-icons/react/SpeakerX";
 import { WarningIcon } from "@phosphor-icons/react/Warning";
 
@@ -134,12 +135,20 @@ export function AudioPermissionBanner({
   );
 }
 
-export function PointerLockBanner({ show, onLock }: { show: boolean; onLock: () => void }) {
+export function PointerLockBanner({
+  show,
+  keyboard,
+  onLock,
+}: {
+  show: boolean;
+  keyboard: boolean;
+  onLock: () => void;
+}) {
   return (
     <VideoBanner
       show={show}
-      icon={CursorIcon}
-      text={m.video_pointer_lock_title()}
+      icon={keyboard ? KeyboardIcon : CursorIcon}
+      text={keyboard ? m.video_keyboard_lock_banner() : m.video_pointer_lock_title()}
       action={m.video_pointer_lock_action()}
       testId="pointer-lock"
       onAction={onLock}

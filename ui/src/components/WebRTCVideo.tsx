@@ -35,6 +35,7 @@ import TypingField from "@components/TypingField";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import Actionbar from "@components/ActionBar";
 import MacroBar from "@components/MacroBar";
+import { InputLockDialog } from "@components/InputLockDialog";
 import InfoBar from "@components/InfoBar";
 import {
   AudioPermissionBanner,
@@ -1021,7 +1022,9 @@ export default function WebRTCVideo({
       setPointerLockOfferEnded(false);
     };
   }, [offersPointerLock]);
-  const showPointerLockBanner = offersPointerLock && !pointerLockOfferEnded;
+  const showInputLockDialog = offersPointerLock && !settings.inputLockExplained;
+  const showPointerLockBanner =
+    offersPointerLock && settings.inputLockExplained && !pointerLockOfferEnded;
 
   // Conditionally set the filter style so we don't fallback to software rendering if these values are default of 1.0
   const videoStyle = useMemo(() => {
@@ -1160,6 +1163,7 @@ export default function WebRTCVideo({
                               />
                               <PointerLockBanner
                                 show={showPointerLockBanner}
+                                keyboard={isKeyboardLockActive}
                                 onLock={lockPointerInFullscreen}
                               />
                             </VideoBanners>
@@ -1181,6 +1185,18 @@ export default function WebRTCVideo({
                         )}
                       </AnimatePresence>
                       {screen && <div className="absolute inset-0 animate-appear">{screen}</div>}
+                      <InputLockDialog
+                        show={showInputLockDialog}
+                        keyboard={isKeyboardLockActive}
+                        onLock={() => {
+                          settings.setInputLockExplained(true);
+                          void lockPointerInFullscreen();
+                        }}
+                        onClose={() => {
+                          setPointerLockOfferEnded(true);
+                          settings.setInputLockExplained(true);
+                        }}
+                      />
                     </div>
                   </div>
                   <VirtualKeyboard />
