@@ -44,6 +44,14 @@ test("a stall lowers the rate as time passes and gives 0 after a full window", (
   assert.equal(remainingSeconds(uploadRate(samples, 30_000), 100 * MB), null);
 });
 
+test("after a stall longer than the window, the rate counts only the last 10 s", () => {
+  const samples = [];
+  const bytes = feed(samples, 0, 20_000, 2 * MB, 0);
+  feed(samples, 80_500, 85_000, 2 * MB, bytes + MB);
+  const rate = uploadRate(samples, 85_000);
+  assert.ok(rate > 0.85 * MB && rate <= MB, `rate ${rate / MB} MB/s`);
+});
+
 test("no time left when every byte is sent or the upload needs more than a day", () => {
   assert.equal(remainingSeconds(2 * MB, 0), null);
   assert.equal(remainingSeconds(40 * 1024, 4096 * MB), null);

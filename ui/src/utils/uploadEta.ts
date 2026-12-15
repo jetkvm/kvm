@@ -13,13 +13,19 @@ export function addRateSample(samples: RateSample[], time: number, bytes: number
 export function uploadRate(samples: RateSample[], now: number): number | null {
   if (samples.length === 0 || now - samples[0].time < RATE_MIN_SPAN_MS) return null;
   const windowStart = now - RATE_WINDOW_MS;
-  let anchor = samples[0];
-  for (const sample of samples) {
-    if (sample.time > windowStart) break;
-    anchor = sample;
+  let i = 0;
+  while (i + 1 < samples.length && samples[i + 1].time <= windowStart) i++;
+  const anchor = samples[i];
+  const next = samples[i + 1];
+  let startTime = anchor.time;
+  let startBytes = anchor.bytes;
+  if (next && anchor.time < windowStart) {
+    const fraction = (windowStart - anchor.time) / (next.time - anchor.time);
+    startBytes += (next.bytes - anchor.bytes) * fraction;
+    startTime = windowStart;
   }
   const last = samples[samples.length - 1];
-  return Math.max(0, last.bytes - anchor.bytes) / ((now - anchor.time) / 1000);
+  return Math.max(0, last.bytes - startBytes) / ((now - startTime) / 1000);
 }
 
 export function remainingSeconds(rate: number | null, bytesLeft: number): number | null {
