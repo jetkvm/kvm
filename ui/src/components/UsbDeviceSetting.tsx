@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { useCapability, useUiStore } from "@hooks/stores";
-import { m } from "@localizations/messages.js";
-import { SettingsItem } from "@components/SettingsItem";
-import Checkbox from "@components/Checkbox";
-import { Button } from "@components/Button";
-import { Select } from "@components/Select";
-import { SettingsSection } from "@components/SettingsSection";
-import Fieldset from "@components/Fieldset";
-import { UsbDeviceFixes, syncUsbDevices, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
 import notifications from "@/notifications";
 import { sleep } from "@/utils";
+import { Button } from "@components/Button";
+import Checkbox from "@components/Checkbox";
+import Fieldset from "@components/Fieldset";
+import { Select } from "@components/Select";
+import { SettingsItem } from "@components/SettingsItem";
+import { SettingsSection } from "@components/SettingsSection";
+import { UsbDeviceFixes, syncUsbDevices, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
+import { useCapability, useUiStore } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { m } from "@localizations/messages.js";
 
 export interface UsbDeviceConfig {
   keyboard: boolean;

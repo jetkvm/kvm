@@ -1,4 +1,3 @@
-import { useRef, useState } from "react";
 import { ArrowUpRightIcon } from "@phosphor-icons/react/ArrowUpRight";
 import { CheckIcon } from "@phosphor-icons/react/Check";
 import { CheckCircleIcon } from "@phosphor-icons/react/CheckCircle";
@@ -10,10 +9,9 @@ import { KeyIcon } from "@phosphor-icons/react/Key";
 import { PlusIcon } from "@phosphor-icons/react/Plus";
 import { ShieldCheckIcon } from "@phosphor-icons/react/ShieldCheck";
 import { XIcon } from "@phosphor-icons/react/X";
+import { useRef, useState } from "react";
 
 import { cx } from "@/cva.config";
-import usePhoneLayout from "@hooks/usePhoneLayout";
-import { m } from "@localizations/messages.js";
 import { Button } from "@components/Button";
 import Card, { optionTile } from "@components/Card";
 import { ConfirmDialog } from "@components/ConfirmDialog";
@@ -26,6 +24,8 @@ import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
 import { useCopyToClipboard } from "@components/useCopyToClipBoard";
+import usePhoneLayout from "@hooks/usePhoneLayout";
+import { m } from "@localizations/messages.js";
 
 export type AgentRole = "view" | "control" | "admin";
 export type AgentClientId = "claude-code" | "codex" | "other" | "api";

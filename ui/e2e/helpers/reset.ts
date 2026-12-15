@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+
 import { KNOWN_TEST_PASSWORDS } from "./auth";
 import { callJsonRpc, ensureRpcReady, ensureNoPasswordViaAPI } from "./device";
 import { captureHardwareState, restoreHardwareState, type HardwareState } from "./hardware-state";

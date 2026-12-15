@@ -1,8 +1,8 @@
-import { PlusCircleIcon } from "@phosphor-icons/react/PlusCircle";
 import { PlusIcon } from "@phosphor-icons/react/Plus";
+import { PlusCircleIcon } from "@phosphor-icons/react/PlusCircle";
 
-import { m } from "@localizations/messages.js";
 import { Button } from "@components/Button";
+import { m } from "@localizations/messages.js";
 
 export default function EmptyStateCard({
   onClose,

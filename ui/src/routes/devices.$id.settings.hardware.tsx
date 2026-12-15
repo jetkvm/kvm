@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
 
-import { BacklightSettings, useSettingsStore } from "@hooks/stores";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { Select } from "@components/Select";
-import { SettingsItem } from "@components/SettingsItem";
+import notifications from "@/notifications";
 import {
   DisplayScheduleTimezone,
   DisplayWindowSetting,
   useDisplaySchedule,
 } from "@components/DisplayScheduleSetting";
+import { Select } from "@components/Select";
+import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
-import notifications from "@/notifications";
+import { BacklightSettings, useSettingsStore } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 export default function SettingsHardwareRoute() {

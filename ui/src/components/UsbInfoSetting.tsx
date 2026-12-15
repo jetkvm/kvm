@@ -1,16 +1,16 @@
 import { useMemo, useCallback, useEffect, useState } from "react";
 
-import { UsbConfigState } from "@hooks/stores";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import notifications from "@/notifications";
+import { sleep } from "@/utils";
 import { Button } from "@components/Button";
 import Fieldset from "@components/Fieldset";
 import { InputFieldWithLabel } from "@components/InputField";
 import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsSection } from "@components/SettingsSection";
-import notifications from "@/notifications";
+import { UsbConfigState } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
-import { sleep } from "@/utils";
 
 const generatedSerialNumber = [generateNumber(1, 9), generateHex(7, 7), 0, 1].join("&");
 

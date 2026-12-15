@@ -1,8 +1,8 @@
 import { useLayoutEffect, useState } from "react";
 
-import ConnectionStatsSidebar from "@components/sidebar/connectionStats";
 import type { Point, RawSample } from "@/connection/quality";
 import { useConnectionStatsStore } from "@/connection/store";
+import ConnectionStatsSidebar from "@components/sidebar/connectionStats";
 
 import { Case, Flow } from "../../Case";
 

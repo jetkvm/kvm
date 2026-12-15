@@ -358,7 +358,9 @@ test("an auth key joins the tailnet, and the UI and WebRTC work over the tailnet
       timeout: 60_000,
     })
     .toContain(tailnetIPv4);
-  expect((await tailscaleStatus(page)).running).toBe(true);
+  await expect
+    .poll(async () => (await tailscaleStatus(page)).running, { timeout: 60_000 })
+    .toBe(true);
   await page.close();
 
   await withPage(browser, `http://${tailnetIPv4}`, async tailnetPage => {

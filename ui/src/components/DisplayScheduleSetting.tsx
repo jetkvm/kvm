@@ -1,10 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { Select } from "@components/Select";
-import { SettingsItem } from "@components/SettingsItem";
-import Switch from "@components/Switch";
-import { TimeField } from "@components/TimeField";
 import notifications from "@/notifications";
 import {
   DisplaySchedule,
@@ -13,6 +8,11 @@ import {
   scheduleWithWindow,
   settingWriter,
 } from "@/utils/displaySchedule";
+import { Select } from "@components/Select";
+import { SettingsItem } from "@components/SettingsItem";
+import Switch from "@components/Switch";
+import { TimeField } from "@components/TimeField";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 export interface DisplayScheduleState {

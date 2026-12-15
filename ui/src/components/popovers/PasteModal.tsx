@@ -1,24 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { usePopoverClose } from "@components/Popover";
 import { ArrowElbowDownLeftIcon } from "@phosphor-icons/react/ArrowElbowDownLeft";
 import { EyeIcon } from "@phosphor-icons/react/Eye";
 import { EyeSlashIcon } from "@phosphor-icons/react/EyeSlash";
 import { KeyboardIcon } from "@phosphor-icons/react/Keyboard";
 import { WarningCircleIcon } from "@phosphor-icons/react/WarningCircle";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "@/cva.config";
-import { m } from "@localizations/messages.js";
-import { useHidStore, useSettingsStore, useUiStore } from "@hooks/stores";
-import useGuestClipboard from "@hooks/useGuestClipboard";
-import useKeyboard from "@hooks/useKeyboard";
-import useKeyboardLayout from "@hooks/useKeyboardLayout";
 import { missingChars } from "@/keyboardLayouts";
 import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import { Panel } from "@components/Card";
 import { InputFieldWithLabel } from "@components/InputField";
+import { usePopoverClose } from "@components/Popover";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { TextAreaWithLabel } from "@components/TextArea";
+import { useHidStore, useSettingsStore, useUiStore } from "@hooks/stores";
+import useGuestClipboard from "@hooks/useGuestClipboard";
+import useKeyboard from "@hooks/useKeyboard";
+import useKeyboardLayout from "@hooks/useKeyboardLayout";
+import { m } from "@localizations/messages.js";
 
 const defaultDelay = 20;
 

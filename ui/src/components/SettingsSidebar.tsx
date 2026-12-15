@@ -1,6 +1,6 @@
+import { CaretRightIcon } from "@phosphor-icons/react/CaretRight";
 import { type ComponentType, type CSSProperties, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { CaretRightIcon } from "@phosphor-icons/react/CaretRight";
 
 import { cx } from "@/cva.config";
 import { FluidHighlight } from "@components/FluidHighlight";

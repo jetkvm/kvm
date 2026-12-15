@@ -7,13 +7,13 @@ import { useState } from "react";
 import { Form, redirect, useActionData, useLoaderData } from "react-router";
 import type { ActionFunction, ActionFunctionArgs, LoaderFunction } from "react-router";
 
+import api from "@/api";
+import { DEVICE_API } from "@/ui.config";
 import { Button, LinkButton } from "@components/Button";
 import { FeatureTiles } from "@components/FeatureTiles";
 import { FlowPage } from "@components/FlowPage";
 import { InputFieldWithLabel } from "@components/InputField";
 import { ThemeSwitch } from "@components/ThemeSwitch";
-import api from "@/api";
-import { DEVICE_API } from "@/ui.config";
 import { m } from "@localizations/messages.js";
 import {
   MAX_PASSWORD_LENGTH,

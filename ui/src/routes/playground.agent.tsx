@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
+import { cx } from "@/cva.config";
 import AgentAccessSettings, { AgentAddress, AgentToken } from "@components/AgentAccessSettings";
 import AgentOverlay, { AgentPointer } from "@components/AgentOverlay";
-import { cx } from "@/cva.config";
 
 const hostWidth = 1920;
 const hostHeight = 1080;

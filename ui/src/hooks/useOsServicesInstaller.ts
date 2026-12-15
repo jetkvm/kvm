@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { m } from "@localizations/messages.js";
+import notifications from "@/notifications";
 import {
   RemoteVirtualMediaState,
   StorageDownloadState,
@@ -10,7 +10,7 @@ import {
   useStorageDownloadStore,
 } from "@hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import notifications from "@/notifications";
+import { m } from "@localizations/messages.js";
 
 // The OS Services release bucket. The release step in the os-services
 // repository writes each release's offline ISO, which holds the installers

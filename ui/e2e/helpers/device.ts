@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
+
 import type {} from "../../src/test/testHooks";
 
 export async function waitForWebRTCReady(page: Page, timeout = 30000): Promise<void> {

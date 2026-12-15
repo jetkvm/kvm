@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+
 import { callJsonRpc, ensureNoPasswordViaAPI, ensureRpcReady } from "./helpers";
 
 // A failed storage mount must leave its error on screen. The image is deleted

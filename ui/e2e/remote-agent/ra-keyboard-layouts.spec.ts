@@ -1,10 +1,7 @@
-import {
-  captureHardwareState,
-  configureTestUSB,
-  restoreHardwareState,
-  type HardwareState,
-} from "../helpers/hardware-state";
+import { readdirSync } from "node:fs";
+
 import { test, expect, type Page } from "@playwright/test";
+
 import {
   callJsonRpc,
   closePasteModal,
@@ -15,6 +12,12 @@ import {
   startPaste,
   waitForWebRTCReady,
 } from "../helpers";
+import {
+  captureHardwareState,
+  configureTestUSB,
+  restoreHardwareState,
+  type HardwareState,
+} from "../helpers/hardware-state";
 import { KEY, createRemoteAgent, skipWithoutRemoteHost } from "./remote-agent";
 
 const agent = createRemoteAgent();
@@ -26,6 +29,11 @@ let originalHardware: HardwareState | undefined;
 let originalLayout: string | undefined;
 
 const { LEFT_SHIFT: SHIFT, RIGHT_ALT: ALTGR, GRAVE, KEY_102ND } = KEY;
+
+const builtInLayouts = readdirSync(new URL("../../../internal/keyboard/layouts", import.meta.url))
+  .filter(name => name.endsWith(".json"))
+  .map(name => name.slice(0, -".json".length))
+  .sort();
 
 async function pressedCodes(): Promise<number[]> {
   const events = await agent!.getKeyboardEvents();
@@ -90,10 +98,10 @@ test.afterAll(async () => {
 
 test("the device lists every built-in layout and refuses an unknown one", async () => {
   const layouts = (await callJsonRpc(page, "getKeyboardLayouts")) as { id: string }[];
-  expect(layouts.map(l => l.id)).toEqual(
+  expect(builtInLayouts).toEqual(
     expect.arrayContaining(["de-DE", "en-UK", "en-US", "fr-FR", "ja-JP", "nl-BE"]),
   );
-  expect(layouts).toHaveLength(21);
+  expect(layouts.map(l => l.id).sort()).toEqual(builtInLayouts);
   await expect(callJsonRpc(page, "setKeyboardLayout", { layout: "xx-XX" })).rejects.toThrow();
 });
 

@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
-import JetKVMRender from "@assets/jetkvm-render.webp";
+import { cx } from "@/cva.config";
 import MiniRender from "@assets/jetkvm-mini-render.webp";
+import JetKVMRender from "@assets/jetkvm-render.webp";
 import LogoBlueIcon from "@assets/logo-blue.svg";
 import LogoWhiteIcon from "@assets/logo-white.svg";
-import { cx } from "@/cva.config";
 import { m } from "@localizations/messages.js";
 
 let entered = false;

@@ -1,11 +1,7 @@
-import {
-  captureHardwareState,
-  configureTestUSB,
-  restoreHardwareState,
-  type HardwareState,
-} from "../helpers/hardware-state";
 import { execSync } from "child_process";
+
 import { test, expect, type Page } from "@playwright/test";
+
 import {
   HID_KEY,
   SSH_OPTS,
@@ -14,6 +10,12 @@ import {
   ensureRpcReady,
   tapKey,
 } from "../helpers";
+import {
+  captureHardwareState,
+  configureTestUSB,
+  restoreHardwareState,
+  type HardwareState,
+} from "../helpers/hardware-state";
 import { createRemoteAgent, waitForKeyboardReady, skipWithoutRemoteHost } from "./remote-agent";
 
 const agent = createRemoteAgent();

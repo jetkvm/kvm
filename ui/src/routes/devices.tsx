@@ -1,16 +1,16 @@
+import { ArrowRightIcon } from "@phosphor-icons/react/ArrowRight";
+import { DevicesIcon } from "@phosphor-icons/react/Devices";
 import { useState } from "react";
 import { Outlet, useLoaderData, useRevalidator, type LoaderFunction } from "react-router";
-import { DevicesIcon } from "@phosphor-icons/react/Devices";
-import { ArrowRightIcon } from "@phosphor-icons/react/ArrowRight";
 import { useInterval } from "usehooks-ts";
 
-import { User } from "@hooks/stores";
-import DashboardNavbar from "@components/Header";
-import EmptyCard from "@components/EmptyCard";
-import KvmCard from "@components/KvmCard";
-import { LinkButton } from "@components/Button";
 import { checkAuth } from "@/main";
 import { CLOUD_API } from "@/ui.config";
+import { LinkButton } from "@components/Button";
+import EmptyCard from "@components/EmptyCard";
+import DashboardNavbar from "@components/Header";
+import KvmCard from "@components/KvmCard";
+import { User } from "@hooks/stores";
 import { m } from "@localizations/messages";
 
 export interface CloudDevice {

@@ -1,18 +1,18 @@
-import { useMemo } from "react";
 import { ArrowDownIcon } from "@phosphor-icons/react/ArrowDown";
 import { ArrowUpIcon } from "@phosphor-icons/react/ArrowUp";
 import { TrashIcon } from "@phosphor-icons/react/Trash";
 import { XIcon } from "@phosphor-icons/react/X";
+import { useMemo } from "react";
 
-import { Button } from "@components/Button";
-import { Combobox, ComboboxOption } from "@components/Combobox";
-import FieldLabel from "@components/FieldLabel";
-import { Select } from "@components/Select";
 import { DEFAULT_DELAY } from "@/constants/macros";
 import { cx } from "@/cva.config";
 import { hidKeyBufferSize } from "@/hooks/stores";
 import { KeyboardLayout, keyLabel } from "@/keyboardLayouts";
 import { keys, modifiers } from "@/keyboardMappings";
+import { Button } from "@components/Button";
+import { Combobox, ComboboxOption } from "@components/Combobox";
+import FieldLabel from "@components/FieldLabel";
+import { Select } from "@components/Select";
 import { m } from "@localizations/messages.js";
 
 // Filter out modifier keys since they're handled in the modifiers section

@@ -1,7 +1,7 @@
 import type { ComponentProps, ComponentType, ReactNode } from "react";
 
-import LoadingSpinner from "@components/LoadingSpinner";
 import { cx } from "@/cva.config";
+import LoadingSpinner from "@components/LoadingSpinner";
 
 export function VideoScreen({ className, children, ...rest }: ComponentProps<"div">) {
   return (

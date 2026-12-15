@@ -14,7 +14,7 @@ interface OsServicesSettings {
 }
 
 interface VideoState {
-  osServices?: { connected: boolean };
+  osServices?: { connected: boolean; approvalPending: boolean };
 }
 
 interface VirtualMediaState {
@@ -97,14 +97,21 @@ test("the OS Services settings page mounts the installer disc as a CD-ROM", asyn
   try {
     await callJsonRpc(page, "unmountImage");
     await setEnabled(page, true);
-    const state = (await callJsonRpc(page, "getVideoState")) as VideoState;
-    test.skip(
-      state.osServices?.connected === true,
-      "a sender is connected, so the page does not offer the installer",
-    );
 
     await open(page, "/settings/os-services");
-    await page.getByTestId("os-services-mount-installer").click();
+    const offered = await page
+      .getByTestId("os-services-mount-installer")
+      .click({ timeout: 10_000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    const { osServices } = (await callJsonRpc(page, "getVideoState")) as VideoState;
+    test.skip(
+      !offered && (osServices?.connected === true || osServices?.approvalPending === true),
+      "OS Services on the target computer answered, so the page does not offer the installer",
+    );
+    expect(offered, "the page offers the installer").toBe(true);
 
     await expect
       .poll(async () => (await callJsonRpc(page, "getVirtualMediaState")) as VirtualMediaState, {

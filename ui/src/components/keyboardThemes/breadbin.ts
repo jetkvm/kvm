@@ -1,4 +1,5 @@
 import type { KeyboardTheme } from ".";
+
 import "./breadbin.css";
 
 const functionKeys = new Set(["PrintScreen", "ScrollLock", "Pause"]);

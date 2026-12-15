@@ -1,7 +1,7 @@
-import type { ReactNode } from "react";
 import { ArrowCircleUpIcon } from "@phosphor-icons/react/ArrowCircleUp";
 import { CheckCircleIcon } from "@phosphor-icons/react/CheckCircle";
 import { XCircleIcon } from "@phosphor-icons/react/XCircle";
+import type { ReactNode } from "react";
 
 import { cx } from "@/cva.config";
 import { Panel } from "@components/Card";

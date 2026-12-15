@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { TargetSystem, useSettingsStore, useVideoStore } from "@hooks/stores";
-import { useJsonRpc } from "@hooks/useJsonRpc";
-import useKeyboardLayout, { loadKeyboardLayout } from "@hooks/useKeyboardLayout";
+import type { KeyboardLayoutInfo } from "@/keyboardLayouts";
+import notifications from "@/notifications";
 import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
-import type { KeyboardLayoutInfo } from "@/keyboardLayouts";
-import notifications from "@/notifications";
+import { TargetSystem, useSettingsStore, useVideoStore } from "@hooks/stores";
+import { useJsonRpc } from "@hooks/useJsonRpc";
+import useKeyboardLayout, { loadKeyboardLayout } from "@hooks/useKeyboardLayout";
 import { m } from "@localizations/messages.js";
 
 const targetSystems: { label: string; value: TargetSystem }[] = [

@@ -1,5 +1,3 @@
-import { useEffect, Fragment, useMemo, useState, useCallback } from "react";
-import { useNavigate } from "react-router";
 import { ArrowDownIcon } from "@phosphor-icons/react/ArrowDown";
 import { ArrowElbowDownRightIcon } from "@phosphor-icons/react/ArrowElbowDownRight";
 import { ArrowRightIcon } from "@phosphor-icons/react/ArrowRight";
@@ -7,19 +5,21 @@ import { ArrowUpIcon } from "@phosphor-icons/react/ArrowUp";
 import { CopyIcon } from "@phosphor-icons/react/Copy";
 import { PencilSimpleLineIcon } from "@phosphor-icons/react/PencilSimpleLine";
 import { TrashIcon } from "@phosphor-icons/react/Trash";
+import { useEffect, Fragment, useMemo, useState, useCallback } from "react";
+import { useNavigate } from "react-router";
 
-import { KeySequence, useMacrosStore, generateMacroId } from "@hooks/stores";
-import useKeyboardLayout from "@hooks/useKeyboardLayout";
+import { MAX_TOTAL_MACROS, COPY_SUFFIX, DEFAULT_DELAY } from "@/constants/macros";
 import { keyLabel, modifierLabels } from "@/keyboardLayouts";
-import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { SettingsSection } from "@components/SettingsSection";
+import notifications from "@/notifications";
+import { normalizeSortOrders } from "@/utils";
 import { Button } from "@components/Button";
 import { ConfirmDialog } from "@components/ConfirmDialog";
 import { LinkCard, LinkCards } from "@components/LinkCard";
 import { MacroArt } from "@components/LinkCardArt";
-import notifications from "@/notifications";
-import { normalizeSortOrders } from "@/utils";
-import { MAX_TOTAL_MACROS, COPY_SUFFIX, DEFAULT_DELAY } from "@/constants/macros";
+import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { SettingsSection } from "@components/SettingsSection";
+import { KeySequence, useMacrosStore, generateMacroId } from "@hooks/stores";
+import useKeyboardLayout from "@hooks/useKeyboardLayout";
 import { m } from "@localizations/messages.js";
 
 export default function SettingsMacrosRoute() {

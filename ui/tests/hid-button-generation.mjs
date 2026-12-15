@@ -1,8 +1,9 @@
 // Regression for held-button reconnects and reports sent before the handshake.
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { rolldown } from "rolldown";
+
 import { chromium } from "playwright";
+import { rolldown } from "rolldown";
 const entry = fileURLToPath(new URL("./hid-button-entry.ts", import.meta.url));
 const bundle = await rolldown({
   input: entry,

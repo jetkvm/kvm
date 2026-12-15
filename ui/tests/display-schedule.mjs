@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+
 import { isTimeOfDay, scheduleWithWindow, settingWriter } from "../src/utils/displaySchedule.ts";
 
 const ZONES = ["Asia/Tokyo", "Europe/Stockholm", "UTC"];

@@ -1,6 +1,6 @@
+import { series, type Metric as MetricName, type Point } from "@/connection/quality";
 import Card from "@components/Card";
 import MetricsChart from "@components/MetricsChart";
-import { series, type Metric as MetricName, type Point } from "@/connection/quality";
 import { m } from "@localizations/messages.js";
 
 function mean(values: number[]) {

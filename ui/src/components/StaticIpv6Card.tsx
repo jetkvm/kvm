@@ -1,13 +1,13 @@
-import { useEffect } from "react";
-import validator from "validator";
 import { PlusIcon } from "@phosphor-icons/react/Plus";
 import { XIcon } from "@phosphor-icons/react/X";
+import { useEffect } from "react";
 import { useFieldArray, useFormContext } from "react-hook-form";
+import validator from "validator";
 
-import { NetworkSettings } from "@hooks/stores";
 import { Button } from "@components/Button";
-import { SettingsSection } from "@components/SettingsSection";
 import { InputFieldWithLabel } from "@components/InputField";
+import { SettingsSection } from "@components/SettingsSection";
+import { NetworkSettings } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
 
 export default function StaticIpv6Card() {

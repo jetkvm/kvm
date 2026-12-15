@@ -3,8 +3,9 @@
 // Run from ui/: node tests/rpc-held-events.mjs
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { rolldown } from "rolldown";
+
 import { chromium } from "playwright";
+import { rolldown } from "rolldown";
 const entry = fileURLToPath(new URL("./rpc-held-events-entry.ts", import.meta.url));
 const bundle = await rolldown({
   input: entry,

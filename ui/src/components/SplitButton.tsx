@@ -1,6 +1,6 @@
-import React from "react";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { CaretDownIcon } from "@phosphor-icons/react/CaretDown";
+import React from "react";
 
 import { cx } from "@/cva.config";
 import { btnVariants, iconVariants } from "@components/buttonVariants";

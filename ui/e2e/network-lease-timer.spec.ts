@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+
 import { callJsonRpc, ensureNoPasswordViaAPI, ensureRpcReady, waitForWebRTCReady } from "./helpers";
 
 test("the DHCP lease view does not install zero-delay intervals", async ({ page }) => {

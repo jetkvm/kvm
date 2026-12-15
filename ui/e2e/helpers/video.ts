@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+
 import { HID_KEY, MIN_VIDEO_DIMENSION, tapKey } from "./hid";
 
 export async function waitForVideoStream(page: Page, timeout = 30000): Promise<void> {

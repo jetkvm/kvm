@@ -1,5 +1,8 @@
 import { isIPv4 } from "node:net";
+
 import { test, expect } from "@playwright/test";
+
+import type { NetworkSettings } from "../src/hooks/stores";
 import {
   callJsonRpc,
   ensureNoPasswordViaAPI,
@@ -8,7 +11,6 @@ import {
   skipWithoutDeviceShell,
   sshExec,
 } from "./helpers";
-import type { NetworkSettings } from "../src/hooks/stores";
 
 let restore: { settings: NetworkSettings; systemHostname: string } | undefined;
 

@@ -1,4 +1,5 @@
 import type { Frame, Page, TestInfo } from "@playwright/test";
+
 import type { RemoteAgent } from "./remote-agent";
 
 // Test-only capture. Keep the original events, including full host snapshots

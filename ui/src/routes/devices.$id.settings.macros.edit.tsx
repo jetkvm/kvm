@@ -1,14 +1,14 @@
+import { TrashIcon } from "@phosphor-icons/react/Trash";
 import { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router";
-import { TrashIcon } from "@phosphor-icons/react/Trash";
 
-import { KeySequence, useMacrosStore } from "@hooks/stores";
+import notifications from "@/notifications";
+import { normalizeSortOrders } from "@/utils";
 import { Button } from "@components/Button";
 import { ConfirmDialog } from "@components/ConfirmDialog";
 import { MacroForm } from "@components/MacroForm";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
-import notifications from "@/notifications";
-import { normalizeSortOrders } from "@/utils";
+import { KeySequence, useMacrosStore } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
 
 export default function SettingsMacrosEditRoute() {

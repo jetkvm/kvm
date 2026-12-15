@@ -323,3 +323,7 @@ export function isEditableTarget(target: EventTarget | null) {
     (element.isContentEditable || element.tagName === "INPUT" || element.tagName === "TEXTAREA")
   );
 }
+
+export function isTypingField(target: EventTarget | null) {
+  return (target as HTMLElement | null)?.dataset?.typingField !== undefined;
+}

@@ -1,4 +1,5 @@
 import type { KeyboardTheme } from ".";
+
 import "./extended.css";
 
 export const extended: KeyboardTheme = {

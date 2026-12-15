@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { type MouseMode, useMouseMode, useMouseStore, useSettingsStore } from "@hooks/stores";
-import { UsbDeviceFixes, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
+import notifications from "@/notifications";
+import { type JigglerConfig, JigglerSetting } from "@components/JigglerSetting";
 import Radio from "@components/Radio";
 import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
-import { type JigglerConfig, JigglerSetting } from "@components/JigglerSetting";
-import notifications from "@/notifications";
+import { UsbDeviceFixes, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
+import { type MouseMode, useMouseMode, useMouseStore, useSettingsStore } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 const jigglerOptions = [
@@ -255,6 +255,7 @@ export function MouseSettings() {
             checked={mouseMode === "absolute"}
             disabled={usb.busy}
             onChange={() => chooseMouseMode("absolute")}
+            onClick={() => mouseMode === "absolute" && chooseMouseMode("absolute")}
           />
         </SettingsItem>
         <SettingsItem
@@ -267,6 +268,7 @@ export function MouseSettings() {
             checked={mouseMode === "relative"}
             disabled={usb.busy}
             onChange={() => chooseMouseMode("relative")}
+            onClick={() => mouseMode === "relative" && chooseMouseMode("relative")}
           />
         </SettingsItem>
         <UsbDeviceFixes usb={usb} />

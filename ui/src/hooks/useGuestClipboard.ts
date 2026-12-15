@@ -1,5 +1,9 @@
 import { useCallback } from "react";
 
+import notifications from "@/notifications";
+import { isMac, sleep } from "@/utils";
+import { callJsonRpc } from "@/utils/jsonrpc";
+import { useCopyToClipboard } from "@components/useCopyToClipBoard";
 import {
   type GuestClipboardState,
   useCapability,
@@ -8,10 +12,6 @@ import {
   useVideoStore,
 } from "@hooks/stores";
 import useKeyboard from "@hooks/useKeyboard";
-import { useCopyToClipboard } from "@components/useCopyToClipBoard";
-import notifications from "@/notifications";
-import { isMac, sleep } from "@/utils";
-import { callJsonRpc } from "@/utils/jsonrpc";
 import { m } from "@localizations/messages.js";
 
 // Wire limit of the OS Services clipboard service, in UTF-8 bytes.

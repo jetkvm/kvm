@@ -1,8 +1,8 @@
 import { useCallback, useMemo } from "react";
 
 import AgentOverlay from "@components/AgentOverlay";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useAgentStore, useRTCStore, useVideoStore } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 
 export default function AgentVideoOverlay() {
   const { videoElement, width, height, clientWidth, clientHeight } = useVideoStore();

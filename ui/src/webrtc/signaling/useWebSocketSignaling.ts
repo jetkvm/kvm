@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import pkg from "react-use-websocket";
 
-import { CLOUD_API } from "@/ui.config";
 import { localLoginPath, sessionExpiredLoginPath } from "@/api";
+import { useDiagnosisStore } from "@/diagnosis/store";
 import { isOnDevice } from "@/main";
+import { CLOUD_API } from "@/ui.config";
+import { isLinuxDesktop } from "@/utils";
 import { useRTCStore, useUiStore } from "@hooks/stores";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import { isLinuxDesktop } from "@/utils";
-import { useDiagnosisStore } from "@/diagnosis/store";
 
 import { leaveForDeviceVersion } from "./deviceVersion";
 import type { SignalingHook } from "./types";

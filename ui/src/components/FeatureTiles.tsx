@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from "react";
 
-import { cardArt, cardDescription, cardGlow, cardShell, cardTitle } from "@components/LinkCard";
 import { cx } from "@/cva.config";
+import { cardArt, cardDescription, cardGlow, cardShell, cardTitle } from "@components/LinkCard";
 
 export interface Feature {
   icon: ComponentType<{ className?: string }>;

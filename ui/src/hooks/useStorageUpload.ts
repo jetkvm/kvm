@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { useRTCStore } from "@hooks/stores";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { isOnDevice } from "@/main";
 import { DEVICE_API } from "@/ui.config";
 import { addRateSample, remainingSeconds, uploadRate, type RateSample } from "@/utils/uploadEta";
+import { useRTCStore } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 const START_TIMEOUT_MS = 30_000;

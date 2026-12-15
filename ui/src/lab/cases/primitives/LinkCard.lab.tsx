@@ -2,6 +2,7 @@ import { KeyIcon } from "@phosphor-icons/react/Key";
 import { WifiSlashIcon } from "@phosphor-icons/react/WifiSlash";
 
 import { Button } from "@components/Button";
+import { LinkCard, LinkCards } from "@components/LinkCard";
 import {
   CloudArt,
   InstallerArt,
@@ -10,7 +11,6 @@ import {
   TailnetArt,
   VersionArt,
 } from "@components/LinkCardArt";
-import { LinkCard, LinkCards } from "@components/LinkCard";
 
 import { Case } from "../../Case";
 

@@ -1,15 +1,15 @@
-import { useCallback, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { useCallback, useState } from "react";
 
+import notifications from "@/notifications";
 import { formatters } from "@/utils";
-import { m } from "@localizations/messages.js";
 import { Button } from "@components/Button";
-import { StatusCard } from "@components/StatusCard";
 import OsServicesInstallerButton from "@components/OsServicesInstallerButton";
+import { StatusCard } from "@components/StatusCard";
 import { GuestUpdateState, useVideoStore } from "@hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useOsServicesInstaller } from "@hooks/useOsServicesInstaller";
-import notifications from "@/notifications";
+import { m } from "@localizations/messages.js";
 
 // A dismissed offer stays dismissed for its version in this browser.
 const dismissedStorageKey = "guestUpdateDismissed";
