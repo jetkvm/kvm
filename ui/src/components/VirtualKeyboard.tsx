@@ -313,9 +313,13 @@ export function KeyboardCase({
   );
   const press = useCallback(
     (code: string) => {
-      useKeyWearStore.getState().press(code);
-      if (keySound) playKeySound(keySound, "down", code);
       onPress?.(code);
+      if (keySound) playKeySound(keySound, "down", code);
+      try {
+        useKeyWearStore.getState().press(code);
+      } catch {
+        return;
+      }
     },
     [keySound, onPress],
   );
