@@ -1,4 +1,4 @@
-import { LuTriangleAlert } from "react-icons/lu";
+import { WarningIcon } from "@phosphor-icons/react/Warning";
 
 import Card from "@components/Card";
 
@@ -19,8 +19,8 @@ export function FailsafeModeBanner({ reason }: FailsafeModeBannerProps) {
   return (
     <Card>
       <div className="diagonal-stripes flex items-center gap-3 rounded p-4">
-        <LuTriangleAlert className="h-5 w-5 flex-shrink-0 text-red-600 dark:text-red-400" />
-        <p className="text-sm font-medium text-red-800 dark:text-white">{getReasonMessage()}</p>
+        <WarningIcon weight="fill" className="size-5 shrink-0 text-danger" />
+        <p className="text-[13px] leading-5 font-medium text-ink">{getReasonMessage()}</p>
       </div>
     </Card>
   );

@@ -1,17 +1,15 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { LuX } from "react-icons/lu";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { Button } from "@components/Button";
-import InputField from "@components/InputField";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
+import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
+import Switch from "@components/Switch";
+import { TimeField } from "@components/TimeField";
 import notifications from "@/notifications";
 import {
   DisplaySchedule,
   DisplayWindow,
   DisplayWindowName,
-  isTimeOfDay,
   scheduleWithWindow,
   settingWriter,
 } from "@/utils/displaySchedule";
@@ -69,60 +67,13 @@ export function useDisplaySchedule(): DisplayScheduleState {
   return { schedule, timezones, store: writer.write };
 }
 
-export function DisplayRuleGroup({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-3">
-      <div className="text-base font-semibold text-black dark:text-white">{title}</div>
-      <div className="space-y-3 pl-4">{children}</div>
-    </div>
-  );
-}
-
-function TimeField({
-  label,
-  value,
-  onStore,
-}: {
-  label: string;
-  value: string;
-  onStore: (value: string) => void;
-}) {
-  const [typed, setTyped] = useState(value);
-  const [shown, setShown] = useState(value);
-  if (shown !== value) {
-    setShown(value);
-    setTyped(value);
-  }
-  return (
-    <InputField
-      size="SM"
-      type="time"
-      className="dark:[color-scheme:dark]"
-      aria-label={label}
-      value={typed}
-      onChange={e => setTyped(e.target.value)}
-      onBlur={e => {
-        if (e.target.value === value) return;
-        if (isTimeOfDay(e.target.value)) onStore(e.target.value);
-        else setTyped(value);
-      }}
-    />
-  );
-}
-
 export function DisplayWindowSetting({
   name,
-  description,
+  title,
   state,
 }: {
   name: DisplayWindowName;
-  description: string;
+  title: string;
   state: DisplayScheduleState;
 }) {
   const { schedule, timezones, store } = state;
@@ -140,47 +91,34 @@ export function DisplayWindowSetting({
     );
 
   return (
-    <SettingsItem
-      size="SM"
-      title={m.hardware_display_schedule_between_title()}
-      description={description}
-    >
-      {window.enabled ? (
+    <SettingsItem title={title}>
+      <div className="flex items-center gap-x-3">
         <div className="flex items-center gap-x-2">
           <TimeField
-            label={m.hardware_display_schedule_start_title()}
-            value={window.start}
-            onStore={start => change({ start })}
-          />
-          <span className="text-sm text-slate-700 dark:text-slate-300">–</span>
-          <TimeField
-            label={m.hardware_display_schedule_end_title()}
-            value={window.end}
-            onStore={end => change({ end })}
-          />
-          <Button
             size="SM"
-            theme="light"
-            type="button"
-            aria-label={m.hardware_time_never()}
-            LeadingIcon={LuX}
-            onClick={() => change({ enabled: false })}
+            aria-label={m.hardware_display_schedule_start_title()}
+            data-testid={`display-${name}-start`}
+            value={window.start}
+            disabled={!window.enabled}
+            onChange={start => change({ start })}
+          />
+          <span className="text-sm text-ink-muted">–</span>
+          <TimeField
+            size="SM"
+            aria-label={m.hardware_display_schedule_end_title()}
+            data-testid={`display-${name}-end`}
+            value={window.end}
+            disabled={!window.enabled}
+            onChange={end => change({ end })}
           />
         </div>
-      ) : (
-        <SelectMenuBasic
-          size="SM"
-          label=""
-          value="never"
-          options={[
-            { value: "never", label: m.hardware_time_never() },
-            { value: "set", label: m.hardware_display_schedule_set_times() },
-          ]}
-          onChange={e => {
-            if (e.target.value === "set") change({ enabled: true });
-          }}
+        <Switch
+          aria-label={title}
+          data-testid={`display-${name}-window`}
+          checked={window.enabled}
+          onChange={e => change({ enabled: e.target.checked })}
         />
-      )}
+      </div>
     </SettingsItem>
   );
 }
@@ -191,24 +129,19 @@ export function DisplayScheduleTimezone({ state }: { state: DisplayScheduleState
     () => timezones.map(timezone => ({ value: timezone, label: timezone })),
     [timezones],
   );
-  const id = useId();
   if (!schedule || !(schedule.dim.enabled || schedule.off.enabled)) return null;
-  const [before, after] = m.hardware_display_schedule_timezone({ timezone: "\n" }).split("\n");
 
   return (
-    <div className="flex items-center gap-x-2 text-xs text-slate-600 dark:text-slate-400">
-      {before && <label htmlFor={id}>{before.trim()}</label>}
-      <SelectMenuBasic
-        size="XS"
-        id={id}
-        label=""
+    <SettingsItem title={m.hardware_display_schedule_timezone_title()}>
+      <Select
+        size="SM"
         value={schedule.timezone}
+        data-testid="display-schedule-timezone"
         options={
           options.length ? options : [{ value: schedule.timezone, label: schedule.timezone }]
         }
-        onChange={e => store({ ...schedule, timezone: e.target.value })}
+        onChange={timezone => store({ ...schedule, timezone })}
       />
-      {after && <label htmlFor={id}>{after.trim()}</label>}
-    </div>
+    </SettingsItem>
   );
 }

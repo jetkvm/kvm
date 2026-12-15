@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useResizeObserver } from "usehooks-ts";
-import { LuKeyboardOff } from "react-icons/lu";
+import { KeyboardOffIcon } from "@solar-icons/react/linear/keyboard-off";
 import { AnimatePresence, motion } from "framer-motion";
 
 import { cx } from "@/cva.config";
@@ -35,6 +35,7 @@ import TypingField from "@components/TypingField";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import Actionbar from "@components/ActionBar";
 import MacroBar from "@components/MacroBar";
+import { InputLockDialog } from "@components/InputLockDialog";
 import InfoBar from "@components/InfoBar";
 import {
   AudioPermissionBanner,
@@ -80,14 +81,18 @@ const settingsPages = {
 };
 
 export default function WebRTCVideo({
-  hasConnectionIssues,
-  hideStatusBar,
+  screen,
   onRetryConnection,
+  deviceName,
+  barLead,
+  barTrail,
   typingField,
 }: {
-  hasConnectionIssues: boolean;
-  hideStatusBar?: boolean;
+  screen: ReactNode;
   onRetryConnection: () => void;
+  deviceName?: string | null;
+  barLead?: ReactNode;
+  barTrail?: ReactNode;
   typingField: HTMLTextAreaElement | null;
 }) {
   // Video and stream related refs and states
@@ -126,6 +131,7 @@ export default function WebRTCVideo({
     getRelMouseMoveHandler,
     getAbsMouseMoveHandler,
     getMouseWheelHandler,
+    scrollBy,
     resetMousePosition,
     releaseRelMouseButtons,
   } = useMouse();
@@ -194,7 +200,7 @@ export default function WebRTCVideo({
   const setHeld = useDiagnosisStore(state => state.setHeld);
   useEffect(() => setHeld(heldByKvm), [heldByKvm, setHeld]);
   const showDiagnosis =
-    diagnosis.status !== "ok" && (diagnosis.question <= 5 ? !hasConnectionIssues : !heldByKvm);
+    !screen && diagnosis.status !== "ok" && (diagnosis.question <= 5 || !heldByKvm);
   const shownDiagnosis = useRef(diagnosis);
   if (showDiagnosis) shownDiagnosis.current = diagnosis;
   const diagnosisRef = useRef<HTMLDivElement>(null);
@@ -1025,11 +1031,7 @@ export default function WebRTCVideo({
   }
 
   const videoHidden =
-    showDiagnosis ||
-    isVideoLoading ||
-    hdmiError ||
-    hasConnectionIssues ||
-    peerConnectionState !== "connected";
+    showDiagnosis || isVideoLoading || hdmiError || !!screen || peerConnectionState !== "connected";
   const videoShown = !videoHidden && !heldByKvm;
   const setVideoShown = useAgentStore(state => state.setVideoShown);
   useEffect(() => {
@@ -1054,7 +1056,9 @@ export default function WebRTCVideo({
       setPointerLockOfferEnded(false);
     };
   }, [offersPointerLock]);
-  const showPointerLockBanner = offersPointerLock && !pointerLockOfferEnded;
+  const showInputLockDialog = offersPointerLock && !settings.inputLockExplained;
+  const showPointerLockBanner =
+    offersPointerLock && settings.inputLockExplained && !pointerLockOfferEnded;
 
   // Conditionally set the filter style so we don't fallback to software rendering if these values are default of 1.0
   const videoStyle = useMemo(() => {
@@ -1086,23 +1090,20 @@ export default function WebRTCVideo({
         })}
       >
         <div className="flex flex-col">
+          <Actionbar
+            requestFullscreen={requestFullscreen}
+            disabled={peerConnection?.connectionState !== "connected"}
+            lead={barLead}
+            trail={barTrail}
+          />
           <fieldset disabled={peerConnection?.connectionState !== "connected"} className="contents">
-            <Actionbar requestFullscreen={requestFullscreen} />
             <MacroBar />
           </fieldset>
         </div>
       </div>
 
       <div ref={containerRef} className="row-start-2 h-full overflow-hidden">
-        <div className="relative h-full">
-          <div
-            className={cx(
-              "absolute inset-0 z-0 bg-blue-50/40 opacity-80 dark:bg-slate-800/40",
-              "bg-[radial-gradient(var(--color-blue-300)_0.5px,transparent_0.5px),radial-gradient(var(--color-blue-300)_0.5px,transparent_0.5px)] dark:bg-[radial-gradient(var(--color-slate-700)_0.5px,transparent_0.5px),radial-gradient(var(--color-slate-700)_0.5px,transparent_0.5px)]",
-              "bg-position-[0_0,10px_10px]",
-              "bg-size-[20px_20px]",
-            )}
-          />
+        <div className="relative h-full bg-column">
           <div className="flex h-full flex-col">
             <div className="relative grow overflow-hidden">
               <div className="flex h-full flex-col">
@@ -1144,9 +1145,9 @@ export default function WebRTCVideo({
                           {typing.skipped && (
                             <div
                               data-testid="type-by-character-skipped"
-                              className="flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-sm whitespace-nowrap text-white shadow-md"
+                              className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-sm whitespace-nowrap text-white shadow-md"
                             >
-                              <LuKeyboardOff className="h-4 w-4" aria-hidden />
+                              <KeyboardOffIcon className="size-4 shrink-0" aria-hidden />
                               <span>{typing.skipped}</span>
                               <span className="opacity-80">· {keyboardLayout?.name}</span>
                             </div>
@@ -1159,12 +1160,10 @@ export default function WebRTCVideo({
                         video={videoElm}
                         enabled={mouseMode === "absolute" && !isOcrMode && !watching}
                         send={absMouseMoveHandler}
+                        scroll={scrollBy}
                       />
-                      {peerConnection?.connectionState == "connected" && !hasConnectionIssues && (
-                        <div
-                          style={{ animationDuration: "500ms" }}
-                          className="pointer-events-none absolute inset-0 flex animate-slideUpFade items-center justify-center"
-                        >
+                      {peerConnection?.connectionState == "connected" && !screen && (
+                        <div className="pointer-events-none absolute inset-0 flex animate-appear items-center justify-center">
                           <div ref={overlaysRef} className="relative h-full w-full rounded-md">
                             <LoadingConnectionOverlay
                               show={showSourceSwitchOverlay}
@@ -1198,6 +1197,7 @@ export default function WebRTCVideo({
                               />
                               <PointerLockBanner
                                 show={showPointerLockBanner}
+                                keyboard={isKeyboardLockActive}
                                 onLock={lockPointerInFullscreen}
                               />
                             </VideoBanners>
@@ -1218,6 +1218,19 @@ export default function WebRTCVideo({
                           </motion.div>
                         )}
                       </AnimatePresence>
+                      {screen && <div className="absolute inset-0 animate-appear">{screen}</div>}
+                      <InputLockDialog
+                        show={showInputLockDialog}
+                        keyboard={isKeyboardLockActive}
+                        onLock={() => {
+                          settings.setInputLockExplained(true);
+                          void lockPointerInFullscreen();
+                        }}
+                        onClose={() => {
+                          setPointerLockOfferEnded(true);
+                          settings.setInputLockExplained(true);
+                        }}
+                      />
                     </div>
                   </div>
                   <VirtualKeyboard />
@@ -1227,9 +1240,9 @@ export default function WebRTCVideo({
           </div>
         </div>
       </div>
-      {!hideStatusBar && !(isPhone && isVirtualKeyboardEnabled) && (
+      {!settings.hideStatusBar && !(isPhone && isVirtualKeyboardEnabled) && (
         <div className="row-start-3">
-          <InfoBar />
+          <InfoBar deviceName={deviceName} />
         </div>
       )}
     </div>

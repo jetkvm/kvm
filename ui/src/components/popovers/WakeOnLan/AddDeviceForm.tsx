@@ -1,9 +1,10 @@
 import { useState, useRef } from "react";
-import { LuPlus, LuArrowLeft } from "react-icons/lu";
+import { ArrowLeftIcon } from "@phosphor-icons/react/ArrowLeft";
+import { PlusIcon } from "@phosphor-icons/react/Plus";
 
 import { m } from "@localizations/messages.js";
 import { InputFieldWithLabel } from "@components/InputField";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
+import { Select } from "@components/Select";
 import { Button } from "@components/Button";
 
 interface AddDeviceFormProps {
@@ -29,15 +30,10 @@ export default function AddDeviceForm({
 
   return (
     <div className="space-y-4">
-      <div
-        className="animate-fadeIn space-y-4 opacity-0"
-        style={{
-          animationDuration: "0.5s",
-          animationFillMode: "forwards",
-        }}
-      >
+      <div className="space-y-3">
         <InputFieldWithLabel
           ref={nameInputRef}
+          size="SM"
           placeholder={m.wake_on_lan_add_device_example_device_name()}
           label={m.wake_on_lan_add_device_device_name()}
           required
@@ -49,6 +45,7 @@ export default function AddDeviceForm({
         />
         <InputFieldWithLabel
           ref={macInputRef}
+          size="SM"
           placeholder="00:b0:d0:63:c2:26"
           label={m.wake_on_lan_add_device_mac_address()}
           onKeyUp={e => e.stopPropagation()}
@@ -76,7 +73,7 @@ export default function AddDeviceForm({
             }
           }}
         />
-        <SelectMenuBasic
+        <Select
           size="SM"
           label={m.wake_on_lan_add_device_broadcast_address()}
           fullWidth
@@ -85,33 +82,25 @@ export default function AddDeviceForm({
             { value: "custom", label: m.wake_on_lan_add_device_broadcast_custom() },
           ]}
           value={broadcastMode}
-          onChange={e => setBroadcastMode(e.target.value)}
+          onChange={next => setBroadcastMode(next)}
         />
         {broadcastMode === "custom" && (
-          <div className="ml-2 space-y-4 border-l-2 border-slate-200 pl-4 dark:border-slate-700">
-            <InputFieldWithLabel
-              size="SM"
-              type="text"
-              label={m.wake_on_lan_add_device_broadcast_ip()}
-              placeholder="192.168.1.255"
-              value={customBroadcastIP}
-              onChange={e => setCustomBroadcastIP(e.target.value)}
-            />
-          </div>
+          <InputFieldWithLabel
+            size="SM"
+            type="text"
+            label={m.wake_on_lan_add_device_broadcast_ip()}
+            placeholder="192.168.1.255"
+            value={customBroadcastIP}
+            onChange={e => setCustomBroadcastIP(e.target.value)}
+          />
         )}
       </div>
-      <div
-        className="flex animate-fadeIn items-center justify-end space-x-2 opacity-0"
-        style={{
-          animationDuration: "0.7s",
-          animationDelay: "0.2s",
-        }}
-      >
+      <div className="flex items-center justify-end gap-x-2">
         <Button
           size="SM"
           theme="light"
           text={m.back()}
-          LeadingIcon={LuArrowLeft}
+          LeadingIcon={ArrowLeftIcon}
           onClick={() => setShowAddForm(false)}
         />
         <Button
@@ -125,7 +114,7 @@ export default function AddDeviceForm({
             const broadcastIP = broadcastMode === "custom" ? customBroadcastIP : undefined;
             onAddDevice(deviceName, macAddress, broadcastIP);
           }}
-          LeadingIcon={LuPlus}
+          LeadingIcon={PlusIcon}
         />
       </div>
     </div>

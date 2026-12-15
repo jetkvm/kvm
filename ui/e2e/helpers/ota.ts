@@ -275,7 +275,7 @@ export function toPreReleaseVersion(version: string): string {
 
 /**
  * Navigate to the update page, dismiss a cached error (Retry button) if present,
- * and click "Update Now".
+ * and click "Update now".
  */
 export async function triggerUpdate(page: Page): Promise<void> {
   await page.goto("/settings/general/update");
@@ -286,7 +286,7 @@ export async function triggerUpdate(page: Page): Promise<void> {
     await retryButton.click();
   }
 
-  const updateButton = page.getByRole("button", { name: "Update Now" });
+  const updateButton = page.getByRole("button", { name: "Update now" });
   await expect(updateButton).toBeVisible({ timeout: 30000 });
   await updateButton.click();
 }

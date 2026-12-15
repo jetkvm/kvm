@@ -5,10 +5,10 @@ import { Navigate, useLoaderData, type LoaderFunction } from "react-router";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
+import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
+import { SettingsSection } from "@components/SettingsSection";
 import {
   certState,
   type TailscaleCertState,
@@ -83,6 +83,7 @@ export default function SettingsAccessIndexRoute() {
   const [tlsKey, setTlsKey] = useState<string>("");
   const [sessionTimeout, setSessionTimeout] = useState<string>("0");
   const [hostnames, setHostnames] = useState<string | null>(null);
+  const [hostnamesError, setHostnamesError] = useState<string | null>(null);
 
   useEffect(() => {
     send("getLocalAuthSessionTimeout", {}, (resp: JsonRpcResponse) => {
@@ -111,14 +112,11 @@ export default function SettingsAccessIndexRoute() {
       .filter(name => name !== "");
     send("setExtraHostnames", { hostnames: list }, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
-        notifications.error(
-          m.access_failed_update_extra_hostnames({
-            error: resp.error.data || resp.error.message || m.unknown_error(),
-          }),
-        );
+        setHostnamesError(String(resp.error.data || resp.error.message || m.unknown_error()));
         return;
       }
       hostnamesRead.current++;
+      setHostnamesError(null);
       setHostnames((resp.result as string[]).join("\n"));
       notifications.success(m.access_extra_hostnames_updated());
     });
@@ -195,16 +193,7 @@ export default function SettingsAccessIndexRoute() {
     tlsRead.current++;
     setTlsMode(value);
 
-    if (value === "tailscale") {
-      if (tailnet === "ready") setConfirmTailscale(true);
-    } else if (value !== "custom") {
-      updateTlsState(value);
-    }
-  };
-
-  const cancelTailscale = () => {
-    setConfirmTailscale(false);
-    if (savedTlsMode !== "tailscale") setTlsMode(savedTlsMode);
+    if (value !== "tailscale" && value !== "custom") updateTlsState(value);
   };
 
   const handleCustomTlsUpdate = () => {
@@ -223,173 +212,184 @@ export default function SettingsAccessIndexRoute() {
   if (!loaderData?.authMode) return <Navigate to="cloud" replace />;
 
   return (
-    <div className="space-y-4">
+    <>
       <SettingsPageHeader title={m.access_title()} description={m.access_description()} />
 
-      {tls && (
+      <SettingsSection>
         <SettingsItem
-          title={m.access_https_mode_title()}
-          badge="Experimental"
-          description={m.access_https_description()}
-        >
-          <SelectMenuBasic
-            size="SM"
-            value={tlsMode}
-            onChange={e => handleTlsModeChange(e.target.value)}
-            disabled={tlsMode === "unknown"}
-            options={[
-              { value: "disabled", label: m.access_tls_disabled() },
-              { value: "self-signed", label: m.access_tls_self_signed() },
-              { value: "tailscale", label: m.access_tls_tailscale() },
-              { value: "custom", label: m.access_tls_custom() },
-            ]}
-          />
-        </SettingsItem>
+          title={m.access_authentication_mode_title()}
+          description={
+            loaderData.authMode === "password"
+              ? m.access_auth_mode_password()
+              : m.access_auth_mode_no_password()
+          }
+          action={
+            loaderData.authMode === "password" ? (
+              <Button
+                size="SM"
+                theme="light"
+                text={m.access_disable_protection()}
+                onClick={() => {
+                  navigateTo("./local-auth", { state: { init: "deletePassword" } });
+                }}
+              />
+            ) : (
+              <Button
+                size="SM"
+                theme="light"
+                text={m.access_enable_password()}
+                onClick={() => {
+                  navigateTo("./local-auth", { state: { init: "createPassword" } });
+                }}
+              />
+            )
+          }
+        />
+
+        {loaderData.authMode === "password" && (
+          <>
+            <SettingsItem
+              title={m.access_change_password_title()}
+              description={m.access_change_password_description()}
+              action={
+                <Button
+                  size="SM"
+                  theme="light"
+                  text={m.access_change_password_button()}
+                  onClick={() => {
+                    navigateTo("./local-auth", { state: { init: "updatePassword" } });
+                  }}
+                />
+              }
+            />
+            <SettingsItem
+              title={m.access_session_timeout_title()}
+              description={m.access_session_timeout_description()}
+            >
+              <Select
+                size="SM"
+                value={sessionTimeout}
+                onChange={next => handleSessionTimeoutChange(next)}
+                options={sessionTimeoutOptions(sessionTimeout)}
+              />
+            </SettingsItem>
+          </>
+        )}
+      </SettingsSection>
+
+      {tls && (
+        <SettingsSection>
+          <SettingsItem
+            title={m.access_https_mode_title()}
+            badge={m.experimental()}
+            description={m.access_https_description()}
+          >
+            <Select
+              size="SM"
+              data-testid="tls-mode-select"
+              value={tlsMode}
+              onChange={next => handleTlsModeChange(next)}
+              disabled={tlsMode === "unknown"}
+              options={[
+                { value: "disabled", label: m.access_tls_disabled() },
+                { value: "self-signed", label: m.access_tls_self_signed() },
+                { value: "tailscale", label: m.access_tls_tailscale() },
+                { value: "custom", label: m.access_tls_custom() },
+              ]}
+            />
+          </SettingsItem>
+
+          {tlsMode === "tailscale" && (
+            <TailscaleHttpsState
+              facts={{
+                tailnet,
+                cert: savedTlsMode === "tailscale" ? certState(tailscaleCert) : "off",
+                name: tailscaleCert?.domain ?? tailnetName(tailscaleStatus),
+                retryAfter: tailscaleCert?.retryAfter,
+                openedOnName: window.location.hostname === tailscaleCert?.domain,
+              }}
+              actions={{
+                onTurnOn: () => setConfirmTailscale(true),
+                onRetry: () => send("retryTailscaleCertificate", {}),
+                onTailscaleSettings: () => navigateTo("./tailscale"),
+              }}
+            />
+          )}
+
+          {tlsMode === "custom" && (
+            <>
+              <SettingsItem
+                title={m.access_tls_certificate_title()}
+                description={m.access_tls_certificate_description()}
+              />
+              <TextAreaWithLabel
+                label={m.access_certificate_label()}
+                rows={3}
+                placeholder={"-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"}
+                value={tlsCert}
+                onChange={e => setTlsCert(e.target.value)}
+              />
+              <TextAreaWithLabel
+                label={m.access_private_key_label()}
+                description={m.access_private_key_description()}
+                rows={3}
+                placeholder={"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"}
+                value={tlsKey}
+                onChange={e => setTlsKey(e.target.value)}
+              />
+              <div className="flex items-center gap-x-2">
+                <Button
+                  size="SM"
+                  theme="primary"
+                  text={m.access_update_tls_settings()}
+                  onClick={handleCustomTlsUpdate}
+                />
+              </div>
+            </>
+          )}
+        </SettingsSection>
       )}
 
-      {tls && tlsMode === "tailscale" && (
-        <NestedSettingsGroup className="mt-4">
-          <TailscaleHttpsState
-            facts={{
-              tailnet,
-              cert: savedTlsMode === "tailscale" ? certState(tailscaleCert) : "off",
-              name: tailscaleCert?.domain ?? tailnetName(tailscaleStatus),
-              retryAfter: tailscaleCert?.retryAfter,
-              openedOnName: window.location.hostname === tailscaleCert?.domain,
-            }}
-            actions={{
-              onTurnOn: () => setConfirmTailscale(true),
-              onRetry: () => send("retryTailscaleCertificate", {}),
-              onTailscaleSettings: () => navigateTo("./tailscale"),
-            }}
+      <SettingsSection>
+        <SettingsItem
+          title={m.access_extra_hostnames_title()}
+          description={m.access_extra_hostnames_description()}
+        />
+        <TextAreaWithLabel
+          id="extra-hostnames"
+          label={m.access_extra_hostnames_label()}
+          rows={3}
+          placeholder={"kvm.example.lan"}
+          value={hostnames ?? ""}
+          disabled={hostnames === null}
+          error={hostnamesError}
+          aria-invalid={hostnamesError !== null}
+          onChange={e => {
+            setHostnames(e.target.value);
+            setHostnamesError(null);
+          }}
+        />
+        <div className="flex items-center gap-x-2">
+          <Button
+            size="SM"
+            theme="primary"
+            text={m.access_extra_hostnames_save()}
+            disabled={hostnames === null}
+            onClick={saveExtraHostnames}
           />
-        </NestedSettingsGroup>
-      )}
+        </div>
+      </SettingsSection>
 
       <TailscaleHttpsDialog
         open={confirmTailscale}
         name={tailnetName(tailscaleStatus)}
-        onClose={cancelTailscale}
+        onClose={() => setConfirmTailscale(false)}
         onConfirm={() => {
           setConfirmTailscale(false);
           updateTlsState("tailscale");
         }}
       />
-
-      {tls && tlsMode === "custom" && (
-        <NestedSettingsGroup className="mt-4">
-          <SettingsItem
-            title={m.access_tls_certificate_title()}
-            description={m.access_tls_certificate_description()}
-          />
-          <TextAreaWithLabel
-            label={m.access_certificate_label()}
-            rows={3}
-            placeholder={"-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"}
-            value={tlsCert}
-            onChange={e => setTlsCert(e.target.value)}
-          />
-          <TextAreaWithLabel
-            label={m.access_private_key_label()}
-            description={m.access_private_key_description()}
-            rows={3}
-            placeholder={"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"}
-            value={tlsKey}
-            onChange={e => setTlsKey(e.target.value)}
-          />
-          <div className="flex items-center gap-x-2">
-            <Button
-              size="SM"
-              theme="primary"
-              text={m.access_update_tls_settings()}
-              onClick={handleCustomTlsUpdate}
-            />
-          </div>
-        </NestedSettingsGroup>
-      )}
-
-      <SettingsItem
-        title={m.access_authentication_mode_title()}
-        description={
-          loaderData.authMode === "password"
-            ? m.access_auth_mode_password()
-            : m.access_auth_mode_no_password()
-        }
-      >
-        {loaderData.authMode === "password" ? (
-          <Button
-            size="SM"
-            theme="light"
-            text={m.access_disable_protection()}
-            onClick={() => {
-              navigateTo("./local-auth", { state: { init: "deletePassword" } });
-            }}
-          />
-        ) : (
-          <Button
-            size="SM"
-            theme="light"
-            text={m.access_enable_password()}
-            onClick={() => {
-              navigateTo("./local-auth", { state: { init: "createPassword" } });
-            }}
-          />
-        )}
-      </SettingsItem>
-
-      {loaderData.authMode === "password" && (
-        <SettingsItem
-          title={m.access_session_timeout_title()}
-          description={m.access_session_timeout_description()}
-        >
-          <SelectMenuBasic
-            size="SM"
-            value={sessionTimeout}
-            onChange={e => handleSessionTimeoutChange(e.target.value)}
-            options={sessionTimeoutOptions(sessionTimeout)}
-          />
-        </SettingsItem>
-      )}
-
-      {loaderData.authMode === "password" && (
-        <SettingsItem
-          title={m.access_change_password_title()}
-          description={m.access_change_password_description()}
-        >
-          <Button
-            size="SM"
-            theme="light"
-            text={m.access_change_password_button()}
-            onClick={() => {
-              navigateTo("./local-auth", { state: { init: "updatePassword" } });
-            }}
-          />
-        </SettingsItem>
-      )}
-
-      <SettingsItem
-        title={m.access_extra_hostnames_title()}
-        description={m.access_extra_hostnames_description()}
-      />
-      <TextAreaWithLabel
-        id="extra-hostnames"
-        label={m.access_extra_hostnames_label()}
-        rows={3}
-        placeholder={"kvm.example.lan"}
-        value={hostnames ?? ""}
-        disabled={hostnames === null}
-        onChange={e => setHostnames(e.target.value)}
-      />
-      <div className="flex items-center gap-x-2">
-        <Button
-          size="SM"
-          theme="primary"
-          text={m.access_extra_hostnames_save()}
-          disabled={hostnames === null}
-          onClick={saveExtraHostnames}
-        />
-      </div>
-    </div>
+    </>
   );
 }
 

@@ -20,7 +20,7 @@ const (
 )
 
 const hostRefusalHint = "Open the KVM by its IP address and add this name in " +
-	"Settings > Access > Other Names for This KVM, or set a password. " +
+	"Settings > Password and HTTPS > Other names for this JetKVM, or set a password. " +
 	"The screen of the KVM shows the IP address."
 
 const hostRefusalPage = `<!doctype html>
@@ -37,10 +37,10 @@ const hostRefusalPage = `<!doctype html>
 <p>To use this name:</p>
 <ol>
 <li>Open the KVM by its IP address. The screen of the KVM shows the IP address. If the first setup starts, complete it.</li>
-<li>Go to Settings &gt; Access &gt; Other Names for This KVM.</li>
+<li>Go to Settings &gt; Password and HTTPS &gt; Other names for this JetKVM.</li>
 <li>Add the name, and save.</li>
 </ol>
-<p>Or set a password in Settings &gt; Access. With a password, each name works.</p>
+<p>Or set a password in Settings &gt; Password and HTTPS. With a password, each name works.</p>
 </body>
 </html>
 `

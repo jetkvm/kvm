@@ -95,7 +95,7 @@ func TestForeignHostGetsHelpPageOrHint(t *testing.T) {
 	if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
 		t.Fatalf("page load: Content-Type %q", got)
 	}
-	if !strings.Contains(rec.Body.String(), "Other Names for This KVM") {
+	if !strings.Contains(rec.Body.String(), "Other names for this JetKVM") {
 		t.Fatalf("the help page does not say where to add the name: %s", rec.Body.String())
 	}
 

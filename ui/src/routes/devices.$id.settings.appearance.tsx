@@ -1,79 +1,105 @@
-import { useCallback, useState } from "react";
+import { useMemo, useState } from "react";
 
-import { Checkbox } from "@components/Checkbox";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
+import { RadioThumb, RadioThumbs } from "@components/RadioThumbs";
+import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { SettingsSection } from "@components/SettingsSection";
+import Switch from "@components/Switch";
+import { ThemeArt } from "@components/ThemeArt";
 import { useSettingsStore } from "@hooks/stores";
+import { type Theme, useTheme } from "@hooks/useTheme";
+import notifications from "@/notifications";
+import { getLocale, setLocale, locales, baseLocale } from "@localizations/runtime.js";
 import { m } from "@localizations/messages.js";
+import { deleteCookie, map_locale_code_to_name } from "@/utils";
 
 export default function SettingsAppearanceRoute() {
-  const [currentTheme, setCurrentTheme] = useState(() => {
-    return localStorage.theme || "system";
-  });
+  const [currentTheme, setTheme] = useTheme();
 
   const settings = useSettingsStore();
 
-  const handleThemeChange = useCallback((value: string) => {
-    const root = document.documentElement;
-
-    if (value === "system") {
-      localStorage.removeItem("theme");
-      // Check system preference
-      const systemTheme = window.matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light";
-      root.classList.remove("light", "dark");
-      root.classList.add(systemTheme);
-    } else {
-      localStorage.theme = value;
-      root.classList.remove("light", "dark");
-      root.classList.add(value);
-    }
-  }, []);
-
-  const themeOptions = [
-    { value: "system", label: m.appearance_theme_system() },
-    { value: "light", label: m.appearance_theme_light() },
-    { value: "dark", label: m.appearance_theme_dark() },
+  const themes: { value: Theme; title: string }[] = [
+    { value: "system", title: m.appearance_theme_system() },
+    { value: "light", title: m.appearance_theme_light() },
+    { value: "dark", title: m.appearance_theme_dark() },
   ];
 
+  const [currentLocale, setCurrentLocale] = useState(getLocale());
+
+  const localeOptions = useMemo(() => {
+    return ["", ...locales].map(code => {
+      const [localizedName, nativeName] = map_locale_code_to_name(currentLocale, code);
+      // don't repeat the name if it's the same in both locales (or blank)
+      const label =
+        nativeName && nativeName !== localizedName
+          ? `${localizedName} - ${nativeName}`
+          : localizedName;
+      return { value: code, label: label };
+    });
+  }, [currentLocale]);
+
+  const handleLocaleChange = (newLocale: string) => {
+    if (newLocale === currentLocale) return;
+
+    let validLocale = newLocale as (typeof locales)[number];
+
+    if (newLocale !== "") {
+      if (!locales.includes(validLocale)) {
+        validLocale = baseLocale;
+      }
+
+      setLocale(validLocale); // tell the i18n system to change locale
+    } else {
+      deleteCookie("JETKVM_LOCALE", "", "/"); // delete the cookie that the i18n system uses to store the locale
+    }
+
+    setCurrentLocale(validLocale);
+    notifications.success(m.locale_change_success({ locale: validLocale || m.locale_auto() }));
+  };
+
   return (
-    <div className="space-y-4">
+    <>
       <SettingsPageHeader
         title={m.appearance_title()}
         description={m.appearance_page_description()}
       />
-      <SettingsItem title={m.appearance_theme()} description={m.appearance_description()}>
-        <SelectMenuBasic
-          size="SM"
-          label=""
-          value={currentTheme}
-          options={themeOptions}
-          onChange={e => {
-            setCurrentTheme(e.target.value);
-            handleThemeChange(e.target.value);
-          }}
-        />
-      </SettingsItem>
-      <SettingsItem
-        title={m.appearance_hide_header_bar()}
-        description={m.appearance_hide_header_bar_description()}
-      >
-        <Checkbox
-          checked={settings.hideHeaderBar}
-          onChange={e => settings.setHideHeaderBar(e.target.checked)}
-        />
-      </SettingsItem>
-      <SettingsItem
-        title={m.appearance_hide_status_bar()}
-        description={m.appearance_hide_status_bar_description()}
-      >
-        <Checkbox
-          checked={settings.hideStatusBar}
-          onChange={e => settings.setHideStatusBar(e.target.checked)}
-        />
-      </SettingsItem>
-    </div>
+
+      <SettingsSection>
+        <SettingsItem title={m.appearance_theme()}>
+          <RadioThumbs label={m.appearance_theme()} value={currentTheme} onChange={setTheme}>
+            {themes.map(({ value, title }) => (
+              <RadioThumb key={value} value={value} title={title}>
+                <ThemeArt theme={value} />
+              </RadioThumb>
+            ))}
+          </RadioThumbs>
+        </SettingsItem>
+        <SettingsItem
+          badge="Beta"
+          badgeTheme="info"
+          title={m.user_interface_language_title()}
+          description={m.user_interface_language_description()}
+        >
+          <Select
+            size="SM"
+            value={currentLocale}
+            options={localeOptions}
+            onChange={next => {
+              handleLocaleChange(next);
+            }}
+          />
+        </SettingsItem>
+        <SettingsItem
+          title={m.appearance_hide_status_bar()}
+          description={m.appearance_hide_status_bar_description()}
+        >
+          <Switch
+            checked={settings.hideStatusBar}
+            onChange={e => settings.setHideStatusBar(e.target.checked)}
+          />
+        </SettingsItem>
+      </SettingsSection>
+    </>
   );
 }

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LuLock, LuPlus, LuTrash2 } from "react-icons/lu";
+import { LockIcon } from "@phosphor-icons/react/Lock";
+import { PlusIcon } from "@phosphor-icons/react/Plus";
+import { TrashIcon } from "@phosphor-icons/react/Trash";
 import { useRTCStore } from "@hooks/stores";
 import { useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
 import Card from "@components/Card";
-import { ConfirmDialog } from "@components/ConfirmDialog";
+import { ConfirmDialog, DialogList } from "@components/ConfirmDialog";
 import { FieldError, InputFieldWithLabel } from "@components/InputField";
-import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
+import { SettingsSection } from "@components/SettingsSection";
 import WifiBandCard from "@components/WifiBandCard";
 import notifications from "@/notifications";
 import { cx } from "@/cva.config";
@@ -305,79 +307,71 @@ export default function WifiNetworksCard({ onSwitched }: { onSwitched?: () => vo
     (shownForm.editing || shownForm.manual || (shownForm.ssid !== "" && shownForm.secure));
 
   return (
-    <div className="space-y-4" data-testid="wifi-networks-settings">
-      <div className="flex items-center justify-between gap-x-8">
-        <SettingsSectionHeader
-          title={m.wifi_networks_title()}
-          description={m.wifi_networks_description()}
-        />
-        <Button
-          type="button"
-          size="SM"
-          theme="light"
-          LeadingIcon={LuPlus}
-          text={m.wifi_networks_add()}
-          disabled={full || busy}
-          onClick={() => openForm({ ...emptyForm })}
-        />
-      </div>
-      <Card>
-        <div className="w-full divide-y divide-slate-700/30 dark:divide-slate-600/30">
-          {networks.map(network => (
-            <div key={network.ssid} className="flex items-center justify-between gap-x-2 p-3">
-              <div className="min-w-0 space-y-0.5">
-                <p className="truncate text-sm leading-none font-semibold text-slate-900 dark:text-slate-100">
-                  {network.ssid}
-                </p>
-                <p className="text-sm text-slate-600 dark:text-slate-400">{status(network)}</p>
-              </div>
-              <div className="flex shrink-0 items-center gap-x-2">
-                {!network.connected && (
-                  <Button
-                    type="button"
-                    size="XS"
-                    theme="light"
-                    text={m.wifi_networks_connect()}
-                    disabled={busy}
-                    onClick={() => setConnecting(network)}
-                  />
-                )}
+    <div data-testid="wifi-networks-settings">
+      <SettingsSection
+        title={m.wifi_networks_title()}
+        description={m.wifi_networks_description()}
+        action={{
+          LeadingIcon: PlusIcon,
+          text: m.wifi_networks_add(),
+          disabled: full || busy,
+          onClick: () => openForm({ ...emptyForm }),
+        }}
+      >
+        {networks.map(network => (
+          <div
+            key={network.ssid}
+            className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2"
+          >
+            <div className="min-w-0 space-y-0.5">
+              <p className="truncate text-sm leading-5 font-medium text-ink">{network.ssid}</p>
+              <p className="text-[13px] leading-5 text-ink-subtle">{status(network)}</p>
+            </div>
+            <div className="flex shrink-0 items-center gap-x-2">
+              {!network.connected && (
                 <Button
                   type="button"
                   size="XS"
                   theme="light"
-                  text={m.wifi_networks_change_password()}
+                  text={m.wifi_networks_connect()}
                   disabled={busy}
-                  onClick={() =>
-                    openForm({
-                      ...emptyForm,
-                      editing: true,
-                      ssid: network.ssid,
-                      // A network saved with a password needs one, unless the
-                      // last scan shows its AP is open now; a saved open network
-                      // is edited with an empty password.
-                      secure:
-                        (network.secure ?? true) &&
-                        !scan.networks.some(seen => seen.ssid === network.ssid && !seen.secure),
-                    })
-                  }
+                  onClick={() => setConnecting(network)}
                 />
-                <Button
-                  type="button"
-                  size="XS"
-                  theme="danger"
-                  LeadingIcon={LuTrash2}
-                  aria-label={m.wifi_networks_remove()}
-                  disabled={networks.length <= 1 || busy}
-                  onClick={() => setRemoving(network)}
-                />
-              </div>
+              )}
+              <Button
+                type="button"
+                size="XS"
+                theme="light"
+                text={m.wifi_networks_change_password()}
+                disabled={busy}
+                onClick={() =>
+                  openForm({
+                    ...emptyForm,
+                    editing: true,
+                    ssid: network.ssid,
+                    // A network saved with a password needs one, unless the
+                    // last scan shows its AP is open now; a saved open network
+                    // is edited with an empty password.
+                    secure:
+                      (network.secure ?? true) &&
+                      !scan.networks.some(seen => seen.ssid === network.ssid && !seen.secure),
+                  })
+                }
+              />
+              <Button
+                type="button"
+                size="XS"
+                theme="danger"
+                LeadingIcon={TrashIcon}
+                aria-label={m.wifi_networks_remove()}
+                disabled={networks.length <= 1 || busy}
+                onClick={() => setRemoving(network)}
+              />
             </div>
-          ))}
-        </div>
-      </Card>
-      <WifiBandCard />
-      <div className="h-px w-full bg-slate-800/10 dark:bg-slate-300/20" />
+          </div>
+        ))}
+        <WifiBandCard />
+      </SettingsSection>
 
       <div onKeyDown={confirmOnEnter(save)}>
         <ConfirmDialog
@@ -401,33 +395,30 @@ export default function WifiNetworksCard({ onSwitched }: { onSwitched?: () => vo
             <div className="mt-4 space-y-4">
               {!shownForm.editing && (
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-slate-700 dark:text-slate-300">
-                      {m.wifi_networks_nearby()}
-                    </span>
+                  <div className="flex h-7 items-center justify-between text-[13px]">
+                    <span className="font-medium text-ink">{m.wifi_networks_nearby()}</span>
                     {scan.scanning ? (
-                      <span className="text-slate-500">{m.wifi_networks_scanning()}</span>
+                      <span className="pr-2 text-ink-subtle">{m.wifi_networks_scanning()}</span>
                     ) : (
-                      <button
-                        type="button"
-                        className="text-blue-700 hover:underline dark:text-blue-500"
+                      <Button
+                        size="XS"
+                        theme="blank"
+                        text={m.wifi_networks_scan_again()}
                         onClick={() => pollScan(true)}
-                      >
-                        {m.wifi_networks_scan_again()}
-                      </button>
+                      />
                     )}
                   </div>
                   <Card>
-                    <div className="max-h-52 w-full divide-y divide-slate-700/30 overflow-y-auto dark:divide-slate-600/30">
+                    <div className="max-h-52 w-full divide-y divide-line overflow-y-auto">
                       {available.map(network => (
                         <button
                           key={network.ssid}
                           type="button"
                           className={cx(
-                            "flex w-full items-center justify-between gap-x-2 px-3 py-2 text-left text-sm",
+                            "flex w-full items-center justify-between gap-x-2 px-3 py-2 text-left text-[13px] transition-colors",
                             !shownForm.manual && shownForm.ssid === network.ssid
-                              ? "bg-blue-50 dark:bg-blue-900/30"
-                              : "hover:bg-slate-50 dark:hover:bg-slate-800",
+                              ? "bg-surface-strong"
+                              : "hover:bg-surface-hover",
                           )}
                           onClick={() =>
                             update({
@@ -438,11 +429,9 @@ export default function WifiNetworksCard({ onSwitched }: { onSwitched?: () => vo
                             })
                           }
                         >
-                          <span className="truncate text-slate-900 dark:text-slate-100">
-                            {network.ssid}
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1.5 text-xs text-slate-500">
-                            {network.secure && <LuLock className="size-3" />}
+                          <span className="truncate font-medium text-ink">{network.ssid}</span>
+                          <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-subtle tabular-nums">
+                            {network.secure && <LockIcon className="size-3" />}
                             {network.rssi} dBm
                           </span>
                         </button>
@@ -451,10 +440,8 @@ export default function WifiNetworksCard({ onSwitched }: { onSwitched?: () => vo
                     <button
                       type="button"
                       className={cx(
-                        "w-full border-t border-slate-700/30 px-3 py-2 text-left text-sm text-slate-900 dark:border-slate-600/30 dark:text-slate-100",
-                        shownForm.manual
-                          ? "bg-blue-50 dark:bg-blue-900/30"
-                          : "hover:bg-slate-50 dark:hover:bg-slate-800",
+                        "w-full border-t border-line px-3 py-2 text-left text-[13px] font-medium text-ink transition-colors",
+                        shownForm.manual ? "bg-surface-strong" : "hover:bg-surface-hover",
                       )}
                       onClick={() => update({ manual: true, ssid: "", secure: true, password: "" })}
                     >
@@ -496,7 +483,7 @@ export default function WifiNetworksCard({ onSwitched }: { onSwitched?: () => vo
                 />
               )}
               {editingCurrent && (
-                <p className="text-sm text-slate-600 dark:text-slate-300">
+                <p className="text-[13px] leading-5 text-ink-muted">
                   {m.wifi_networks_current_warning()}
                 </p>
               )}
@@ -511,14 +498,28 @@ export default function WifiNetworksCard({ onSwitched }: { onSwitched?: () => vo
           open={connecting !== null}
           onClose={() => setConnecting(null)}
           title={m.wifi_networks_connect_title({ ssid: shownConnecting?.ssid ?? "" })}
-          description={m.wifi_networks_connect_description({
-            ssid: shownConnecting?.ssid ?? "",
-            current,
-          })}
+          description={
+            current
+              ? m.wifi_networks_connect_lead({ ssid: shownConnecting?.ssid ?? "", current })
+              : m.wifi_networks_connect_lead_first({ ssid: shownConnecting?.ssid ?? "" })
+          }
           confirmText={m.wifi_networks_connect()}
           isConfirming={pending}
           onConfirm={connect}
-        />
+        >
+          <DialogList
+            items={[
+              {
+                when: m.wifi_networks_if_unreachable({ ssid: shownConnecting?.ssid ?? "" }),
+                then: m.wifi_networks_page_disconnects(),
+              },
+              {
+                when: m.wifi_networks_if_cannot_join({ ssid: shownConnecting?.ssid ?? "" }),
+                then: m.wifi_networks_returns_to_saved(),
+              },
+            ]}
+          />
+        </ConfirmDialog>
       </div>
 
       <div onKeyDown={confirmOnEnter(remove)}>
@@ -529,13 +530,24 @@ export default function WifiNetworksCard({ onSwitched }: { onSwitched?: () => vo
           title={m.wifi_networks_remove_title({ ssid: shownRemoving?.ssid ?? "" })}
           description={
             shownRemoving?.connected
-              ? m.wifi_networks_remove_current({ ssid: shownRemoving.ssid })
+              ? m.wifi_networks_remove_current_lead({ ssid: shownRemoving.ssid })
               : m.wifi_networks_remove_description()
           }
           confirmText={m.wifi_networks_remove()}
           isConfirming={pending}
           onConfirm={remove}
-        />
+        >
+          {shownRemoving?.connected && (
+            <DialogList
+              items={[
+                {
+                  when: m.wifi_networks_if_unreachable_other(),
+                  then: m.wifi_networks_page_disconnects(),
+                },
+              ]}
+            />
+          )}
+        </ConfirmDialog>
       </div>
     </div>
   );

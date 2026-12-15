@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { LuPower, LuTerminal, LuPlugZap } from "react-icons/lu";
 
 import { m } from "@localizations/messages.js";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import Card, { GridCard } from "@components/Card";
+import { Panel } from "@components/Card";
+import { usePopoverClose } from "@components/Popover";
+import { useUiStore } from "@hooks/stores";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { ATXPowerControl } from "@components/extensions/ATXPowerControl";
 import { DCPowerControl } from "@components/extensions/DCPowerControl";
@@ -15,7 +16,6 @@ interface Extension {
   id: string;
   name: string;
   description: string;
-  icon: React.ElementType;
 }
 
 const AVAILABLE_EXTENSIONS: Extension[] = [
@@ -23,25 +23,25 @@ const AVAILABLE_EXTENSIONS: Extension[] = [
     id: "atx-power",
     name: m.extensions_atx_power_control(),
     description: m.extensions_atx_power_control_description(),
-    icon: LuPower,
   },
   {
     id: "dc-power",
     name: m.extensions_dc_power_control(),
-    description: m.extensions_dc_power_control(),
-    icon: LuPlugZap,
+    description: m.extensions_dc_power_control_description(),
   },
   {
     id: "serial-console",
     name: m.extension_serial_console(),
     description: m.extension_serial_console_description(),
-    icon: LuTerminal,
   },
 ];
 
 export default function ExtensionPopover() {
   const { send } = useJsonRpc();
   const [activeExtension, setActiveExtension] = useState<Extension | null>(null);
+  const usbSerialConsole = useUiStore(state => state.usbSerialConsoleEnabled);
+  const setTerminalType = useUiStore(state => state.setTerminalType);
+  const close = usePopoverClose();
 
   // Load active extension on component mount
   useEffect(() => {
@@ -71,78 +71,80 @@ export default function ExtensionPopover() {
     });
   };
 
-  const renderActiveExtension = () => {
-    switch (activeExtension?.id) {
-      case "atx-power":
-        return <ATXPowerControl />;
-      case "dc-power":
-        return <DCPowerControl />;
-      case "serial-console":
-        return <SerialConsole />;
-      default:
-        return null;
-    }
-  };
+  const unload = (
+    <div className="flex items-center justify-end gap-x-2">
+      <Button
+        size="SM"
+        theme="light"
+        text={m.extension_popover_unload_extension()}
+        onClick={() => handleSetActiveExtension(null)}
+      />
+    </div>
+  );
 
   return (
-    <GridCard>
-      <div className="space-y-4 p-4 py-3">
-        <div className="grid h-full grid-rows-(--grid-headerBody)">
-          <div className="space-y-4">
-            {activeExtension ? (
-              // Extension Control View
-              <div className="space-y-4">
-                {renderActiveExtension()}
-
+    <Panel>
+      <div data-stagger className="space-y-4 p-4">
+        {activeExtension ? (
+          activeExtension.id === "serial-console" ? (
+            <SerialConsole footer={unload} />
+          ) : (
+            <>
+              {activeExtension.id === "atx-power" ? <ATXPowerControl /> : <DCPowerControl />}
+              {unload}
+            </>
+          )
+        ) : (
+          <>
+            <SettingsPageHeader
+              title={m.extensions_popover_extensions()}
+              description={m.extension_popover_load_and_manage_extensions()}
+            />
+            <div className="divide-y divide-line rounded-xl bg-surface">
+              {AVAILABLE_EXTENSIONS.map(extension => (
                 <div
-                  className="flex animate-fadeIn items-center justify-end space-x-2 opacity-0"
-                  style={{
-                    animationDuration: "0.7s",
-                    animationDelay: "0.2s",
-                  }}
+                  key={extension.id}
+                  className="flex items-center justify-between gap-x-3 px-4 py-3"
                 >
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-[13px] leading-5 font-medium text-ink">{extension.name}</p>
+                    <p className="text-[12.5px] leading-[18px] text-ink-muted">
+                      {extension.description}
+                    </p>
+                  </div>
                   <Button
-                    size="SM"
+                    size="XS"
                     theme="light"
-                    text={m.extension_popover_unload_extension()}
-                    onClick={() => handleSetActiveExtension(null)}
+                    text={m.load()}
+                    onClick={() => handleSetActiveExtension(extension)}
                   />
                 </div>
-              </div>
-            ) : (
-              // Extensions List View
-              <div className="space-y-4">
-                <SettingsPageHeader
-                  title={m.extensions_popover_extensions()}
-                  description={m.extension_popover_load_and_manage_extensions()}
-                />
-                <Card className="animate-fadeIn opacity-0">
-                  <div className="w-full divide-y divide-slate-700/30 dark:divide-slate-600/30">
-                    {AVAILABLE_EXTENSIONS.map(extension => (
-                      <div key={extension.id} className="flex items-center justify-between p-3">
-                        <div className="space-y-0.5">
-                          <p className="text-sm leading-none font-semibold text-slate-900 dark:text-slate-100">
-                            {extension.name}
-                          </p>
-                          <p className="text-sm text-slate-600 dark:text-slate-400">
-                            {extension.description}
-                          </p>
-                        </div>
-                        <Button
-                          size="XS"
-                          theme="light"
-                          text={m.load()}
-                          onClick={() => handleSetActiveExtension(extension)}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </Card>
-              </div>
-            )}
+              ))}
+            </div>
+          </>
+        )}
+        {usbSerialConsole && (
+          <div className="flex items-center justify-between gap-x-3 rounded-xl bg-surface px-4 py-3">
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-[13px] leading-5 font-medium text-ink">
+                {m.extension_usb_serial_console()}
+              </p>
+              <p className="text-[12.5px] leading-[18px] text-ink-muted">
+                {m.usb_device_enable_serial_console_description()}
+              </p>
+            </div>
+            <Button
+              size="XS"
+              theme="light"
+              text={m.extension_usb_serial_console_open()}
+              onClick={() => {
+                setTerminalType("cdcacm");
+                close();
+              }}
+            />
           </div>
-        </div>
+        )}
       </div>
-    </GridCard>
+    </Panel>
   );
 }

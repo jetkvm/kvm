@@ -62,7 +62,7 @@ async function openTailscaleSettings(page: Page) {
   await ensureRpcReady(page, { navigateFirst: true });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("link", { name: "Tailscale", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Tailscale", exact: true, level: 2 })).toBeVisible(
+  await expect(page.getByRole("heading", { name: "Tailscale", exact: true, level: 1 })).toBeVisible(
     {
       timeout: 20_000,
     },
@@ -71,8 +71,8 @@ async function openTailscaleSettings(page: Page) {
 
 function tailscaleBadge(page: Page, text: string) {
   return page
-    .getByRole("heading", { name: "Tailscale", exact: true, level: 2 })
-    .locator("../..")
+    .getByRole("heading", { name: "Tailscale", exact: true, level: 1 })
+    .locator("xpath=ancestor::header")
     .getByText(text, { exact: true });
 }
 
@@ -165,11 +165,19 @@ async function scriptTailscaledRunning() {
   return out !== "pids:";
 }
 
+async function confirmSwitchToBuiltin(page: Page) {
+  await page.getByRole("button", { name: "Switch", exact: true }).click();
+  await page
+    .locator("form")
+    .filter({ has: page.getByRole("heading", { name: "Switch to the built-in client?" }) })
+    .getByRole("button", { name: "Switch", exact: true })
+    .click();
+}
+
 async function switchToBuiltinInUI(page: Page, tailnetIPv4: string) {
   await openTailscaleSettings(page);
   expect((await tailscaleStatus(page)).builtin).toBe(false);
-  await page.getByRole("button", { name: "Switch" }).first().click();
-  await page.getByRole("dialog").getByRole("button", { name: "Switch" }).click();
+  await confirmSwitchToBuiltin(page);
 
   await expect(page.getByText("Switched to the built-in Tailscale client")).toBeVisible({
     timeout: 60_000,
@@ -214,14 +222,14 @@ test("enabling Tailscale brings up the tunnel interface and offers a login link"
   await callJsonRpc(page, "setTailscaleControlURL", { controlURL: CONTROL_URL }, 30_000);
 
   await openTailscaleSettings(page);
-  const toggle = page.getByRole("checkbox", { name: "Enable Tailscale" });
+  const toggle = page.getByRole("switch", { name: "Enable Tailscale" });
   await expect(toggle).not.toBeChecked();
   expect((await sshExec("ip link show tailscale0", true)).trim()).toBe("");
 
   await toggle.click();
   await expect(toggle).toBeChecked({ timeout: 30_000 });
 
-  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({
+  await expect(tailscaleBadge(page, "Needs login")).toBeVisible({
     timeout: 60_000,
   });
   const loginLink = page.locator(`a[href^="${LOGIN_ORIGIN}/"]`);
@@ -250,12 +258,13 @@ test("an auth key joins the tailnet, and the UI and WebRTC work over the tailnet
 
   await callJsonRpc(page, "setTailscaleControlURL", { controlURL: CONTROL_URL }, 30_000);
   await openTailscaleSettings(page);
-  await page.getByRole("checkbox", { name: "Enable Tailscale" }).click();
-  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({
+  await page.getByRole("switch", { name: "Enable Tailscale" }).click();
+  await expect(tailscaleBadge(page, "Needs login")).toBeVisible({
     timeout: 60_000,
   });
 
-  await page.getByLabel("Auth Key").fill(AUTH_KEY);
+  await page.getByRole("button", { name: "Use an auth key" }).click();
+  await page.getByLabel("Auth key").fill(AUTH_KEY);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(tailscaleBadge(page, "Connected")).toBeVisible({
     timeout: 60_000,
@@ -289,7 +298,7 @@ test("an auth key joins the tailnet, and the UI and WebRTC work over the tailnet
   await withPage(browser, process.env.JETKVM_URL!, async lanPage => {
     await openTailscaleSettings(lanPage);
     await lanPage.getByRole("button", { name: "Log out", exact: true }).click();
-    await expect(tailscaleBadge(lanPage, "Needs Login")).toBeVisible({
+    await expect(tailscaleBadge(lanPage, "Needs login")).toBeVisible({
       timeout: 60_000,
     });
     expect((await tailscaleStatus(lanPage)).self?.tailscaleIPs ?? []).toEqual([]);
@@ -358,12 +367,11 @@ test("a script installation that never logged in switches and the built-in clien
     .toContain('"BackendState": "NeedsLogin"');
 
   await openTailscaleSettings(page);
-  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({ timeout: 30_000 });
+  await expect(tailscaleBadge(page, "Needs login")).toBeVisible({ timeout: 30_000 });
   await expect(
     page.getByText("This installation is not logged in. Switch to the built-in client to log in."),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Switch" }).first().click();
-  await page.getByRole("dialog").getByRole("button", { name: "Switch" }).click();
+  await confirmSwitchToBuiltin(page);
 
   await expect(page.getByText("Switched to the built-in Tailscale client")).toBeVisible({
     timeout: 60_000,
@@ -371,12 +379,12 @@ test("a script installation that never logged in switches and the built-in clien
   await expect
     .poll(async () => (await tailscaleStatus(page)).builtin, { timeout: 60_000 })
     .toBe(true);
-  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByLabel("Auth Key")).toBeVisible();
+  await expect(tailscaleBadge(page, "Needs login")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Use an auth key" })).toBeVisible();
   await expect(
     page
-      .getByRole("button", { name: "Get Login Link" })
-      .or(page.getByRole("link", { name: /^https?:\/\// })),
+      .getByRole("button", { name: "Log in to Tailscale" })
+      .or(page.getByRole("link", { name: "Log in to Tailscale" })),
   ).toBeVisible();
   expect(await existingScriptPaths()).toEqual([]);
   expect(await scriptTailscaledRunning()).toBe(false);
@@ -445,7 +453,7 @@ test("a switch cut off before the state copy leaves the device usable", async ({
 
   await ensureRpcReady(page, { navigateFirst: true, timeoutMs: 90_000 });
   await openTailscaleSettings(page);
-  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({ timeout: 60_000 });
+  await expect(tailscaleBadge(page, "Needs login")).toBeVisible({ timeout: 60_000 });
   const status = await tailscaleStatus(page);
   expect(status.builtin).toBe(true);
   expect(status.enabled).toBe(true);
