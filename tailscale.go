@@ -152,6 +152,9 @@ func rpcSetTailscaleEnabled(enabled bool) error {
 	if enabled == config.TailscaleEnabled {
 		return nil
 	}
+	if !enabled && config.TailscaleOnlyAccess {
+		return errTailscaleOnlyAccessOn
+	}
 	config.TailscaleEnabled = enabled
 	if err := SaveConfig(); err != nil {
 		config.TailscaleEnabled = !enabled
@@ -186,6 +189,9 @@ func rpcLoginTailscale(authKey string) error {
 	if !config.TailscaleEnabled {
 		return errors.New("tailscale is not enabled")
 	}
+	if config.TailscaleOnlyAccess {
+		return errTailscaleOnlyAccessOn
+	}
 
 	stopTailscaleLocked()
 	err := startTailscaleLocked(strings.TrimSpace(authKey))
@@ -198,6 +204,9 @@ func rpcLogoutTailscale() error {
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
 
+	if config.TailscaleOnlyAccess {
+		return errTailscaleOnlyAccessOn
+	}
 	if tailscaleNode == nil {
 		return errTailscaleNotRunning
 	}
@@ -263,6 +272,9 @@ func rpcSetTailscaleControlURL(controlURL string) error {
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
 
+	if config.TailscaleOnlyAccess {
+		return errTailscaleOnlyAccessOn
+	}
 	previousURL := config.TailscaleControlURL
 
 	normalized, err := tailscale.SetControlURL(controlURL)

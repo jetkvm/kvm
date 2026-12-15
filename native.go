@@ -63,6 +63,9 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 			case "toggleDHCPClient":
 				nativeLogger.Info().Msg("Toggle DHCP request via native rpc event")
 				_ = rpcToggleDHCPClient()
+			case "turnOffTailscaleOnlyAccess":
+				nativeLogger.Info().Msg("Turn off web interface through Tailscale only via native rpc event")
+				turnOffTailscaleOnlyAccessOnDisplay()
 			default:
 				nativeLogger.Warn().Str("event", event).Msg("unknown rpc event received")
 			}

@@ -1303,6 +1303,9 @@ func rpcSetLocalLoopbackOnly(enabled bool) error {
 	if config.LocalLoopbackOnly == enabled {
 		return nil
 	}
+	if enabled && config.TailscaleOnlyAccess {
+		return errTailscaleOnlyAccessOn
+	}
 
 	// Update the setting
 	config.LocalLoopbackOnly = enabled
@@ -1720,6 +1723,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"logoutTailscale":            {Func: rpcLogoutTailscale},
 	"switchTailscaleToBuiltin":   {Func: rpcSwitchTailscaleToBuiltin},
 	"setTailscaleControlURL":     {Func: rpcSetTailscaleControlURL, Params: []string{"controlURL"}},
+	"getTailscaleOnlyAccess":     {Func: rpcGetTailscaleOnlyAccess, Role: APIRoleWebUI},
+	"setTailscaleOnlyAccess":     {Func: rpcSetTailscaleOnlyAccess, Params: []string{"enabled"}, Role: APIRoleWebUI},
 	"getMqttSettings":            {Func: rpcGetMqttSettings},
 	"setMqttSettings":            {Func: rpcSetMqttSettings, Params: []string{"settings"}},
 	"getMqttStatus":              {Func: rpcGetMqttStatus},

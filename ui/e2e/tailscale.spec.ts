@@ -1,13 +1,15 @@
 import { exec } from "child_process";
 import { createHash } from "crypto";
 import * as fs from "fs";
+import * as net from "net";
 import * as os from "os";
 import * as path from "path";
+import * as tls from "tls";
 import { promisify } from "util";
 
 import { test, expect, type Browser, type Page } from "@playwright/test";
 
-import type { TailscaleStatus } from "../src/hooks/stores";
+import type { TailscaleOnlyAccess, TailscaleStatus } from "../src/hooks/stores";
 import {
   callJsonRpc,
   copyFileToDevice,
@@ -188,6 +190,60 @@ async function switchToBuiltinInUI(page: Page, tailnetIPv4: string) {
   expect(await scriptTailscaledRunning()).toBe(false);
 }
 
+const TURN_OFF_FIRST = 'turn off "Web Interface Through Tailscale Only" first';
+
+function answerOnNewConnection(port: number, secure: boolean): Promise<string> {
+  return new Promise(resolve => {
+    const host = getDeviceHost();
+    const socket = secure
+      ? tls.connect({ host, port, rejectUnauthorized: false })
+      : net.connect({ host, port });
+    let received = "";
+    const done = (result: string) => {
+      socket.destroy();
+      resolve(result);
+    };
+    socket.setTimeout(10_000, () => done("timeout"));
+    socket.on(secure ? "secureConnect" : "connect", () =>
+      socket.write(`GET /device/status HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`),
+    );
+    socket.on("data", chunk => {
+      received += chunk.toString();
+      if (received.includes("\r\n")) done(received.split("\r\n")[0]);
+    });
+    socket.on("error", () => done(received ? received.split("\r\n")[0] : "closed"));
+    socket.on("close", () => done(received ? received.split("\r\n")[0] : "closed"));
+  });
+}
+
+function signalingSocketOpens(): Promise<boolean> {
+  return new Promise(resolve => {
+    const socket = new WebSocket(`ws://${getDeviceHost()}/webrtc/signaling/client`);
+    const timer = setTimeout(() => resolve(false), 10_000);
+    socket.onopen = () => {
+      clearTimeout(timer);
+      socket.close();
+      resolve(true);
+    };
+    socket.onerror = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+  });
+}
+
+async function joinTailnet(page: Page) {
+  await callJsonRpc(page, "setTailscaleControlURL", { controlURL: CONTROL_URL }, 30_000);
+  await callJsonRpc(page, "setTailscaleEnabled", { enabled: true }, 30_000);
+  if (!(await tailscaleStatus(page)).running) {
+    await callJsonRpc(page, "loginTailscale", { authKey: AUTH_KEY }, 60_000);
+  }
+  await expect
+    .poll(async () => (await tailscaleStatus(page)).self?.tailscaleIPs ?? [], { timeout: 60_000 })
+    .toContainEqual(expect.stringMatching(/^100\./));
+  return (await tailscaleStatus(page)).self!.tailscaleIPs.find(ip => !ip.includes(":"))!;
+}
+
 test.afterAll(async ({ browser }) => {
   test.setTimeout(120_000);
   if (scriptInstalledByTest) await removeScriptTailscale();
@@ -293,6 +349,96 @@ test("an auth key joins the tailnet, and the UI and WebRTC work over the tailnet
       timeout: 60_000,
     });
     expect((await tailscaleStatus(lanPage)).self?.tailscaleIPs ?? []).toEqual([]);
+  });
+});
+
+test("web interface through Tailscale only refuses the local network until it is turned off", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  test.skip(!AUTH_KEY, "set TAILSCALE_AUTHKEY (and TAILSCALE_CONTROL_URL for a custom server)");
+  await skipWithoutBuiltinTailscale(page);
+
+  const tailnetIPv4 = await joinTailnet(page);
+  const controlURL = (await tailscaleStatus(page)).controlURL;
+  await callJsonRpc(page, "setTLSState", {
+    state: { mode: "self-signed", certificate: "", privateKey: "" },
+  });
+  await expect.poll(() => answerOnNewConnection(443, true), { timeout: 20_000 }).toMatch(/ 200 /);
+  expect(await answerOnNewConnection(80, false)).toMatch(/ 200 /);
+
+  expect(await callJsonRpc(page, "getTailscaleOnlyAccess")).toEqual({
+    enabled: false,
+    throughTailscale: false,
+  } satisfies TailscaleOnlyAccess);
+  await expect(callJsonRpc(page, "setTailscaleOnlyAccess", { enabled: true })).rejects.toThrow(
+    "open the web interface through Tailscale to turn this on",
+  );
+
+  const lanPage = page;
+  await withPage(browser, `http://${tailnetIPv4}`, async tailnetPage => {
+    try {
+      await openTailscaleSettings(tailnetPage);
+      const onlyAccess = tailnetPage.getByRole("checkbox", {
+        name: "Web Interface Through Tailscale Only",
+      });
+      await expect(onlyAccess).toBeEnabled();
+      await onlyAccess.click();
+      const dialog = tailnetPage.getByRole("dialog");
+      await expect(dialog).toContainText("Menu > Advanced > Tailscale Only");
+      await dialog.getByRole("button", { name: "Turn On" }).click();
+      await expect(onlyAccess).toBeChecked({ timeout: 20_000 });
+      await expect(tailnetPage.getByRole("checkbox", { name: "Enable Tailscale" })).toBeDisabled();
+      await expect(
+        tailnetPage.getByRole("button", { name: "Log out", exact: true }),
+      ).toBeDisabled();
+
+      for (const port of [80, 443]) {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          expect(await answerOnNewConnection(port, port === 443), `port ${port}`).toBe("closed");
+        }
+      }
+      expect(await signalingSocketOpens()).toBe(false);
+      await expect(
+        lanPage.evaluate(() => fetch("/device/status", { cache: "no-store" }).then(r => r.status)),
+      ).rejects.toThrow();
+
+      for (const [method, params] of [
+        ["setTailscaleEnabled", { enabled: false }],
+        ["logoutTailscale", {}],
+        ["loginTailscale", { authKey: AUTH_KEY }],
+        ["setTailscaleControlURL", { controlURL: "" }],
+        ["setLocalLoopbackOnly", { enabled: true }],
+      ] as const) {
+        await expect(callJsonRpc(tailnetPage, method, params), method).rejects.toThrow(
+          TURN_OFF_FIRST,
+        );
+      }
+      const status = await tailscaleStatus(tailnetPage);
+      expect(status.running).toBe(true);
+      expect(status.controlURL).toBe(controlURL);
+      expect(await callJsonRpc(tailnetPage, "getTailscaleOnlyAccess")).toEqual({
+        enabled: true,
+        throughTailscale: true,
+      } satisfies TailscaleOnlyAccess);
+      await tailnetPage.goto("/");
+      await waitForWebRTCReady(tailnetPage);
+      await openTailscaleSettings(tailnetPage);
+    } finally {
+      await callJsonRpc(tailnetPage, "setTailscaleOnlyAccess", { enabled: false }, 30_000);
+    }
+    await expect(
+      tailnetPage.getByRole("checkbox", { name: "Web Interface Through Tailscale Only" }),
+    ).not.toBeChecked();
+  });
+
+  expect(await answerOnNewConnection(80, false)).toMatch(/ 200 /);
+  expect(await answerOnNewConnection(443, true)).toMatch(/ 200 /);
+  expect(await signalingSocketOpens()).toBe(true);
+  await ensureRpcReady(lanPage, { navigateFirst: true, timeoutMs: 60_000 });
+  await callJsonRpc(lanPage, "setTLSState", {
+    state: { mode: "disabled", certificate: "", privateKey: "" },
   });
 });
 

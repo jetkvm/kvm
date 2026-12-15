@@ -56,6 +56,10 @@ void action_switch_to_reboot(lv_event_t *e) {
     loadScreen(SCREEN_ID_REBOOT_SCREEN);
 }
 
+void action_switch_to_tailscale_only(lv_event_t *e) {
+    loadScreen(SCREEN_ID_TAILSCALE_ONLY_SCREEN);
+}
+
 void action_menu_screen_gesture(lv_event_t * e) {
     handle_gesture_main_screen_switch(e, LV_DIR_RIGHT);
 }
@@ -80,18 +84,22 @@ void action_about_screen_gesture(lv_event_t * e) {
 static uint32_t t_reset_config;
 static uint32_t t_reboot;
 static uint32_t t_dhcpc;
+static uint32_t t_tailscale_only_off;
 
 static bool b_reboot = false;
 static bool b_reset_config = false;
 static bool b_dhcpc = false;
+static bool b_tailscale_only_off = false;
 
 static bool b_reboot_lock = false;
 static bool b_reset_config_lock = false;
 static bool b_dhcpc_lock = false;
+static bool b_tailscale_only_off_lock = false;
 
 const int RESET_CONFIG_HOLD_TIME = 10;
 const int REBOOT_HOLD_TIME = 5;
 const int DHCPC_HOLD_TIME = 5;
+const int TAILSCALE_ONLY_OFF_HOLD_TIME = 5;
 
 typedef struct {
     uint32_t *start_time;
@@ -191,4 +199,23 @@ void action_reboot(lv_event_t * e) {
     };
     
     handle_hold_action(e, &config);
+}
+
+void action_tailscale_only_off(lv_event_t * e) {
+    hold_action_config_t config = {
+        .start_time = &t_tailscale_only_off,
+        .completed = &b_tailscale_only_off,
+        .lock = &b_tailscale_only_off_lock,
+        .hold_time_seconds = TAILSCALE_ONLY_OFF_HOLD_TIME,
+        .rpc_method = "turnOffTailscaleOnlyAccess",
+        .button_obj = NULL,
+        .spinner_obj = NULL,
+        .label_obj = objects.tailscale_only_label,
+        .default_text = "Press and hold for\n5 seconds"
+    };
+
+    handle_hold_action(e, &config);
+    if (lv_event_get_code(e) == LV_EVENT_RELEASED) {
+        lv_label_set_text(config.label_obj, config.default_text);
+    }
 }

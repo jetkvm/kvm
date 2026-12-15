@@ -186,7 +186,6 @@ func runWebSecureServer() {
 	bindAddress := getBindAddress(443)
 
 	server := &http.Server{
-		Addr:              bindAddress,
 		Handler:           r,
 		ReadHeaderTimeout: webReadHeaderTimeout,
 		TLSConfig: &tls.Config{
@@ -207,7 +206,11 @@ func runWebSecureServer() {
 		}
 	}()
 
-	err := server.ListenAndServeTLS("", "")
+	ln, err := listenWeb(bindAddress)
+	if err != nil {
+		panic(err)
+	}
+	err = server.ServeTLS(ln, "", "")
 	if !errors.Is(err, http.ErrServerClosed) {
 		panic(err)
 	}

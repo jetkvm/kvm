@@ -965,6 +965,11 @@ export interface TailscaleStatus {
   error?: string;
 }
 
+export interface TailscaleOnlyAccess {
+  enabled: boolean;
+  throughTailscale: boolean;
+}
+
 export interface NetworkState {
   interface_name?: string;
   mac_address?: string;

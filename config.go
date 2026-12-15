@@ -101,6 +101,7 @@ type Config struct {
 	CloudToken           string               `json:"cloud_token"`
 	TailscaleEnabled     bool                 `json:"tailscale_enabled,omitempty"`
 	TailscaleControlURL  string               `json:"tailscale_control_url,omitempty"`
+	TailscaleOnlyAccess  bool                 `json:"tailscale_only_access,omitempty"`
 	GoogleIdentity       string               `json:"google_identity"`
 	JigglerEnabled       bool                 `json:"jiggler_enabled"`
 	JigglerConfig        *JigglerConfig       `json:"jiggler_config"`

@@ -26,6 +26,8 @@ extern void action_reboot(lv_event_t * e);
 extern void action_switch_to_reboot(lv_event_t * e);
 extern void action_dhcpc(lv_event_t * e);
 extern void action_switch_to_dhcpc(lv_event_t * e);
+extern void action_switch_to_tailscale_only(lv_event_t * e);
+extern void action_tailscale_only_off(lv_event_t * e);
 
 
 #ifdef __cplusplus
