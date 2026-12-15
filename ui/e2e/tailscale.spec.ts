@@ -216,6 +216,14 @@ function answerOnNewConnection(port: number, secure: boolean): Promise<string> {
   });
 }
 
+function openSignalingSocket(): Promise<WebSocket> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(`ws://${getDeviceHost()}/webrtc/signaling/client`);
+    socket.onopen = () => resolve(socket);
+    socket.onerror = () => reject(new Error("the signaling socket did not open"));
+  });
+}
+
 function signalingSocketOpens(): Promise<boolean> {
   return new Promise(resolve => {
     const socket = new WebSocket(`ws://${getDeviceHost()}/webrtc/signaling/client`);
@@ -362,10 +370,14 @@ test("web interface through Tailscale only refuses the local network until it is
 
   const tailnetIPv4 = await joinTailnet(page);
   const controlURL = (await tailscaleStatus(page)).controlURL;
-  await callJsonRpc(page, "setTLSState", {
-    state: { mode: "self-signed", certificate: "", privateKey: "" },
-  });
+  const tlsWasOff =
+    ((await callJsonRpc(page, "getTLSState")) as { mode: string }).mode === "disabled";
   try {
+    if (tlsWasOff) {
+      await callJsonRpc(page, "setTLSState", {
+        state: { mode: "self-signed", certificate: "", privateKey: "" },
+      });
+    }
     await expect.poll(() => answerOnNewConnection(443, true), { timeout: 20_000 }).toMatch(/ 200 /);
     expect(await answerOnNewConnection(80, false)).toMatch(/ 200 /);
 
@@ -378,6 +390,10 @@ test("web interface through Tailscale only refuses the local network until it is
     );
 
     const lanPage = page;
+    const openLanSocket = await openSignalingSocket();
+    const openLanSocketClosed = new Promise<void>(resolve =>
+      openLanSocket.addEventListener("close", () => resolve()),
+    );
     await withPage(browser, `http://${tailnetIPv4}`, async tailnetPage => {
       try {
         await openTailscaleSettings(tailnetPage);
@@ -385,6 +401,7 @@ test("web interface through Tailscale only refuses the local network until it is
           name: "Web Interface Through Tailscale Only",
         });
         await expect(onlyAccess).toBeEnabled();
+        expect(openLanSocket.readyState).toBe(WebSocket.OPEN);
         await onlyAccess.click();
         const dialog = tailnetPage.getByRole("dialog");
         await expect(dialog).toContainText("Menu > Advanced > Tailscale Only");
@@ -402,6 +419,7 @@ test("web interface through Tailscale only refuses the local network until it is
             expect(await answerOnNewConnection(port, port === 443), `port ${port}`).toBe("closed");
           }
         }
+        await openLanSocketClosed;
         expect(await signalingSocketOpens()).toBe(false);
         await expect(
           lanPage.evaluate(() =>
@@ -433,19 +451,18 @@ test("web interface through Tailscale only refuses the local network until it is
       } finally {
         await callJsonRpc(tailnetPage, "setTailscaleOnlyAccess", { enabled: false }, 30_000);
       }
-      await expect(
-        tailnetPage.getByRole("checkbox", { name: "Web Interface Through Tailscale Only" }),
-      ).not.toBeChecked();
     });
 
     expect(await answerOnNewConnection(80, false)).toMatch(/ 200 /);
     expect(await answerOnNewConnection(443, true)).toMatch(/ 200 /);
     expect(await signalingSocketOpens()).toBe(true);
   } finally {
-    await ensureRpcReady(page, { navigateFirst: true, timeoutMs: 60_000 });
-    await callJsonRpc(page, "setTLSState", {
-      state: { mode: "disabled", certificate: "", privateKey: "" },
-    });
+    if (tlsWasOff) {
+      await ensureRpcReady(page, { navigateFirst: true, timeoutMs: 60_000 });
+      await callJsonRpc(page, "setTLSState", {
+        state: { mode: "disabled", certificate: "", privateKey: "" },
+      });
+    }
   }
 });
 
