@@ -42,15 +42,21 @@ func refreshTailscaleScriptNames() {
 	ticker := time.NewTicker(tailscaleScriptNamesEvery)
 	defer ticker.Stop()
 	for ; ; <-ticker.C {
-		if !tailscale.CheckInstalled() {
-			continue
-		}
-		tailscaleMu.Lock()
-		if tailscaleNode == nil {
-			setTailscaleHostNames(tailscaleStatusLocked())
-		}
-		tailscaleMu.Unlock()
+		readTailscaleNamesWithoutNode()
 	}
+}
+
+func readTailscaleNamesWithoutNode() {
+	tailscaleMu.Lock()
+	defer tailscaleMu.Unlock()
+	if tailscaleNode == nil {
+		setTailscaleHostNames(tailscaleStatusLocked())
+	}
+}
+
+func tailscaleStatusChanged(status *tailscale.Status) {
+	setTailscaleHostNames(status)
+	broadcastTailscaleStatus(status)
 }
 
 func startTailscaleLocked(authKey string) error {
@@ -72,7 +78,7 @@ func startTailscaleLocked(authKey string) error {
 		OpenLink:   tailscaleOpenLink,
 		Logf:       tailscaleLogf,
 		Debugf:     tailscaleDebugf,
-		OnChange:   broadcastTailscaleStatus,
+		OnChange:   tailscaleStatusChanged,
 	})
 	if tailscaleStartErr != nil {
 		tailscaleNode = nil
@@ -89,12 +95,15 @@ func stopTailscaleLocked() {
 		tailscaleLogger.Warn().Err(err).Msg("failed to stop tailscale")
 	}
 	tailscaleNode = nil
+	setTailscaleHostNames(nil)
 }
 
 func logoutTailscaleLocked(controlURL string) error {
 	if node := tailscaleNode; node != nil {
 		tailscaleNode = nil
-		return node.Logout()
+		err := node.Logout()
+		setTailscaleHostNames(nil)
+		return err
 	}
 	if tailscale.CheckInstalled() {
 		return nil
@@ -126,7 +135,6 @@ func tailscaleDebugf(format string, args ...any) {
 }
 
 func broadcastTailscaleStatus(status *tailscale.Status) {
-	setTailscaleHostNames(status)
 	tailscaleCert.setDomain(tailscaleCertDomain(status))
 	if session := currentSession; session != nil {
 		writeJSONRPCEvent("tailscaleStatus", status, session)
@@ -161,9 +169,7 @@ func rpcGetTailscaleStatus() (*tailscale.Status, error) {
 	ensureConfigLoaded()
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
-	status := tailscaleStatusLocked()
-	setTailscaleHostNames(status)
-	return status, nil
+	return tailscaleStatusLocked(), nil
 }
 
 func rpcSetTailscaleEnabled(enabled bool) error {

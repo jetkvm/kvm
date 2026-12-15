@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/gin-gonic/gin"
@@ -44,7 +45,10 @@ const hostRefusalPage = `<!doctype html>
 </html>
 `
 
-var tailscaleHostNames atomic.Pointer[[]string]
+var (
+	tailscaleHostNames atomic.Pointer[[]string]
+	extraHostnamesMu   sync.Mutex
+)
 
 func hostNamesMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -173,6 +177,8 @@ func rpcSetExtraHostnames(hostnames []string) ([]string, error) {
 		}
 		names = append(names, name)
 	}
+	extraHostnamesMu.Lock()
+	defer extraHostnamesMu.Unlock()
 	previous := config.ExtraHostnames
 	config.ExtraHostnames = names
 	if err := SaveConfig(); err != nil {

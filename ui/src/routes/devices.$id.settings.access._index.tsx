@@ -82,7 +82,7 @@ export default function SettingsAccessIndexRoute() {
   const [tlsCert, setTlsCert] = useState<string>("");
   const [tlsKey, setTlsKey] = useState<string>("");
   const [sessionTimeout, setSessionTimeout] = useState<string>("0");
-  const [hostnames, setHostnames] = useState<string>("");
+  const [hostnames, setHostnames] = useState<string | null>(null);
 
   useEffect(() => {
     send("getLocalAuthSessionTimeout", {}, (resp: JsonRpcResponse) => {
@@ -99,6 +99,7 @@ export default function SettingsAccessIndexRoute() {
   }, [send]);
 
   const saveExtraHostnames = () => {
+    if (hostnames === null) return;
     const list = hostnames
       .split("\n")
       .map(name => name.trim())
@@ -368,7 +369,8 @@ export default function SettingsAccessIndexRoute() {
         label={m.access_extra_hostnames_label()}
         rows={3}
         placeholder={"kvm.example.lan"}
-        value={hostnames}
+        value={hostnames ?? ""}
+        disabled={hostnames === null}
         onChange={e => setHostnames(e.target.value)}
       />
       <div className="flex items-center gap-x-2">
@@ -376,6 +378,7 @@ export default function SettingsAccessIndexRoute() {
           size="SM"
           theme="primary"
           text={m.access_extra_hostnames_save()}
+          disabled={hostnames === null}
           onClick={saveExtraHostnames}
         />
       </div>

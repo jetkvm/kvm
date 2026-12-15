@@ -235,10 +235,14 @@ func TestTailscaleScriptInstallNamesAreAccepted(t *testing.T) {
 		return []byte(`{"BackendState":"Running","Self":{"HostName":"jetkvm-1a2b","DNSName":"rack-kvm.tail1234.ts.net.","TailscaleIPs":["100.101.102.103"]}}`), nil
 	}
 
-	tailscaleMu.Lock()
-	setTailscaleHostNames(tailscaleStatusLocked())
-	tailscaleMu.Unlock()
+	readTailscaleNamesWithoutNode()
 	if !hostAllowed("rack-kvm.tail1234.ts.net", ownHostNames()) {
 		t.Fatal("the MagicDNS name of the /userdata/tailscale installation is refused")
+	}
+
+	tailscale.CheckInstalled = func() bool { return false }
+	readTailscaleNamesWithoutNode()
+	if hostAllowed("rack-kvm.tail1234.ts.net", ownHostNames()) {
+		t.Fatal("the MagicDNS name is still accepted after the installation was removed")
 	}
 }
