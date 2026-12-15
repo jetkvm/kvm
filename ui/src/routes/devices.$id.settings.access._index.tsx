@@ -118,6 +118,7 @@ export default function SettingsAccessIndexRoute() {
         );
         return;
       }
+      hostnamesRead.current++;
       setHostnames((resp.result as string[]).join("\n"));
       notifications.success(m.access_extra_hostnames_updated());
     });
