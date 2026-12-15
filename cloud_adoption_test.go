@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -238,6 +239,11 @@ func startFakeIssuer(t *testing.T) *fakeIssuer {
 
 func (g *fakeIssuer) idToken(t *testing.T, audience, subject string) string {
 	t.Helper()
+	return g.signedToken(t, gin.H{"aud": audience, "sub": subject})
+}
+
+func (g *fakeIssuer) signedToken(t *testing.T, claims gin.H) string {
+	t.Helper()
 	encode := func(v gin.H) string {
 		raw, err := json.Marshal(v)
 		if err != nil {
@@ -246,8 +252,9 @@ func (g *fakeIssuer) idToken(t *testing.T, audience, subject string) string {
 		return base64.RawURLEncoding.EncodeToString(raw)
 	}
 	now := time.Now().Unix()
-	signed := encode(gin.H{"alg": "RS256", "kid": "test-key", "typ": "JWT"}) + "." +
-		encode(gin.H{"iss": g.url, "aud": audience, "sub": subject, "iat": now, "exp": now + 3600})
+	payload := gin.H{"iss": g.url, "iat": now, "exp": now + 3600}
+	maps.Copy(payload, claims)
+	signed := encode(gin.H{"alg": "RS256", "kid": "test-key", "typ": "JWT"}) + "." + encode(payload)
 	digest := sha256.Sum256([]byte(signed))
 	signature, err := rsa.SignPKCS1v15(rand.Reader, g.key, crypto.SHA256, digest[:])
 	if err != nil {
@@ -397,5 +404,18 @@ func TestCloudSessionChecksTheLoginAgainstTheSavedIssuer(t *testing.T) {
 				t.Fatalf("session accepted is %v, want %v (error: %v)", err == nil, c.accepted, err)
 			}
 		})
+	}
+}
+
+func TestCloudSessionRefusesALoginWithoutAudience(t *testing.T) {
+	provider := startFakeIssuer(t)
+	previousConfig := config
+	t.Cleanup(func() { config = previousConfig })
+	config = &Config{GoogleIdentity: "cloud-client:user-1", CloudOIDCIssuer: provider.url}
+
+	device, _ := signalingPair(t)
+	req := WebRTCSessionRequest{OidcGoogle: provider.signedToken(t, gin.H{"sub": "user-1"})}
+	if err := authenticateSession(context.Background(), device, req); err == nil {
+		t.Fatal("session accepted a login without audience")
 	}
 }

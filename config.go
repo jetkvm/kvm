@@ -103,7 +103,7 @@ type Config struct {
 	TailscaleEnabled     bool                 `json:"tailscale_enabled,omitempty"`
 	TailscaleControlURL  string               `json:"tailscale_control_url,omitempty"`
 	GoogleIdentity       string               `json:"google_identity"`
-	CloudOIDCIssuer      string               `json:"cloud_oidc_issuer"`
+	CloudOIDCIssuer      string               `json:"cloud_oidc_issuer"` // empty means Google
 	JigglerEnabled       bool                 `json:"jiggler_enabled"`
 	JigglerConfig        *JigglerConfig       `json:"jiggler_config"`
 	AutoUpdateEnabled    bool                 `json:"auto_update_enabled"`

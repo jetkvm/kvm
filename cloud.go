@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/jetkvm/kvm/internal/imagedownload"
 	"github.com/jetkvm/kvm/internal/sync"
 
 	"github.com/coder/websocket"
@@ -37,6 +36,8 @@ const cloudAdoptionCodeLifetime = 10 * time.Minute
 
 var googleOIDCIssuer = "https://accounts.google.com"
 
+// Clouds that send no issuer, and devices adopted before the issuer was
+// saved, use Google.
 func oidcIssuerOrGoogle(issuer string) string {
 	if issuer == "" {
 		return googleOIDCIssuer
@@ -326,7 +327,8 @@ func handleCloudRegister(c *gin.Context) {
 	}
 
 	if tokenResp.OIDCIssuer != "" {
-		if _, err := imagedownload.ParseURL(tokenResp.OIDCIssuer); err != nil {
+		issuerURL, err := url.Parse(tokenResp.OIDCIssuer)
+		if err != nil || (issuerURL.Scheme != "https" && issuerURL.Scheme != "http") || issuerURL.Host == "" {
 			c.JSON(500, gin.H{"error": fmt.Sprintf("The cloud sent an OIDC issuer that is not an http(s) URL: %q", tokenResp.OIDCIssuer)})
 			return
 		}
@@ -495,6 +497,11 @@ func authenticateSession(ctx context.Context, c *websocket.Conn, req WebRTCSessi
 	idToken, err := verifier.Verify(oidcCtx, req.OidcGoogle)
 	if err != nil {
 		return err
+	}
+
+	if len(idToken.Audience) == 0 {
+		_ = wsjson.Write(context.Background(), c, gin.H{"error": "login token has no audience"})
+		return fmt.Errorf("login token has no audience")
 	}
 
 	googleIdentity := idToken.Audience[0] + ":" + idToken.Subject
