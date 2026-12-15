@@ -451,3 +451,19 @@ func TestCloudLoginWithSeveralAudiencesIsBoundToTheCloudsClientID(t *testing.T) 
 		})
 	}
 }
+
+func TestCloudLoginWithAColonInTheClientID(t *testing.T) {
+	register, _ := setupCloudRegisterTest(t)
+	startFakeGoogle(t)
+	provider := startFakeIssuer(t)
+	cloudAnswersTokenExchange(t, `{"secretToken":"new-token","googleClientId":"urn:jetkvm","oidcIssuer":"`+provider.url+`"}`)
+	login := provider.idToken(t, "urn:jetkvm", "user-1")
+
+	rec := register(`{"token":"temp","oidcGoogle":"` + login + `","state":"` + startAdoption(t) + `"}`)
+	expectStatus(t, rec, http.StatusOK, "client ID with a colon")
+
+	device, _ := signalingPair(t)
+	if err := authenticateSession(context.Background(), device, WebRTCSessionRequest{OidcGoogle: login}); err != nil {
+		t.Fatalf("session refused: %v", err)
+	}
+}

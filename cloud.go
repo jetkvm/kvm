@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/jetkvm/kvm/internal/sync"
@@ -501,8 +500,9 @@ func authenticateSession(ctx context.Context, c *websocket.Conn, req WebRTCSessi
 		return err
 	}
 
-	clientID, subject, found := strings.Cut(config.GoogleIdentity, ":")
-	if !found || idToken.Subject != subject || !slices.Contains(idToken.Audience, clientID) {
+	if !slices.ContainsFunc(idToken.Audience, func(audience string) bool {
+		return audience+":"+idToken.Subject == config.GoogleIdentity
+	}) {
 		_ = wsjson.Write(context.Background(), c, gin.H{"error": "google identity mismatch"})
 		return fmt.Errorf("google identity mismatch")
 	}
