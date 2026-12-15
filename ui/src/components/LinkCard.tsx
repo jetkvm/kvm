@@ -5,6 +5,21 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 
 import LoadingSpinner from "@components/LoadingSpinner";
+import { cx } from "@/cva.config";
+
+export const cardShell =
+  "relative isolate flex h-[168px] flex-col overflow-hidden rounded-xl bg-surface select-none";
+
+export const cardGlow =
+  "pointer-events-none absolute inset-0 -z-10 bg-radial-[at_100%_100%] from-accent/30 to-transparent to-70% opacity-60 dark:from-accent/45";
+
+export const cardArt =
+  "pointer-events-none absolute top-[92px] right-[-28px] left-[34%] block [mask-image:linear-gradient(to_bottom,black_50%,transparent)]";
+
+export const cardTitle = "block text-sm leading-5 font-medium text-ink md:text-[13px]";
+
+export const cardDescription =
+  "block text-[13px] leading-5 text-ink-subtle md:text-[12.5px] md:leading-[18px]";
 
 export function LinkCards({ children }: { children: ReactNode }) {
   return <div className="grid gap-2 sm:grid-cols-2 sm:*:only:col-span-2">{children}</div>;
@@ -41,12 +56,8 @@ export function LinkCard({
   const content = (
     <>
       <span className="min-w-0">
-        <span className="block text-sm leading-5 font-medium text-ink md:text-[13px]">{title}</span>
-        {description && (
-          <span className="block text-[13px] leading-5 text-ink-subtle md:text-[12.5px] md:leading-[18px]">
-            {description}
-          </span>
-        )}
+        <span className={cardTitle}>{title}</span>
+        {description && <span className={cardDescription}>{description}</span>}
       </span>
       {loading ? (
         <LoadingSpinner className="mt-0.5 size-3.5 text-ink-muted" />
@@ -59,10 +70,13 @@ export function LinkCard({
   );
 
   return (
-    <div className="group/card relative isolate flex h-[168px] flex-col overflow-hidden rounded-xl bg-surface select-none">
+    <div className={cx("group/card", cardShell)}>
       <span
         aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 bg-radial-[at_100%_100%] from-accent/30 to-transparent to-70% opacity-60 transition-opacity duration-300 group-has-[[data-main]:hover]/card:opacity-100 dark:from-accent/45"
+        className={cx(
+          cardGlow,
+          "transition-opacity duration-300 group-has-[[data-main]:hover]/card:opacity-100",
+        )}
       />
       {"state" in target ? (
         <div className="flex w-full items-start justify-between gap-x-3 p-4" data-testid={testId}>
@@ -98,7 +112,10 @@ export function LinkCard({
       {art && (
         <span
           aria-hidden
-          className="pointer-events-none absolute top-[92px] right-[-28px] left-[34%] block [mask-image:linear-gradient(to_bottom,black_50%,transparent)] transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] group-has-[[data-main]:hover]/card:-translate-x-1 group-has-[[data-main]:hover]/card:-translate-y-1 motion-reduce:transition-none sm:group-only/card:left-[56%]"
+          className={cx(
+            cardArt,
+            "transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] group-has-[[data-main]:hover]/card:-translate-x-1 group-has-[[data-main]:hover]/card:-translate-y-1 motion-reduce:transition-none sm:group-only/card:left-[56%]",
+          )}
         >
           {art}
         </span>

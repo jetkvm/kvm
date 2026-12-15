@@ -442,6 +442,9 @@ export interface SettingsState {
   typeByCharacter: boolean;
   setTypeByCharacter: (enabled: boolean) => void;
 
+  inputLockExplained: boolean;
+  setInputLockExplained: (explained: boolean) => void;
+
   // Video enhancement settings
   videoSaturation: number;
   setVideoSaturation: (value: number) => void;
@@ -496,6 +499,9 @@ export const useSettingsStore = create(
 
       typeByCharacter: false,
       setTypeByCharacter: (enabled: boolean) => set({ typeByCharacter: enabled }),
+
+      inputLockExplained: false,
+      setInputLockExplained: (explained: boolean) => set({ inputLockExplained: explained }),
 
       // Video enhancement settings with default values (1.0 = normal)
       videoSaturation: 1.0,

@@ -1,10 +1,14 @@
+import { BrowserIcon } from "@phosphor-icons/react/Browser";
 import { EyeIcon } from "@phosphor-icons/react/Eye";
 import { EyeSlashIcon } from "@phosphor-icons/react/EyeSlash";
+import { GlobeHemisphereWestIcon } from "@phosphor-icons/react/GlobeHemisphereWest";
+import { PowerIcon } from "@phosphor-icons/react/Power";
 import { useState } from "react";
 import { Form, redirect, useActionData, useLoaderData } from "react-router";
 import type { ActionFunction, ActionFunctionArgs, LoaderFunction } from "react-router";
 
 import { Button, LinkButton } from "@components/Button";
+import { FeatureTiles } from "@components/FeatureTiles";
 import { FlowPage } from "@components/FlowPage";
 import { InputFieldWithLabel } from "@components/InputField";
 import { ThemeSwitch } from "@components/ThemeSwitch";
@@ -67,14 +71,37 @@ export default function WelcomeRoute() {
       action={<ThemeSwitch />}
       intro
     >
-      <LinkButton
-        to="/welcome/password"
-        size="LG"
-        theme="primary"
-        fullWidth
-        textAlign="center"
-        text={m.jetkvm_setup()}
-      />
+      <div>
+        <LinkButton
+          to="/welcome/password"
+          size="LG"
+          theme="primary"
+          fullWidth
+          textAlign="center"
+          text={m.jetkvm_setup()}
+        />
+      </div>
+      <div className="pt-4">
+        <FeatureTiles
+          features={[
+            {
+              icon: PowerIcon,
+              title: m.welcome_feature_bios_title(),
+              description: m.welcome_feature_bios_description(),
+            },
+            {
+              icon: BrowserIcon,
+              title: m.welcome_feature_browser_title(),
+              description: m.welcome_feature_browser_description(),
+            },
+            {
+              icon: GlobeHemisphereWestIcon,
+              title: m.welcome_feature_anywhere_title(),
+              description: m.welcome_feature_anywhere_description(),
+            },
+          ]}
+        />
+      </div>
     </FlowPage>
   );
 }

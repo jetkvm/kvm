@@ -2,13 +2,17 @@ import { useCallback, useEffect, useState } from "react";
 import { Navigate } from "react-router";
 import { useDebounceValue } from "usehooks-ts";
 
+import { AppleLogoIcon } from "@phosphor-icons/react/AppleLogo";
+import { LinuxLogoIcon } from "@phosphor-icons/react/LinuxLogo";
 import { WarningIcon } from "@phosphor-icons/react/Warning";
+import { WindowsLogoIcon } from "@phosphor-icons/react/WindowsLogo";
 
 import { Button } from "@components/Button";
 import { CopyField } from "@components/CopyField";
+import { FeatureCards } from "@components/FeatureTiles";
 import { guestUpdateDescription, useGuestUpdateStart } from "@components/GuestUpdateStatusCard";
 import { LinkCard, LinkCards } from "@components/LinkCard";
-import { InstallerArt } from "@components/LinkCardArt";
+import { ClipboardArt, FileArt, InstallerArt, ShellArt, VideoArt } from "@components/LinkCardArt";
 import OsServicesInstallerButton, {
   OsServicesOfflineInstaller,
 } from "@components/OsServicesInstallerButton";
@@ -356,6 +360,49 @@ function OsServicesSettingsPage() {
               </>
             )}
           </SettingsSection>
+
+          {!settings.enabled && (
+            <>
+              <FeatureCards
+                features={[
+                  {
+                    title: m.os_services_feature_video_title(),
+                    description: m.os_services_feature_video_description(),
+                    art: <VideoArt />,
+                  },
+                  {
+                    title: m.os_services_feature_clipboard_title(),
+                    description: m.os_services_feature_clipboard_description(),
+                    art: <ClipboardArt />,
+                  },
+                  {
+                    title: m.os_services_feature_files_title(),
+                    description: m.os_services_feature_files_description(),
+                    art: <FileArt />,
+                  },
+                  {
+                    title: m.os_services_feature_terminal_title(),
+                    description: m.os_services_feature_terminal_description(),
+                    art: <ShellArt />,
+                  },
+                ]}
+              />
+              <p className="flex flex-wrap items-center gap-x-1.5 px-4 text-xs leading-5 text-ink-subtle">
+                <WindowsLogoIcon weight="fill" aria-hidden className="size-3.5" />
+                <AppleLogoIcon weight="fill" aria-hidden className="size-3.5" />
+                <LinuxLogoIcon weight="fill" aria-hidden className="size-3.5" />
+                <span className="ml-0.5">{m.os_services_platforms()}</span>
+                <a
+                  href="https://jetkvm.com/os-services"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-accent-ink hover:underline"
+                >
+                  {m.learn_more()}
+                </a>
+              </p>
+            </>
+          )}
 
           {firstInstall && (
             <LinkCards>

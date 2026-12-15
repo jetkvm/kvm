@@ -55,6 +55,7 @@
   --animate-rise: rise 1350ms var(--ease-out-expo) both;
   --animate-arrive: arrive 1550ms var(--ease-out-expo) both;
   --animate-drop: drop 220ms var(--ease-out-expo) backwards;
+  --animate-lockPointer: lockPointer 7s cubic-bezier(0.65, 0, 0.35, 1) infinite;
   --animate-agentClick: agentClick 0.7s ease-out forwards;
   --animate-agentTrail: agentTrail 2.5s ease-out forwards;
   --animate-agentFade: agentFade 1.5s ease-out forwards;
@@ -92,6 +93,25 @@
     from {
       opacity: 0;
       transform: translateY(-4px) scale(0.98);
+    }
+  }
+
+  @keyframes lockPointer {
+    0%,
+    100% {
+      translate: 0 0;
+    }
+    22% {
+      translate: 62px -18px;
+    }
+    46% {
+      translate: 70px 34px;
+    }
+    70% {
+      translate: -38px 38px;
+    }
+    86% {
+      translate: -40px -14px;
     }
   }
 

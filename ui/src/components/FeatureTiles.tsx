@@ -1,5 +1,6 @@
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 
+import { cardArt, cardDescription, cardGlow, cardShell, cardTitle } from "@components/LinkCard";
 import { cx } from "@/cva.config";
 
 export interface Feature {
@@ -21,6 +22,31 @@ export function FeatureTiles({ features }: { features: Feature[] }) {
               {description}
             </div>
           </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export interface FeatureCard {
+  title: string;
+  description: string;
+  art: ReactNode;
+}
+
+export function FeatureCards({ features }: { features: FeatureCard[] }) {
+  return (
+    <ul className="grid gap-2 sm:grid-cols-2">
+      {features.map(({ title, description, art }) => (
+        <li key={title} className={cardShell}>
+          <span aria-hidden className={cardGlow} />
+          <span className="block p-4">
+            <span className={cardTitle}>{title}</span>
+            <span className={cx(cardDescription, "text-pretty")}>{description}</span>
+          </span>
+          <span aria-hidden className={cardArt}>
+            {art}
+          </span>
         </li>
       ))}
     </ul>
