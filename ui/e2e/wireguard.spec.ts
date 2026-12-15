@@ -280,8 +280,6 @@ test("a client config file connects at once, and the web UI answers through the 
   await expect(peerStatus(page)).toHaveText("Connected", { timeout: 40_000 });
   await expect(enableToggle(page)).toBeChecked();
   await expect(page.getByTestId("wireguard-peer")).toContainText(getLocalNetworkIP());
-  await expect(page.getByText(devicePublicKey, { exact: true })).toBeHidden();
-  await page.getByRole("button", { name: "Show", exact: true }).click();
   await expect(page.getByText(devicePublicKey, { exact: true })).toBeVisible();
   await expect(page.getByText(peerPublicKey, { exact: true })).toBeVisible();
   await expect.poll(tunnelAnswers, { timeout: 20_000 }).toBe(true);

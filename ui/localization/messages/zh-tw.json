@@ -1585,6 +1585,7 @@
     "wireguard_peer_not_connected": "未連線",
     "wireguard_peer_not_found": "找不到伺服器",
     "wireguard_peer_not_found_hint": "無法解析名稱 {host}。",
+    "wireguard_peer_public_key_label": "公鑰",
     "wireguard_peer_title": "對等端 {number}",
     "wireguard_peers_title": "對等端",
     "wireguard_public_key_description": "在您的 VPN 伺服器上將它新增為對等端。",

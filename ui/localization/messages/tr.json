@@ -1585,6 +1585,7 @@
     "wireguard_peer_not_connected": "Bağlı değil",
     "wireguard_peer_not_found": "Sunucu bulunamadı",
     "wireguard_peer_not_found_hint": "{host} adı çözümlenemiyor.",
+    "wireguard_peer_public_key_label": "Genel anahtar",
     "wireguard_peer_title": "Eş {number}",
     "wireguard_peers_title": "Eşler",
     "wireguard_public_key_description": "VPN sunucunuza eş olarak ekleyin.",
