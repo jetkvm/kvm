@@ -82,6 +82,8 @@ export default function SettingsAccessIndexRoute() {
   const [tlsCert, setTlsCert] = useState<string>("");
   const [tlsKey, setTlsKey] = useState<string>("");
   const [sessionTimeout, setSessionTimeout] = useState<string>("0");
+  const [hostnames, setHostnames] = useState<string | null>(null);
+  const [hostnamesError, setHostnamesError] = useState<string | null>(null);
 
   useEffect(() => {
     send("getLocalAuthSessionTimeout", {}, (resp: JsonRpcResponse) => {
@@ -89,6 +91,36 @@ export default function SettingsAccessIndexRoute() {
       setSessionTimeout(String(resp.result as number));
     });
   }, [send]);
+
+  const hostnamesRead = useRef(0);
+  useEffect(() => {
+    const read = ++hostnamesRead.current;
+    setHostnames(null);
+    send("getExtraHostnames", {}, (resp: JsonRpcResponse) => {
+      if (read !== hostnamesRead.current) return;
+      if ("error" in resp) return console.error(resp.error);
+      setHostnames((resp.result as string[]).join("\n"));
+    });
+  }, [send]);
+
+  const saveExtraHostnames = () => {
+    if (hostnames === null) return;
+    hostnamesRead.current++;
+    const list = hostnames
+      .split("\n")
+      .map(name => name.trim())
+      .filter(name => name !== "");
+    send("setExtraHostnames", { hostnames: list }, (resp: JsonRpcResponse) => {
+      if ("error" in resp) {
+        setHostnamesError(String(resp.error.data || resp.error.message || m.unknown_error()));
+        return;
+      }
+      hostnamesRead.current++;
+      setHostnamesError(null);
+      setHostnames((resp.result as string[]).join("\n"));
+      notifications.success(m.access_extra_hostnames_updated());
+    });
+  };
 
   const handleSessionTimeoutChange = (value: string) => {
     send(
@@ -317,6 +349,36 @@ export default function SettingsAccessIndexRoute() {
           )}
         </SettingsSection>
       )}
+
+      <SettingsSection>
+        <SettingsItem
+          title={m.access_extra_hostnames_title()}
+          description={m.access_extra_hostnames_description()}
+        />
+        <TextAreaWithLabel
+          id="extra-hostnames"
+          label={m.access_extra_hostnames_label()}
+          rows={3}
+          placeholder={"kvm.example.lan"}
+          value={hostnames ?? ""}
+          disabled={hostnames === null}
+          error={hostnamesError}
+          aria-invalid={hostnamesError !== null}
+          onChange={e => {
+            setHostnames(e.target.value);
+            setHostnamesError(null);
+          }}
+        />
+        <div className="flex items-center gap-x-2">
+          <Button
+            size="SM"
+            theme="primary"
+            text={m.access_extra_hostnames_save()}
+            disabled={hostnames === null}
+            onClick={saveExtraHostnames}
+          />
+        </div>
+      </SettingsSection>
 
       <TailscaleHttpsDialog
         open={confirmTailscale}

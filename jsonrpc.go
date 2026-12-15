@@ -1704,6 +1704,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"runKeyboardMacro":           {Func: rpcRunKeyboardMacro, Params: []string{"macro"}, Role: APIRoleControl},
 	"getLocalLoopbackOnly":       {Func: rpcGetLocalLoopbackOnly},
 	"setLocalLoopbackOnly":       {Func: rpcSetLocalLoopbackOnly, Params: []string{"enabled"}},
+	"getExtraHostnames":          {Func: rpcGetExtraHostnames},
+	"setExtraHostnames":          {Func: rpcSetExtraHostnames, Params: []string{"hostnames"}},
 	"getDefaultLogLevel":         {Func: rpcGetDefaultLogLevel},
 	"setDefaultLogLevel":         {Func: rpcSetDefaultLogLevel, Params: []string{"level"}},
 	"emitTestLog":                {Func: rpcEmitTestLog, Params: []string{"level"}, Role: APIRoleWebUI},

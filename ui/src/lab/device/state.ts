@@ -308,6 +308,7 @@ export function createDeviceState() {
           ],
         },
       ],
+      getExtraHostnames: [],
       getLocalAuthSessionTimeout: 0,
       getLocalLoopbackOnly: false,
       getLocalVersion: {

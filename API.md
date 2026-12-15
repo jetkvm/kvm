@@ -201,6 +201,14 @@ says what to do.
 | 200 | -32603 | The method failed. The cause is in `data`. |
 | 503 | -32603 | No screenshot is available. The message gives the cause. |
 
+While the JetKVM has no password, it answers only to its IP addresses, its
+hostname (also with `.local` and with its DNS domain), its Tailscale names,
+`localhost`, and the names in **Settings > Access > Other Names for This KVM**.
+A request with another name in its `Host` header gets HTTP status 421 and
+`{"error":"Unknown host","hint":"..."}`. Add the name to the list, or set a
+password. The methods `getExtraHostnames` and `setExtraHostnames` read and
+write the list.
+
 ## Rules
 
 - **A person has priority.** After a person presses a key, clicks, or scrolls in
@@ -324,6 +332,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getDisplaySchedule` |  | object |
 | `getEDID` |  | string |
 | `getEDIDPresets` |  | object[] |
+| `getExtraHostnames` |  | string[] |
 | `getHostDisplayIdleMode` |  | object |
 | `getJigglerConfig` |  | object |
 | `getLocalAuthSessionTimeout` |  | number |
@@ -371,6 +380,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setDisplayRotation` | `params`: object |  |
 | `setDisplaySchedule` | `params`: object |  |
 | `setEDID` | `edid`: string |  |
+| `setExtraHostnames` | `hostnames`: string[] | string[] |
 | `setHostDisplayIdleMode` | `enabled`: boolean |  |
 | `setJigglerConfig` | `jigglerConfig`: object |  |
 | `setKeyboardLayout` | `layout`: string |  |

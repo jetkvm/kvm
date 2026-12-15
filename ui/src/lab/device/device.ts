@@ -139,6 +139,25 @@ export function createLabDevice(scenario: string) {
       }, 5000);
     },
     setApiAccessEnabled: ({ enabled }) => merge("getApiAccess", { enabled }),
+    setExtraHostnames: ({ hostnames }) => {
+      const names = (hostnames as string[]).map(name => name.toLowerCase().replace(/\.$/, ""));
+      const bad = names.find(
+        name => !/^[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})*$/.test(name) || /^[\d.]+$/.test(name),
+      );
+      if (bad !== undefined || names.length > 8) {
+        const error: RpcError = {
+          code: -32603,
+          message: "Internal error",
+          data:
+            bad === undefined
+              ? "at most 8 other names"
+              : `"${bad}" is not a valid name: a name has letters, digits and hyphens in dot-separated labels of at most 63 characters, at most 127 characters in all, and is not an IP address`,
+        };
+        throw error;
+      }
+      values.getExtraHostnames = names;
+      return names;
+    },
     setTLSState: ({ state: next }) => {
       const { mode } = next as { mode: string };
       values.getTLSState = { mode, certificate: "", privateKey: "" };
