@@ -27,6 +27,7 @@ export function registerResetCleanup(): void {
       for (const [getter, setter, key] of [
         ["getNetworkSettings", "setNetworkSettings", "settings"],
         ["getBacklightSettings", "setBacklightSettings", "params"],
+        ["getDisplaySchedule", "setDisplaySchedule", "params"],
         ["getDisplayRotation", "setDisplayRotation", "params"],
         ["getVideoCodecPreference", "setVideoCodecPreference", "codec"],
         ["getStreamQualityFactor", "setStreamQualityFactor", "factor"],

@@ -320,6 +320,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getDevChannelState` |  | boolean |
 | `getDevModeState` |  | object |
 | `getDisplayRotation` |  | object |
+| `getDisplaySchedule` |  | object |
 | `getEDID` |  | string |
 | `getEDIDPresets` |  | object[] |
 | `getHostDisplayIdleMode` |  | object |
@@ -364,6 +365,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setDefaultLogLevel` | `level`: string |  |
 | `setDevChannelState` | `enabled`: boolean |  |
 | `setDisplayRotation` | `params`: object |  |
+| `setDisplaySchedule` | `params`: object |  |
 | `setEDID` | `edid`: string |  |
 | `setHostDisplayIdleMode` | `enabled`: boolean |  |
 | `setJigglerConfig` | `jigglerConfig`: object |  |

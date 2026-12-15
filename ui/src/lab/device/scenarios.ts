@@ -127,6 +127,12 @@ export const scenarios: Record<string, (state: DeviceState) => void> = {
       self: null,
       certDomains: [],
     }),
+  "display-schedule": state =>
+    merge(state, "getDisplaySchedule", {
+      dim: { enabled: true, start: "20:00", end: "23:00" },
+      off: { enabled: true, start: "22:00", end: "06:00" },
+      timezone: "Europe/Berlin",
+    }),
   "os-services-install": state => {
     state.capabilities = [...state.capabilities, "removable_storage"];
     merge(state, "getOsServicesSettings", { enabled: true });

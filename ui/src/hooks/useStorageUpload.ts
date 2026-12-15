@@ -4,6 +4,7 @@ import { useRTCStore } from "@hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { isOnDevice } from "@/main";
 import { DEVICE_API } from "@/ui.config";
+import { addRateSample, remainingSeconds, uploadRate, type RateSample } from "@/utils/uploadEta";
 import { m } from "@localizations/messages.js";
 
 const START_TIMEOUT_MS = 30_000;
@@ -15,22 +16,7 @@ interface StorageUpload {
   name: string;
   percent: number;
   speed: number | null;
-}
-
-function speedMeter(start: number) {
-  let lastBytes = start;
-  let lastTime = Date.now();
-  const history: number[] = [];
-  return (bytes: number) => {
-    const now = Date.now();
-    const seconds = (now - lastTime) / 1000;
-    if (seconds <= 0) return null;
-    history.push((bytes - lastBytes) / seconds);
-    if (history.length > 5) history.shift();
-    lastBytes = bytes;
-    lastTime = now;
-    return history.reduce((a, b) => a + b, 0) / history.length;
-  };
+  secondsLeft: number | null;
 }
 
 export function useStorageUpload(onDone: () => void) {
@@ -61,17 +47,23 @@ export function useStorageUpload(onDone: () => void) {
         setUpload(null);
         setError(message);
       };
-      const progress = (bytes: number, speed: number | null) =>
-        setUpload(
-          current =>
-            current && {
-              ...current,
-              percent: (bytes / file.size) * 100,
-              speed: speed ?? current.speed,
-            },
-        );
+      const samples: RateSample[] = [];
+      let uploaded = 0;
+      const progress = (bytes: number) => {
+        addRateSample(samples, performance.now(), bytes);
+        uploaded = bytes;
+        setUpload(current => current && { ...current, percent: (bytes / file.size) * 100 });
+      };
+      const measure = () => {
+        const speed = uploadRate(samples, performance.now());
+        const secondsLeft = remainingSeconds(speed, file.size - uploaded);
+        setUpload(current => current && { ...current, speed, secondsLeft });
+      };
+      const measuring = window.setInterval(measure, 1000);
+      signal.addEventListener("abort", () => window.clearInterval(measuring));
       const finish = () => {
         if (signal.aborted) return;
+        window.clearInterval(measuring);
         attempt.current = null;
         setUpload(null);
         onDone();
@@ -81,11 +73,8 @@ export function useStorageUpload(onDone: () => void) {
         const xhr = new XMLHttpRequest();
         xhr.open("POST", `${DEVICE_API}/storage/upload?uploadId=${encodeURIComponent(uploadId)}`);
         signal.addEventListener("abort", () => xhr.abort());
-        const meter = speedMeter(alreadyUploaded);
         xhr.upload.onprogress = event => {
-          if (!event.lengthComputable) return;
-          const bytes = alreadyUploaded + event.loaded;
-          progress(bytes, meter(bytes));
+          if (event.lengthComputable) progress(alreadyUploaded + event.loaded);
         };
         xhr.onload = () => (xhr.status === 200 ? finish() : fail(xhr.statusText));
         xhr.onerror = () => fail(xhr.statusText);
@@ -107,13 +96,12 @@ export function useStorageUpload(onDone: () => void) {
           channel.close();
         });
         channel.bufferedAmountLowThreshold = LOW_WATER_MARK;
-        const meter = speedMeter(alreadyUploaded);
         channel.onmessage = event => {
           try {
             const { AlreadyUploadedBytes } = JSON.parse(event.data as string) as {
               AlreadyUploadedBytes: number;
             };
-            progress(AlreadyUploadedBytes, meter(AlreadyUploadedBytes));
+            progress(AlreadyUploadedBytes);
           } catch (parseError) {
             console.error("Error processing upload progress:", parseError);
           }
@@ -160,7 +148,7 @@ export function useStorageUpload(onDone: () => void) {
       };
 
       setError(null);
-      setUpload({ name: file.name, percent: 0, speed: null });
+      setUpload({ name: file.name, percent: 0, speed: null, secondsLeft: null });
       const startTimeout = window.setTimeout(
         () => fail("Timed out waiting to start the storage upload"),
         START_TIMEOUT_MS,
@@ -190,7 +178,7 @@ export function useStorageUpload(onDone: () => void) {
             fail("Invalid response from device");
             return;
           }
-          progress(alreadyUploadedBytes, null);
+          progress(alreadyUploadedBytes);
           if (isOnDevice) overHttp(alreadyUploadedBytes, dataChannel);
           else overWebRtc(alreadyUploadedBytes, dataChannel);
         },

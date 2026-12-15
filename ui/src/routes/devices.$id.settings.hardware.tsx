@@ -4,6 +4,11 @@ import { BacklightSettings, useSettingsStore } from "@hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
+import {
+  DisplayScheduleTimezone,
+  DisplayWindowSetting,
+  useDisplaySchedule,
+} from "@components/DisplayScheduleSetting";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
@@ -31,6 +36,7 @@ export default function SettingsHardwareRoute() {
   };
 
   const { backlightSettings, setBacklightSettings } = useSettingsStore();
+  const schedule = useDisplaySchedule();
 
   const handleBacklightSettingsChange = (settings: BacklightSettings) => {
     // If the user has set the display to dim after it turns off, set the dim_after
@@ -128,7 +134,7 @@ export default function SettingsHardwareRoute() {
         description={m.hardware_page_description()}
       />
 
-      <SettingsSection footer={m.hardware_display_wake_up_note()}>
+      <SettingsSection footer={m.hardware_display_schedule_note()}>
         <SettingsItem
           title={m.hardware_display_orientation_title()}
           description={m.hardware_display_orientation_description()}
@@ -180,6 +186,11 @@ export default function SettingsHardwareRoute() {
                 }}
               />
             </SettingsItem>
+            <DisplayWindowSetting
+              name="dim"
+              title={m.hardware_display_schedule_dim_between_title()}
+              state={schedule}
+            />
             <SettingsItem title={m.hardware_turn_off_display_after_title()}>
               <Select
                 size="SM"
@@ -196,6 +207,12 @@ export default function SettingsHardwareRoute() {
                 }}
               />
             </SettingsItem>
+            <DisplayWindowSetting
+              name="off"
+              title={m.hardware_display_schedule_off_between_title()}
+              state={schedule}
+            />
+            <DisplayScheduleTimezone state={schedule} />
           </>
         )}
       </SettingsSection>
