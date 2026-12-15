@@ -1404,7 +1404,7 @@
     "wireguard_addresses_label": "Adresser",
     "wireguard_copied": "Offentlig nyckel kopierad",
     "wireguard_copy": "Kopiera",
-    "wireguard_description": "Anslut den här enheten till ditt eget WireGuard-VPN så att du kan nå den genom tunneln. Bara VPN:ets egna adresser routas; enhetens övriga trafik påverkas inte.",
+    "wireguard_description": "Anslut den här enheten till ditt eget WireGuard-VPN, så att datorer i VPN:et kan nå den. Den här enheten kan inte starta anslutningar till dem, och dess övriga trafik går inte genom VPN:et.",
     "wireguard_discard": "Ignorera ändringar",
     "wireguard_enable_description": "Starta tunneln nu och varje gång enheten startar",
     "wireguard_enable_title": "Aktivera WireGuard",
@@ -1427,6 +1427,8 @@
     "wireguard_listen_port_description": "Behövs bara om peers ansluter till den här enheten. Lämna tomt för en slumpmässig port.",
     "wireguard_listen_port_label": "Lyssningsport",
     "wireguard_load_failed": "Det gick inte att läsa in WireGuard-inställningarna: {error}",
+    "wireguard_mtu_description": "Den största paketstorleken i tunneln, från 1280 till 1500. Lämna tomt för att använda 1420.",
+    "wireguard_mtu_label": "MTU",
     "wireguard_peer_add": "Lägg till peer",
     "wireguard_peer_allowed_ips_description": "Adresser som kan nå den här enheten genom den här peeren, till exempel 10.8.0.0/24. Separera flera intervall med kommatecken. Att skicka all trafik genom VPN:et (0.0.0.0/0) stöds inte.",
     "wireguard_peer_allowed_ips_label": "Tillåtna IP-adresser",
@@ -1444,6 +1446,8 @@
     "wireguard_peer_remove": "Ta bort",
     "wireguard_peer_title": "Peer {number}",
     "wireguard_peer_transfer": "Mottaget / skickat",
+    "wireguard_peer_unanswered": "Den här peeren svarar inte. Kontrollera nycklarna och slutpunkten på båda sidor, och den här enhetens datum och tid.",
+    "wireguard_peer_unresolved": "Adressen till {host} hittades inte. Kontrollera namnet och den här enhetens DNS-inställningar.",
     "wireguard_peers_description": "VPN-servern som den här enheten ansluter till, och eventuella andra peers",
     "wireguard_peers_title": "Peers",
     "wireguard_public_key_description": "Lägg till den här nyckeln som peer på din VPN-server. Den privata nyckeln lämnar aldrig den här enheten.",
@@ -1468,5 +1472,5 @@
     "wireguard_status_off": "Av",
     "wireguard_title": "WireGuard",
     "wireguard_warning_loopback": "Läget endast loopback är aktiverat, så webbgränssnittet kan inte heller nås genom VPN:et.",
-    "wireguard_warning_no_password": "Den här enheten har inget lösenord, så alla på ditt VPN kan styra den. Överväg att ange ett lösenord under Åtkomst."
+    "wireguard_warning_no_password": "Den här enheten har inget lösenord, så alla på ditt VPN kan styra den. Överväg att ange ett lösenord under Tillträde."
 }
