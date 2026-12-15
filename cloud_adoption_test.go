@@ -1,8 +1,17 @@
 package kvm
 
 import (
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -101,11 +110,12 @@ func setupCloudRegisterTest(t *testing.T) (register func(body string) *httptest.
 	}))
 	t.Cleanup(cloud.Close)
 
-	previousConfig := config
+	previousConfig, previousPath := config, configPath
 	config = &Config{CloudURL: cloud.URL, CloudToken: "existing-token", GoogleIdentity: "existing-identity"}
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
 	cloudAdoption = cloudAdoptionCode{}
 	t.Cleanup(func() {
-		config = previousConfig
+		config, configPath = previousConfig, previousPath
 		cloudAdoption = cloudAdoptionCode{}
 	})
 
@@ -135,9 +145,9 @@ func TestCloudRegisterRefusesRequestWithoutValidState(t *testing.T) {
 	}
 
 	for what, body := range map[string]string{
-		"no state":    `{"token":"temp","oidcGoogle":"id","clientId":"client"}`,
-		"empty state": `{"token":"temp","oidcGoogle":"id","clientId":"client","state":""}`,
-		"wrong state": `{"token":"temp","oidcGoogle":"id","clientId":"client","state":"` + strings.Repeat("0", len(code)) + `"}`,
+		"no state":    `{"token":"temp","oidcGoogle":"id"}`,
+		"empty state": `{"token":"temp","oidcGoogle":"id","state":""}`,
+		"wrong state": `{"token":"temp","oidcGoogle":"id","state":"` + strings.Repeat("0", len(code)) + `"}`,
 	} {
 		rec := register(body)
 		expectStatus(t, rec, http.StatusForbidden, what)
@@ -157,7 +167,7 @@ func TestCloudRegisterUsesTheStateOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := `{"token":"temp","oidcGoogle":"id","clientId":"client","state":"` + code + `"}`
+	body := `{"token":"temp","oidcGoogle":"id","state":"` + code + `"}`
 
 	expectStatus(t, register(body), http.StatusTeapot, "right state")
 	if calls := cloudCalls.Load(); calls != 1 {
@@ -171,32 +181,134 @@ func TestCloudRegisterUsesTheStateOnce(t *testing.T) {
 	}
 }
 
-func TestCloudRegisterKeepsTheRegistrationWhenTheIdentityCheckFails(t *testing.T) {
-	register, _ := setupCloudRegisterTest(t)
-
+func cloudAnswersTokenExchange(t *testing.T, answer string) {
+	t.Helper()
 	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"secretToken":"new-token"}`))
+		_, _ = w.Write([]byte(answer))
 	}))
 	t.Cleanup(cloud.Close)
 	config.CloudURL = cloud.URL
+}
 
-	var issuer *httptest.Server
-	issuer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+type fakeGoogle struct {
+	url string
+	key *rsa.PrivateKey
+}
+
+func startFakeGoogle(t *testing.T) *fakeGoogle {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	google := &fakeGoogle{key: key}
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"issuer":"` + issuer.URL + `","authorization_endpoint":"` + issuer.URL + `/auth","token_endpoint":"` + issuer.URL + `/token","jwks_uri":"` + issuer.URL + `/keys","id_token_signing_alg_values_supported":["RS256"]}`))
+		if r.URL.Path == "/keys" {
+			_ = json.NewEncoder(w).Encode(gin.H{"keys": []gin.H{{
+				"kty": "RSA", "alg": "RS256", "use": "sig", "kid": "test-key",
+				"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+				"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
+			}}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(gin.H{
+			"issuer":                                google.url,
+			"authorization_endpoint":                google.url + "/auth",
+			"token_endpoint":                        google.url + "/token",
+			"jwks_uri":                              google.url + "/keys",
+			"id_token_signing_alg_values_supported": []string{"RS256"},
+		})
 	}))
 	t.Cleanup(issuer.Close)
+	google.url = issuer.URL
+
 	previousIssuer := googleOIDCIssuer
 	googleOIDCIssuer = issuer.URL
 	t.Cleanup(func() { googleOIDCIssuer = previousIssuer })
+	return google
+}
 
+func (g *fakeGoogle) idToken(t *testing.T, audience, subject string) string {
+	t.Helper()
+	encode := func(v gin.H) string {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return base64.RawURLEncoding.EncodeToString(raw)
+	}
+	now := time.Now().Unix()
+	signed := encode(gin.H{"alg": "RS256", "kid": "test-key", "typ": "JWT"}) + "." +
+		encode(gin.H{"iss": g.url, "aud": audience, "sub": subject, "iat": now, "exp": now + 3600})
+	digest := sha256.Sum256([]byte(signed))
+	signature, err := rsa.SignPKCS1v15(rand.Reader, g.key, crypto.SHA256, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signed + "." + base64.RawURLEncoding.EncodeToString(signature)
+}
+
+func startAdoption(t *testing.T) string {
+	t.Helper()
 	code, err := rpcStartCloudAdoption()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return code
+}
 
-	rec := register(`{"token":"temp","oidcGoogle":"not-a-token","clientId":"client","state":"` + code + `"}`)
+func TestCloudRegisterKeepsTheRegistrationWhenTheIdentityCheckFails(t *testing.T) {
+	register, _ := setupCloudRegisterTest(t)
+	cloudAnswersTokenExchange(t, `{"secretToken":"new-token","googleClientId":"cloud-client"}`)
+	startFakeGoogle(t)
+
+	rec := register(`{"token":"temp","oidcGoogle":"not-a-token","state":"` + startAdoption(t) + `"}`)
 	expectStatus(t, rec, http.StatusBadRequest, "failed identity check")
 	expectRegistrationUnchanged(t, "failed identity check")
+}
+
+func TestCloudRegisterRefusesALoginForAnotherClientID(t *testing.T) {
+	register, _ := setupCloudRegisterTest(t)
+	cloudAnswersTokenExchange(t, `{"secretToken":"new-token","googleClientId":"cloud-client"}`)
+	login := startFakeGoogle(t).idToken(t, "other-client", "user-1")
+
+	rec := register(`{"token":"temp","oidcGoogle":"` + login + `","clientId":"other-client","state":"` + startAdoption(t) + `"}`)
+	expectStatus(t, rec, http.StatusBadRequest, "login for another client ID")
+	expectRegistrationUnchanged(t, "login for another client ID")
+}
+
+func TestCloudRegisterRefusesACloudThatSendsNoClientID(t *testing.T) {
+	register, _ := setupCloudRegisterTest(t)
+	cloudAnswersTokenExchange(t, `{"secretToken":"new-token"}`)
+	login := startFakeGoogle(t).idToken(t, "cloud-client", "user-1")
+
+	rec := register(`{"token":"temp","oidcGoogle":"` + login + `","clientId":"cloud-client","state":"` + startAdoption(t) + `"}`)
+	expectStatus(t, rec, http.StatusInternalServerError, "cloud answer without a client ID")
+	if !strings.Contains(rec.Body.String(), "Google client ID") {
+		t.Fatalf("body %q does not name the missing client ID", rec.Body.String())
+	}
+	expectRegistrationUnchanged(t, "cloud answer without a client ID")
+}
+
+func TestCloudRegisterStoresTheLoginForTheCloudsClientID(t *testing.T) {
+	register, _ := setupCloudRegisterTest(t)
+	cloudAnswersTokenExchange(t, `{"secretToken":"new-token","googleClientId":"cloud-client"}`)
+	login := startFakeGoogle(t).idToken(t, "cloud-client", "user-1")
+
+	rec := register(`{"token":"temp","oidcGoogle":"` + login + `","state":"` + startAdoption(t) + `"}`)
+	expectStatus(t, rec, http.StatusOK, "login for the cloud's client ID")
+
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved Config
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved.CloudToken != "new-token" || saved.GoogleIdentity != "cloud-client:user-1" {
+		t.Fatalf("saved registration is token %q, identity %q, want new-token and cloud-client:user-1", saved.CloudToken, saved.GoogleIdentity)
+	}
 }
