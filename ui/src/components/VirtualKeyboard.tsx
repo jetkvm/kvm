@@ -39,6 +39,7 @@ import {
   downKeyNames,
   eventKeyCode,
   isEditableTarget,
+  isTypingField,
   keys,
   latchingKeys,
   modifiers,
@@ -59,6 +60,8 @@ function shineOf(presses: number | undefined) {
 
 function useTargetPower(watch: boolean) {
   const signal = useVideoStore(state => state.hdmiState) === "ready";
+  const atx = useUiStore(state => state.activeExtension) === "atx-power";
+  const setActiveExtension = useUiStore(state => state.setActiveExtension);
   const [atxPower, setAtxPower] = useState<boolean | null>(null);
   const { send } = useJsonRpc(function onRequest(request) {
     if (request.method === "atxState") setAtxPower((request.params as { power: boolean }).power);
@@ -66,13 +69,16 @@ function useTargetPower(watch: boolean) {
   useEffect(() => {
     if (!watch) return;
     send("getActiveExtension", {}, extension => {
-      if ("error" in extension || extension.result !== "atx-power") return setAtxPower(null);
-      send("getATXState", {}, state => {
-        if (!("error" in state)) setAtxPower((state.result as { power: boolean }).power);
-      });
+      if (!("error" in extension)) setActiveExtension(extension.result as string);
     });
-  }, [watch, send]);
-  return atxPower ?? signal;
+  }, [watch, send, setActiveExtension]);
+  useEffect(() => {
+    if (!watch || !atx) return;
+    send("getATXState", {}, state => {
+      if (!("error" in state)) setAtxPower((state.result as { power: boolean }).power);
+    });
+  }, [watch, atx, send]);
+  return (atx ? atxPower : null) ?? signal;
 }
 
 function variance(code: string, salt: number) {
@@ -274,26 +280,43 @@ export function KeyboardCase({
   useEffect(() => {
     if (keySound) prepareKeySound(keySound);
   }, [keySound]);
+  const counted = useRef(downKeys);
+  useEffect(() => {
+    const before = counted.current;
+    counted.current = downKeys;
+    try {
+      for (const code of downKeys) if (!before.has(code)) useKeyWearStore.getState().press(code);
+    } catch {
+      return;
+    }
+  }, [downKeys]);
   useEffect(() => {
     const typed = new Set<string>();
+    const heard = new Set<string>();
     const show = () => setTypedKeys(new Set(typed));
     const down = (e: KeyboardEvent) => {
       const code = eventKeyCode(e);
-      if (e.repeat || typed.has(code) || isEditableTarget(e.target)) return;
-      typed.add(code);
+      const typingField = isTypingField(e.target);
+      if (e.repeat || heard.has(code) || (isEditableTarget(e.target) && !typingField)) return;
+      heard.add(code);
+      if (!typingField) typed.add(code);
       show();
-      useKeyWearStore.getState().press(code);
       if (keySound) playKeySound(keySound, "down", code);
     };
     const up = (e: KeyboardEvent) => {
       const code = eventKeyCode(e);
-      if (!typed.has(code)) return;
-      if (code.startsWith("Meta")) typed.clear();
+      if (!heard.has(code)) return;
+      if (code.startsWith("Meta")) {
+        heard.clear();
+        typed.clear();
+      }
+      heard.delete(code);
       typed.delete(code);
       show();
       if (keySound) playKeySound(keySound, "up", code);
     };
     const clear = () => {
+      heard.clear();
       typed.clear();
       show();
     };
@@ -315,11 +338,6 @@ export function KeyboardCase({
     (code: string) => {
       onPress?.(code);
       if (keySound) playKeySound(keySound, "down", code);
-      try {
-        useKeyWearStore.getState().press(code);
-      } catch {
-        return;
-      }
     },
     [keySound, onPress],
   );

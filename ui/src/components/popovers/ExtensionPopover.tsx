@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { m } from "@localizations/messages.js";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
@@ -38,26 +38,24 @@ const AVAILABLE_EXTENSIONS: Extension[] = [
 
 export default function ExtensionPopover() {
   const { send } = useJsonRpc();
-  const [activeExtension, setActiveExtension] = useState<Extension | null>(null);
+  const activeExtensionId = useUiStore(state => state.activeExtension);
+  const setActiveExtension = useUiStore(state => state.setActiveExtension);
+  const activeExtension = AVAILABLE_EXTENSIONS.find(ext => ext.id === activeExtensionId) ?? null;
   const usbSerialConsole = useUiStore(state => state.usbSerialConsoleEnabled);
   const setTerminalType = useUiStore(state => state.setTerminalType);
   const close = usePopoverClose();
 
+  const changed = useRef(false);
+
   // Load active extension on component mount
   useEffect(() => {
     send("getActiveExtension", {}, (resp: JsonRpcResponse) => {
-      if ("error" in resp) return;
-      const extensionId = resp.result as string;
-      if (extensionId) {
-        const extension = AVAILABLE_EXTENSIONS.find(ext => ext.id === extensionId);
-        if (extension) {
-          setActiveExtension(extension);
-        }
-      }
+      if (!("error" in resp) && !changed.current) setActiveExtension(resp.result as string);
     });
-  }, [send]);
+  }, [send, setActiveExtension]);
 
   const handleSetActiveExtension = (extension: Extension | null) => {
+    changed.current = true;
     send("setActiveExtension", { extensionId: extension?.id || "" }, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
         notifications.error(
@@ -65,9 +63,12 @@ export default function ExtensionPopover() {
             error: resp.error.data || m.unknown_error(),
           }),
         );
+        send("getActiveExtension", {}, (current: JsonRpcResponse) => {
+          if (!("error" in current)) setActiveExtension(current.result as string);
+        });
         return;
       }
-      setActiveExtension(extension);
+      setActiveExtension(extension?.id ?? "");
     });
   };
 

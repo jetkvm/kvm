@@ -312,6 +312,7 @@ export default function KvmIdRoute() {
       setRpcHidProtocolVersion(null);
       setTerminalChannel(null);
       setCapabilities(null);
+      useUiStore.getState().setActiveExtension("");
     };
   }, [
     setPeerConnection,
