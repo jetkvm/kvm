@@ -13,8 +13,11 @@ var ignoredInterfaceOptions = map[string]bool{
 	"preup": true, "postup": true, "predown": true, "postdown": true,
 }
 
+const DefaultKeepalive = 25
+
 // ParseConf parses a WireGuard config file in the wg-quick format. Options the
-// device does not use are skipped. The result is not validated.
+// device does not use are skipped. A peer with an endpoint and no keepalive
+// gets DefaultKeepalive. The result is not validated.
 func ParseConf(text string) (*Config, error) {
 	cfg := &Config{Addresses: []string{}, Peers: []Peer{}}
 
@@ -109,6 +112,11 @@ func ParseConf(text string) (*Config, error) {
 	}
 	if !sawInterface && len(cfg.Peers) == 0 {
 		return nil, fmt.Errorf("no [Interface] or [Peer] section found")
+	}
+	for i := range cfg.Peers {
+		if cfg.Peers[i].Endpoint != "" && cfg.Peers[i].PersistentKeepalive == 0 {
+			cfg.Peers[i].PersistentKeepalive = DefaultKeepalive
+		}
 	}
 	return cfg, nil
 }

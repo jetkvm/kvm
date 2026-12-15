@@ -65,6 +65,31 @@ AllowedIPs=10.8.0.2/32
 	assert.Equal(t, testPeerKey2, cfg.Peers[1].PublicKey)
 }
 
+func TestParseConfKeepsThePathOpenToAPeerTheDeviceConnectsTo(t *testing.T) {
+	text := `[Interface]
+Address = 10.8.0.5/24
+[Peer]
+PublicKey = ` + testPeerKey + `
+Endpoint = vpn.example.com:51820
+AllowedIPs = 0.0.0.0/0
+PersistentKeepalive = 0
+[Peer]
+PublicKey = ` + testPeerKey2 + `
+Endpoint = vpn.example.com:51821
+AllowedIPs = 10.9.0.0/24
+PersistentKeepalive = 40
+[Peer]
+PublicKey = bWGukBFZDCEzUXK+wJ0v1WAw3m4MoToKGUoXAj2nB1c=
+AllowedIPs = 10.8.0.2/32
+`
+	cfg, err := ParseConf(text)
+	require.NoError(t, err)
+	require.Len(t, cfg.Peers, 3)
+	assert.Equal(t, DefaultKeepalive, cfg.Peers[0].PersistentKeepalive)
+	assert.Equal(t, 40, cfg.Peers[1].PersistentKeepalive)
+	assert.Equal(t, 0, cfg.Peers[2].PersistentKeepalive)
+}
+
 func TestParseConfErrors(t *testing.T) {
 	tests := []struct {
 		name   string

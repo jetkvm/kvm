@@ -25,7 +25,14 @@ interface WireguardSettings {
   addresses: string[];
   listen_port?: number;
   mtu?: number;
-  peers: { public_key: string; endpoint?: string; allowed_ips: string[] }[] | null;
+  peers:
+    | {
+        public_key: string;
+        endpoint?: string;
+        allowed_ips: string[];
+        persistent_keepalive: number;
+      }[]
+    | null;
 }
 
 interface WireguardStatus {
@@ -161,7 +168,7 @@ function clientConfig(endpoint: string) {
     `PresharedKey = ${presharedKey}`,
     `Endpoint = ${endpoint}`,
     "AllowedIPs = 0.0.0.0/0, ::/0",
-    "PersistentKeepalive = 25",
+    "PersistentKeepalive = 0",
     "",
   ].join("\n");
 }
@@ -288,6 +295,7 @@ test("a client config file connects at once, and the web UI answers through the 
   const stored = await savedOnDevice();
   expect(stored.enabled).toBe(true);
   expect(stored.mtu).toBe(MTU);
+  expect(stored.peers?.[0].persistent_keepalive).toBe(25);
   expect((await settings(page)).private_key).toBe("********");
 });
 
