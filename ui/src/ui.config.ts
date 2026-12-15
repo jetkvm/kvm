@@ -2,7 +2,10 @@ const toBoolean = (value: string | undefined) => {
   if (!value) return false;
   return ["1", "true", "yes", "y"].includes(value.toLowerCase().trim());
 };
-export const CLOUD_API = import.meta.env.VITE_CLOUD_API;
+export const CLOUD_API =
+  import.meta.env.MODE === "device"
+    ? import.meta.env.VITE_CLOUD_API
+    : import.meta.env.VITE_CLOUD_API || window.location.origin;
 
 export const CLOUD_BACKWARDS_COMPATIBLE_VERSION =
   import.meta.env.VITE_CLOUD_BACKWARDS_COMPATIBLE_VERSION || "0.5.0";

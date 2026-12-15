@@ -297,6 +297,7 @@ dev_release: git_check_dev check_r2
 		echo "  The release continues with failed tests."; \
 	fi
 	@echo "  Version:   $(VERSION_DEV)"
+	./scripts/build_cloud_ui.sh -v $(VERSION_DEV) -o bin
 	@shasum -a 256 bin/jetkvm_app | cut -d ' ' -f 1 > bin/jetkvm_app.sha256
 	@app_hash=$$(cat bin/jetkvm_app.sha256); \
 	echo ""; \
@@ -323,7 +324,9 @@ dev_release: git_check_dev check_r2
 	./scripts/deploy_cloud_app.sh -v $(VERSION_DEV) --skip-confirmation
 	@git tag release/$(VERSION_DEV)
 	@git push origin release/$(VERSION_DEV)
-	gh release create release/$(VERSION_DEV) bin/jetkvm_app bin/jetkvm_app.sha256 --title "$(VERSION_DEV)" --prerelease --generate-notes
+	gh release create release/$(VERSION_DEV) bin/jetkvm_app bin/jetkvm_app.sha256 \
+		bin/jetkvm-cloud-ui-$(VERSION_DEV).tar.gz bin/jetkvm-cloud-ui-$(VERSION_DEV).tar.gz.sha256 \
+		--title "$(VERSION_DEV)" --prerelease --generate-notes
 	@echo "✓ Released: release/$(VERSION_DEV)"
 
 # NOTE: VERSION is passed explicitly for consistency with build_dev (see comment above).
@@ -393,6 +396,7 @@ release: git_check_dev check_r2
 	@echo "───────────────────────────────────────────────────────"
 	@echo "  All tests completed. Everything is tested and ready for release."
 	@echo "  Version:   $(VERSION)"
+	./scripts/build_cloud_ui.sh -v $(VERSION) -o bin
 	@shasum -a 256 bin/jetkvm_app | cut -d ' ' -f 1 > bin/jetkvm_app.sha256
 	@app_hash=$$(cat bin/jetkvm_app.sha256); \
 	echo ""; \
@@ -425,6 +429,7 @@ release: git_check_dev check_r2
 	@git push origin release/$(VERSION)
 	prev_prod=$$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName'); \
 	gh release create release/$(VERSION) bin/jetkvm_app bin/jetkvm_app.sha256 bin/jetkvm_app.sig \
+		bin/jetkvm-cloud-ui-$(VERSION).tar.gz bin/jetkvm-cloud-ui-$(VERSION).tar.gz.sha256 \
 		--title "$(VERSION)" \
 		--generate-notes \
 		--notes-start-tag "$$prev_prod" \
