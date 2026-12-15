@@ -191,7 +191,7 @@ func TestOnlyATouchWakesTheDisplayInAWindow(t *testing.T) {
 		t.Fatalf("a state change in the off window gave brightness %d, want 0", level)
 	}
 
-	wakeDisplay(false, "indev_event")
+	wakeDisplay("indev_event")
 	if level := backlightLevelAfterTimer(); level != 64 {
 		t.Fatalf("a touch in the off window gave brightness %d, want 64", level)
 	}
@@ -202,6 +202,33 @@ func TestOnlyATouchWakesTheDisplayInAWindow(t *testing.T) {
 	backlightLock.Unlock()
 	if level := backlightLevelAfterTimer(); level != 0 {
 		t.Fatalf("after the dim timer the brightness is %d, want 0", level)
+	}
+}
+
+func TestATouchOnALitDisplayCountsAsUse(t *testing.T) {
+	useBacklightTestState(t, true, windowsAroundNow(false, true))
+	pass := func(d time.Duration) {
+		backlightLock.Lock()
+		backlightWokeAt = backlightWokeAt.Add(-d)
+		backlightTouchedAt = backlightTouchedAt.Add(-d)
+		backlightLock.Unlock()
+	}
+
+	wakeDisplay("indev_event")
+	pass(100 * time.Second)
+	if level := backlightLevelAfterTimer(); level != 64 {
+		t.Fatalf("100 s after a touch in the off window the brightness is %d, want 64", level)
+	}
+
+	wakeDisplay("indev_event")
+	pass(100 * time.Second)
+	if level := backlightLevelAfterTimer(); level != 64 {
+		t.Fatalf("100 s after a second touch the brightness is %d, want 64", level)
+	}
+
+	pass(20 * time.Second)
+	if level := backlightLevelAfterTimer(); level != 0 {
+		t.Fatalf("120 s after the last touch the brightness is %d, want 0", level)
 	}
 }
 
@@ -248,7 +275,7 @@ func TestAStateChangeInAWindowLeavesTheIdleTimersAlone(t *testing.T) {
 		t.Fatalf("a state change in the dim window gave brightness %d, want 0", level)
 	}
 
-	wakeDisplay(false, "indev_event")
+	wakeDisplay("indev_event")
 	if level := backlightLevelAfterTimer(); level != 64 {
 		t.Fatalf("a touch in the dim window gave brightness %d, want 64", level)
 	}

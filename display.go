@@ -299,16 +299,9 @@ func updateBacklightLocked(now time.Time, reason string) {
 	}
 }
 
-func wakeDisplay(force bool, reason string) {
+func wakeDisplay(reason string) {
 	backlightLock.Lock()
 	defer backlightLock.Unlock()
-
-	if backlightLevel == config.DisplayMaxBrightness && !force {
-		return
-	}
-	if reason == "" {
-		reason = "wake_display"
-	}
 
 	now := time.Now()
 	backlightWokeAt = now

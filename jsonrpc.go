@@ -386,7 +386,7 @@ func rpcSetBacklightSettings(params BacklightSettings) error {
 
 	logger.Info().Int("max_brightness", config.DisplayMaxBrightness).Int("dim_after", config.DisplayDimAfterSec).Int("off_after", config.DisplayOffAfterSec).Msg("rpc: display: settings applied")
 
-	wakeDisplay(true, "backlight_settings_changed")
+	wakeDisplay("backlight_settings_changed")
 	return nil
 }
 
