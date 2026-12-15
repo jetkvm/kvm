@@ -321,6 +321,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getDevModeState` |  | object |
 | `getDisplayRotation` |  | object |
 | `getEDID` |  | string |
+| `getEDIDPreset` |  | string |
 | `getEDIDPresets` |  | object[] |
 | `getHostDisplayIdleMode` |  | object |
 | `getJigglerConfig` |  | object |
@@ -365,6 +366,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setDevChannelState` | `enabled`: boolean |  |
 | `setDisplayRotation` | `params`: object |  |
 | `setEDID` | `edid`: string |  |
+| `setEDIDPreset` | `name`: string |  |
 | `setHostDisplayIdleMode` | `enabled`: boolean |  |
 | `setJigglerConfig` | `jigglerConfig`: object |  |
 | `setKeyboardLayout` | `layout`: string |  |
