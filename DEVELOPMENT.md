@@ -145,6 +145,7 @@ tail -f /userdata/jetkvm/last.log
 - `web.go` - Add new API endpoints here
 - `config.go` - Add new settings here
 - `tailscale.go` - Built-in Tailscale client lifecycle and RPC methods
+- `wireguard.go` - WireGuard settings and status (the tunnel itself is in `internal/wireguard`)
 - `ui/src/routes/` - Add new pages here
 - `ui/src/components/` - Add new UI components here
 
@@ -282,6 +283,33 @@ TAILSCALE_CONTROL_URL=https://headscale.example.com \
 ```
 
 `TAILSCALE_CONTROL_URL` is optional. Without `TAILSCALE_AUTHKEY`, only the enable and login-link test runs.
+
+### WireGuard testing
+
+JetKVM can run a kernel WireGuard interface (`wg0`) so the device can be reached over a self-hosted VPN. The settings are stored under `wireguard_config` in `/userdata/kvm_config.json` and exposed through JSON-RPC:
+
+- `getWireguardSettings` returns the settings with the private and preshared keys masked
+- `setWireguardSettings` validates and applies the settings, and saves them only when the tunnel could be set up; after a failure the previous tunnel is restored
+- `generateWireguardKey` replaces the device's private key in the same way and returns the public key
+- `getWireguardStatus` returns the interface state, public key and per-peer handshake and traffic, an endpoint name that does not resolve (`unresolvedHost`) and a peer that does not answer (`unanswered`)
+- `parseWireguardConfig` parses a `.conf` (wg-quick format) without saving it; options that the device does not use (`DNS`, `Table`, `PostUp` and the like) are skipped
+
+Notes:
+
+- The kernel needs the WireGuard module (`CONFIG_WIREGUARD`). Without it, turning WireGuard on fails with an error that says so.
+- The allowed IPs of a peer say which addresses can reach the device through that peer. `0.0.0.0/0` and `::/0` are accepted, so a normal client config file works as it is. They do not send the device's own traffic through the VPN: the routes are in a table that only traffic from the tunnel addresses uses.
+- The device only answers connections that come in through the tunnel; it cannot start a connection to an address in the VPN. The tunnel addresses are set as `/32` or `/128` and the allowed IPs are routed in table `19019`, which an `ip rule` uses for traffic from the tunnel addresses only. The rules and routes are marked with protocol `245`, and the interface with the alias `jetkvm-wireguard`; only marked ones are ever removed, so a WireGuard interface set up by hand is left alone unless WireGuard is turned on in the UI, which takes it over. The main routing table is not changed, so replies to clients that reach the device over the LAN keep going out over the LAN.
+- The MTU of `wg0` is `1420` unless the settings give another value from `1280` to `1500`.
+- An imported peer with an endpoint and no keepalive gets a keepalive of 25 seconds. The device sends nothing into the tunnel by itself, so without a keepalive it never starts the handshake, and a router in front of it closes the path that the server answers on. A client config from UniFi has no keepalive line, and one from wg-easy has `PersistentKeepalive = 0`.
+- An endpoint without a port uses `51820`. Host name endpoints of peers with a keepalive are resolved again while the peer has no recent handshake.
+- The private and preshared keys are masked in `getWireguardSettings` and in the diagnostics download.
+- Check the tunnel on the device with `ip addr show wg0`, `ip rule` and `ip route show table all | grep wg0` (BusyBox `ip` does not take a table number this large).
+
+Tests:
+
+- `internal/wireguard/manager_linux_test.go` sets up real interfaces, rules and routes and sends traffic through a tunnel between two network namespaces. It needs root and skips without it: `go test -c -o /tmp/wireguard.test ./internal/wireguard/ && sudo /tmp/wireguard.test -test.v`. The test binary moves itself into a private network namespace, so the machine's own network is not changed.
+- `ui/e2e/wireguard.spec.ts` sets the tunnel up on the settings page of a real device and loads the web UI through it. Its peer is `e2e/wireguard-peer`, a userspace WireGuard that needs no root; the test builds it with `go build`. The device must reach the machine that runs the test over UDP.
+
 
 ### End to End Testing
 

@@ -386,15 +386,7 @@ func rpcSetBacklightSettings(params BacklightSettings) error {
 
 	logger.Info().Int("max_brightness", config.DisplayMaxBrightness).Int("dim_after", config.DisplayDimAfterSec).Int("off_after", config.DisplayOffAfterSec).Msg("rpc: display: settings applied")
 
-	// If the device started up with auto-dim and/or auto-off set to zero, the display init
-	// method will not have started the tickers. So in case that has changed, attempt to start the tickers now.
-	startBacklightTickers()
-
-	// Wake the display after the settings are altered, this ensures the tickers
-	// are reset to the new settings, and will bring the display up to maxBrightness.
-	// Calling with force set to true, to ignore the current state of the display, and force
-	// it to reset the tickers.
-	wakeDisplay(true, "backlight_settings_changed")
+	wakeDisplay("backlight_settings_changed")
 	return nil
 }
 
@@ -1682,6 +1674,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"getDisplayRotation":         {Func: rpcGetDisplayRotation},
 	"setBacklightSettings":       {Func: rpcSetBacklightSettings, Params: []string{"params"}},
 	"getBacklightSettings":       {Func: rpcGetBacklightSettings},
+	"setDisplaySchedule":         {Func: rpcSetDisplaySchedule, Params: []string{"params"}},
+	"getDisplaySchedule":         {Func: rpcGetDisplaySchedule},
 	"setAudioConfig":             {Func: rpcSetAudioConfig, Params: []string{"params"}},
 	"getAudioConfig":             {Func: rpcGetAudioConfig},
 	"getDCPowerState":            {Func: rpcGetDCPowerState, Role: APIRoleView},
@@ -1716,6 +1710,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"runKeyboardMacro":           {Func: rpcRunKeyboardMacro, Params: []string{"macro"}, Role: APIRoleControl},
 	"getLocalLoopbackOnly":       {Func: rpcGetLocalLoopbackOnly},
 	"setLocalLoopbackOnly":       {Func: rpcSetLocalLoopbackOnly, Params: []string{"enabled"}},
+	"getExtraHostnames":          {Func: rpcGetExtraHostnames},
+	"setExtraHostnames":          {Func: rpcSetExtraHostnames, Params: []string{"hostnames"}},
 	"getDefaultLogLevel":         {Func: rpcGetDefaultLogLevel},
 	"setDefaultLogLevel":         {Func: rpcSetDefaultLogLevel, Params: []string{"level"}},
 	"emitTestLog":                {Func: rpcEmitTestLog, Params: []string{"level"}, Role: APIRoleWebUI},
@@ -1737,4 +1733,9 @@ var rpcHandlers = map[string]RPCHandler{
 	"setPersonControl":           {Func: rpcSetPersonControl, Params: []string{"held"}, Role: APIRoleWebUI},
 	"createApiToken":             {Func: rpcCreateAPIToken, Params: []string{"name", "role", "client"}, OptionalParams: []string{"expiresInDays"}, Role: APIRoleWebUI},
 	"revokeApiToken":             {Func: rpcRevokeAPIToken, Params: []string{"id"}, Role: APIRoleWebUI},
+	"getWireguardSettings":       {Func: rpcGetWireguardSettings},
+	"setWireguardSettings":       {Func: rpcSetWireguardSettings, Params: []string{"settings"}},
+	"generateWireguardKey":       {Func: rpcGenerateWireguardKey},
+	"getWireguardStatus":         {Func: rpcGetWireguardStatus},
+	"parseWireguardConfig":       {Func: rpcParseWireguardConfig, Params: []string{"text"}},
 }

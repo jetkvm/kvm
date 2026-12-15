@@ -13,6 +13,7 @@ import "./index.css";
 import { ExclamationTriangleIcon } from "@heroicons/react/16/solid";
 
 import { initTestHooks } from "@/test/testHooks";
+import { reloadOnPreloadError } from "@/preloadErrorReload";
 import { CLOUD_API, CLOUD_ENABLE_VERSIONED_UI, DEVICE_API } from "@/ui.config";
 import api, { localLoginPath } from "@/api";
 import Root from "@/root";
@@ -63,6 +64,9 @@ const SettingsAccessTailscaleRoute = lazy(
 const SettingsAccessCloudRoute = lazy(() => import("@routes/devices.$id.settings.access.cloud"));
 const SettingsAccessAgentsRoute = lazy(() => import("@routes/devices.$id.settings.access.agents"));
 const SettingsMqttRoute = lazy(() => import("@routes/devices.$id.settings.mqtt"));
+const SettingsAccessWireguardRoute = lazy(
+  () => import("@routes/devices.$id.settings.access.wireguard"),
+);
 const SettingsMacrosRoute = lazy(() => import("@routes/devices.$id.settings.macros"));
 const SettingsMacrosAddRoute = lazy(() => import("@routes/devices.$id.settings.macros.add"));
 const SettingsMacrosEditRoute = lazy(() => import("@routes/devices.$id.settings.macros.edit"));
@@ -72,6 +76,8 @@ export const isInCloud = !isOnDevice;
 
 // Initialize E2E test hooks (safe to call in all environments)
 initTestHooks();
+
+reloadOnPreloadError();
 
 export async function checkCloudAuth() {
   const res = await fetch(`${CLOUD_API}/me`, {
@@ -203,6 +209,10 @@ const getDeviceRoute = (r: Omit<RouteObject, "children" | "index">): RouteObject
             {
               path: "tailscale",
               element: <SettingsAccessTailscaleRoute />,
+            },
+            {
+              path: "wireguard",
+              element: <SettingsAccessWireguardRoute />,
             },
             {
               path: "agents",

@@ -17,6 +17,7 @@ import (
 	"github.com/jetkvm/kvm/internal/network/types"
 	"github.com/jetkvm/kvm/internal/sync"
 	"github.com/jetkvm/kvm/internal/usbgadget"
+	"github.com/jetkvm/kvm/internal/wireguard"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
@@ -112,6 +113,7 @@ type Config struct {
 	LocalAuthMode        string               `json:"localAuthMode"` //TODO: fix it with migration
 	LocalAuthIdleMinutes int                  `json:"local_auth_idle_minutes"`
 	LocalLoopbackOnly    bool                 `json:"local_loopback_only"`
+	ExtraHostnames       []string             `json:"extra_hostnames,omitempty"`
 	WakeOnLanDevices     []WakeOnLanDevice    `json:"wake_on_lan_devices"`
 	KeyboardMacros       []KeyboardMacro      `json:"keyboard_macros"`
 	KeyboardLayout       string               `json:"keyboard_layout"`
@@ -122,6 +124,7 @@ type Config struct {
 	DisplayMaxBrightness int                  `json:"display_max_brightness"`
 	DisplayDimAfterSec   int                  `json:"display_dim_after_sec"`
 	DisplayOffAfterSec   int                  `json:"display_off_after_sec"`
+	DisplaySchedule      DisplaySchedule      `json:"display_schedule"`
 	TLSMode              string               `json:"tls_mode"` // options: "self-signed", "user-defined", ""
 	UsbConfig            *usbgadget.Config    `json:"usb_config"`
 	UsbDevices           *usbgadget.Devices   `json:"usb_devices"`
@@ -133,6 +136,7 @@ type Config struct {
 	HideDisplayWhenIdle  bool                 `json:"host_display_disable_when_idle"`
 	NativeMaxRestart     uint                 `json:"native_max_restart_attempts"`
 	MqttConfig           *MQTTConfig          `json:"mqtt_config"`
+	WireguardConfig      *wireguard.Config    `json:"wireguard_config"`
 	AudioEnabled         bool                 `json:"audio_enabled"`
 	OSServices           *OSServicesConfig    `json:"os_services"`
 	APIAccess            APIAccessConfig      `json:"api_access"`
@@ -209,6 +213,7 @@ func getDefaultConfig() Config {
 		DisplayMaxBrightness: 64,
 		DisplayDimAfterSec:   120,  // 2 minutes
 		DisplayOffAfterSec:   1800, // 30 minutes
+		DisplaySchedule:      defaultDisplaySchedule,
 		JigglerEnabled:       false,
 		// This is the "Standard" jiggler option in the UI
 		JigglerConfig: func() *JigglerConfig { c := defaultJigglerConfig; return &c }(),
@@ -232,6 +237,7 @@ func getDefaultConfig() Config {
 			EnableActions:     true,
 			DebounceMs:        500,
 		},
+		WireguardConfig: defaultWireguardConfig(),
 	}
 }
 
@@ -321,6 +327,10 @@ func LoadConfig() {
 
 	if loadedConfig.MqttConfig == nil {
 		loadedConfig.MqttConfig = getDefaultConfig().MqttConfig
+	}
+
+	if loadedConfig.WireguardConfig == nil {
+		loadedConfig.WireguardConfig = defaultWireguardConfig()
 	}
 
 	if !slices.Contains(keyboard.Systems, loadedConfig.KeyboardTargetSystem) {
@@ -430,6 +440,11 @@ func redactConfigForDiagnostics(c *Config) Config {
 		mqttConfig := *redacted.MqttConfig
 		mqttConfig.Password = ""
 		redacted.MqttConfig = &mqttConfig
+	}
+
+	if redacted.WireguardConfig != nil {
+		wireguardConfig := redacted.WireguardConfig.Masked()
+		redacted.WireguardConfig = &wireguardConfig
 	}
 
 	redacted.NetworkConfig = redacted.NetworkConfig.Redacted()

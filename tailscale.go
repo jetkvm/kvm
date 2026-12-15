@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jetkvm/kvm/internal/tailscale"
 )
@@ -19,7 +20,10 @@ var (
 	}
 )
 
+const tailscaleScriptNamesEvery = 30 * time.Second
+
 func initTailscale() {
+	go refreshTailscaleScriptNames()
 	if !config.TailscaleEnabled {
 		return
 	}
@@ -32,6 +36,27 @@ func initTailscale() {
 		_ = startTailscaleLocked("")
 		broadcastTailscaleStatus(tailscaleStatusLocked())
 	}()
+}
+
+func refreshTailscaleScriptNames() {
+	ticker := time.NewTicker(tailscaleScriptNamesEvery)
+	defer ticker.Stop()
+	for ; ; <-ticker.C {
+		readTailscaleNamesWithoutNode()
+	}
+}
+
+func readTailscaleNamesWithoutNode() {
+	tailscaleMu.Lock()
+	defer tailscaleMu.Unlock()
+	if tailscaleNode == nil {
+		setTailscaleHostNames(tailscaleStatusLocked())
+	}
+}
+
+func tailscaleStatusChanged(status *tailscale.Status) {
+	setTailscaleHostNames(status)
+	broadcastTailscaleStatus(status)
 }
 
 func startTailscaleLocked(authKey string) error {
@@ -53,7 +78,7 @@ func startTailscaleLocked(authKey string) error {
 		OpenLink:   tailscaleOpenLink,
 		Logf:       tailscaleLogf,
 		Debugf:     tailscaleDebugf,
-		OnChange:   broadcastTailscaleStatus,
+		OnChange:   tailscaleStatusChanged,
 	})
 	if tailscaleStartErr != nil {
 		tailscaleNode = nil
@@ -70,12 +95,15 @@ func stopTailscaleLocked() {
 		tailscaleLogger.Warn().Err(err).Msg("failed to stop tailscale")
 	}
 	tailscaleNode = nil
+	setTailscaleHostNames(nil)
 }
 
 func logoutTailscaleLocked(controlURL string) error {
 	if node := tailscaleNode; node != nil {
 		tailscaleNode = nil
-		return node.Logout()
+		err := node.Logout()
+		setTailscaleHostNames(nil)
+		return err
 	}
 	if tailscale.CheckInstalled() {
 		return nil
