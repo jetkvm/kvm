@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import InputField from "@components/InputField";
 import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import Switch from "@components/Switch";
+import { TimeField } from "@components/TimeField";
 import notifications from "@/notifications";
 import {
   DisplaySchedule,
   DisplayWindow,
   DisplayWindowName,
-  isTimeOfDay,
   scheduleWithWindow,
   settingWriter,
 } from "@/utils/displaySchedule";
@@ -68,41 +67,6 @@ export function useDisplaySchedule(): DisplayScheduleState {
   return { schedule, timezones, store: writer.write };
 }
 
-function TimeField({
-  label,
-  value,
-  disabled,
-  onStore,
-}: {
-  label: string;
-  value: string;
-  disabled: boolean;
-  onStore: (value: string) => void;
-}) {
-  const [typed, setTyped] = useState(value);
-  const [shown, setShown] = useState(value);
-  if (shown !== value) {
-    setShown(value);
-    setTyped(value);
-  }
-  return (
-    <InputField
-      size="SM"
-      type="time"
-      className="dark:[color-scheme:dark]"
-      aria-label={label}
-      disabled={disabled}
-      value={typed}
-      onChange={e => setTyped(e.target.value)}
-      onBlur={e => {
-        if (e.target.value === value) return;
-        if (isTimeOfDay(e.target.value)) onStore(e.target.value);
-        else setTyped(value);
-      }}
-    />
-  );
-}
-
 export function DisplayWindowSetting({
   name,
   title,
@@ -131,17 +95,21 @@ export function DisplayWindowSetting({
       <div className="flex items-center gap-x-3">
         <div className="flex items-center gap-x-2">
           <TimeField
-            label={m.hardware_display_schedule_start_title()}
+            size="SM"
+            aria-label={m.hardware_display_schedule_start_title()}
+            data-testid={`display-${name}-start`}
             value={window.start}
             disabled={!window.enabled}
-            onStore={start => change({ start })}
+            onChange={start => change({ start })}
           />
           <span className="text-sm text-ink-muted">–</span>
           <TimeField
-            label={m.hardware_display_schedule_end_title()}
+            size="SM"
+            aria-label={m.hardware_display_schedule_end_title()}
+            data-testid={`display-${name}-end`}
             value={window.end}
             disabled={!window.enabled}
-            onStore={end => change({ end })}
+            onChange={end => change({ end })}
           />
         </div>
         <Switch

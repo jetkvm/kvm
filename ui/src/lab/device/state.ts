@@ -37,6 +37,7 @@ export function createDeviceState() {
     rebooting: false,
     failures: {} as Record<string, { code: number; message: string; data?: string }>,
     tailscaleAfterLogin: null as Record<string, unknown> | null,
+    wireguard: { since: 0, publicKey: "", error: "" },
     webrtcBlocked: false,
     cloud: {
       user: { sub: "lab-user", email: "alex@example.com", picture: "" },
@@ -467,6 +468,11 @@ export function createDeviceState() {
         mode: "self-signed",
         certificate: "",
         privateKey: "",
+      },
+      getWireguardSettings: {
+        enabled: false,
+        addresses: [] as string[],
+        peers: [] as Record<string, unknown>[],
       },
       getTailscaleStatus: {
         installed: true,

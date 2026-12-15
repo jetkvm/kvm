@@ -9,6 +9,7 @@ import { GlobalIcon as NetworkOpenIcon } from "@solar-icons/react/bold/global";
 import { LockIcon as AccessOpenIcon } from "@solar-icons/react/bold/lock";
 import { StationMinimalisticIcon as MqttOpenIcon } from "@solar-icons/react/bold/station-minimalistic";
 import { Sun2Icon as HardwareOpenIcon } from "@solar-icons/react/bold/sun-2";
+import { ShieldNetworkIcon as WireguardOpenIcon } from "@solar-icons/react/bold/shield-network";
 import { UsbIcon as UsbOpenIcon } from "@solar-icons/react/bold/usb";
 import { KeyboardIcon as KeyboardOpenIcon } from "@solar-icons/react/bold-duotone/keyboard";
 import { MonitorIcon as VideoOpenIcon } from "@solar-icons/react/bold-duotone/monitor";
@@ -21,6 +22,7 @@ import { GlobalIcon as NetworkIcon } from "@solar-icons/react/linear/global";
 import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
 import { LockIcon as AccessIcon } from "@solar-icons/react/linear/lock";
 import { MonitorIcon as VideoIcon } from "@solar-icons/react/linear/monitor";
+import { ShieldNetworkIcon as WireguardIcon } from "@solar-icons/react/linear/shield-network";
 import { StationMinimalisticIcon as MqttIcon } from "@solar-icons/react/linear/station-minimalistic";
 import { Sun2Icon as HardwareIcon } from "@solar-icons/react/linear/sun-2";
 import { UsbIcon } from "@solar-icons/react/linear/usb";
@@ -144,6 +146,12 @@ export default function SettingsRoute() {
       { to: "access/cloud", label: m.access_provider_jetkvm(), icon: JetKVMMarkIcon },
       { to: "access/tailscale", label: m.tailscale_title(), icon: TailscaleGlyph },
       {
+        to: "access/wireguard",
+        label: m.wireguard_title(),
+        icon: WireguardIcon,
+        openIcon: WireguardOpenIcon,
+      },
+      {
         to: "access/agents",
         label: "Agents and API",
         icon: AgentsIcon,
@@ -219,7 +227,7 @@ export default function SettingsRoute() {
           ref={contentRef}
           className="flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]"
         >
-          <div className="space-y-5 px-4 py-6 md:px-8 md:py-8">
+          <div className="space-y-5 px-4 py-6 md:px-8 md:pt-11 md:pb-8">
             {isFailsafeMode && failsafeReason && <FailsafeModeBanner reason={failsafeReason} />}
             <SettingsPageIconContext.Provider
               value={active ? <SettingsDestinationTile destination={active} /> : null}

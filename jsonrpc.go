@@ -1723,4 +1723,9 @@ var rpcHandlers = map[string]RPCHandler{
 	"setPersonControl":           {Func: rpcSetPersonControl, Params: []string{"held"}, Role: APIRoleWebUI},
 	"createApiToken":             {Func: rpcCreateAPIToken, Params: []string{"name", "role", "client"}, OptionalParams: []string{"expiresInDays"}, Role: APIRoleWebUI},
 	"revokeApiToken":             {Func: rpcRevokeAPIToken, Params: []string{"id"}, Role: APIRoleWebUI},
+	"getWireguardSettings":       {Func: rpcGetWireguardSettings},
+	"setWireguardSettings":       {Func: rpcSetWireguardSettings, Params: []string{"settings"}},
+	"generateWireguardKey":       {Func: rpcGenerateWireguardKey},
+	"getWireguardStatus":         {Func: rpcGetWireguardStatus},
+	"parseWireguardConfig":       {Func: rpcParseWireguardConfig, Params: []string{"text"}},
 }

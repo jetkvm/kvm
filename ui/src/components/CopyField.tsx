@@ -12,7 +12,7 @@ export function CopyField({ value, testId }: { value: string; testId?: string })
   return (
     <div data-field className="flex items-center">
       <div className="flex h-9 min-w-0 flex-1 items-center rounded-l-lg bg-control px-3 font-mono text-xs whitespace-nowrap text-ink ring-1 ring-line-strong select-all ring-inset">
-        {value}
+        <span className="truncate">{value}</span>
       </div>
       <Button
         className="-ml-px rounded-l-none"
