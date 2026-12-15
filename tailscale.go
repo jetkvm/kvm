@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jetkvm/kvm/internal/tailscale"
 )
@@ -19,15 +20,37 @@ var (
 	}
 )
 
+const tailscaleScriptNamesEvery = 30 * time.Second
+
 func initTailscale() {
+	go refreshTailscaleScriptNames()
+	if !config.TailscaleEnabled {
+		return
+	}
 	go func() {
 		tailscaleMu.Lock()
 		defer tailscaleMu.Unlock()
-		if config.TailscaleEnabled && tailscaleNode == nil {
-			_ = startTailscaleLocked("")
+		if !config.TailscaleEnabled || tailscaleNode != nil {
+			return
 		}
+		_ = startTailscaleLocked("")
 		broadcastTailscaleStatus(tailscaleStatusLocked())
 	}()
+}
+
+func refreshTailscaleScriptNames() {
+	ticker := time.NewTicker(tailscaleScriptNamesEvery)
+	defer ticker.Stop()
+	for ; ; <-ticker.C {
+		if !tailscale.CheckInstalled() {
+			continue
+		}
+		tailscaleMu.Lock()
+		if tailscaleNode == nil {
+			setTailscaleHostNames(tailscaleStatusLocked())
+		}
+		tailscaleMu.Unlock()
+	}
 }
 
 func startTailscaleLocked(authKey string) error {

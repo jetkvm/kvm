@@ -222,3 +222,23 @@ func TestSignalingWebSocketRefusesForeignHost(t *testing.T) {
 		t.Fatalf("handshake under a foreign name: got %v, want status 421", resp)
 	}
 }
+
+func TestTailscaleScriptInstallNamesAreAccepted(t *testing.T) {
+	setupSessionTimeoutTest(t, "noPassword", 0)
+	installed, exec := tailscale.CheckInstalled, tailscale.ExecCommand
+	t.Cleanup(func() {
+		tailscale.CheckInstalled, tailscale.ExecCommand = installed, exec
+		tailscaleHostNames.Store(nil)
+	})
+	tailscale.CheckInstalled = func() bool { return true }
+	tailscale.ExecCommand = func(args ...string) ([]byte, error) {
+		return []byte(`{"BackendState":"Running","Self":{"HostName":"jetkvm-1a2b","DNSName":"rack-kvm.tail1234.ts.net.","TailscaleIPs":["100.101.102.103"]}}`), nil
+	}
+
+	tailscaleMu.Lock()
+	setTailscaleHostNames(tailscaleStatusLocked())
+	tailscaleMu.Unlock()
+	if !hostAllowed("rack-kvm.tail1234.ts.net", ownHostNames()) {
+		t.Fatal("the MagicDNS name of the /userdata/tailscale installation is refused")
+	}
+}
