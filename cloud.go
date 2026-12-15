@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/jetkvm/kvm/internal/imagedownload"
 	"github.com/jetkvm/kvm/internal/sync"
 
 	"github.com/coder/websocket"
@@ -35,6 +36,13 @@ type CloudRegisterRequest struct {
 const cloudAdoptionCodeLifetime = 10 * time.Minute
 
 var googleOIDCIssuer = "https://accounts.google.com"
+
+func oidcIssuerOrGoogle(issuer string) string {
+	if issuer == "" {
+		return googleOIDCIssuer
+	}
+	return issuer
+}
 
 type cloudAdoptionCode struct {
 	mu      sync.Mutex
@@ -300,6 +308,7 @@ func handleCloudRegister(c *gin.Context) {
 	var tokenResp struct {
 		SecretToken    string `json:"secretToken"`
 		GoogleClientID string `json:"googleClientId"`
+		OIDCIssuer     string `json:"oidcIssuer"`
 	}
 	if err := json.NewDecoder(apiResp.Body).Decode(&tokenResp); err != nil {
 		c.JSON(500, gin.H{"error": "Failed to parse token response: " + err.Error()})
@@ -316,10 +325,18 @@ func handleCloudRegister(c *gin.Context) {
 		return
 	}
 
-	provider, err := oidc.NewProvider(c, googleOIDCIssuer)
+	if tokenResp.OIDCIssuer != "" {
+		if _, err := imagedownload.ParseURL(tokenResp.OIDCIssuer); err != nil {
+			c.JSON(500, gin.H{"error": fmt.Sprintf("The cloud sent an OIDC issuer that is not an http(s) URL: %q", tokenResp.OIDCIssuer)})
+			return
+		}
+	}
+
+	issuer := oidcIssuerOrGoogle(tokenResp.OIDCIssuer)
+	provider, err := oidc.NewProvider(c, issuer)
 	if err != nil {
-		cloudLogger.Error().Err(err).Msg("failed to initialize OIDC provider")
-		c.JSON(500, gin.H{"error": "Failed to initialize OIDC provider"})
+		cloudLogger.Error().Err(err).Str("issuer", issuer).Msg("failed to initialize OIDC provider")
+		c.JSON(500, gin.H{"error": "Failed to initialize OIDC provider " + issuer})
 		return
 	}
 
@@ -337,6 +354,7 @@ func handleCloudRegister(c *gin.Context) {
 
 	config.CloudToken = tokenResp.SecretToken
 	config.GoogleIdentity = idToken.Audience[0] + ":" + idToken.Subject
+	config.CloudOIDCIssuer = tokenResp.OIDCIssuer
 
 	// Save the updated configuration
 	if err := SaveConfig(); err != nil {
@@ -460,7 +478,7 @@ func runWebsocketClient() error {
 func authenticateSession(ctx context.Context, c *websocket.Conn, req WebRTCSessionRequest) error {
 	oidcCtx, cancelOIDC := context.WithTimeout(ctx, CloudOidcRequestTimeout)
 	defer cancelOIDC()
-	provider, err := oidc.NewProvider(oidcCtx, googleOIDCIssuer)
+	provider, err := oidc.NewProvider(oidcCtx, oidcIssuerOrGoogle(config.CloudOIDCIssuer))
 	if err != nil {
 		_ = wsjson.Write(context.Background(), c, gin.H{
 			"error": fmt.Sprintf("failed to initialize OIDC provider: %v", err),
@@ -635,6 +653,7 @@ func deregisterDevice() error {
 
 	config.CloudToken = ""
 	config.GoogleIdentity = ""
+	config.CloudOIDCIssuer = ""
 
 	if err := SaveConfig(); err != nil {
 		return fmt.Errorf("failed to save configuration after deregistering: %w", err)
