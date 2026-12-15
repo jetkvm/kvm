@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useHidStore, useRTCStore, useVideoStore } from "@hooks/stores";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { isOnDevice } from "@/main";
 import api from "@/api";
+import { POLL_MS } from "@/connection/quality";
+import { useConnectionStatsStore } from "@/connection/store";
+import { isOnDevice } from "@/main";
 import { CLOUD_API } from "@/ui.config";
 import { isLinuxDesktop } from "@/utils";
+import { useHidStore, useRTCStore, useVideoStore } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 
 import { diagnose, WAIT_LIMIT_MS, type Browser, type Facts } from "./diagnose";
 import { runSelfTest, type SelfTestResult } from "./selfTest";
 import { useDiagnosisStore } from "./store";
-import { useConnectionStatsStore } from "@/connection/store";
-import { POLL_MS } from "@/connection/quality";
 
 const SELF_TEST_DELAY_MS = 2000;
 const RATE_WINDOW_MS = 2000;

@@ -1,13 +1,13 @@
-import { useEffect } from "react";
 import { CommandIcon } from "@solar-icons/react/linear/command";
+import { useEffect } from "react";
 
-import { useMacrosStore } from "@hooks/stores";
-import useKeyboard from "@hooks/useKeyboard";
-import usePhoneLayout from "@hooks/usePhoneLayout";
-import { useJsonRpc } from "@hooks/useJsonRpc";
+import { cx } from "@/cva.config";
 import { Button } from "@components/Button";
 import Container from "@components/Container";
-import { cx } from "@/cva.config";
+import { useMacrosStore } from "@hooks/stores";
+import { useJsonRpc } from "@hooks/useJsonRpc";
+import useKeyboard from "@hooks/useKeyboard";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 
 export default function MacroBar() {
   const { macros, initialized, loadMacros, setSendFn } = useMacrosStore();

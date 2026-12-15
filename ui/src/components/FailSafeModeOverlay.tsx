@@ -1,14 +1,15 @@
-import { useState } from "react";
 import { WarningIcon } from "@phosphor-icons/react/Warning";
+import { useState } from "react";
 
+import { DOWNGRADE_VERSION } from "@/ui.config";
 import { Button, LinkButton } from "@components/Button";
 import { GitHubIcon } from "@components/Icons";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsSection } from "@components/SettingsSection";
 import { ScreenHeading, VideoScreen } from "@components/VideoScreen";
-import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { useDeviceStore } from "@hooks/stores";
-import { DOWNGRADE_VERSION } from "@/ui.config";
+import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
+
 import { sleep } from "../utils";
 
 const REPORT_DELAY_MS = 2000;

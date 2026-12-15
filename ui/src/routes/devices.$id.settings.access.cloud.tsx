@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { isOnDevice } from "@/main";
+import notifications from "@/notifications";
+import { cloudAdoptUrl } from "@/utils";
 import { Button } from "@components/Button";
 import { InputFieldWithLabel } from "@components/InputField";
 import { LinkCard, LinkCards } from "@components/LinkCard";
@@ -10,9 +12,7 @@ import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
-import notifications from "@/notifications";
-import { cloudAdoptUrl } from "@/utils";
-import { isOnDevice } from "@/main";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 import { CloudState } from "./adopt";

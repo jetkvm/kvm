@@ -1,7 +1,9 @@
-import * as fs from "fs";
 import { exec } from "child_process";
+import * as fs from "fs";
 import { promisify } from "util";
+
 import { test } from "@playwright/test";
+
 import { getDeviceHost, waitForDeviceReady } from "./device";
 
 const execAsync = promisify(exec);

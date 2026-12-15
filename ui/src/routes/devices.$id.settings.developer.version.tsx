@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import notifications from "@/notifications";
+import { checkUpdateComponents, type UpdateComponents } from "@/utils/jsonrpc";
 import { Button, LinkButton } from "@components/Button";
 import { CheckboxWithLabel } from "@components/Checkbox";
 import { InputFieldWithLabel } from "@components/InputField";
@@ -9,8 +11,6 @@ import { SettingsSection } from "@components/SettingsSection";
 import { useDeviceStore } from "@hooks/stores";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { JsonRpcError, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import notifications from "@/notifications";
-import { checkUpdateComponents, type UpdateComponents } from "@/utils/jsonrpc";
 import { m } from "@localizations/messages.js";
 
 export default function SettingsDeveloperVersionRoute() {

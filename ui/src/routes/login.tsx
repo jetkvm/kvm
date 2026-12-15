@@ -1,7 +1,7 @@
 import { useLocation, useSearchParams } from "react-router";
 
-import { m } from "@localizations/messages.js";
 import AuthLayout from "@components/AuthLayout";
+import { m } from "@localizations/messages.js";
 
 export default function LoginRoute() {
   const [sq] = useSearchParams();

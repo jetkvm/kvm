@@ -1,7 +1,7 @@
-import React, { useEffect } from "react";
-import toast, { Toast, Toaster, useToasterStore } from "react-hot-toast";
 import { CheckCircleIcon } from "@phosphor-icons/react/CheckCircle";
 import { XCircleIcon } from "@phosphor-icons/react/XCircle";
+import React, { useEffect } from "react";
+import toast, { Toast, Toaster, useToasterStore } from "react-hot-toast";
 
 import { Panel } from "@components/Card";
 import usePhoneLayout from "@hooks/usePhoneLayout";

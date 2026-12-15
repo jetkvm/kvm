@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TrashIcon } from "@phosphor-icons/react/Trash";
 import { UploadSimpleIcon } from "@phosphor-icons/react/UploadSimple";
 import { GlobalIcon } from "@solar-icons/react/linear/global";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { cx } from "@/cva.config";
+import { isOnDevice } from "@/main";
+import notifications from "@/notifications";
+import { formatters } from "@/utils";
+import { remainingTime } from "@/utils/uploadEta";
 import { Button } from "@components/Button";
-import { InlineError } from "@components/InlineError";
 import { Panel } from "@components/Card";
 import { Combobox, type ComboboxOption } from "@components/Combobox";
-import { SiArchlinux, SiDebian, SiFedora, SiOpensuse, SiUbuntu } from "@components/Icons";
 import { ConfirmDialog } from "@components/ConfirmDialog";
+import { SiArchlinux, SiDebian, SiFedora, SiOpensuse, SiUbuntu } from "@components/Icons";
+import { InlineError } from "@components/InlineError";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SplitButtonCaret, SplitButtonGroup, SplitButtonPrimary } from "@components/SplitButton";
 import {
@@ -20,11 +25,6 @@ import {
 import { JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useStorageUpload } from "@hooks/useStorageUpload";
 import { useVideoStreamPause } from "@hooks/useVideoStreamPause";
-import { cx } from "@/cva.config";
-import { isOnDevice } from "@/main";
-import notifications from "@/notifications";
-import { formatters } from "@/utils";
-import { remainingTime } from "@/utils/uploadEta";
 import { m } from "@localizations/messages.js";
 
 type Mode = RemoteVirtualMediaState["mode"];

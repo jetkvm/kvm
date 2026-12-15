@@ -1,8 +1,8 @@
 import { HardDriveIcon } from "@phosphor-icons/react/HardDrive";
 
+import { cx } from "@/cva.config";
 import { Button } from "@components/Button";
 import Card, { Panel, optionTile } from "@components/Card";
-import { cx } from "@/cva.config";
 import EmptyCard from "@components/EmptyCard";
 
 import { Case } from "../../Case";

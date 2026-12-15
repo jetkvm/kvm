@@ -3,9 +3,9 @@ import { PlusIcon } from "@phosphor-icons/react/Plus";
 import { TrashIcon } from "@phosphor-icons/react/Trash";
 import { useState } from "react";
 
-import { m } from "@localizations/messages.js";
 import { Button } from "@components/Button";
 import { FieldError } from "@components/InputField";
+import { m } from "@localizations/messages.js";
 
 export interface StoredDevice {
   name: string;

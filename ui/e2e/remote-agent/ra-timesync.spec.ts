@@ -1,5 +1,7 @@
 import { lookup } from "node:dns/promises";
+
 import { test, expect, type Page } from "@playwright/test";
+
 import { callJsonRpc, ensureRpcReady, rebootAndReconnect, selectOption } from "../helpers";
 import { agent, registerSharedSession } from "./shared";
 

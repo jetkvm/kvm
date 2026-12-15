@@ -1,13 +1,13 @@
 import { useState, useEffect } from "react";
 import { useLocation, useRevalidator } from "react-router";
 
-import { useLocalAuthModalStore } from "@hooks/stores";
-import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import { Button } from "@components/Button";
+import api from "@/api";
 import { InputFieldWithLabel } from "@/components/InputField";
+import { Button } from "@components/Button";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
-import api from "@/api";
+import { useLocalAuthModalStore } from "@hooks/stores";
+import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { m } from "@localizations/messages.js";
 
 export const MIN_PASSWORD_LENGTH = 8;

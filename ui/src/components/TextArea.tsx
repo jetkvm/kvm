@@ -1,9 +1,9 @@
-import React, { JSX, useId } from "react";
 import clsx from "clsx";
+import React, { JSX, useId } from "react";
 
+import { cx } from "@/cva.config";
 import FieldLabel from "@components/FieldLabel";
 import { FieldError } from "@components/InputField";
-import { cx } from "@/cva.config";
 
 type TextAreaProps = JSX.IntrinsicElements["textarea"];
 

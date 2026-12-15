@@ -1,6 +1,6 @@
+import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import LoadingSpinner from "@components/LoadingSpinner";
-import notifications from "@/notifications";
 
 import { Case } from "../../Case";
 

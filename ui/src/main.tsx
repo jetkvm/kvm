@@ -1,5 +1,8 @@
+import { WarningIcon } from "@phosphor-icons/react/Warning";
 import { lazy } from "react";
 import ReactDOM from "react-dom/client";
+
+import "./index.css";
 import {
   createBrowserRouter,
   isRouteErrorResponse,
@@ -9,21 +12,24 @@ import {
   RouterProvider,
   useRouteError,
 } from "react-router";
-import "./index.css";
-import { WarningIcon } from "@phosphor-icons/react/Warning";
 
-import { initTestHooks } from "@/test/testHooks";
-import { reloadOnPreloadError } from "@/preloadErrorReload";
-import { CLOUD_API, CLOUD_ENABLE_VERSIONED_UI, DEVICE_API } from "@/ui.config";
 import api, { localLoginPath } from "@/api";
+import Notifications from "@/notifications";
+import { reloadOnPreloadError } from "@/preloadErrorReload";
 import Root from "@/root";
-import { m } from "@localizations/messages.js";
+import { initTestHooks } from "@/test/testHooks";
+import { CLOUD_API, CLOUD_ENABLE_VERSIONED_UI, DEVICE_API } from "@/ui.config";
 import Card from "@components/Card";
 import EmptyCard from "@components/EmptyCard";
 import NotFoundPage from "@components/NotFoundPage";
+import { m } from "@localizations/messages.js";
+import AdoptRoute from "@routes/adopt";
+import DevicesRoute from "@routes/devices";
 import DeviceRoute, { LocalDevice } from "@routes/devices.$id";
-import WelcomeRoute, { DeviceStatus, WelcomePasswordRoute } from "@routes/welcome-local";
-import LoginLocalRoute from "@routes/login-local";
+import DevicesIdDeregister from "@routes/devices.$id.deregister";
+import DeviceIdRename from "@routes/devices.$id.rename";
+import SettingsAccessIndexRoute from "@routes/devices.$id.settings.access._index";
+import SetupRoute from "@routes/devices.$id.setup";
 import WelcomeStepsRoute, {
   WelcomeCertificateRoute,
   WelcomeHttpsRoute,
@@ -31,13 +37,8 @@ import WelcomeStepsRoute, {
   WelcomeRemoteRoute,
   WelcomeUpdateRoute,
 } from "@routes/devices.$id.welcome";
-import AdoptRoute from "@routes/adopt";
-import SetupRoute from "@routes/devices.$id.setup";
-import DevicesIdDeregister from "@routes/devices.$id.deregister";
-import DeviceIdRename from "@routes/devices.$id.rename";
-import DevicesRoute from "@routes/devices";
-import SettingsAccessIndexRoute from "@routes/devices.$id.settings.access._index";
-import Notifications from "@/notifications";
+import LoginLocalRoute from "@routes/login-local";
+import WelcomeRoute, { DeviceStatus, WelcomePasswordRoute } from "@routes/welcome-local";
 const SignupRoute = lazy(() => import("@routes/signup"));
 const LoginRoute = lazy(() => import("@routes/login"));
 const DevicesAlreadyAdopted = lazy(() => import("@routes/devices.already-adopted"));

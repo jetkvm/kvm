@@ -2,6 +2,7 @@ import { ArrowsCounterClockwiseIcon } from "@phosphor-icons/react/ArrowsCounterC
 import { KeyIcon } from "@phosphor-icons/react/Key";
 import { useCallback, useEffect, useState } from "react";
 
+import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import { ConfirmDialog, DialogList } from "@components/ConfirmDialog";
 import { InfoRow } from "@components/InfoRow";
@@ -15,10 +16,9 @@ import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
 import { defaultControlURL } from "@components/TailscaleHttps";
 import { TailscaleStatus } from "@hooks/stores";
-import { useTailscaleStatus } from "@hooks/useTailscaleStatus";
 import { JsonRpcResponse } from "@hooks/useJsonRpc";
+import { useTailscaleStatus } from "@hooks/useTailscaleStatus";
 import { m } from "@localizations/messages.js";
-import notifications from "@/notifications";
 
 const controlServerModeDefault = "default";
 const controlServerModeCustom = "custom";

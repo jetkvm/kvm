@@ -1,12 +1,13 @@
+import { keys } from "@/keyboardMappings";
+import { CLOUD_API } from "@/ui.config";
+import { HID_RPC_MESSAGE_TYPES } from "@hooks/hidRpc";
+import { hidKeyBufferSize } from "@hooks/stores";
+
 import { keyboardLayout } from "./layouts";
 import { scenarios } from "./scenarios";
 import { createScreen } from "./screen";
 import { createDeviceState, deviceId } from "./state";
 import { createWireguard } from "./wireguard";
-import { HID_RPC_MESSAGE_TYPES } from "@hooks/hidRpc";
-import { hidKeyBufferSize } from "@hooks/stores";
-import { keys } from "@/keyboardMappings";
-import { CLOUD_API } from "@/ui.config";
 
 interface SignalingClient {
   deliver(data: string): void;

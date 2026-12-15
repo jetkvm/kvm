@@ -1,26 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from "react";
 import { LockIcon } from "@phosphor-icons/react/Lock";
 import { SpeakerHighIcon } from "@phosphor-icons/react/SpeakerHigh";
 import { SpeakerXIcon } from "@phosphor-icons/react/SpeakerX";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { m } from "@localizations/messages.js";
-import { Panel } from "@components/Card";
+import { cx } from "@/cva.config";
+import notifications from "@/notifications";
+import { AudioLevel } from "@components/AudioLevel";
 import { Button } from "@components/Button";
+import { Panel } from "@components/Card";
 import { Select } from "@components/Select";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { useRTCStore } from "@hooks/stores";
-import { AudioLevel } from "@components/AudioLevel";
 import { UsbDeviceFixes, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
 import type { UsbDeviceConfig } from "@components/UsbDeviceSetting";
+import { useRTCStore } from "@hooks/stores";
 import {
   type HostCameraStream,
   type ShareError,
   mediaDevicesAvailable,
   useHostMediaStore,
 } from "@hooks/useHostMedia";
-import notifications from "@/notifications";
-import { cx } from "@/cva.config";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { m } from "@localizations/messages.js";
 
 export interface CameraState {
   enabled: boolean;

@@ -7,16 +7,16 @@ import { TerminalIcon } from "@phosphor-icons/react/Terminal";
 import { TrashIcon } from "@phosphor-icons/react/Trash";
 import { type ReactNode, useEffect, useState } from "react";
 
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { useUiStore, useTerminalStore } from "@/hooks/stores";
+import notifications from "@/notifications";
 import { Button } from "@components/Button";
+import { InputFieldWithLabel } from "@components/InputField";
+import { Select } from "@components/Select";
+import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
-import notifications from "@/notifications";
-import { Select } from "@components/Select";
-import { InputFieldWithLabel } from "@components/InputField";
-import { useUiStore, useTerminalStore } from "@/hooks/stores";
 import Switch from "@components/Switch";
-import { SettingsItem } from "@components/SettingsItem";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 interface Terminator {

@@ -1,7 +1,9 @@
 import { isIPv4 } from "node:net";
+
 import { test, expect, type Page } from "@playwright/test";
-import { callJsonRpc, ensureNoPasswordViaAPI, ensureRpcReady, selectOption } from "./helpers";
+
 import type { NetworkSettings, NetworkState } from "../src/hooks/stores";
+import { callJsonRpc, ensureNoPasswordViaAPI, ensureRpcReady, selectOption } from "./helpers";
 
 let original: NetworkSettings | undefined;
 

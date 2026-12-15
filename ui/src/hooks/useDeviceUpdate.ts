@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 
-import type { UpdatePart } from "@components/UpdatingStatusCard";
-import { type OtaState, useDeviceStore, useUpdateStore } from "@hooks/stores";
-import { useJsonRpc } from "@hooks/useJsonRpc";
 import { sleep } from "@/utils";
 import {
   checkUpdateComponents,
@@ -11,6 +8,9 @@ import {
   type SystemVersionInfo,
   type UpdateComponents,
 } from "@/utils/jsonrpc";
+import type { UpdatePart } from "@components/UpdatingStatusCard";
+import { type OtaState, useDeviceStore, useUpdateStore } from "@hooks/stores";
+import { useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 export type UpdateView =

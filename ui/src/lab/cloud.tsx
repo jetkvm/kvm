@@ -1,10 +1,10 @@
 import { redirect } from "react-router";
 
 import DevicesRoute from "@routes/devices";
-import DevicesAlreadyAdopted from "@routes/devices.already-adopted";
 import DevicesIdDeregister from "@routes/devices.$id.deregister";
 import DeviceIdRename from "@routes/devices.$id.rename";
 import SetupRoute from "@routes/devices.$id.setup";
+import DevicesAlreadyAdopted from "@routes/devices.already-adopted";
 import LoginRoute from "@routes/login";
 import SignupRoute from "@routes/signup";
 

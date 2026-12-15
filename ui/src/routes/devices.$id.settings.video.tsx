@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { useCapability, useSettingsStore, VideoScaling } from "@hooks/stores";
-import { Button } from "@components/Button";
-import { TextAreaWithLabel } from "@components/TextArea";
 import { JsonRpcResponse, useJsonRpc } from "@/hooks/useJsonRpc";
-import { CenteredSlider } from "@components/CenteredSlider";
-import { CopyButton } from "@components/CopyButton";
-import { SettingsItem } from "@components/SettingsItem";
-import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { Select } from "@components/Select";
-import { SettingsSection } from "@components/SettingsSection";
-import Switch from "@components/Switch";
 import notifications from "@/notifications";
 import { isLinuxDesktop } from "@/utils";
+import { Button } from "@components/Button";
+import { CenteredSlider } from "@components/CenteredSlider";
+import { CopyButton } from "@components/CopyButton";
+import { Select } from "@components/Select";
+import { SettingsItem } from "@components/SettingsItem";
+import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { SettingsSection } from "@components/SettingsSection";
+import Switch from "@components/Switch";
+import { TextAreaWithLabel } from "@components/TextArea";
+import { useCapability, useSettingsStore, VideoScaling } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
 
 interface EDIDPreset {

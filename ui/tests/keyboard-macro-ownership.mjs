@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { rolldown } from "rolldown";
+
 import { chromium } from "playwright";
+import { rolldown } from "rolldown";
 
 const entry = fileURLToPath(new URL("./keyboard-macro-entry.ts", import.meta.url));
 const bundle = await rolldown({

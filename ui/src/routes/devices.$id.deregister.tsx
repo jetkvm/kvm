@@ -10,10 +10,10 @@ import {
 } from "react-router";
 import type { ActionFunction, ActionFunctionArgs } from "react-router";
 
-import { ConfirmDialog } from "@components/ConfirmDialog";
-import type { CloudDevice } from "@routes/devices";
 import { CLOUD_API } from "@/ui.config";
+import { ConfirmDialog } from "@components/ConfirmDialog";
 import { m } from "@localizations/messages.js";
+import type { CloudDevice } from "@routes/devices";
 
 const action: ActionFunction = async ({ request }: ActionFunctionArgs) => {
   const deviceId = (await request.formData()).get("deviceId") as string;

@@ -1,12 +1,12 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from "@headlessui/react";
 import { CaretUpDownIcon } from "@phosphor-icons/react/CaretUpDown";
 import { CheckIcon } from "@phosphor-icons/react/Check";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
+import { cx } from "@/cva.config";
 import FieldLabel from "@components/FieldLabel";
 import { FluidHighlight } from "@components/FluidHighlight";
 import { FieldError } from "@components/InputField";
-import { cx } from "@/cva.config";
 
 export interface SelectOption {
   value: string;

@@ -1,38 +1,13 @@
-import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowSquareInIcon } from "@phosphor-icons/react/ArrowSquareIn";
 import { ArrowSquareOutIcon } from "@phosphor-icons/react/ArrowSquareOut";
 import { XIcon } from "@phosphor-icons/react/X";
-import { AnimatePresence, motion } from "framer-motion";
 import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
 import { VolumeCrossIcon } from "@solar-icons/react/linear/volume-cross";
 import { VolumeLoudIcon } from "@solar-icons/react/linear/volume-loud";
+import { AnimatePresence, motion } from "framer-motion";
+import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "@/cva.config";
-import {
-  useHidStore,
-  useKeyWearStore,
-  useSettingsStore,
-  useUiStore,
-  useVideoStore,
-} from "@hooks/stores";
-import { useJsonRpc } from "@hooks/useJsonRpc";
-import useKeyboard from "@hooks/useKeyboard";
-import useKeyboardLayout from "@hooks/useKeyboardLayout";
-import { Button, LinkButton } from "@components/Button";
-import { Panel } from "@components/Card";
-import {
-  type Board,
-  hasAltGr,
-  keyFace,
-  type KeyFace,
-  type KeySlot,
-  mainBoard,
-  navigationBoard,
-} from "@components/virtualKeyboardTemplates";
-import { type KeyboardTheme, keyboardTheme, type KeyTone } from "@components/keyboardThemes";
-import { playKeySound, prepareKeySound } from "@components/keyboardThemes/sound";
-import PhoneKeyboard from "@components/VirtualKeyboardPhone";
-import usePhoneLayout from "@hooks/usePhoneLayout";
 import { type KeyboardLayout } from "@/keyboardLayouts";
 import {
   decodeModifiers,
@@ -44,6 +19,31 @@ import {
   latchingKeys,
   modifiers,
 } from "@/keyboardMappings";
+import { Button, LinkButton } from "@components/Button";
+import { Panel } from "@components/Card";
+import { type KeyboardTheme, keyboardTheme, type KeyTone } from "@components/keyboardThemes";
+import { playKeySound, prepareKeySound } from "@components/keyboardThemes/sound";
+import PhoneKeyboard from "@components/VirtualKeyboardPhone";
+import {
+  type Board,
+  hasAltGr,
+  keyFace,
+  type KeyFace,
+  type KeySlot,
+  mainBoard,
+  navigationBoard,
+} from "@components/virtualKeyboardTemplates";
+import {
+  useHidStore,
+  useKeyWearStore,
+  useSettingsStore,
+  useUiStore,
+  useVideoStore,
+} from "@hooks/stores";
+import { useJsonRpc } from "@hooks/useJsonRpc";
+import useKeyboard from "@hooks/useKeyboard";
+import useKeyboardLayout from "@hooks/useKeyboardLayout";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 import { m } from "@localizations/messages.js";
 
 function CloseIcon({ className }: { className: string | undefined }) {

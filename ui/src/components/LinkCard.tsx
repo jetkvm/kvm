@@ -4,8 +4,8 @@ import { CheckIcon } from "@phosphor-icons/react/Check";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 
-import LoadingSpinner from "@components/LoadingSpinner";
 import { cx } from "@/cva.config";
+import LoadingSpinner from "@components/LoadingSpinner";
 
 export const cardShell =
   "relative isolate flex h-[168px] flex-col overflow-hidden rounded-xl bg-surface select-none";

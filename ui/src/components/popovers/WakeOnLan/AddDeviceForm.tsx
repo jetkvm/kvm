@@ -1,11 +1,11 @@
-import { useState, useRef } from "react";
 import { ArrowLeftIcon } from "@phosphor-icons/react/ArrowLeft";
 import { PlusIcon } from "@phosphor-icons/react/Plus";
+import { useState, useRef } from "react";
 
-import { m } from "@localizations/messages.js";
+import { Button } from "@components/Button";
 import { InputFieldWithLabel } from "@components/InputField";
 import { Select } from "@components/Select";
-import { Button } from "@components/Button";
+import { m } from "@localizations/messages.js";
 
 interface AddDeviceFormProps {
   onAddDevice: (name: string, macAddress: string, broadcastIP?: string) => void;

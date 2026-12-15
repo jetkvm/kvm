@@ -1,8 +1,8 @@
-import { KeySequence } from "@hooks/stores";
-import { getLocale, locales, type LocalizedString } from "@localizations/runtime.js";
-import { m } from "@localizations/messages.js";
-import { CLOUD_BACKWARDS_COMPATIBLE_VERSION, CLOUD_ENABLE_VERSIONED_UI } from "@/ui.config";
 import { selectCloudUiVersion } from "@/cloudVersion";
+import { CLOUD_BACKWARDS_COMPATIBLE_VERSION, CLOUD_ENABLE_VERSIONED_UI } from "@/ui.config";
+import { KeySequence } from "@hooks/stores";
+import { m } from "@localizations/messages.js";
+import { getLocale, locales, type LocalizedString } from "@localizations/runtime.js";
 
 const isInvalidDate = (date: Date) => date instanceof Date && isNaN(date.getTime());
 

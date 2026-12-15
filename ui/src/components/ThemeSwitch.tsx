@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from "react";
 import { MoonIcon } from "@solar-icons/react/linear/moon";
 import { Sun2Icon } from "@solar-icons/react/linear/sun-2";
+import { useSyncExternalStore } from "react";
 
 import { Button } from "@components/Button";
 import { useTheme } from "@hooks/useTheme";

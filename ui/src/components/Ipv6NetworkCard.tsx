@@ -1,10 +1,10 @@
 import { Fragment } from "react";
 
-import { NetworkState } from "@hooks/stores";
 import { InfoRow } from "@components/InfoRow";
 import { SettingsSection } from "@components/SettingsSection";
-import { LifeTimeLabel } from "@routes/devices.$id.settings.network";
+import { NetworkState } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
+import { LifeTimeLabel } from "@routes/devices.$id.settings.network";
 
 function FlagLabel({ flag }: { flag: string }) {
   return (

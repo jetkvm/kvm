@@ -1,3 +1,5 @@
+import { FocusTrap } from "focus-trap-react";
+import { motion, AnimatePresence } from "framer-motion";
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Outlet,
@@ -9,13 +11,16 @@ import {
 } from "react-router";
 import type { LoaderFunction, LoaderFunctionArgs, Params } from "react-router";
 import { useInterval } from "usehooks-ts";
-import { FocusTrap } from "focus-trap-react";
-import { motion, AnimatePresence } from "framer-motion";
 
-import { cx } from "@/cva.config";
-import { CLOUD_API } from "@/ui.config";
 import api from "@/api";
+import { cx } from "@/cva.config";
 import { checkAuth, isInCloud, isOnDevice } from "@/main";
+import { CLOUD_API } from "@/ui.config";
+import type { VersionInfo as LocalVersion } from "@/utils/jsonrpc";
+import { NavbarBrand, NavbarUser } from "@components/Header";
+import { Sheet } from "@components/Sheet";
+import TypingField from "@components/TypingField";
+import WebRTCVideo from "@components/WebRTCVideo";
 import {
   KeyboardLedState,
   KeysDownState,
@@ -41,36 +46,31 @@ import {
   useCapability,
   useDeviceStore,
 } from "@hooks/stores";
-import { holdRpcEvents, JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import usePhoneLayout from "@hooks/usePhoneLayout";
-import { Sheet } from "@components/Sheet";
-import type { VersionInfo as LocalVersion } from "@/utils/jsonrpc";
 import { useHiddenVideoStreamPause } from "@hooks/useHiddenVideoStreamPause";
-import WebRTCVideo from "@components/WebRTCVideo";
-import TypingField from "@components/TypingField";
-import { NavbarBrand, NavbarUser } from "@components/Header";
+import { holdRpcEvents, JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 const ConnectionStatsSidebar = lazy(() => import("@components/sidebar/connectionStats"));
 const Terminal = lazy(() => import("@components/Terminal"));
 const UpdateInProgressStatusCard = lazy(() => import("@components/UpdateInProgressStatusCard"));
-import Modal from "@components/Modal";
-import GuestFileTransferStatusCard from "@components/GuestFileTransferStatusCard";
-import GuestUpdateStatusCard from "@components/GuestUpdateStatusCard";
-import { FailSafeModeOverlay } from "@components/FailSafeModeOverlay";
-import { RebootingOverlay } from "@components/VideoOverlay";
-import { useDiagnosisEngine } from "@/diagnosis/useDiagnosisEngine";
-import { useConnectionStats } from "@/connection/useConnectionStats";
-import { useConnectionStatsStore } from "@/connection/store";
 import { pathUsage, type PathBaselines } from "@/connection/quality";
-import { m } from "@localizations/messages.js";
+import { useConnectionStatsStore } from "@/connection/store";
+import { useConnectionStats } from "@/connection/useConnectionStats";
+import { useDiagnosisEngine } from "@/diagnosis/useDiagnosisEngine";
 import notifications from "@/notifications";
-import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
-import { useHostMediaStore } from "@hooks/useHostMedia";
-import { syncUsbDevices } from "@components/UsbDeviceFixes";
-import type { UsbDeviceConfig } from "@components/UsbDeviceSetting";
-import useKeyboard from "@hooks/useKeyboard";
 import { registerTestHandlers, cleanupTestHooks } from "@/test/testHooks";
 import { useSignaling } from "@/webrtc/signaling";
+import { FailSafeModeOverlay } from "@components/FailSafeModeOverlay";
+import GuestFileTransferStatusCard from "@components/GuestFileTransferStatusCard";
+import GuestUpdateStatusCard from "@components/GuestUpdateStatusCard";
+import Modal from "@components/Modal";
+import { syncUsbDevices } from "@components/UsbDeviceFixes";
+import type { UsbDeviceConfig } from "@components/UsbDeviceSetting";
+import { RebootingOverlay } from "@components/VideoOverlay";
+import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
+import { useHostMediaStore } from "@hooks/useHostMedia";
+import useKeyboard from "@hooks/useKeyboard";
+import { m } from "@localizations/messages.js";
 
 export type AuthMode = "password" | "noPassword" | null;
 

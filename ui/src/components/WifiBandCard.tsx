@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { useRTCStore } from "@hooks/stores";
-import { useJsonRpc } from "@hooks/useJsonRpc";
+
+import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
-import notifications from "@/notifications";
+import { useRTCStore } from "@hooks/stores";
+import { useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages";
 
 type WifiBand = "auto" | "2.4ghz" | "5ghz";

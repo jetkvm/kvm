@@ -1,19 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Navigate, Outlet, useLocation } from "react-router";
-import { useMediaQuery } from "usehooks-ts";
 import { CaretLeftIcon } from "@phosphor-icons/react/CaretLeft";
 import { XIcon } from "@phosphor-icons/react/X";
+import { KeyboardIcon as KeyboardOpenIcon } from "@solar-icons/react/bold-duotone/keyboard";
+import { MonitorIcon as VideoOpenIcon } from "@solar-icons/react/bold-duotone/monitor";
+import { WindowFrameIcon as OsServicesOpenIcon } from "@solar-icons/react/bold-duotone/window-frame";
 import { BugIcon as DeveloperOpenIcon } from "@solar-icons/react/bold/bug";
 import { Code2Icon as AgentsOpenIcon } from "@solar-icons/react/bold/code-2";
 import { GlobalIcon as NetworkOpenIcon } from "@solar-icons/react/bold/global";
 import { LockIcon as AccessOpenIcon } from "@solar-icons/react/bold/lock";
+import { ShieldNetworkIcon as WireguardOpenIcon } from "@solar-icons/react/bold/shield-network";
 import { StationMinimalisticIcon as MqttOpenIcon } from "@solar-icons/react/bold/station-minimalistic";
 import { Sun2Icon as HardwareOpenIcon } from "@solar-icons/react/bold/sun-2";
-import { ShieldNetworkIcon as WireguardOpenIcon } from "@solar-icons/react/bold/shield-network";
 import { UsbIcon as UsbOpenIcon } from "@solar-icons/react/bold/usb";
-import { KeyboardIcon as KeyboardOpenIcon } from "@solar-icons/react/bold-duotone/keyboard";
-import { MonitorIcon as VideoOpenIcon } from "@solar-icons/react/bold-duotone/monitor";
-import { WindowFrameIcon as OsServicesOpenIcon } from "@solar-icons/react/bold-duotone/window-frame";
 import { BugIcon as DeveloperIcon } from "@solar-icons/react/linear/bug";
 import { Code2Icon as AgentsIcon } from "@solar-icons/react/linear/code-2";
 import { CommandIcon as MacrosIcon } from "@solar-icons/react/linear/command";
@@ -27,16 +24,12 @@ import { StationMinimalisticIcon as MqttIcon } from "@solar-icons/react/linear/s
 import { Sun2Icon as HardwareIcon } from "@solar-icons/react/linear/sun-2";
 import { UsbIcon } from "@solar-icons/react/linear/usb";
 import { WindowFrameIcon as OsServicesIcon } from "@solar-icons/react/linear/window-frame";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Navigate, Outlet, useLocation } from "react-router";
+import { useMediaQuery } from "usehooks-ts";
 
-import DeviceImage from "@assets/jetkvm-device-still.webp";
 import { cx } from "@/cva.config";
-import {
-  useDeviceStore,
-  useUiStore,
-  useFailsafeModeStore,
-  useCapability,
-  useUpdateStore,
-} from "@hooks/stores";
+import DeviceImage from "@assets/jetkvm-device-still.webp";
 import { LinkButton } from "@components/Button";
 import { FailsafeModeBanner } from "@components/FailSafeModeBanner";
 import { JetKVMMarkIcon, TailscaleIcon } from "@components/Icons";
@@ -47,6 +40,13 @@ import {
   SettingsDestinationTile,
   SettingsSidebar,
 } from "@components/SettingsSidebar";
+import {
+  useDeviceStore,
+  useUiStore,
+  useFailsafeModeStore,
+  useCapability,
+  useUpdateStore,
+} from "@hooks/stores";
 import { m } from "@localizations/messages.js";
 
 function CloseIcon({ className }: { className: string | undefined }) {

@@ -1,10 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import { expectMountedImageHash } from "../helpers/storage-readback";
-import { ensureUSBEmulationState } from "../helpers/hardware-state";
+
 import { test, expect, type Page } from "@playwright/test";
+
 import { callJsonRpc, ensureRpcReady, waitForLedState } from "../helpers";
-import { agent, registerSharedSession, remoteHostExec } from "./shared";
+import { ensureUSBEmulationState } from "../helpers/hardware-state";
+import { expectMountedImageHash } from "../helpers/storage-readback";
 import { waitForKeyboardReady } from "./remote-agent";
+import { agent, registerSharedSession, remoteHostExec } from "./shared";
 
 let page: Page;
 let uploadedFilename: string | undefined;

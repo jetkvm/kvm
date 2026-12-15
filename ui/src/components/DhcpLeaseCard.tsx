@@ -3,9 +3,9 @@ import { ArrowsCounterClockwiseIcon } from "@phosphor-icons/react/ArrowsCounterC
 import EmptyCard from "@components/EmptyCard";
 import { InfoRow } from "@components/InfoRow";
 import { SettingsSection } from "@components/SettingsSection";
-import { LifeTimeLabel } from "@routes/devices.$id.settings.network";
 import { NetworkState } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
+import { LifeTimeLabel } from "@routes/devices.$id.settings.network";
 
 function Lines({ values }: { values: string[] }) {
   return (

@@ -1,12 +1,31 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { FieldErrors, FieldValues, FormProvider, useController, useForm } from "react-hook-form";
 import { PlugsConnectedIcon } from "@phosphor-icons/react/PlugsConnected";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { FieldErrors, FieldValues, FormProvider, useController, useForm } from "react-hook-form";
 import validator from "validator";
 
-import WifiNetworksCard from "@components/WifiNetworksCard";
+import { SettingsPageHeader } from "@/components/SettingsPageheader";
+import notifications from "@/notifications";
+import { netMaskFromCidr4 } from "@/utils/ip";
+import { getNetworkSettings, getNetworkState } from "@/utils/jsonrpc";
+import { Button } from "@components/Button";
+import { ConfirmDialog } from "@components/ConfirmDialog";
+import { CopyField } from "@components/CopyField";
+import CustomTimeSyncCard from "@components/CustomTimeSyncCard";
+import DhcpLeaseCard from "@components/DhcpLeaseCard";
+import EmptyCard from "@components/EmptyCard";
+import InputField from "@components/InputField";
+import Ipv6NetworkCard from "@components/Ipv6NetworkCard";
+import { type NetworkChange, NetworkChanges } from "@components/NetworkChanges";
 import PublicIPCard from "@components/PublicIPCard";
+import { Select, type SelectOption } from "@components/Select";
+import { SettingsItem } from "@components/SettingsItem";
+import { SettingsPanels, useSelectSettingsPanel } from "@components/SettingsPanels";
+import { SettingsSection } from "@components/SettingsSection";
+import StaticIpv4Card from "@components/StaticIpv4Card";
+import StaticIpv6Card from "@components/StaticIpv6Card";
+import WifiNetworksCard from "@components/WifiNetworksCard";
 import {
   NetworkSettings,
   NetworkState,
@@ -17,25 +36,6 @@ import {
 } from "@hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { useTailscaleStatus } from "@hooks/useTailscaleStatus";
-import { Button } from "@components/Button";
-import { ConfirmDialog } from "@components/ConfirmDialog";
-import CustomTimeSyncCard from "@components/CustomTimeSyncCard";
-import DhcpLeaseCard from "@components/DhcpLeaseCard";
-import EmptyCard from "@components/EmptyCard";
-import InputField from "@components/InputField";
-import Ipv6NetworkCard from "@components/Ipv6NetworkCard";
-import { Select, type SelectOption } from "@components/Select";
-import { SettingsItem } from "@components/SettingsItem";
-import { SettingsPageHeader } from "@/components/SettingsPageheader";
-import { SettingsSection } from "@components/SettingsSection";
-import { type NetworkChange, NetworkChanges } from "@components/NetworkChanges";
-import { SettingsPanels, useSelectSettingsPanel } from "@components/SettingsPanels";
-import StaticIpv4Card from "@components/StaticIpv4Card";
-import StaticIpv6Card from "@components/StaticIpv6Card";
-import { CopyField } from "@components/CopyField";
-import { netMaskFromCidr4 } from "@/utils/ip";
-import { getNetworkSettings, getNetworkState } from "@/utils/jsonrpc";
-import notifications from "@/notifications";
 import { m } from "@localizations/messages";
 
 dayjs.extend(relativeTime);

@@ -1,8 +1,8 @@
-import React, { forwardRef, JSX, type Ref, useId } from "react";
 import clsx from "clsx";
+import React, { forwardRef, JSX, type Ref, useId } from "react";
 
-import FieldLabel from "@components/FieldLabel";
 import { cva } from "@/cva.config";
+import FieldLabel from "@components/FieldLabel";
 
 const sizes = {
   XS: "h-7 px-2.5 text-xs",

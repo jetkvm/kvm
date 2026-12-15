@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 
-import { Button, type ButtonPropsType } from "@components/Button";
 import { cx } from "@/cva.config";
+import { Button, type ButtonPropsType } from "@components/Button";
 
 export function SettingsSection({
   title,

@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 
+import type { NetworkSettings } from "../src/hooks/stores";
 import {
   resetDeviceToWelcome,
   startWelcome,
@@ -15,9 +16,7 @@ import {
   sshExec,
   withRpcPage,
 } from "./helpers";
-
 import { registerResetCleanup } from "./helpers/reset";
-import type { NetworkSettings } from "../src/hooks/stores";
 
 registerResetCleanup();
 

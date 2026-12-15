@@ -7,8 +7,8 @@ import {
   skipWithoutCapability,
   skipWithoutDeviceShell,
 } from "../helpers";
-import { agent, registerSharedSession, remoteHostExec } from "./shared";
 import { waitForKeyboardReady } from "./remote-agent";
+import { agent, registerSharedSession, remoteHostExec } from "./shared";
 
 interface OsServicesSettings {
   enabled: boolean;

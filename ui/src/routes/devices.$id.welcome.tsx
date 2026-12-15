@@ -6,6 +6,9 @@ import { type ComponentProps, useCallback, useEffect, useRef, useState } from "r
 import { Navigate, Outlet, useLoaderData, useNavigate, useOutletContext } from "react-router";
 import type { LoaderFunction } from "react-router";
 
+import api from "@/api";
+import { DEVICE_API } from "@/ui.config";
+import { cloudAdoptUrl } from "@/utils";
 import { Button } from "@components/Button";
 import { FeatureTiles } from "@components/FeatureTiles";
 import { FlowPage } from "@components/FlowPage";
@@ -27,9 +30,6 @@ import { useDeviceUpdate } from "@hooks/useDeviceUpdate";
 import { type JsonRpcRequest, type JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import { useTailscaleStatus } from "@hooks/useTailscaleStatus";
-import api from "@/api";
-import { DEVICE_API } from "@/ui.config";
-import { cloudAdoptUrl } from "@/utils";
 import { m } from "@localizations/messages.js";
 
 import type { CloudState } from "./adopt";

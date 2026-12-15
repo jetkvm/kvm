@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import {
   callJsonRpc,
@@ -8,7 +9,6 @@ import {
   sshExec,
   waitForWebRTCReady,
 } from "./helpers";
-import type { Page } from "@playwright/test";
 
 const BACKLIGHT_PATH = "/sys/class/backlight/backlight/brightness";
 const BRIGHTNESS = 64;

@@ -1,5 +1,7 @@
-import type { KeyboardTheme } from ".";
 import { shortLabels } from "@components/virtualKeyboardTemplates";
+
+import type { KeyboardTheme } from ".";
+
 import "./sculpted.css";
 import "./rally.css";
 import "./phosphor.css";

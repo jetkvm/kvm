@@ -1,12 +1,12 @@
 import { useCallback, useRef, useState } from "react";
 
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { useMouseStore } from "@hooks/stores";
-import { useHostMediaStore } from "@hooks/useHostMedia";
-import { m } from "@localizations/messages.js";
+import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import type { UsbDeviceConfig } from "@components/UsbDeviceSetting";
-import notifications from "@/notifications";
+import { useMouseStore } from "@hooks/stores";
+import { useHostMediaStore } from "@hooks/useHostMedia";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { m } from "@localizations/messages.js";
 
 export type UsbDeviceSet = UsbDeviceConfig & { os_services?: boolean };
 

@@ -1,17 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
 import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { HardDriveIcon } from "@phosphor-icons/react/HardDrive";
 import { PowerIcon } from "@phosphor-icons/react/Power";
 import { WarningIcon } from "@phosphor-icons/react/Warning";
+import { useCallback, useEffect, useState } from "react";
 
-import { m } from "@localizations/messages.js";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { cx } from "@/cva.config";
 import { Button } from "@components/Button";
 import { InlineError } from "@components/InlineError";
 import LoadingSpinner from "@components/LoadingSpinner";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
-import { cx } from "@/cva.config";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { m } from "@localizations/messages.js";
 
 const LONG_PRESS_DURATION = 3000; // 3 seconds for long press
 

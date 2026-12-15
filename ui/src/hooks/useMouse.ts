@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 
-import { useHidRpc } from "./useHidRpc";
 import { useMouseMode, useMouseStore, useSettingsStore } from "./stores";
+import { useHidRpc } from "./useHidRpc";
 
 export type PointerSample = Pick<MouseEvent, "offsetX" | "offsetY" | "buttons">;
 

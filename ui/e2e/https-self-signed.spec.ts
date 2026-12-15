@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+
 import type { TailscaleStatus } from "../src/hooks/stores";
 import {
   callJsonRpc,

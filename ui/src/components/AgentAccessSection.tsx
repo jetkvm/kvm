@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { isOnDevice } from "@/main";
+import notifications from "@/notifications";
+import { callJsonRpc } from "@/utils/jsonrpc";
 import AgentAccessSettings, {
   AgentAddress,
   AgentClientId,
@@ -8,9 +11,6 @@ import AgentAccessSettings, {
 } from "@components/AgentAccessSettings";
 import type { TailscaleCertState } from "@components/TailscaleHttps";
 import { mDNSMode } from "@hooks/stores";
-import { isOnDevice } from "@/main";
-import notifications from "@/notifications";
-import { callJsonRpc } from "@/utils/jsonrpc";
 
 interface ApiAccessState {
   enabled: boolean;

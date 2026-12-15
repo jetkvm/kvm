@@ -1,19 +1,19 @@
-import { useNavigate } from "react-router";
 import { DevicesIcon } from "@solar-icons/react/linear/devices";
 import { Logout2Icon } from "@solar-icons/react/linear/logout-2";
 import { UserCircleIcon } from "@solar-icons/react/linear/user-circle";
+import { useNavigate } from "react-router";
 
+import api from "@/api";
+import { cx } from "@/cva.config";
+import { isOnDevice } from "@/main";
+import { CLOUD_API, DEVICE_API } from "@/ui.config";
 import LogoBlueIcon from "@assets/logo-blue.svg";
 import LogoWhiteIcon from "@assets/logo-white.svg";
-import { useUiStore, useUserStore } from "@hooks/stores";
-import usePhoneLayout from "@hooks/usePhoneLayout";
-import { cx } from "@/cva.config";
 import { Button } from "@components/Button";
 import Container from "@components/Container";
 import { Menu } from "@components/Menu";
-import { CLOUD_API, DEVICE_API } from "@/ui.config";
-import api from "@/api";
-import { isOnDevice } from "@/main";
+import { useUiStore, useUserStore } from "@hooks/stores";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 import { m } from "@localizations/messages.js";
 
 interface UserProps {

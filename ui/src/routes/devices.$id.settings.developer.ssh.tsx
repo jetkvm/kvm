@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 
+import notifications from "@/notifications";
 import { Button, LinkButton } from "@components/Button";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import { TextAreaWithLabel } from "@components/TextArea";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
 
 export default function SettingsDeveloperSshRoute() {

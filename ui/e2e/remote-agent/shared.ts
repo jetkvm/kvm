@@ -1,14 +1,10 @@
-import {
-  captureHardwareState,
-  configureTestUSB,
-  restoreHardwareState,
-  type HardwareState,
-} from "../helpers/hardware-state";
 // Session, host helpers and constants shared by the remote-agent specs.
 // Every spec registers one page and WebRTC session per file through
 // registerSharedSession() and runs its tests against it in serial mode.
 import { execSync } from "child_process";
+
 import { test, expect, type Page } from "@playwright/test";
+
 import {
   SSH_OPTS,
   ensureNoPasswordViaAPI,
@@ -20,6 +16,12 @@ import {
   restartAppViaSSH,
   semverGte,
 } from "../helpers";
+import {
+  captureHardwareState,
+  configureTestUSB,
+  restoreHardwareState,
+  type HardwareState,
+} from "../helpers/hardware-state";
 import {
   createRemoteAgent,
   waitForKeyboardReady,

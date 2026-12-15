@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
-import { KeySequence, useMacrosStore, generateMacroId } from "@hooks/stores";
-import { MacroForm } from "@components/MacroForm";
-import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { DEFAULT_DELAY } from "@/constants/macros";
 import notifications from "@/notifications";
 import { normalizeSortOrders } from "@/utils";
+import { MacroForm } from "@components/MacroForm";
+import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { KeySequence, useMacrosStore, generateMacroId } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
 
 export default function SettingsMacrosAddRoute() {

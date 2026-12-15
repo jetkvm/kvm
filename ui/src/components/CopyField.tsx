@@ -1,10 +1,10 @@
 import { CheckIcon } from "@phosphor-icons/react/Check";
 import { CopyIcon } from "@phosphor-icons/react/Copy";
 
+import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import { useCopyToClipboard } from "@components/useCopyToClipBoard";
 import { m } from "@localizations/messages.js";
-import notifications from "@/notifications";
 
 export function CopyField({ value, testId }: { value: string; testId?: string }) {
   const { copy, isCopied } = useCopyToClipboard(1500);
