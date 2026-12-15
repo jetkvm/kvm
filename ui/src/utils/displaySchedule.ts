@@ -38,7 +38,7 @@ export interface SettingWriterIo<T> {
 }
 
 export interface SettingWriter<T> {
-  read: (value: T) => void;
+  read: () => (value: T) => void;
   write: (value: T) => void;
   reset: () => void;
 }
@@ -48,6 +48,7 @@ export function settingWriter<T>(io: SettingWriterIo<T>): SettingWriter<T> {
   let wanted: T | undefined;
   let writing = false;
   let channel = 0;
+  let writes = 0;
 
   const next = () => {
     if (wanted === undefined) return;
@@ -57,8 +58,10 @@ export function settingWriter<T>(io: SettingWriterIo<T>): SettingWriter<T> {
     void io.send(value).then(error => {
       if (sentOn !== channel) return;
       writing = false;
-      if (error === null) stored = value;
-      else io.failed(error);
+      if (error === null) {
+        stored = value;
+        writes++;
+      } else io.failed(error);
       if (wanted !== value) {
         next();
         return;
@@ -70,9 +73,14 @@ export function settingWriter<T>(io: SettingWriterIo<T>): SettingWriter<T> {
   };
 
   return {
-    read: value => {
-      stored = value;
-      if (wanted === undefined) io.show(value);
+    read: () => {
+      const askedOn = channel;
+      const askedAfter = writes;
+      return value => {
+        if (askedOn !== channel || askedAfter !== writes) return;
+        stored = value;
+        if (wanted === undefined) io.show(value);
+      };
     },
     write: value => {
       wanted = value;

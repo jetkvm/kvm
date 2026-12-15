@@ -1,11 +1,8 @@
-// The display's two time windows and their writes (src/utils/displaySchedule.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isTimeOfDay, scheduleWithWindow, settingWriter } from "../src/utils/displaySchedule.ts";
 
 const ZONES = ["Asia/Tokyo", "Europe/Stockholm", "UTC"];
-// What the device answers before a schedule was stored: no window and no
-// time zone.
 const UNSET = {
   dim: { enabled: false, start: "20:00", end: "23:00" },
   off: { enabled: false, start: "22:00", end: "06:00" },
@@ -52,7 +49,6 @@ test("a browser time zone that the device does not have gives a first schedule i
     scheduleWithWindow(UNSET, "off", { enabled: true }, ZONES, "Asia/Calcutta").timezone,
     "UTC",
   );
-  // The list has not arrived.
   assert.equal(
     scheduleWithWindow(UNSET, "off", { enabled: true }, [], "Europe/Stockholm").timezone,
     "UTC",
@@ -82,7 +78,6 @@ test("Never turns one window off and keeps its times, the other window and the z
     ...both,
     off: { enabled: false, start: "23:30", end: "05:15" },
   });
-  // A schedule without a zone stays without one while no window is on.
   assert.equal(scheduleWithWindow(UNSET, "dim", { start: "18:00" }, ZONES, "UTC").timezone, "");
 });
 
@@ -93,8 +88,6 @@ test("a time field is stored only as a whole time of day", () => {
   }
 });
 
-// A page for settingWriter(): what the controls show, the notifications, and
-// the writes on their way, which the test answers one by one.
 function page() {
   const sent = [];
   const log = [];
@@ -107,14 +100,13 @@ function page() {
     succeeded: () => log.push("stored"),
     failed: error => log.push(`failed: ${error}`),
   });
-  // Lets the writer run after an answer.
   const settle = () => new Promise(resolve => setImmediate(resolve));
   return { writer, sent, log, settle, shown: () => shown };
 }
 
 test("an edit shows at once and is stored", async () => {
   const { writer, sent, log, settle, shown } = page();
-  writer.read("found");
+  writer.read()("found");
   assert.equal(shown(), "found");
   writer.write("A");
   assert.equal(shown(), "A");
@@ -130,7 +122,7 @@ test("an edit shows at once and is stored", async () => {
 
 test("a refused edit shows the value that the device has", async () => {
   const { writer, sent, log, settle, shown } = page();
-  writer.read("found");
+  writer.read()("found");
   writer.write("A");
   sent[0].answer("Unknown time zone");
   await settle();
@@ -140,7 +132,7 @@ test("a refused edit shows the value that the device has", async () => {
 
 test("an edit during a write waits for its answer, and the newest edit is sent", async () => {
   const { writer, sent, log, settle, shown } = page();
-  writer.read("found");
+  writer.read()("found");
   writer.write("A");
   writer.write("B");
   writer.write("C");
@@ -164,7 +156,7 @@ test("an edit during a write waits for its answer, and the newest edit is sent",
 
 test("after a refused edit, a later edit that is stored stays on the page", async () => {
   const { writer, sent, log, settle, shown } = page();
-  writer.read("found");
+  writer.read()("found");
   writer.write("A");
   writer.write("B");
   sent[0].answer("refused");
@@ -178,12 +170,11 @@ test("after a refused edit, a later edit that is stored stays on the page", asyn
 
 test("when the later edit fails, the page shows the edit that the device stored", async () => {
   const { writer, sent, log, settle, shown } = page();
-  writer.read("found");
+  writer.read()("found");
   writer.write("A");
   writer.write("B");
   sent[0].answer(null);
   await settle();
-  // B is the one that could not be sent, or that the device refused.
   sent[1].answer("not sent");
   await settle();
   assert.equal(shown(), "A");
@@ -192,9 +183,9 @@ test("when the later edit fails, the page shows the edit that the device stored"
 
 test("the answer to a read during a write is not shown over the edit", async () => {
   const { writer, sent, log, settle, shown } = page();
-  writer.read("found");
+  writer.read()("found");
   writer.write("A");
-  writer.read("found");
+  writer.read()("found");
   assert.equal(shown(), "A");
   sent[0].answer(null);
   await settle();
@@ -202,12 +193,36 @@ test("the answer to a read during a write is not shown over the edit", async () 
   assert.deepEqual(log, ["stored"]);
 });
 
+test("the answer to a read from before a stored edit is not shown", async () => {
+  const { writer, sent, settle, shown } = page();
+  writer.read()("found");
+  const late = writer.read();
+  writer.write("A");
+  sent[0].answer(null);
+  await settle();
+  late("found");
+  assert.equal(shown(), "A");
+  writer.write("B");
+  sent[1].answer("refused");
+  await settle();
+  assert.equal(shown(), "A");
+});
+
+test("the answer to a read from before a channel change is not shown", () => {
+  const { writer, shown } = page();
+  writer.read()("found");
+  const late = writer.read();
+  writer.reset();
+  writer.read()("new");
+  late("found");
+  assert.equal(shown(), "new");
+});
+
 test("a failed write shows what the device reported during it", async () => {
   const { writer, sent, settle, shown } = page();
-  writer.read("found");
+  writer.read()("found");
   writer.write("A");
-  // Another page changed the setting; this page's read saw it.
-  writer.read("other");
+  writer.read()("other");
   sent[0].answer("refused");
   await settle();
   assert.equal(shown(), "other");
@@ -215,10 +230,10 @@ test("a failed write shows what the device reported during it", async () => {
 
 test("after a channel change, an answer to an old write changes nothing and edits are sent again", async () => {
   const { writer, sent, log, settle, shown } = page();
-  writer.read("found");
+  writer.read()("found");
   writer.write("A");
   writer.reset();
-  writer.read("found");
+  writer.read()("found");
   assert.equal(shown(), "found");
   writer.write("B");
   assert.deepEqual(

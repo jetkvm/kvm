@@ -55,12 +55,13 @@ export function useDisplaySchedule(): DisplayScheduleState {
     send("getTimezones", {}, (zones: JsonRpcResponse) => {
       if ("error" in zones) console.error("Failed to get time zones:", zones.error);
       else setTimezones(zones.result as string[]);
+      const found = writer.read();
       send("getDisplaySchedule", {}, (resp: JsonRpcResponse) => {
         if ("error" in resp) {
           console.error("Failed to get display schedule:", resp.error);
           return;
         }
-        writer.read(resp.result as DisplaySchedule);
+        found(resp.result as DisplaySchedule);
       });
     });
   }, [send, writer]);
