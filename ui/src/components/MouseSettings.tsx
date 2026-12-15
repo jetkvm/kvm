@@ -255,6 +255,7 @@ export function MouseSettings() {
             checked={mouseMode === "absolute"}
             disabled={usb.busy}
             onChange={() => chooseMouseMode("absolute")}
+            onClick={() => mouseMode === "absolute" && chooseMouseMode("absolute")}
           />
         </SettingsItem>
         <SettingsItem
@@ -267,6 +268,7 @@ export function MouseSettings() {
             checked={mouseMode === "relative"}
             disabled={usb.busy}
             onChange={() => chooseMouseMode("relative")}
+            onClick={() => mouseMode === "relative" && chooseMouseMode("relative")}
           />
         </SettingsItem>
         <UsbDeviceFixes usb={usb} />
