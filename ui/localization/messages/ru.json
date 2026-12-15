@@ -1587,6 +1587,7 @@
     "wireguard_peer_not_connected": "Не подключено",
     "wireguard_peer_not_found": "Сервер не найден",
     "wireguard_peer_not_found_hint": "Не удаётся разрешить имя {host}.",
+    "wireguard_peer_public_key_label": "Публичный ключ",
     "wireguard_peer_title": "Пир {number}",
     "wireguard_peers_title": "Пиры",
     "wireguard_public_key_description": "Добавьте его как пир на вашем VPN-сервере.",

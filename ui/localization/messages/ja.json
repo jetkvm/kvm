@@ -1587,6 +1587,7 @@
     "wireguard_peer_not_connected": "未接続",
     "wireguard_peer_not_found": "サーバーが見つかりません",
     "wireguard_peer_not_found_hint": "名前 {host} を解決できません。",
+    "wireguard_peer_public_key_label": "公開鍵",
     "wireguard_peer_title": "ピア {number}",
     "wireguard_peers_title": "ピア",
     "wireguard_public_key_description": "VPNサーバーにピアとして追加してください。",

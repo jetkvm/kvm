@@ -1587,6 +1587,7 @@
     "wireguard_peer_not_connected": "연결되지 않음",
     "wireguard_peer_not_found": "서버를 찾을 수 없음",
     "wireguard_peer_not_found_hint": "{host} 이름을 확인할 수 없습니다.",
+    "wireguard_peer_public_key_label": "공개 키",
     "wireguard_peer_title": "피어 {number}",
     "wireguard_peers_title": "피어",
     "wireguard_public_key_description": "VPN 서버에 피어로 추가하세요.",

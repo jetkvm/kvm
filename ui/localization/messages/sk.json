@@ -1587,6 +1587,7 @@
     "wireguard_peer_not_connected": "Nepripojené",
     "wireguard_peer_not_found": "Server sa nenašiel",
     "wireguard_peer_not_found_hint": "Názov {host} sa nedá preložiť.",
+    "wireguard_peer_public_key_label": "Verejný kľúč",
     "wireguard_peer_title": "Peer {number}",
     "wireguard_peers_title": "Peery",
     "wireguard_public_key_description": "Pridajte ho ako peer na svojom serveri VPN.",

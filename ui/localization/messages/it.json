@@ -1587,6 +1587,7 @@
     "wireguard_peer_not_connected": "Non connesso",
     "wireguard_peer_not_found": "Server non trovato",
     "wireguard_peer_not_found_hint": "Il nome {host} non viene risolto.",
+    "wireguard_peer_public_key_label": "Chiave pubblica",
     "wireguard_peer_title": "Peer {number}",
     "wireguard_peers_title": "Peer",
     "wireguard_public_key_description": "Aggiungila come peer sul tuo server VPN.",

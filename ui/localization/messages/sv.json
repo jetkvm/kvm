@@ -1587,6 +1587,7 @@
     "wireguard_peer_not_connected": "Inte ansluten",
     "wireguard_peer_not_found": "Servern hittades inte",
     "wireguard_peer_not_found_hint": "Namnet {host} går inte att slå upp.",
+    "wireguard_peer_public_key_label": "Offentlig nyckel",
     "wireguard_peer_title": "Peer {number}",
     "wireguard_peers_title": "Peers",
     "wireguard_public_key_description": "Lägg till den som peer på din VPN-server.",

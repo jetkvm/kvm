@@ -121,7 +121,7 @@ export default function SettingsAccessWireguardRoute() {
   const [text, setText] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [details, setDetails] = useState(false);
+  const [openPeers, setOpenPeers] = useState<string[]>([]);
   const [dropping, setDropping] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [noPassword, setNoPassword] = useState(false);
@@ -411,6 +411,8 @@ export default function SettingsAccessWireguardRoute() {
     status.peers.find(each => each.publicKey === peer.public_key);
   const address = vpnAddress(settings.addresses);
 
+  const live = settings.enabled && !status.error;
+
   const overall = (): ReactNode => {
     if (!settings.enabled) return <StateLine tone="idle" label={m.wireguard_status_off()} />;
     if (status.error) return <StateLine tone="error" label={m.wireguard_status_failed()} />;
@@ -533,45 +535,62 @@ export default function SettingsAccessWireguardRoute() {
 
       {!single && (
         <SettingsSection title={m.wireguard_peers_title()}>
-          {settings.peers.map((peer, index) => (
-            <div key={peer.public_key} data-testid="wireguard-peer">
-              <SettingsItem
-                title={peerTitle(peer) ?? m.wireguard_peer_title({ number: index + 1 })}
-                description={
-                  settings.enabled && !status.error ? (
-                    <StateLine tone={peerTone(states[index])} {...stateText(states[index])} />
-                  ) : undefined
-                }
-              />
-            </div>
-          ))}
+          {settings.peers.map((peer, index) => {
+            const open = openPeers.includes(peer.public_key);
+            const toggle = () =>
+              setOpenPeers(keys =>
+                open ? keys.filter(key => key !== peer.public_key) : [...keys, peer.public_key],
+              );
+            return (
+              <div key={peer.public_key} data-testid="wireguard-peer">
+                <div className="cursor-pointer" onClick={toggle}>
+                  <SettingsItem
+                    title={peerTitle(peer) ?? m.wireguard_peer_title({ number: index + 1 })}
+                    description={
+                      live ? (
+                        <StateLine tone={peerTone(states[index])} {...stateText(states[index])} />
+                      ) : undefined
+                    }
+                    action={
+                      <Button
+                        size="XS"
+                        theme="blank"
+                        type="button"
+                        LeadingIcon={open ? CaretUpIcon : CaretDownIcon}
+                        aria-label={open ? m.hide() : m.show()}
+                        aria-expanded={open}
+                      />
+                    }
+                  />
+                </div>
+                {open && (
+                  <div className="mt-3 space-y-2.5">
+                    <PeerDetails peer={peer} status={peerStatus(peer)} live={live} />
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </SettingsSection>
       )}
 
-      <SettingsSection
-        title={m.wireguard_details_title()}
-        action={{
-          text: details ? m.hide() : m.show(),
-          TrailingIcon: details ? CaretUpIcon : CaretDownIcon,
-          "aria-expanded": details,
-          onClick: () => setDetails(shown => !shown),
-        }}
-      >
-        {details && (
-          <div className="space-y-2.5">
-            {single && (
-              <PeerDetails peer={settings.peers[0]} status={peerStatus(settings.peers[0])} />
-            )}
-            <InfoRow label={m.wireguard_addresses_label()}>{settings.addresses.join(", ")}</InfoRow>
-            {status.listenPort ? (
-              <InfoRow label={m.wireguard_listen_port_label()}>{status.listenPort}</InfoRow>
-            ) : null}
-            {settings.mtu ? (
-              <InfoRow label={m.wireguard_mtu_label()}>{settings.mtu}</InfoRow>
-            ) : null}
-          </div>
-        )}
-        {details && status.publicKey && (
+      <SettingsSection title={m.wireguard_details_title()}>
+        <div className="space-y-2.5">
+          {single && (
+            <PeerDetails
+              server
+              peer={settings.peers[0]}
+              status={peerStatus(settings.peers[0])}
+              live={live}
+            />
+          )}
+          <InfoRow label={m.wireguard_addresses_label()}>{settings.addresses.join(", ")}</InfoRow>
+          {status.listenPort ? (
+            <InfoRow label={m.wireguard_listen_port_label()}>{status.listenPort}</InfoRow>
+          ) : null}
+          {settings.mtu ? <InfoRow label={m.wireguard_mtu_label()}>{settings.mtu}</InfoRow> : null}
+        </div>
+        {status.publicKey && (
           <SettingsItem
             title={m.wireguard_public_key_title()}
             description={m.wireguard_public_key_description()}
@@ -583,18 +602,6 @@ export default function SettingsAccessWireguardRoute() {
           />
         )}
       </SettingsSection>
-      {details &&
-        !single &&
-        settings.peers.map((peer, index) => (
-          <SettingsSection
-            key={peer.public_key}
-            title={peerTitle(peer) ?? m.wireguard_peer_title({ number: index + 1 })}
-          >
-            <div className="space-y-2.5">
-              <PeerDetails peer={peer} status={peerStatus(peer)} />
-            </div>
-          </SettingsSection>
-        ))}
 
       <ConfirmDialog
         open={confirmRemove}
@@ -619,25 +626,41 @@ export default function SettingsAccessWireguardRoute() {
   );
 }
 
-function PeerDetails({ peer, status }: { peer: WireguardPeer; status?: WireguardPeerStatus }) {
+function PeerDetails({
+  peer,
+  status,
+  live,
+  server = false,
+}: {
+  server?: boolean;
+  peer: WireguardPeer;
+  status?: WireguardPeerStatus;
+  live: boolean;
+}) {
   const endpoint = status?.endpoint ?? peer.endpoint;
   return (
     <>
       {endpoint && <InfoRow label={m.wireguard_peer_endpoint_label()}>{endpoint}</InfoRow>}
-      <InfoRow label={m.wireguard_server_public_key_label()}>
+      <InfoRow
+        label={server ? m.wireguard_server_public_key_label() : m.wireguard_peer_public_key_label()}
+      >
         <span className="font-mono text-xs">{peer.public_key}</span>
       </InfoRow>
-      <InfoRow label={m.wireguard_last_handshake_label()}>
-        {status?.secondsSinceHandshake !== undefined
-          ? ago(status.secondsSinceHandshake)
-          : m.wireguard_never()}
-      </InfoRow>
-      <InfoRow label={m.wireguard_received_label()}>
-        {formatters.bytes(status?.rxBytes ?? 0, 1)}
-      </InfoRow>
-      <InfoRow label={m.wireguard_sent_label()}>
-        {formatters.bytes(status?.txBytes ?? 0, 1)}
-      </InfoRow>
+      {live && (
+        <>
+          <InfoRow label={m.wireguard_last_handshake_label()}>
+            {status?.secondsSinceHandshake !== undefined
+              ? ago(status.secondsSinceHandshake)
+              : m.wireguard_never()}
+          </InfoRow>
+          <InfoRow label={m.wireguard_received_label()}>
+            {formatters.bytes(status?.rxBytes ?? 0, 1)}
+          </InfoRow>
+          <InfoRow label={m.wireguard_sent_label()}>
+            {formatters.bytes(status?.txBytes ?? 0, 1)}
+          </InfoRow>
+        </>
+      )}
       <InfoRow label={m.wireguard_peer_allowed_ips_label()}>{peer.allowed_ips.join(", ")}</InfoRow>
       <InfoRow label={m.wireguard_peer_keepalive_label()}>
         {peer.persistent_keepalive

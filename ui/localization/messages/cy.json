@@ -1587,6 +1587,7 @@
     "wireguard_peer_not_connected": "Heb gysylltu",
     "wireguard_peer_not_found": "Heb ganfod y gweinydd",
     "wireguard_peer_not_found_hint": "Nid yw'r enw {host} yn datrys.",
+    "wireguard_peer_public_key_label": "Allwedd gyhoeddus",
     "wireguard_peer_title": "Cymar {number}",
     "wireguard_peers_title": "Cymheiriaid",
     "wireguard_public_key_description": "Ychwanegwch hi fel cymar ar eich gweinydd VPN.",
