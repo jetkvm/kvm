@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"sort"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -77,6 +78,11 @@ type bench struct {
 
 func newBench(t *testing.T, deviceListenPort int) *bench {
 	t.Helper()
+	return newBenchWithPeer(t, deviceListenPort, true)
+}
+
+func newBenchWithPeer(t *testing.T, deviceListenPort int, presharedKey bool) *bench {
+	t.Helper()
 	if os.Getenv(namespaceEnv) == "" {
 		t.Skip("needs root for a private network namespace: sudo go test ./internal/wireguard/")
 	}
@@ -111,9 +117,11 @@ func newBench(t *testing.T, deviceListenPort int) *bench {
 	require.NoError(t, err)
 
 	device := wgtypes.PeerConfig{
-		PublicKey:    b.deviceKey.PublicKey(),
-		PresharedKey: &b.psk,
-		AllowedIPs:   []net.IPNet{*ipNet(deviceV4, 32), *ipNet(deviceV6, 128)},
+		PublicKey:  b.deviceKey.PublicKey(),
+		AllowedIPs: []net.IPNet{*ipNet(deviceV4, 32), *ipNet(deviceV6, 128)},
+	}
+	if presharedKey {
+		device.PresharedKey = &b.psk
 	}
 	if deviceListenPort != 0 {
 		device.Endpoint = &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: deviceListenPort}
@@ -415,6 +423,58 @@ func TestAllAddressesAsAllowedIPsKeepTheDevicesOwnTrafficOffTheTunnel(t *testing
 	assert.Equal(t, lanName, outgoingLink(t, "203.0.113.7", lanAddress))
 	assert.Equal(t, lanName, outgoingLink(t, "203.0.113.7", ""))
 	assert.Equal(t, lanName, outgoingLink(t, peerV4, ""))
+}
+
+func TestClientFileOfAServerProductConnectsAndCarriesTraffic(t *testing.T) {
+	products := []struct {
+		name         string
+		presharedKey bool
+		file         string
+	}{
+		{"UniFi", false, `[Interface]
+PrivateKey = DEVICE_KEY
+Address = 10.99.0.5/32,fd99::5/128
+DNS = 10.99.0.1,fd99::1
+
+[Peer]
+PublicKey = SERVER_KEY
+AllowedIPs = 0.0.0.0/0,::/0
+Endpoint = 127.0.0.1:SERVER_PORT
+`},
+		{"wg-easy", true, `[Interface]
+PrivateKey = DEVICE_KEY
+Address = 10.99.0.5/24
+DNS = 1.1.1.1
+
+[Peer]
+PublicKey = SERVER_KEY
+PresharedKey = PRESHARED_KEY
+AllowedIPs = 0.0.0.0/0, ::/0
+PersistentKeepalive = 0
+Endpoint = 127.0.0.1:SERVER_PORT
+`},
+	}
+	for _, product := range products {
+		t.Run(product.name, func(t *testing.T) {
+			b := newBenchWithPeer(t, 0, product.presharedKey)
+			text := strings.NewReplacer(
+				"DEVICE_KEY", b.deviceKey.String(),
+				"SERVER_KEY", b.peerKey.PublicKey().String(),
+				"PRESHARED_KEY", b.psk.String(),
+				"SERVER_PORT", strconv.Itoa(b.peerPort),
+			).Replace(product.file)
+
+			cfg, err := ParseConf(text)
+			require.NoError(t, err)
+			cfg.Enabled = true
+			require.NoError(t, cfg.Validate())
+			require.NoError(t, b.manager.Apply(*cfg))
+
+			b.requireReachableWithin(5*time.Second, peerV4, deviceV4)
+			b.requireReachable(peerOutside, deviceV4)
+			assert.Equal(t, lanName, outgoingLink(t, "203.0.113.7", ""))
+		})
+	}
 }
 
 func TestApplyReplacesAddressesRoutesRulesAndMTU(t *testing.T) {
