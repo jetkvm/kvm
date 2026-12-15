@@ -377,7 +377,7 @@ test("web interface through Tailscale only refuses the local network until it is
 
   const tailnetIPv4 = await joinTailnet(page);
   const controlURL = (await tailscaleStatus(page)).controlURL;
-  const tlsWasOff = !["self-signed", "custom"].includes(
+  const tlsWasOff = ["", "disabled"].includes(
     ((await callJsonRpc(page, "getTLSState")) as { mode: string }).mode,
   );
   try {
