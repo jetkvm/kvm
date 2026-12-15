@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/jetkvm/kvm/internal/tailscale"
@@ -244,5 +245,31 @@ func TestTailscaleScriptInstallNamesAreAccepted(t *testing.T) {
 	readTailscaleNamesWithoutNode()
 	if hostAllowed("rack-kvm.tail1234.ts.net", ownHostNames()) {
 		t.Fatal("the MagicDNS name is still accepted after the installation was removed")
+	}
+}
+
+func TestRequestsDoNotWaitForASaveOfTheNames(t *testing.T) {
+	st := setupSessionTimeoutTest(t, "noPassword", 0)
+	configLock.Lock()
+	saved := make(chan struct{})
+	go func() {
+		defer close(saved)
+		_, _ = rpcSetExtraHostnames([]string{"kvm.local", "example.com", "rack-3"})
+	}()
+	t.Cleanup(func() {
+		configLock.Unlock()
+		<-saved
+	})
+	time.Sleep(200 * time.Millisecond)
+
+	answered := make(chan *httptest.ResponseRecorder)
+	go func() {
+		answered <- st.serve(webRequest{method: http.MethodGet, target: "/device/status", host: "192.168.1.102"})
+	}()
+	select {
+	case rec := <-answered:
+		expectStatus(t, rec, http.StatusOK, "request during a save of the names")
+	case <-time.After(2 * time.Second):
+		t.Fatal("a request waited for the save of the names")
 	}
 }

@@ -91,9 +91,12 @@ export default function SettingsAccessIndexRoute() {
     });
   }, [send]);
 
+  const hostnamesRead = useRef(0);
   useEffect(() => {
+    const read = ++hostnamesRead.current;
     setHostnames(null);
     send("getExtraHostnames", {}, (resp: JsonRpcResponse) => {
+      if (read !== hostnamesRead.current) return;
       if ("error" in resp) return console.error(resp.error);
       setHostnames((resp.result as string[]).join("\n"));
     });
@@ -101,6 +104,7 @@ export default function SettingsAccessIndexRoute() {
 
   const saveExtraHostnames = () => {
     if (hostnames === null) return;
+    hostnamesRead.current++;
     const list = hostnames
       .split("\n")
       .map(name => name.trim())

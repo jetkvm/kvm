@@ -48,6 +48,7 @@ const hostRefusalPage = `<!doctype html>
 var (
 	tailscaleHostNames atomic.Pointer[[]string]
 	extraHostnamesMu   sync.Mutex
+	extraHostnamesSave sync.Mutex
 )
 
 func hostNamesMiddleware() gin.HandlerFunc {
@@ -181,13 +182,19 @@ func rpcSetExtraHostnames(hostnames []string) ([]string, error) {
 		}
 		names = append(names, name)
 	}
-	extraHostnamesMu.Lock()
-	defer extraHostnamesMu.Unlock()
+	extraHostnamesSave.Lock()
+	defer extraHostnamesSave.Unlock()
 	previous := config.ExtraHostnames
-	config.ExtraHostnames = names
+	setExtraHostnames(names)
 	if err := SaveConfig(); err != nil {
-		config.ExtraHostnames = previous
+		setExtraHostnames(previous)
 		return nil, fmt.Errorf("failed to save the names: %w", err)
 	}
 	return append([]string{}, names...), nil
+}
+
+func setExtraHostnames(names []string) {
+	extraHostnamesMu.Lock()
+	config.ExtraHostnames = names
+	extraHostnamesMu.Unlock()
 }
