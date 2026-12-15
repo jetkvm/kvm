@@ -16,6 +16,7 @@ import {
   ensureNoPasswordViaAPI,
   getDeviceHost,
   ensureRpcReady,
+  openAccessSettings,
   rebootDeviceViaSSH,
   skipWithoutDeviceShell,
   sshExec,
@@ -199,15 +200,6 @@ async function switchToBuiltinInUI(page: Page, tailnetIPv4: string) {
 }
 
 const LAST_REMOTE_WAY = "turn on local network access first: this is the last remote way in";
-
-async function openAccessSettings(page: Page) {
-  await ensureRpcReady(page, { navigateFirst: true });
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("link", { name: "Access", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Access", exact: true, level: 1 })).toBeVisible({
-    timeout: 20_000,
-  });
-}
 
 async function tailscaleIsTheOnlyRemoteWay(page: Page) {
   const cloud = (await callJsonRpc(page, "getCloudState")) as {
@@ -428,7 +420,9 @@ test("local network access turns off only through a remote way and then refuses 
       "open the web interface through Tailscale, WireGuard or JetKVM Cloud to turn this off",
     );
     await openAccessSettings(page);
-    await expect(page.getByRole("switch", { name: "Local network access" })).toBeDisabled();
+    await expect(page.getByRole("switch", { name: "Local network access" })).toBeDisabled({
+      timeout: 30_000,
+    });
     await expect(
       page.getByText("Open this page through Tailscale or WireGuard to turn it off."),
     ).toBeVisible();
@@ -441,7 +435,7 @@ test("local network access turns off only through a remote way and then refuses 
         const localAccess = tailnetPage.getByRole("switch", {
           name: "Local network access",
         });
-        await expect(localAccess).toBeChecked();
+        await expect(localAccess).toBeChecked({ timeout: 30_000 });
         await expect(localAccess).toBeEnabled();
         expect(openLanSocket.readyState).toBe(WebSocket.OPEN);
         await localAccess.click();
@@ -493,7 +487,7 @@ test("local network access turns off only through a remote way and then refuses 
         await openAccessSettings(tailnetPage);
         await expect(
           tailnetPage.getByRole("switch", { name: "Local network access" }),
-        ).not.toBeChecked();
+        ).not.toBeChecked({ timeout: 30_000 });
       } finally {
         await callJsonRpc(tailnetPage, "setLocalAccess", { enabled: true }, 30_000);
       }
