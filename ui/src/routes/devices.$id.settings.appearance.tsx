@@ -7,7 +7,10 @@ import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
 import { ThemeArt } from "@components/ThemeArt";
+import { KeyboardThemeArt } from "@components/VirtualKeyboard";
+import { keyboardThemeIds, keyboardThemes } from "@components/keyboardThemes";
 import { useSettingsStore } from "@hooks/stores";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 import { type Theme, useTheme } from "@hooks/useTheme";
 import notifications from "@/notifications";
 import { getLocale, setLocale, locales, baseLocale } from "@localizations/runtime.js";
@@ -18,6 +21,7 @@ export default function SettingsAppearanceRoute() {
   const [currentTheme, setTheme] = useTheme();
 
   const settings = useSettingsStore();
+  const isPhone = usePhoneLayout();
 
   const themes: { value: Theme; title: string }[] = [
     { value: "system", title: m.appearance_theme_system() },
@@ -75,6 +79,21 @@ export default function SettingsAppearanceRoute() {
             ))}
           </RadioThumbs>
         </SettingsItem>
+        {!isPhone && (
+          <SettingsItem title={m.virtual_keyboard_header()}>
+            <RadioThumbs
+              label={m.virtual_keyboard_header()}
+              value={settings.keyboardTheme}
+              onChange={settings.setKeyboardTheme}
+            >
+              {keyboardThemeIds.map(id => (
+                <RadioThumb key={id} value={id} title={keyboardThemes[id].name()}>
+                  <KeyboardThemeArt themeId={id} />
+                </RadioThumb>
+              ))}
+            </RadioThumbs>
+          </SettingsItem>
+        )}
         <SettingsItem
           badge="Beta"
           badgeTheme="info"
