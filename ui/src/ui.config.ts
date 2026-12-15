@@ -2,6 +2,7 @@ const toBoolean = (value: string | undefined) => {
   if (!value) return false;
   return ["1", "true", "yes", "y"].includes(value.toLowerCase().trim());
 };
+// A cloud build without VITE_CLOUD_API calls the server that served the page.
 export const CLOUD_API =
   import.meta.env.MODE === "device"
     ? import.meta.env.VITE_CLOUD_API

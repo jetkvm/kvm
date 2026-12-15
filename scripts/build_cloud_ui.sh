@@ -27,14 +27,21 @@ OUT_DIR=$(realpath "$OUT_DIR")
 ARCHIVE=jetkvm-cloud-ui-${VERSION}.tar.gz
 BUILD_DIR=dist/selfhost
 
+rm -f "${OUT_DIR}/${ARCHIVE}.sha256"
+
 cd ui
 npm ci
 
 msg_info "Building self-hosted cloud app /v/${VERSION}/..."
+# VITE_CLOUD_API is empty, so the UI calls the server that serves it.
 VITE_CLOUD_API='' VITE_CLOUD_ENABLE_VERSIONED_UI=true \
   npm run build:prod -- --base="/v/${VERSION}/" --outDir "${BUILD_DIR}"
 
-(cd "${BUILD_DIR}" && COPYFILE_DISABLE=1 tar -czf "${OUT_DIR}/${ARCHIVE}" -- *)
-(cd "$OUT_DIR" && shasum -a 256 "${ARCHIVE}" > "${ARCHIVE}.sha256")
+# COPYFILE_DISABLE stops the macOS tar from adding ._ files.
+(cd "${BUILD_DIR}" && COPYFILE_DISABLE=1 tar -czf "${OUT_DIR}/${ARCHIVE}.tmp" -- *)
+cd "$OUT_DIR"
+mv "${ARCHIVE}.tmp" "${ARCHIVE}"
+shasum -a 256 "${ARCHIVE}" > "${ARCHIVE}.sha256.tmp"
+mv "${ARCHIVE}.sha256.tmp" "${ARCHIVE}.sha256"
 
 msg_ok "Built ${OUT_DIR}/${ARCHIVE}"

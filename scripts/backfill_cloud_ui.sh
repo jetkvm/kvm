@@ -40,12 +40,18 @@ WORK_DIR=${WORK_DIR:-${OUT_DIR}/work}
 
 msg_info "Versions: ${VERSIONS[*]}"
 
-for VERSION in "${VERSIONS[@]}"; do
-  ARCHIVE=${OUT_DIR}/jetkvm-cloud-ui-${VERSION}.tar.gz
+verify() {
+  (cd "$OUT_DIR" && [ -f "$1" ] && [ -f "$1.sha256" ] && shasum -a 256 -c "$1.sha256" >/dev/null 2>&1)
+}
 
-  if [ "$FORCE" = false ] && [ -f "${ARCHIVE}" ] && [ -f "${ARCHIVE}.sha256" ]; then
-    msg_info "Skipping ${VERSION}: ${ARCHIVE} exists"
+for VERSION in "${VERSIONS[@]}"; do
+  NAME=jetkvm-cloud-ui-${VERSION}.tar.gz
+  ARCHIVE=${OUT_DIR}/${NAME}
+
+  if [ "$FORCE" = false ] && verify "${NAME}"; then
+    msg_info "Skipping ${VERSION}: ${ARCHIVE} exists and matches its checksum"
   else
+    # The tags do not contain build_cloud_ui.sh, so the current script runs in an export of each tag.
     msg_info "Exporting release/${VERSION} to ${WORK_DIR}/${VERSION}..."
     mkdir -p "${WORK_DIR}/${VERSION}"
     git archive "release/${VERSION}" | tar -x -C "${WORK_DIR}/${VERSION}"
@@ -53,6 +59,7 @@ for VERSION in "${VERSIONS[@]}"; do
   fi
 
   if [ "$UPLOAD" = true ]; then
+    verify "${NAME}" || { msg_err "${ARCHIVE} does not match ${ARCHIVE}.sha256, not uploading"; exit 1; }
     msg_info "Uploading to the GitHub release release/${VERSION}..."
     gh release upload "release/${VERSION}" "${ARCHIVE}" "${ARCHIVE}.sha256" --clobber
   fi
