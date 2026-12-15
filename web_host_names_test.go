@@ -40,10 +40,10 @@ func TestHostAllowed(t *testing.T) {
 		{"jetkvm-1a2b.fritz.box", true},
 		{"kvm.tail1234.ts.net", true},
 		{"localhost:5173", true},
-		{"jetkvm-1a2b.evil.example", false},
-		{"jetkvm-1a2b.local.evil.example", false},
+		{"jetkvm-1a2b.other.example", false},
+		{"jetkvm-1a2b.local.other.example", false},
 		{"jetkvm-1a2bc", false},
-		{"evil.example", false},
+		{"other.example", false},
 		{"", false},
 		{".", false},
 		{":80", false},
@@ -90,8 +90,8 @@ func hostRefusal(t *testing.T, rec *httptest.ResponseRecorder, host string) {
 func TestForeignHostGetsHelpPageOrHint(t *testing.T) {
 	st := setupSessionTimeoutTest(t, "noPassword", 0)
 
-	rec := st.serve(webRequest{method: http.MethodGet, target: "/", host: "rebind.evil.example", accept: "text/html,application/xhtml+xml"})
-	hostRefusal(t, rec, "rebind.evil.example")
+	rec := st.serve(webRequest{method: http.MethodGet, target: "/", host: "kvm.other.example", accept: "text/html,application/xhtml+xml"})
+	hostRefusal(t, rec, "kvm.other.example")
 	if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
 		t.Fatalf("page load: Content-Type %q", got)
 	}
@@ -99,8 +99,8 @@ func TestForeignHostGetsHelpPageOrHint(t *testing.T) {
 		t.Fatalf("the help page does not say where to add the name: %s", rec.Body.String())
 	}
 
-	rec = st.serve(webRequest{method: http.MethodGet, target: "/device/status", host: "rebind.evil.example:80"})
-	hostRefusal(t, rec, "rebind.evil.example")
+	rec = st.serve(webRequest{method: http.MethodGet, target: "/device/status", host: "kvm.other.example:80"})
+	hostRefusal(t, rec, "kvm.other.example")
 	var answer struct{ Error, Hint string }
 	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || answer.Error == "" || answer.Hint == "" {
 		t.Fatalf("API answer %q: want JSON with error and hint (%v)", rec.Body.String(), err)
@@ -113,12 +113,12 @@ func TestForeignHostCannotSetUpTheDevice(t *testing.T) {
 	setup := webRequest{
 		method:      http.MethodPost,
 		target:      "/device/setup",
-		host:        "rebind.evil.example",
-		origin:      "http://rebind.evil.example",
+		host:        "kvm.other.example",
+		origin:      "http://kvm.other.example",
 		contentType: "application/json",
 		body:        `{"localAuthMode":"password","password":"chosen by another site"}`,
 	}
-	hostRefusal(t, st.serve(setup), "rebind.evil.example")
+	hostRefusal(t, st.serve(setup), "kvm.other.example")
 	if config.LocalAuthMode != "" || config.HashedPassword != "" {
 		t.Fatal("a page under a foreign name set the device up")
 	}
@@ -133,12 +133,12 @@ func TestHostCheckRefusesWhatTheOriginCheckLetsThrough(t *testing.T) {
 	setPassword := webRequest{
 		method:      http.MethodPost,
 		target:      "/auth/password-local",
-		host:        "rebind.evil.example",
-		origin:      "http://rebind.evil.example",
+		host:        "kvm.other.example",
+		origin:      "http://kvm.other.example",
 		contentType: "application/json",
 		body:        `{"password":"chosen by another site"}`,
 	}
-	hostRefusal(t, st.serve(setPassword), "rebind.evil.example")
+	hostRefusal(t, st.serve(setPassword), "kvm.other.example")
 
 	setPassword.host = "kvm.local"
 	expectStatus(t, st.serve(setPassword), http.StatusForbidden, "own name, Origin of another site")
@@ -214,7 +214,7 @@ func TestSignalingWebSocketRefusesForeignHost(t *testing.T) {
 	t.Cleanup(srv.Close)
 	url := "ws" + strings.TrimPrefix(srv.URL, "http") + localSignalingPath
 
-	conn, resp, err := websocket.Dial(testContext(t), url, &websocket.DialOptions{Host: "rebind.evil.example"})
+	conn, resp, err := websocket.Dial(testContext(t), url, &websocket.DialOptions{Host: "kvm.other.example"})
 	if err == nil {
 		_ = conn.CloseNow()
 		t.Fatal("the signaling WebSocket opened under a foreign name")
