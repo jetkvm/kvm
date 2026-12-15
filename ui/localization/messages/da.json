@@ -709,6 +709,7 @@
     "local_auth_success_password_updated_description": "Du har ændret din adgangskode til beskyttelse af din lokale enhed. Husk din nye adgangskode til senere brug.",
     "local_auth_success_password_updated_title": "Adgangskode opdateret",
     "local_auth_update_password_button": "Opdater adgangskode",
+    "locale_ar": "العربية",
     "locale_auto": "Auto",
     "locale_change_success": "Sproget er ændret til {locale}",
     "locale_cy": "Cymraeg",

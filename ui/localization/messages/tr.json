@@ -709,6 +709,7 @@
     "local_auth_success_password_updated_description": "Yerel cihaz koruma şifrenizi başarıyla değiştirdiniz. Gelecekteki erişim için yeni şifrenizi hatırladığınızdan emin olun.",
     "local_auth_success_password_updated_title": "Şifre Başarıyla Güncellendi",
     "local_auth_update_password_button": "Şifreyi Güncelle",
+    "locale_ar": "العربية",
     "locale_auto": "Otomatik",
     "locale_change_success": "Dil başarıyla {locale} olarak değiştirildi",
     "locale_cy": "Cymraeg",

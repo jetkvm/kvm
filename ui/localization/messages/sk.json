@@ -706,6 +706,7 @@
     "local_auth_success_password_updated_description": "Úspešne ste zmenili heslo ochrany lokálneho zariadenia. Nezabudnite si nové heslo zapamätať.",
     "local_auth_success_password_updated_title": "Heslo úspešne aktualizované",
     "local_auth_update_password_button": "Aktualizovať heslo",
+    "locale_ar": "العربية",
     "locale_auto": "Automaticky",
     "locale_change_success": "Jazyk úspešne zmenený na {locale}",
     "locale_cy": "Cymraeg",

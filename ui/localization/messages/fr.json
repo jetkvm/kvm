@@ -709,6 +709,7 @@
     "local_auth_success_password_updated_description": "Vous avez modifié avec succès le mot de passe de protection de votre appareil local. N'oubliez pas de le mémoriser pour y accéder ultérieurement.",
     "local_auth_success_password_updated_title": "Mot de passe mis à jour avec succès",
     "local_auth_update_password_button": "Mettre à jour le mot de passe",
+    "locale_ar": "العربية",
     "locale_auto": "Automatique",
     "locale_change_success": "La langue a été modifiée avec succès en {locale}",
     "locale_cy": "Cymraeg",

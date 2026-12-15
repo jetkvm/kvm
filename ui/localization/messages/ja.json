@@ -709,6 +709,7 @@
     "local_auth_success_password_updated_description": "ローカルデバイス保護パスワードを変更しました。今後のアクセスのために新しいパスワードを忘れないようにしてください。",
     "local_auth_success_password_updated_title": "パスワード更新完了",
     "local_auth_update_password_button": "パスワードを更新",
+    "locale_ar": "العربية",
     "locale_auto": "自動",
     "locale_change_success": "言語が {locale} に変更されました",
     "locale_cy": "Cymraeg",

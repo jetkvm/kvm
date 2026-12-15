@@ -704,6 +704,7 @@
     "local_auth_success_password_updated_description": "Rydych wedi newid cyfrinair diogelwch eich dyfais leol yn llwyddiannus. Gwnewch yn siŵr eich bod yn cofio eich cyfrinair newydd ar gyfer mynediad yn y dyfodol.",
     "local_auth_success_password_updated_title": "Cyfrinair wedi'i Ddiweddaru'n Llwyddiannus",
     "local_auth_update_password_button": "Diweddaru Cyfrinair",
+    "locale_ar": "العربية",
     "locale_auto": "Awtomatig",
     "locale_change_success": "Iaith wedi'i newid yn llwyddiannus i {locale}",
     "locale_cy": "Cymraeg",

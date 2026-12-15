@@ -709,6 +709,7 @@
     "local_auth_success_password_updated_description": "您已成功變更本機裝置保護密碼。請務必記住您的新密碼以供日後存取。",
     "local_auth_success_password_updated_title": "密碼更新成功",
     "local_auth_update_password_button": "更新密碼",
+    "locale_ar": "العربية",
     "locale_auto": "自動",
     "locale_change_success": "語言已成功變更為 {locale}",
     "locale_cy": "Cymraeg",

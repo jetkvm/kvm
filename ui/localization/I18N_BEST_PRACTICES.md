@@ -128,6 +128,14 @@ JetKVM is a hardware KVM-over-IP device. Its web UI is used by IT professionals,
 - **Keep English:** Technical terms that have no established Welsh equivalent: SSH, TLS, MQTT, HDMI, USB, EDID, loopback, Wake on LAN, Cloud (or "Cwmwl").
 - **Note:** Welsh has initial consonant mutation — ensure mutations are correct after prepositions and in compound phrases.
 
+### Arabic (ar)
+
+- **Formality:** Use Modern Standard Arabic with a neutral, polite tone. Buttons use the imperative ("احفظ") or a verbal noun ("حفظ"); stay consistent within a screen.
+- **Terminology:** Use "كلمة المرور" for password, "الجهاز" for device, "الإعدادات" for settings, "تحديث" for update, "الإضافة" for extension.
+- **Keep English:** SSH, TLS, MQTT, HDMI, USB, EDID, loopback, Wake on LAN, Tailscale, "JetKVM Cloud" as a product name.
+- **Numbers and units:** Keep Western digits (0-9) as used elsewhere in the UI. Short units can be written in Arabic (e.g. "إطار/ث", "مللي ث") with the leading space kept when the English value has one.
+- **Direction:** Arabic is a right-to-left script. Strings mix Arabic and Latin text (product names, placeholders), so check that `{placeholder}` tokens stay intact and readable in context.
+
 ---
 
 ## Structural Requirements

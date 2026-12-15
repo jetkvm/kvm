@@ -709,6 +709,7 @@
     "local_auth_success_password_updated_description": "Sie haben Ihr lokales Geräteschutzkennwort erfolgreich geändert. Merken Sie sich das neue Kennwort für zukünftige Zugriffe.",
     "local_auth_success_password_updated_title": "Passwort erfolgreich aktualisiert",
     "local_auth_update_password_button": "Kennwort aktualisieren",
+    "locale_ar": "العربية",
     "locale_auto": "Auto",
     "locale_change_success": "Die Sprache wurde erfolgreich in {locale} geändert.",
     "locale_cy": "Cymraeg",

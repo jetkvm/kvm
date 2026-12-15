@@ -709,6 +709,7 @@
     "local_auth_success_password_updated_description": "Вы успешно изменили пароль защиты локального устройства. Убедитесь, что вы запомнили ваш новый пароль для будущего доступа.",
     "local_auth_success_password_updated_title": "Пароль успешно обновлён",
     "local_auth_update_password_button": "Обновить пароль",
+    "locale_ar": "العربية",
     "locale_auto": "Авто",
     "locale_change_success": "Язык успешно изменён на {locale}",
     "locale_cy": "Cymraeg",
