@@ -14,21 +14,40 @@ export interface SelectOption {
   disabled?: boolean;
 }
 
-const sizes = {
+export const controlSizes = {
   XS: "h-7 gap-1 rounded-md pr-1.5 pl-2.5 text-xs",
   SM: "h-9 gap-1.5 rounded-lg pr-2 pl-3 text-[13px]",
   MD: "h-10 gap-2 rounded-lg pr-2.5 pl-3.5 text-sm",
   LG: "h-12 gap-2 rounded-lg pr-3 pl-4 text-base",
 };
 
-const optionSizes = {
+export const optionSizes = {
   XS: "min-h-7 gap-1 pr-0.5 pl-1.5 text-xs",
   SM: "min-h-8 gap-1.5 pr-1 pl-2 text-[13px]",
   MD: "min-h-8 gap-2 pr-1.5 pl-2.5 text-[13px]",
   LG: "min-h-9 gap-2 pr-2 pl-3 text-sm",
 };
 
-export type SelectSize = keyof typeof sizes;
+export type SelectSize = keyof typeof controlSizes;
+
+export const controlShell = cx(
+  "max-w-full bg-control font-medium text-ink shadow-xs ring-1 ring-line-strong outline-0 transition-[background-color,box-shadow,scale] duration-150 ease-out ring-inset",
+  "hover:bg-surface motion-reduce:transition-none",
+);
+
+export const menuPanel = cx(
+  "z-50 min-w-(--button-width) origin-top-left rounded-xl bg-column p-1 shadow-panel outline-none [--anchor-max-height:19rem]",
+  "overscroll-contain data-[anchor^=top]:origin-bottom-left",
+  "transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+  "data-closed:scale-[0.97] data-closed:opacity-0",
+  "data-leave:duration-100 data-leave:ease-out data-leave:data-closed:scale-100",
+  "motion-reduce:transition-none",
+);
+
+export const menuOption = cx(
+  "group/option relative flex cursor-pointer items-center justify-between rounded-md py-1 font-medium text-ink select-none",
+  "data-disabled:cursor-default data-disabled:text-ink-faint",
+);
 
 interface SelectProps {
   value: string;
@@ -96,11 +115,11 @@ export function Select({
           data-testid={testId}
           data-value={value}
           className={cx(
-            sizes[size],
-            "group/select flex w-full max-w-full cursor-pointer items-center justify-between bg-control font-medium text-ink shadow-xs ring-1 ring-line-strong outline-0 transition-[background-color,box-shadow,scale] duration-150 ease-out select-none ring-inset",
-            "hover:bg-surface data-open:bg-surface",
+            controlSizes[size],
+            controlShell,
+            "group/select flex w-full cursor-pointer items-center justify-between select-none data-open:bg-surface",
             "focus-visible:ring-[1.5px] focus-visible:ring-accent/60 data-open:ring-[1.5px] data-open:ring-accent/60",
-            "active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100",
+            "active:scale-[0.985] motion-reduce:active:scale-100",
             "disabled:pointer-events-none disabled:bg-surface disabled:text-ink-faint",
             error && "ring-[1.5px] ring-danger",
           )}
@@ -125,14 +144,7 @@ export function Select({
         <ListboxOptions
           anchor={{ to: "bottom start", gap: 4, padding: 8 }}
           transition
-          className={cx(
-            "z-50 min-w-(--button-width) origin-top-left rounded-xl bg-column p-1 shadow-panel outline-none [--anchor-max-height:19rem]",
-            "overscroll-contain data-[anchor^=top]:origin-bottom-left",
-            "transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
-            "data-closed:scale-[0.97] data-closed:opacity-0",
-            "data-leave:duration-100 data-leave:ease-out data-leave:data-closed:scale-100",
-            "motion-reduce:transition-none",
-          )}
+          className={menuPanel}
         >
           <FluidHighlight />
           {options.map(option => (
@@ -141,11 +153,7 @@ export function Select({
               value={option.value}
               disabled={option.disabled}
               data-value={option.value}
-              className={cx(
-                optionSizes[size],
-                "group/option relative flex cursor-pointer items-center justify-between rounded-md py-1 font-medium text-ink select-none",
-                "data-disabled:cursor-default data-disabled:text-ink-faint",
-              )}
+              className={cx(optionSizes[size], menuOption)}
             >
               <span className="min-w-0 truncate">{option.label}</span>
               <CheckIcon
