@@ -379,14 +379,20 @@ export function createLabDevice(scenario: string) {
       channel.addEventListener("message", event => {
         const bytes = new Uint8Array(event.data as ArrayBuffer);
         if (bytes[0] === HID_RPC_MESSAGE_TYPES.Handshake) channel.send(bytes);
-        if (bytes[0] !== HID_RPC_MESSAGE_TYPES.KeypressReport) return;
-        const [, key, press] = bytes;
-        if (key >= keys.ControlLeft && key <= keys.MetaRight) {
-          const bit = 1 << (key - keys.ControlLeft);
-          modifier = press ? modifier | bit : modifier & ~bit;
+        if (bytes[0] === HID_RPC_MESSAGE_TYPES.KeyboardReport) {
+          modifier = bytes[1] ?? 0;
+          down = [...bytes.slice(2)].filter(key => key !== 0);
+        } else if (bytes[0] === HID_RPC_MESSAGE_TYPES.KeypressReport) {
+          const [, key, press] = bytes;
+          if (key >= keys.ControlLeft && key <= keys.MetaRight) {
+            const bit = 1 << (key - keys.ControlLeft);
+            modifier = press ? modifier | bit : modifier & ~bit;
+          } else {
+            down = down.filter(held => held !== key);
+            if (press) down.push(key);
+          }
         } else {
-          down = down.filter(held => held !== key);
-          if (press) down.push(key);
+          return;
         }
         const held = [...down.slice(-hidKeyBufferSize), 0, 0, 0, 0, 0, 0].slice(
           0,
