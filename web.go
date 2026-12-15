@@ -49,7 +49,7 @@ type WebRTCSessionRequest struct {
 	IP         string   `json:"ip,omitempty"`
 	ICEServers []string `json:"iceServers,omitempty"`
 
-	ThroughTailscale bool `json:"-"`
+	ThroughTunnel bool `json:"-"`
 }
 
 type SetPasswordRequest struct {
@@ -306,8 +306,8 @@ func handleLocalWebRTCSignal(c *gin.Context) {
 
 	localAuthToken, _ := c.Cookie(localAuthCookieName(c.Request))
 	externalIP := externalIPFromHost(c.Request.Host, ownIPAddrs())
-	throughTailscale := webGate.requestThroughTailscale(c.Request)
-	err = handleWebRTCSignalWsMessages(wsCon, false, source, connectionID, localAuthToken, externalIP, throughTailscale, &scopedLogger)
+	throughTunnel := webGate.requestThroughTunnel(c.Request)
+	err = handleWebRTCSignalWsMessages(wsCon, false, source, connectionID, localAuthToken, externalIP, throughTunnel, &scopedLogger)
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("websocket session ended with error")
 	}
@@ -349,7 +349,7 @@ func handleWebRTCSignalWsMessages(
 	connectionID string,
 	localAuthToken string,
 	localExternalIP string,
-	throughTailscale bool,
+	throughTunnel bool,
 	scopedLogger *zerolog.Logger,
 ) error {
 	runCtx, cancelRun := context.WithCancel(context.Background())
@@ -482,7 +482,7 @@ func handleWebRTCSignalWsMessages(
 			}
 			if !isCloudConnection {
 				req.IP = localExternalIP
-				req.ThroughTailscale = throughTailscale
+				req.ThroughTunnel = throughTunnel
 			}
 
 			if req.OidcGoogle != "" {

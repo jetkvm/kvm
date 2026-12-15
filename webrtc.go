@@ -59,9 +59,9 @@ type Session struct {
 
 	codecMimeType string
 
-	local            bool
-	throughTailscale bool
-	signaling        *websocket.Conn
+	local         bool
+	throughTunnel bool
+	signaling     *websocket.Conn
 
 	signalMu       sync.Mutex
 	signal         func(message any) error
@@ -186,13 +186,13 @@ type hidQueueMessage struct {
 }
 
 type SessionConfig struct {
-	ICEServers       []string
-	LocalIP          string
-	IsCloud          bool
-	ThroughTailscale bool
-	ws               *websocket.Conn
-	Logger           *zerolog.Logger
-	MDNSMode         string
+	ICEServers    []string
+	LocalIP       string
+	IsCloud       bool
+	ThroughTunnel bool
+	ws            *websocket.Conn
+	Logger        *zerolog.Logger
+	MDNSMode      string
 }
 
 // negotiateAudioCodec returns the audio MIME type to use, or "" if the browser
@@ -701,7 +701,7 @@ func newSession(config SessionConfig) (*Session, error) {
 	}
 	if !config.IsCloud {
 		session.local = true
-		session.throughTailscale = config.ThroughTailscale
+		session.throughTunnel = config.ThroughTunnel
 		session.signaling = config.ws
 	}
 	if config.ws != nil {

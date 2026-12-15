@@ -20,7 +20,7 @@ typedef struct _objects_t {
     lv_obj_t *reboot_screen;
     lv_obj_t *rebooting_screen;
     lv_obj_t *switch_dhcp_client_screen;
-    lv_obj_t *tailscale_only_screen;
+    lv_obj_t *local_access_screen;
     lv_obj_t *boot_logo;
     lv_obj_t *boot_screen_version;
     lv_obj_t *no_network_header_container;
@@ -53,7 +53,7 @@ typedef struct _objects_t {
     lv_obj_t *menu_btn_about;
     lv_obj_t *menu_header_container_1;
     lv_obj_t *menu_items_container_1;
-    lv_obj_t *menu_btn_advanced_tailscale_only;
+    lv_obj_t *menu_btn_advanced_local_access;
     lv_obj_t *menu_btn_advanced_developer_mode;
     lv_obj_t *menu_btn_advanced_usb_emulation;
     lv_obj_t *menu_btn_advanced_reboot;
@@ -113,11 +113,11 @@ typedef struct _objects_t {
     lv_obj_t *dhcp_client_button;
     lv_obj_t *obj2;
     lv_obj_t *dhcp_client_change_label;
-    lv_obj_t *tailscale_only_header;
-    lv_obj_t *tailscale_only_container;
-    lv_obj_t *tailscale_only_label_container;
-    lv_obj_t *tailscale_only_label;
-    lv_obj_t *tailscale_only_button;
+    lv_obj_t *local_access_header;
+    lv_obj_t *local_access_container;
+    lv_obj_t *local_access_label_container;
+    lv_obj_t *local_access_label;
+    lv_obj_t *local_access_button;
     lv_obj_t *obj3;
 } objects_t;
 
@@ -136,7 +136,7 @@ enum ScreensEnum {
     SCREEN_ID_REBOOT_SCREEN = 10,
     SCREEN_ID_REBOOTING_SCREEN = 11,
     SCREEN_ID_SWITCH_DHCP_CLIENT_SCREEN = 12,
-    SCREEN_ID_TAILSCALE_ONLY_SCREEN = 13,
+    SCREEN_ID_LOCAL_ACCESS_SCREEN = 13,
 };
 
 void create_screen_boot_screen();
@@ -175,8 +175,8 @@ void tick_screen_rebooting_screen();
 void create_screen_switch_dhcp_client_screen();
 void tick_screen_switch_dhcp_client_screen();
 
-void create_screen_tailscale_only_screen();
-void tick_screen_tailscale_only_screen();
+void create_screen_local_access_screen();
+void tick_screen_local_access_screen();
 
 void tick_screen_by_id(enum ScreensEnum screenId);
 void tick_screen(int screen_index);

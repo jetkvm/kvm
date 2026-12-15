@@ -174,14 +174,18 @@ func rpcGetTailscaleStatus() (*tailscale.Status, error) {
 
 func rpcSetTailscaleEnabled(enabled bool) error {
 	ensureConfigLoaded()
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+	if !enabled {
+		if err := keepRemoteWayIn(remoteWayTailscale); err != nil {
+			return err
+		}
+	}
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
 
 	if enabled == config.TailscaleEnabled {
 		return nil
-	}
-	if !enabled && config.TailscaleOnlyAccess {
-		return errTailscaleOnlyAccessOn
 	}
 	config.TailscaleEnabled = enabled
 	if err := SaveConfig(); err != nil {
@@ -211,14 +215,16 @@ func rpcSetTailscaleEnabled(enabled bool) error {
 
 func rpcLoginTailscale(authKey string) error {
 	ensureConfigLoaded()
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+	if err := keepRemoteWayIn(remoteWayTailscale); err != nil {
+		return err
+	}
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
 
 	if !config.TailscaleEnabled {
 		return errors.New("tailscale is not enabled")
-	}
-	if config.TailscaleOnlyAccess {
-		return errTailscaleOnlyAccessOn
 	}
 
 	stopTailscaleLocked()
@@ -229,12 +235,14 @@ func rpcLoginTailscale(authKey string) error {
 
 func rpcLogoutTailscale() error {
 	ensureConfigLoaded()
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+	if err := keepRemoteWayIn(remoteWayTailscale); err != nil {
+		return err
+	}
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
 
-	if config.TailscaleOnlyAccess {
-		return errTailscaleOnlyAccessOn
-	}
 	if tailscaleNode == nil {
 		return errTailscaleNotRunning
 	}
@@ -297,12 +305,14 @@ func rpcSwitchTailscaleToBuiltin() error {
 
 func rpcSetTailscaleControlURL(controlURL string) error {
 	ensureConfigLoaded()
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+	if err := keepRemoteWayIn(remoteWayTailscale); err != nil {
+		return err
+	}
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
 
-	if config.TailscaleOnlyAccess {
-		return errTailscaleOnlyAccessOn
-	}
 	previousURL := config.TailscaleControlURL
 
 	normalized, err := tailscale.SetControlURL(controlURL)

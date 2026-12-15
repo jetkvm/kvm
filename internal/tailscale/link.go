@@ -5,17 +5,16 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"slices"
 
 	"github.com/vishvananda/netlink"
 	"tailscale.com/net/tsaddr"
 	"tailscale.com/net/tstun"
 )
 
-const tunName = "tailscale0"
+const TunName = "tailscale0"
 
 func OpenTUN(logf func(format string, args ...any)) (*Link, error) {
-	dev, name, err := tstun.New(logf, tunName)
+	dev, name, err := tstun.New(logf, TunName)
 	if err != nil {
 		return nil, err
 	}
@@ -35,22 +34,6 @@ func OpenTUN(logf func(format string, args ...any)) (*Link, error) {
 			return syncLink(nl, addrs)
 		},
 	}, nil
-}
-
-func ThroughTunnel(local, remote netip.Addr) bool {
-	nl, err := netlink.LinkByName(tunName)
-	if err != nil {
-		return false
-	}
-	addrs, err := netlink.AddrList(nl, netlink.FAMILY_ALL)
-	if err != nil || !slices.ContainsFunc(addrs, func(addr netlink.Addr) bool {
-		ip, ok := netip.AddrFromSlice(addr.IP)
-		return ok && ip.Unmap() == local
-	}) {
-		return false
-	}
-	routes, err := netlink.RouteGetWithOptions(remote.AsSlice(), &netlink.RouteGetOptions{SrcAddr: local.AsSlice()})
-	return err == nil && len(routes) > 0 && routes[0].LinkIndex == nl.Attrs().Index
 }
 
 func syncLink(nl netlink.Link, addrs []netip.Addr) error {

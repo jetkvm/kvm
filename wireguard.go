@@ -70,6 +70,11 @@ func replaceWireguardConfig(next wireguard.Config) error {
 }
 
 func rpcSetWireguardSettings(settings wireguard.Config) error {
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+	if err := keepRemoteWayIn(remoteWayWireguard); err != nil {
+		return err
+	}
 	wireguardSettingsLock.Lock()
 	defer wireguardSettingsLock.Unlock()
 
@@ -85,6 +90,11 @@ func rpcSetWireguardSettings(settings wireguard.Config) error {
 // rpcGenerateWireguardKey replaces the device's private key and returns the
 // new public key. The private key never leaves the device.
 func rpcGenerateWireguardKey() (string, error) {
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+	if err := keepRemoteWayIn(remoteWayWireguard); err != nil {
+		return "", err
+	}
 	wireguardSettingsLock.Lock()
 	defer wireguardSettingsLock.Unlock()
 

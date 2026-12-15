@@ -102,7 +102,6 @@ type Config struct {
 	CloudToken           string               `json:"cloud_token"`
 	TailscaleEnabled     bool                 `json:"tailscale_enabled,omitempty"`
 	TailscaleControlURL  string               `json:"tailscale_control_url,omitempty"`
-	TailscaleOnlyAccess  bool                 `json:"tailscale_only_access,omitempty"`
 	GoogleIdentity       string               `json:"google_identity"`
 	JigglerEnabled       bool                 `json:"jiggler_enabled"`
 	JigglerConfig        *JigglerConfig       `json:"jiggler_config"`
@@ -113,6 +112,7 @@ type Config struct {
 	LocalAuthMode        string               `json:"localAuthMode"` //TODO: fix it with migration
 	LocalAuthIdleMinutes int                  `json:"local_auth_idle_minutes"`
 	LocalLoopbackOnly    bool                 `json:"local_loopback_only"`
+	LocalAccessDisabled  bool                 `json:"local_access_disabled,omitempty"`
 	ExtraHostnames       []string             `json:"extra_hostnames,omitempty"`
 	WakeOnLanDevices     []WakeOnLanDevice    `json:"wake_on_lan_devices"`
 	KeyboardMacros       []KeyboardMacro      `json:"keyboard_macros"`

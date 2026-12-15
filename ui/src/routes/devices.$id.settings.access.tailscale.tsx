@@ -11,7 +11,7 @@ import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
 import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { TailscaleOnlyAccess, TailscaleStatus } from "@hooks/stores";
+import { TailscaleStatus } from "@hooks/stores";
 import { JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 import notifications from "@/notifications";
@@ -35,18 +35,10 @@ export default function SettingsAccessTailscaleRoute() {
   const [authKey, setAuthKey] = useState("");
   const [isBusy, setIsBusy] = useState(false);
   const [confirmSwitch, setConfirmSwitch] = useState(false);
-  const [onlyAccess, setOnlyAccess] = useState<TailscaleOnlyAccess | null>(null);
-  const [confirmOnlyAccess, setConfirmOnlyAccess] = useState(false);
 
   const statusEvents = useRef(0);
-  const onlyAccessEvents = useRef(0);
 
   const onStatusEvent = useCallback((payload: JsonRpcRequest) => {
-    if (payload.method === "tailscaleOnlyAccess") {
-      onlyAccessEvents.current++;
-      setOnlyAccess(payload.params as TailscaleOnlyAccess);
-      return;
-    }
     if (payload.method !== "tailscaleStatus") return;
     statusEvents.current++;
     setStatus(payload.params as TailscaleStatus);
@@ -58,11 +50,6 @@ export default function SettingsAccessTailscaleRoute() {
     void send("getTailscaleStatus", {}, resp => {
       if ("error" in resp || statusEvents.current !== eventsBefore) return;
       setStatus(resp.result as TailscaleStatus);
-    });
-    const onlyAccessEventsBefore = onlyAccessEvents.current;
-    void send("getTailscaleOnlyAccess", {}, resp => {
-      if ("error" in resp || onlyAccessEvents.current !== onlyAccessEventsBefore) return;
-      setOnlyAccess(resp.result as TailscaleOnlyAccess);
     });
   }, [send]);
 
@@ -141,7 +128,6 @@ export default function SettingsAccessTailscaleRoute() {
   const needsLogin = status.backendState === "NeedsLogin";
   const needsApproval = status.backendState === "NeedsMachineAuth";
   const active = !status.builtin || status.enabled;
-  const onlyAccessOn = !!onlyAccess?.enabled;
 
   return (
     <div className="space-y-4">
@@ -175,7 +161,7 @@ export default function SettingsAccessTailscaleRoute() {
               <Checkbox
                 aria-label={m.tailscale_enable_title()}
                 checked={status.enabled}
-                disabled={isBusy || onlyAccessOn}
+                disabled={isBusy}
                 onChange={e =>
                   runAction("setTailscaleEnabled", {
                     enabled: e.target.checked,
@@ -201,23 +187,6 @@ export default function SettingsAccessTailscaleRoute() {
             )
           )}
 
-          {status.builtin && onlyAccess && (onlyAccessOn || status.running) && (
-            <SettingsItem
-              title={m.tailscale_only_title()}
-              description={m.tailscale_only_description()}
-            >
-              <Checkbox
-                aria-label={m.tailscale_only_title()}
-                checked={onlyAccessOn}
-                disabled={isBusy || (!onlyAccessOn && !onlyAccess.throughTailscale)}
-                onChange={e => {
-                  if (e.target.checked) setConfirmOnlyAccess(true);
-                  else runAction("setTailscaleOnlyAccess", { enabled: false });
-                }}
-              />
-            </SettingsItem>
-          )}
-
           <SettingsItem
             title={m.tailscale_control_server_title()}
             description={m.tailscale_control_server_description()}
@@ -226,7 +195,6 @@ export default function SettingsAccessTailscaleRoute() {
               size="SM"
               label=""
               value={controlServerMode}
-              disabled={onlyAccessOn}
               onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
                 setControlServerMode(e.target.value as ControlServerMode)
               }
@@ -252,7 +220,6 @@ export default function SettingsAccessTailscaleRoute() {
                   label={m.tailscale_control_server_custom_url_label()}
                   placeholder={m.tailscale_control_server_custom_url_placeholder()}
                   value={controlURLInput}
-                  disabled={onlyAccessOn}
                   onChange={e => setControlURLInput(e.target.value)}
                 />
               )}
@@ -264,7 +231,6 @@ export default function SettingsAccessTailscaleRoute() {
                   text={isSavingControlURL ? m.tailscale_saving() : m.tailscale_save()}
                   disabled={
                     isSavingControlURL ||
-                    onlyAccessOn ||
                     (controlServerMode === controlServerModeCustom && controlURLInput.trim() === "")
                   }
                   onClick={saveControlURL}
@@ -330,7 +296,7 @@ export default function SettingsAccessTailscaleRoute() {
                 theme="light"
                 type="button"
                 text={m.tailscale_get_login_link()}
-                disabled={isBusy || onlyAccessOn}
+                disabled={isBusy}
                 onClick={() => runAction("loginTailscale", { authKey: "" })}
               />
             )}
@@ -351,7 +317,7 @@ export default function SettingsAccessTailscaleRoute() {
                   theme="primary"
                   type="button"
                   text={m.tailscale_connect()}
-                  disabled={isBusy || onlyAccessOn || authKey.trim() === ""}
+                  disabled={isBusy || authKey.trim() === ""}
                   onClick={() =>
                     runAction("loginTailscale", { authKey: authKey.trim() }, () => setAuthKey(""))
                   }
@@ -384,25 +350,12 @@ export default function SettingsAccessTailscaleRoute() {
               theme="light"
               type="button"
               text={m.log_out()}
-              disabled={isBusy || onlyAccessOn}
+              disabled={isBusy}
               onClick={() => runAction("logoutTailscale", {})}
             />
           </div>
         )}
       </div>
-
-      <ConfirmDialog
-        open={confirmOnlyAccess}
-        onClose={() => setConfirmOnlyAccess(false)}
-        variant="danger"
-        title={m.tailscale_only_dialog_title()}
-        description={m.tailscale_only_dialog_description()}
-        confirmText={m.tailscale_only_dialog_confirm()}
-        isConfirming={isBusy}
-        onConfirm={() =>
-          runAction("setTailscaleOnlyAccess", { enabled: true }, () => setConfirmOnlyAccess(false))
-        }
-      />
 
       <ConfirmDialog
         open={confirmSwitch}

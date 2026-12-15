@@ -965,9 +965,9 @@ export interface TailscaleStatus {
   error?: string;
 }
 
-export interface TailscaleOnlyAccess {
+export interface LocalAccess {
   enabled: boolean;
-  throughTailscale: boolean;
+  remoteSession: boolean;
 }
 
 export interface NetworkState {

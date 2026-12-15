@@ -836,7 +836,7 @@ func rpcFactoryReset() error {
 	logger.Info().Msg("Factory reset initiated, removing all user data")
 
 	if config.CloudToken != "" && config.CloudURL != "" {
-		if err := rpcDeregisterDevice(); err != nil {
+		if err := deregisterDevice(); err != nil {
 			logger.Warn().Err(err).Msg("failed to deregister device from cloud during factory reset")
 		}
 	}
@@ -1103,7 +1103,14 @@ func rpcSetUsbDevices(set usbDeviceSet) error {
 }
 
 func rpcSetCloudUrl(apiUrl string, appUrl string) error {
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
 	currentCloudURL := config.CloudURL
+	if currentCloudURL != apiUrl {
+		if err := keepRemoteWayIn(remoteWayCloud); err != nil {
+			return err
+		}
+	}
 	config.CloudURL = apiUrl
 	config.CloudAppURL = appUrl
 
@@ -1291,15 +1298,15 @@ func rpcGetLocalLoopbackOnly() (bool, error) {
 }
 
 func rpcSetLocalLoopbackOnly(enabled bool) error {
-	tailscaleMu.Lock()
-	defer tailscaleMu.Unlock()
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
 
 	// Check if the setting is actually changing
 	if config.LocalLoopbackOnly == enabled {
 		return nil
 	}
-	if enabled && config.TailscaleOnlyAccess {
-		return errTailscaleOnlyAccessOn
+	if enabled && config.LocalAccessDisabled {
+		return errLocalAccessOff
 	}
 
 	// Update the setting
@@ -1710,6 +1717,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"runKeyboardMacro":           {Func: rpcRunKeyboardMacro, Params: []string{"macro"}, Role: APIRoleControl},
 	"getLocalLoopbackOnly":       {Func: rpcGetLocalLoopbackOnly},
 	"setLocalLoopbackOnly":       {Func: rpcSetLocalLoopbackOnly, Params: []string{"enabled"}},
+	"getLocalAccess":             {Func: rpcGetLocalAccess, Role: APIRoleWebUI},
+	"setLocalAccess":             {Func: rpcSetLocalAccess, Params: []string{"enabled"}, Role: APIRoleWebUI},
 	"getExtraHostnames":          {Func: rpcGetExtraHostnames},
 	"setExtraHostnames":          {Func: rpcSetExtraHostnames, Params: []string{"hostnames"}},
 	"getDefaultLogLevel":         {Func: rpcGetDefaultLogLevel},
@@ -1722,8 +1731,6 @@ var rpcHandlers = map[string]RPCHandler{
 	"logoutTailscale":            {Func: rpcLogoutTailscale},
 	"switchTailscaleToBuiltin":   {Func: rpcSwitchTailscaleToBuiltin},
 	"setTailscaleControlURL":     {Func: rpcSetTailscaleControlURL, Params: []string{"controlURL"}},
-	"getTailscaleOnlyAccess":     {Func: rpcGetTailscaleOnlyAccess, Role: APIRoleWebUI},
-	"setTailscaleOnlyAccess":     {Func: rpcSetTailscaleOnlyAccess, Params: []string{"enabled"}, Role: APIRoleWebUI},
 	"getMqttSettings":            {Func: rpcGetMqttSettings},
 	"setMqttSettings":            {Func: rpcSetMqttSettings, Params: []string{"settings"}},
 	"getMqttStatus":              {Func: rpcGetMqttStatus},

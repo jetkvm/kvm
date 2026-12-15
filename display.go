@@ -60,7 +60,7 @@ func updateDisplay() {
 
 	_, _ = nativeInstance.UIObjHide("menu_btn_network")
 	_, _ = nativeInstance.UIObjHide("menu_btn_access")
-	updateTailscaleOnlyDisplayEntry()
+	updateLocalAccessDisplayEntry()
 
 	switch config.NetworkConfig.DHCPClient.String {
 	case "jetdhcpc":

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type TailscaleStatus, useCapability } from "@hooks/stores";
+import { type LocalAccess, type TailscaleStatus, useCapability } from "@hooks/stores";
 import { Navigate, useLoaderData, type LoaderFunction } from "react-router";
 
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { Button } from "@components/Button";
+import Checkbox from "@components/Checkbox";
+import { ConfirmDialog } from "@components/ConfirmDialog";
 import { SelectMenuBasic } from "@components/SelectMenuBasic";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
@@ -68,9 +70,16 @@ export default function SettingsAccessIndexRoute() {
   const [tailscaleCert, setTailscaleCert] = useState<TailscaleCertState | undefined>();
   const [tailscaleStatus, setTailscaleStatus] = useState<TailscaleStatus | null>(null);
   const [confirmTailscale, setConfirmTailscale] = useState(false);
+  const [localAccess, setLocalAccess] = useState<LocalAccess | null>(null);
+  const [confirmLocalAccessOff, setConfirmLocalAccessOff] = useState(false);
+  const [isSavingLocalAccess, setIsSavingLocalAccess] = useState(false);
+  const localAccessEvents = useRef(0);
 
   const onEvent = useCallback((event: JsonRpcRequest) => {
-    if (event.method === "tlsState") {
+    if (event.method === "localAccess") {
+      localAccessEvents.current++;
+      setLocalAccess(event.params as LocalAccess);
+    } else if (event.method === "tlsState") {
       setTailscaleCert((event.params as TLSState).tailscale);
     } else if (event.method === "tailscaleStatus") {
       setTailscaleStatus(event.params as TailscaleStatus);
@@ -90,6 +99,31 @@ export default function SettingsAccessIndexRoute() {
       setSessionTimeout(String(resp.result as number));
     });
   }, [send]);
+
+  useEffect(() => {
+    const eventsBefore = localAccessEvents.current;
+    send("getLocalAccess", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp || localAccessEvents.current !== eventsBefore) return;
+      setLocalAccess(resp.result as LocalAccess);
+    });
+  }, [send]);
+
+  const changeLocalAccess = (enabled: boolean) => {
+    setIsSavingLocalAccess(true);
+    send("setLocalAccess", { enabled }, (resp: JsonRpcResponse) => {
+      setIsSavingLocalAccess(false);
+      setConfirmLocalAccessOff(false);
+      if ("error" in resp) {
+        notifications.error(
+          m.access_local_access_update_failed({
+            error: resp.error.data || resp.error.message || m.unknown_error(),
+          }),
+        );
+        return;
+      }
+      setLocalAccess(resp.result as LocalAccess);
+    });
+  };
 
   const hostnamesRead = useRef(0);
   useEffect(() => {
@@ -225,6 +259,43 @@ export default function SettingsAccessIndexRoute() {
   return (
     <div className="space-y-4">
       <SettingsPageHeader title={m.access_title()} description={m.access_description()} />
+
+      {localAccess && (
+        <SettingsItem
+          title={m.access_local_access_title()}
+          description={
+            <>
+              <p>{m.access_local_access_description()}</p>
+              {localAccess.enabled && !localAccess.remoteSession && (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {m.access_local_access_local_session()}
+                </p>
+              )}
+            </>
+          }
+        >
+          <Checkbox
+            aria-label={m.access_local_access_title()}
+            checked={localAccess.enabled}
+            disabled={isSavingLocalAccess || (localAccess.enabled && !localAccess.remoteSession)}
+            onChange={e => {
+              if (e.target.checked) changeLocalAccess(true);
+              else setConfirmLocalAccessOff(true);
+            }}
+          />
+        </SettingsItem>
+      )}
+
+      <ConfirmDialog
+        open={confirmLocalAccessOff}
+        onClose={() => setConfirmLocalAccessOff(false)}
+        variant="danger"
+        title={m.access_local_access_dialog_title()}
+        description={m.access_local_access_dialog_description()}
+        confirmText={m.access_local_access_dialog_confirm()}
+        isConfirming={isSavingLocalAccess}
+        onConfirm={() => changeLocalAccess(false)}
+      />
 
       {tls && (
         <SettingsItem
