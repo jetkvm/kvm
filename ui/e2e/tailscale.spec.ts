@@ -377,8 +377,9 @@ test("web interface through Tailscale only refuses the local network until it is
 
   const tailnetIPv4 = await joinTailnet(page);
   const controlURL = (await tailscaleStatus(page)).controlURL;
-  const tlsWasOff =
-    ((await callJsonRpc(page, "getTLSState")) as { mode: string }).mode === "disabled";
+  const tlsWasOff = !["self-signed", "custom"].includes(
+    ((await callJsonRpc(page, "getTLSState")) as { mode: string }).mode,
+  );
   try {
     if (tlsWasOff) {
       await callJsonRpc(page, "setTLSState", {
@@ -398,9 +399,6 @@ test("web interface through Tailscale only refuses the local network until it is
 
     const lanPage = page;
     const openLanSocket = await openSignalingSocket();
-    const openLanSocketClosed = new Promise<void>(resolve =>
-      openLanSocket.addEventListener("close", () => resolve()),
-    );
     await withPage(browser, `http://${tailnetIPv4}`, async tailnetPage => {
       try {
         await openTailscaleSettings(tailnetPage);
@@ -427,7 +425,9 @@ test("web interface through Tailscale only refuses the local network until it is
           }
         }
         expect(await answerOnNewConnection(443, true, tailnetIPv4)).toMatch(/ 200 /);
-        await openLanSocketClosed;
+        await expect
+          .poll(() => openLanSocket.readyState, { timeout: 10_000 })
+          .toBe(WebSocket.CLOSED);
         expect(await signalingSocket()).toBe("closed");
         await expect(
           lanPage.evaluate(() =>
