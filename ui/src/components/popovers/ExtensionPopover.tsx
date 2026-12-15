@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import { m } from "@localizations/messages.js";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
@@ -38,7 +38,9 @@ const AVAILABLE_EXTENSIONS: Extension[] = [
 
 export default function ExtensionPopover() {
   const { send } = useJsonRpc();
-  const [activeExtension, setActiveExtension] = useState<Extension | null>(null);
+  const activeExtensionId = useUiStore(state => state.activeExtension);
+  const setActiveExtension = useUiStore(state => state.setActiveExtension);
+  const activeExtension = AVAILABLE_EXTENSIONS.find(ext => ext.id === activeExtensionId) ?? null;
   const usbSerialConsole = useUiStore(state => state.usbSerialConsoleEnabled);
   const setTerminalType = useUiStore(state => state.setTerminalType);
   const close = usePopoverClose();
@@ -46,16 +48,9 @@ export default function ExtensionPopover() {
   // Load active extension on component mount
   useEffect(() => {
     send("getActiveExtension", {}, (resp: JsonRpcResponse) => {
-      if ("error" in resp) return;
-      const extensionId = resp.result as string;
-      if (extensionId) {
-        const extension = AVAILABLE_EXTENSIONS.find(ext => ext.id === extensionId);
-        if (extension) {
-          setActiveExtension(extension);
-        }
-      }
+      if (!("error" in resp)) setActiveExtension(resp.result as string);
     });
-  }, [send]);
+  }, [send, setActiveExtension]);
 
   const handleSetActiveExtension = (extension: Extension | null) => {
     send("setActiveExtension", { extensionId: extension?.id || "" }, (resp: JsonRpcResponse) => {
@@ -67,7 +62,7 @@ export default function ExtensionPopover() {
         );
         return;
       }
-      setActiveExtension(extension);
+      setActiveExtension(extension?.id ?? "");
     });
   };
 

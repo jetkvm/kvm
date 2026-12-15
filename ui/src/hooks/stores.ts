@@ -50,6 +50,9 @@ export interface UIState {
   terminalType: AvailableTerminalTypes;
   setTerminalType: (type: UIState["terminalType"]) => void;
 
+  activeExtension: string;
+  setActiveExtension: (id: string) => void;
+
   rebootState: { isRebooting: boolean; postRebootAction: PostRebootAction } | null;
   setRebootState: (
     state: { isRebooting: boolean; postRebootAction: PostRebootAction } | null,
@@ -70,6 +73,9 @@ export interface UIState {
 export const useUiStore = create<UIState>(set => ({
   terminalType: "none",
   setTerminalType: (type: UIState["terminalType"]) => set({ terminalType: type }),
+
+  activeExtension: "",
+  setActiveExtension: (id: string) => set({ activeExtension: id }),
 
   connectionStatsOpen: false,
   setConnectionStatsOpen: (open: boolean) => set({ connectionStatsOpen: open }),

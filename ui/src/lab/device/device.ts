@@ -3,6 +3,9 @@ import { scenarios } from "./scenarios";
 import { createScreen } from "./screen";
 import { createDeviceState, deviceId } from "./state";
 import { createWireguard } from "./wireguard";
+import { HID_RPC_MESSAGE_TYPES } from "@hooks/hidRpc";
+import { hidKeyBufferSize } from "@hooks/stores";
+import { keys } from "@/keyboardMappings";
 import { CLOUD_API } from "@/ui.config";
 
 interface SignalingClient {
@@ -371,9 +374,25 @@ export function createLabDevice(scenario: string) {
     }
     if (channel.label === "hidrpc") {
       channel.binaryType = "arraybuffer";
+      let modifier = 0;
+      let down: number[] = [];
       channel.addEventListener("message", event => {
         const bytes = new Uint8Array(event.data as ArrayBuffer);
-        if (bytes[0] === 0x01) channel.send(bytes);
+        if (bytes[0] === HID_RPC_MESSAGE_TYPES.Handshake) channel.send(bytes);
+        if (bytes[0] !== HID_RPC_MESSAGE_TYPES.KeypressReport) return;
+        const [, key, press] = bytes;
+        if (key >= keys.ControlLeft && key <= keys.MetaRight) {
+          const bit = 1 << (key - keys.ControlLeft);
+          modifier = press ? modifier | bit : modifier & ~bit;
+        } else {
+          down = down.filter(held => held !== key);
+          if (press) down.push(key);
+        }
+        const held = [...down.slice(-hidKeyBufferSize), 0, 0, 0, 0, 0, 0].slice(
+          0,
+          hidKeyBufferSize,
+        );
+        channel.send(new Uint8Array([HID_RPC_MESSAGE_TYPES.KeysDownState, modifier, ...held]));
       });
     }
     if (channel.label === "terminal") {
