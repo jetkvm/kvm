@@ -58,6 +58,15 @@ const wireguard = (
   };
 };
 
+export const netbirdConnected = () => ({
+  state: "connected",
+  loginURL: undefined,
+  dnsName: "jetkvm.netbird.cloud",
+  ipv4: "100.92.0.7",
+  ipv6: "fd00:4e42::7",
+  loginEndsAt: new Date(Date.now() + 86400000).toISOString(),
+});
+
 const firstRun = (state: DeviceState) => {
   state.tailscaleAfterLogin = state.values.getTailscaleStatus as Record<string, unknown>;
   merge(state, "getTailscaleStatus", {
@@ -170,6 +179,17 @@ export const scenarios: Record<string, (state: DeviceState) => void> = {
       { name: "Home", endpoint: "silent.example.com:51820" },
       { name: "Laptop" },
     ]),
+  "netbird-login": state =>
+    merge(state, "getNetbirdStatus", { enabled: true, state: "needs-login" }),
+  "netbird-no-answer": state =>
+    merge(state, "getNetbirdStatus", {
+      enabled: true,
+      state: "connecting",
+      managementURL: "https://netbird.example.com",
+      error: "the server netbird.example.com:443 does not answer",
+    }),
+  "netbird-connected": state =>
+    merge(state, "getNetbirdStatus", { enabled: true, ...netbirdConnected() }),
   "tailscale-login": state =>
     merge(state, "getTailscaleStatus", {
       running: false,

@@ -11,6 +11,7 @@ import (
 
 	"github.com/vishvananda/netlink"
 
+	"github.com/jetkvm/kvm/internal/netbird"
 	"github.com/jetkvm/kvm/internal/tailscale"
 	"github.com/jetkvm/kvm/internal/wireguard"
 )
@@ -24,6 +25,7 @@ type remoteWay string
 
 const (
 	remoteWayTailscale remoteWay = "tailscale"
+	remoteWayNetbird   remoteWay = "netbird"
 	remoteWayWireguard remoteWay = "wireguard"
 	remoteWayCloud     remoteWay = "cloud"
 )
@@ -31,8 +33,8 @@ const (
 var (
 	errLocalAccessOff = errors.New(`turn on local network access first`)
 	errLastRemoteWay  = errors.New(`turn on local network access first: this is the last remote way in`)
-	errNotRemote      = errors.New("open the web interface through Tailscale, WireGuard or JetKVM Cloud to turn this off")
-	errNoRemoteWayIn  = errors.New("connect Tailscale, WireGuard or JetKVM Cloud first")
+	errNotRemote      = errors.New("open the web interface through Tailscale, NetBird, WireGuard or JetKVM Cloud to turn this off")
+	errNoRemoteWayIn  = errors.New("connect Tailscale, NetBird, WireGuard or JetKVM Cloud first")
 	errLoopbackOnlyOn = errors.New("turn off loopback-only mode first")
 )
 
@@ -135,7 +137,9 @@ func (g *webConnGate) localAccess() bool {
 }
 
 func throughTunnel(local, remote netip.Addr) bool {
-	return throughLink(tailscale.TunName, local, remote) || throughLink(wireguard.InterfaceName, local, remote)
+	return slices.ContainsFunc([]string{tailscale.TunName, netbird.InterfaceName, wireguard.InterfaceName}, func(name string) bool {
+		return throughLink(name, local, remote)
+	})
 }
 
 func linkHolds(name string, holds func(netip.Addr) bool) (netlink.Link, bool) {
@@ -197,6 +201,20 @@ func tailscaleConnectedLocked() bool {
 	return ok
 }
 
+var netbirdConnected = func() bool {
+	netbirdMu.Lock()
+	defer netbirdMu.Unlock()
+	if netbirdNode == nil {
+		return false
+	}
+	status := netbirdNode.Status()
+	if status.State != netbird.StateConnected {
+		return false
+	}
+	_, ok := linkHolds(netbird.InterfaceName, func(ip netip.Addr) bool { return ip.String() == status.IPv4 })
+	return ok
+}
+
 var wireguardUp = func() bool {
 	if !storedWireguardConfig().Enabled {
 		return false
@@ -213,6 +231,9 @@ func remoteWaysIn() []remoteWay {
 	var ways []remoteWay
 	if tailscaleLoggedIn() {
 		ways = append(ways, remoteWayTailscale)
+	}
+	if netbirdConnected() {
+		ways = append(ways, remoteWayNetbird)
 	}
 	if wireguardUp() {
 		ways = append(ways, remoteWayWireguard)

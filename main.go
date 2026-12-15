@@ -126,6 +126,7 @@ func Main() {
 	initJiggler()
 
 	initTailscale()
+	initNetbird()
 
 	// Initialize MQTT
 	initMQTT()

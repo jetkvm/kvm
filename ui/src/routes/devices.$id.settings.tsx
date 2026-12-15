@@ -32,7 +32,7 @@ import { cx } from "@/cva.config";
 import DeviceImage from "@assets/jetkvm-device-still.webp";
 import { LinkButton } from "@components/Button";
 import { FailsafeModeBanner } from "@components/FailSafeModeBanner";
-import { JetKVMMarkIcon, TailscaleIcon } from "@components/Icons";
+import { JetKVMMarkIcon, NetbirdIcon, TailscaleIcon } from "@components/Icons";
 import { SettingsPageIconContext } from "@components/SettingsPageheader";
 import { type SettingsPanelLink, SettingsPanelsContext } from "@components/SettingsPanels";
 import {
@@ -145,6 +145,7 @@ export default function SettingsRoute() {
       { to: "access", label: m.settings_access(), icon: AccessIcon, openIcon: AccessOpenIcon },
       { to: "access/cloud", label: m.access_provider_jetkvm(), icon: JetKVMMarkIcon },
       { to: "access/tailscale", label: m.tailscale_title(), icon: TailscaleGlyph },
+      { to: "access/netbird", label: m.netbird_title(), icon: NetbirdIcon },
       {
         to: "access/wireguard",
         label: m.wireguard_title(),

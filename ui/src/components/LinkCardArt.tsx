@@ -10,7 +10,7 @@ import { MonitorIcon } from "@phosphor-icons/react/Monitor";
 import { TimerIcon } from "@phosphor-icons/react/Timer";
 
 import { isMac } from "@/utils";
-import { JetKVMMarkIcon, TailscaleIcon } from "@components/Icons";
+import { JetKVMMarkIcon, NetbirdIcon, TailscaleIcon } from "@components/Icons";
 
 const bar = "block h-1.5 rounded-full";
 
@@ -114,6 +114,27 @@ export function TailnetArt() {
         <JetKVMMarkIcon className={glyph} />
         <span className="font-medium whitespace-nowrap">jetkvm</span>
         <span className="whitespace-nowrap text-accent-ink/60">100.64.0.7</span>
+      </span>
+      <span className={`${row} font-mono text-ink-muted`}>
+        <LaptopIcon className={glyph} />
+        <span className="whitespace-nowrap">laptop</span>
+        <span className={`${bar} w-12 bg-line-strong`} />
+      </span>
+    </span>
+  );
+}
+
+export function NetbirdArt() {
+  return (
+    <span className={panel}>
+      <span className={`${row} text-ink-muted`}>
+        <NetbirdIcon className={glyph} />
+        <span className={`${bar} w-16 bg-line-strong`} />
+      </span>
+      <span className={`${picked} font-mono`}>
+        <JetKVMMarkIcon className={glyph} />
+        <span className="font-medium whitespace-nowrap">jetkvm</span>
+        <span className="whitespace-nowrap text-accent-ink/60">100.92.0.7</span>
       </span>
       <span className={`${row} font-mono text-ink-muted`}>
         <LaptopIcon className={glyph} />

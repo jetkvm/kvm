@@ -145,6 +145,7 @@ tail -f /userdata/jetkvm/last.log
 - `web.go` - Add new API endpoints here
 - `config.go` - Add new settings here
 - `tailscale.go` - Built-in Tailscale client lifecycle and RPC methods
+- `netbird.go` - Built-in NetBird client lifecycle and RPC methods (the client itself is in `internal/netbird`)
 - `wireguard.go` - WireGuard settings and status (the tunnel itself is in `internal/wireguard`)
 - `ui/src/routes/` - Add new pages here
 - `ui/src/components/` - Add new UI components here
@@ -283,6 +284,40 @@ TAILSCALE_CONTROL_URL=https://headscale.example.com \
 ```
 
 `TAILSCALE_CONTROL_URL` is optional. Without `TAILSCALE_AUTHKEY`, only the enable and login-link test runs.
+
+### NetBird
+
+JetKVM embeds the NetBird client (`github.com/netbirdio/netbird/client/embed`) in the app process. `internal/netbird` keeps its state in `/userdata/jetkvm/netbird` and runs the tunnel on a kernel WireGuard interface (`wt0`).
+
+JSON-RPC methods:
+
+- `getNetbirdStatus` returns the state (`stopped`, `connecting`, `needs-login` or `connected`), the login URL, the addresses, the DNS name, the end of the login and the effective `managementURL`
+- `setNetbirdEnabled` starts or stops the client and persists the choice
+- `loginNetbird` joins with a setup key; an empty key requests a browser login URL
+- `logoutNetbird` removes the device from the NetBird network
+- `setNetbirdManagementURL` updates and persists the server URL (empty value resets to NetBird Cloud) and logs out of the previous server
+
+The device sends a `netbirdStatus` event on each state change.
+
+Notes:
+
+- A browser login expires after the time that the NetBird account sets (24 hours by default). The device then shows `needs-login`. A device that joined with a setup key has no such limit.
+- The access rules of the NetBird account apply on the device through nftables. The system image has no `modules.alias`, so the kernel does not load the nftables modules on demand; `internal/netbird` loads the ones that the client needs.
+- The client does not change the DNS settings of the device, does not route traffic for other devices, and does not use the network routes or exit nodes of the account. The NetBird SSH server, VNC server, remote jobs and metrics upload are off.
+- NetBird and Tailscale can run at the same time. Both use addresses from `100.64.0.0/10`. The NetBird network is a `/16` in that range and its route is the more specific one, so a Tailscale device with an address in the same `/16` cannot reach the JetKVM over Tailscale while NetBird is on.
+- NetBird sets the name of a device when the device joins. A later hostname change on the JetKVM does not rename it.
+- `go.mod` replaces NetBird with [jetkvm/netbird](https://github.com/jetkvm/netbird/tree/v0.85.1-jetkvm), which is v0.85.1 with [netbirdio/netbird#8945](https://github.com/netbirdio/netbird/pull/8945). Without that change, NetBird does not compile with the version of `pion/stun` that the app uses. Remove the `replace` when a NetBird release contains it.
+
+To test the join flow on a device, give the Playwright runner a setup key. The runner must be a peer in the same network:
+
+```sh
+JETKVM_URL=http://device-under-test \
+NETBIRD_SETUP_KEY=... \
+NETBIRD_MANAGEMENT_URL=https://netbird.example.com \
+./node_modules/.bin/playwright test --project=ui netbird.spec.ts
+```
+
+`NETBIRD_MANAGEMENT_URL` is optional. Without `NETBIRD_SETUP_KEY`, only the enable and login-link test runs.
 
 ### WireGuard testing
 
