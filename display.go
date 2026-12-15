@@ -15,12 +15,12 @@ import (
 )
 
 var (
-	backlightState = 0 // 0 - NORMAL, 1 - DIMMED, 2 - OFF
-)
-
-var (
-	dimTicker *time.Ticker
-	offTicker *time.Ticker
+	backlightLock      sync.Mutex
+	backlightLevel     = -1
+	backlightWokeAt    time.Time
+	backlightTouched   bool
+	backlightTouchedAt time.Time
+	backlightWindows   displayWindows
 )
 
 const (
@@ -191,7 +191,7 @@ func requestDisplayUpdate(shouldWakeDisplay bool, reason string) {
 	}
 	go func() {
 		if shouldWakeDisplay {
-			wakeDisplay(false, reason)
+			noticeDisplay(reason)
 		}
 		displayLogger.Debug().Msg("display updating")
 		// TODO: only run once regardless how many pending updates
@@ -271,105 +271,96 @@ func setDisplayBrightness(brightness int, reason string) error {
 	return nil
 }
 
-// tick_displayDim() is called when when dim ticker expires, it simply reduces the brightness
-// of the display by half of the max brightness.
-func tick_displayDim() {
-	err := setDisplayBrightness(config.DisplayMaxBrightness/2, "tick_display_dim")
-	if err != nil {
-		displayLogger.Warn().Err(err).Msg("failed to dim display")
-	}
-
-	dimTicker.Stop()
-
-	backlightState = 1
+var displayClockSynced = func() bool {
+	return timeSync != nil && timeSync.IsSyncSuccess()
 }
 
-// tick_displayOff() is called when the off ticker expires, it turns off the display
-// by setting the brightness to zero.
-func tick_displayOff() {
-	err := setDisplayBrightness(0, "tick_display_off")
-	if err != nil {
-		displayLogger.Warn().Err(err).Msg("failed to turn off display")
+func backlightWindowsNow(now time.Time) (inDim, inOff bool) {
+	if !displayClockSynced() {
+		return false, false
 	}
-
-	offTicker.Stop()
-
-	backlightState = 2
+	return backlightWindows.at(now)
 }
 
-// wakeDisplay sets the display brightness back to config.DisplayMaxBrightness and stores the time the display
-// last woke, ready for displayTimeoutTick to put the display back in the dim/off states.
-// Set force to true to skip the backlight state check, this should be done if altering the tickers.
+func updateBacklightLocked(now time.Time, reason string) {
+	settings := BacklightSettings{
+		MaxBrightness: config.DisplayMaxBrightness,
+		DimAfter:      config.DisplayDimAfterSec,
+		OffAfter:      config.DisplayOffAfterSec,
+	}
+	inDim, inOff := backlightWindowsNow(now)
+	level := scheduledBrightness(settings, inDim, inOff, now.Sub(backlightWokeAt), backlightTouched, now.Sub(backlightTouchedAt))
+	if level == backlightLevel {
+		return
+	}
+	backlightLevel = level
+	if err := setDisplayBrightness(level, reason); err != nil {
+		displayLogger.Warn().Err(err).Msg("failed to set display brightness")
+	}
+}
+
 func wakeDisplay(force bool, reason string) {
-	if backlightState == 0 && !force {
+	backlightLock.Lock()
+	defer backlightLock.Unlock()
+
+	if backlightLevel == config.DisplayMaxBrightness && !force {
 		return
 	}
-
-	// Don't try to wake up if the display is turned off.
-	if config.DisplayMaxBrightness == 0 {
-		return
-	}
-
 	if reason == "" {
 		reason = "wake_display"
 	}
 
-	err := setDisplayBrightness(config.DisplayMaxBrightness, reason)
-	if err != nil {
-		displayLogger.Warn().Err(err).Msg("failed to wake display")
-	}
-
-	if config.DisplayDimAfterSec != 0 && dimTicker != nil {
-		dimTicker.Reset(time.Duration(config.DisplayDimAfterSec) * time.Second)
-	}
-
-	if config.DisplayOffAfterSec != 0 && offTicker != nil {
-		offTicker.Reset(time.Duration(config.DisplayOffAfterSec) * time.Second)
-	}
-	backlightState = 0
+	now := time.Now()
+	backlightWokeAt = now
+	backlightTouchedAt = now
+	backlightTouched = true
+	updateBacklightLocked(now, reason)
 }
 
-// startBacklightTickers starts the two tickers for dimming and switching off the display
-// if they're not already set. This is done separately to the init routine as the "never dim"
-// option has the value set to zero, but time.NewTicker only accept positive values.
-func startBacklightTickers() {
-	// Don't start the tickers if the display is switched off.
-	// Set the display to off if that's the case.
-	if config.DisplayMaxBrightness == 0 {
-		_ = setDisplayBrightness(0, "display_disabled")
+func noticeDisplay(reason string) {
+	backlightLock.Lock()
+	defer backlightLock.Unlock()
+
+	if backlightLevel == config.DisplayMaxBrightness {
 		return
 	}
 
-	// Stop existing tickers to prevent multiple active instances on repeated calls
-	if dimTicker != nil {
-		dimTicker.Stop()
+	now := time.Now()
+	if inDim, inOff := backlightWindowsNow(now); inDim || inOff {
+		return
+	}
+	backlightWokeAt = now
+	updateBacklightLocked(now, reason)
+}
+
+func setBacklightWindows(windows displayWindows) {
+	backlightLock.Lock()
+	defer backlightLock.Unlock()
+
+	backlightWindows = windows
+	updateBacklightLocked(time.Now(), "display_schedule_changed")
+}
+
+func startBacklight() {
+	windows, err := config.DisplaySchedule.windows()
+	if err != nil {
+		displayLogger.Warn().Err(err).Msg("stored display schedule is not usable, no window is set")
 	}
 
-	if offTicker != nil {
-		offTicker.Stop()
-	}
+	backlightLock.Lock()
+	backlightWindows = windows
+	backlightWokeAt = time.Now()
+	backlightLock.Unlock()
 
-	if config.DisplayDimAfterSec != 0 {
-		displayLogger.Info().Msg("dim_ticker has started")
-		dimTicker = time.NewTicker(time.Duration(config.DisplayDimAfterSec) * time.Second)
-
-		go func() {
-			for range dimTicker.C {
-				tick_displayDim()
-			}
-		}()
-	}
-
-	if config.DisplayOffAfterSec != 0 {
-		displayLogger.Info().Msg("off_ticker has started")
-		offTicker = time.NewTicker(time.Duration(config.DisplayOffAfterSec) * time.Second)
-
-		go func() {
-			for range offTicker.C {
-				tick_displayOff()
-			}
-		}()
-	}
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for now := range ticker.C {
+			backlightLock.Lock()
+			updateBacklightLocked(now, "backlight_timer")
+			backlightLock.Unlock()
+		}
+	}()
 }
 
 func initDisplay() {
@@ -380,7 +371,7 @@ func initDisplay() {
 		updateDisplayUsbState()
 		displayInited = true
 		displayLogger.Info().Msg("display inited")
-		startBacklightTickers()
+		startBacklight()
 		requestDisplayUpdate(true, "init_display")
 	}()
 }
