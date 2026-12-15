@@ -1,0 +1,224 @@
+package kvm
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/coder/websocket"
+	"github.com/jetkvm/kvm/internal/tailscale"
+)
+
+func TestHostAllowed(t *testing.T) {
+	own := []string{"localhost", "jetkvm-1a2b", "jetkvm-1a2b.local", "jetkvm-1a2b.fritz.box", "kvm.tail1234.ts.net."}
+	cases := []struct {
+		host string
+		want bool
+	}{
+		{"192.168.1.102", true},
+		{"192.168.1.102:8080", true},
+		{"100.101.102.103", true},
+		{"[fd7a:115c:a1e0::1]", true},
+		{"[2001:db8::1]:443", true},
+		{"[fe80::1%25eth0]", true},
+		{"[fe80::1%eth0]:80", true},
+		{"[::1]", true},
+		{"[::ffff:192.168.1.102]", true},
+		{"[192.168.1.102]", false},
+		{"[fe80::1", false},
+		{"[::1]80", false},
+		{"[::1]:", false},
+		{"jetkvm-1a2b", true},
+		{"jetkvm-1a2b.local", true},
+		{"JETKVM-1A2B.Local", true},
+		{"jetkvm-1a2b.local.", true},
+		{"jetkvm-1a2b.local.:80", true},
+		{"jetkvm-1a2b.fritz.box", true},
+		{"kvm.tail1234.ts.net", true},
+		{"localhost:5173", true},
+		{"jetkvm-1a2b.evil.example", false},
+		{"jetkvm-1a2b.local.evil.example", false},
+		{"jetkvm-1a2bc", false},
+		{"evil.example", false},
+		{"", false},
+		{".", false},
+		{":80", false},
+		{"jetkvm-1a2b:", false},
+		{"jetkvm-1a2b:http", false},
+		{"jetkvm-1a2b:80:80", false},
+	}
+	for _, tc := range cases {
+		if got := hostAllowed(tc.host, own); got != tc.want {
+			t.Errorf("hostAllowed(%q) = %v, want %v", tc.host, got, tc.want)
+		}
+	}
+}
+
+func TestTailscaleNamesFollowTheTailnet(t *testing.T) {
+	setupSessionTimeoutTest(t, "noPassword", 0)
+	t.Cleanup(func() { tailscaleHostNames.Store(nil) })
+	loggedIn := &tailscale.Status{
+		Running:     true,
+		CertDomains: []string{"jetkvm-1a2b.tail1234.ts.net"},
+		Self:        &tailscale.Peer{HostName: "jetkvm-1a2b", DNSName: "rack-kvm.tail1234.ts.net."},
+	}
+	setTailscaleHostNames(loggedIn)
+	for _, host := range []string{"rack-kvm.tail1234.ts.net", "rack-kvm", "jetkvm-1a2b.tail1234.ts.net"} {
+		if !hostAllowed(host, ownHostNames()) {
+			t.Errorf("%s is refused while the KVM is in the tailnet", host)
+		}
+	}
+
+	setTailscaleHostNames(&tailscale.Status{Running: false, Self: loggedIn.Self})
+	if hostAllowed("rack-kvm.tail1234.ts.net", ownHostNames()) {
+		t.Error("the Tailscale name is still accepted after Tailscale stopped")
+	}
+}
+
+func hostRefusal(t *testing.T, rec *httptest.ResponseRecorder, host string) {
+	t.Helper()
+	expectStatus(t, rec, http.StatusMisdirectedRequest, host)
+	if strings.Contains(rec.Body.String(), host) {
+		t.Fatalf("the refusal repeats the Host %q: %s", host, rec.Body.String())
+	}
+}
+
+func TestForeignHostGetsHelpPageOrHint(t *testing.T) {
+	st := setupSessionTimeoutTest(t, "noPassword", 0)
+
+	rec := st.serve(webRequest{method: http.MethodGet, target: "/", host: "rebind.evil.example", accept: "text/html,application/xhtml+xml"})
+	hostRefusal(t, rec, "rebind.evil.example")
+	if got := rec.Header().Get("Content-Type"); !strings.HasPrefix(got, "text/html") {
+		t.Fatalf("page load: Content-Type %q", got)
+	}
+	if !strings.Contains(rec.Body.String(), "Other Names for This KVM") {
+		t.Fatalf("the help page does not say where to add the name: %s", rec.Body.String())
+	}
+
+	rec = st.serve(webRequest{method: http.MethodGet, target: "/device/status", host: "rebind.evil.example:80"})
+	hostRefusal(t, rec, "rebind.evil.example")
+	var answer struct{ Error, Hint string }
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || answer.Error == "" || answer.Hint == "" {
+		t.Fatalf("API answer %q: want JSON with error and hint (%v)", rec.Body.String(), err)
+	}
+}
+
+func TestForeignHostCannotSetUpTheDevice(t *testing.T) {
+	st := setupSessionTimeoutTest(t, "", 0)
+	config.HashedPassword = ""
+	setup := webRequest{
+		method:      http.MethodPost,
+		target:      "/device/setup",
+		host:        "rebind.evil.example",
+		origin:      "http://rebind.evil.example",
+		contentType: "application/json",
+		body:        `{"localAuthMode":"password","password":"chosen by another site"}`,
+	}
+	hostRefusal(t, st.serve(setup), "rebind.evil.example")
+	if config.LocalAuthMode != "" || config.HashedPassword != "" {
+		t.Fatal("a page under a foreign name set the device up")
+	}
+
+	setup.host, setup.origin = "192.168.1.102", "http://192.168.1.102"
+	expectStatus(t, st.serve(setup), http.StatusOK, "setup at the IP address")
+}
+
+func TestHostCheckRefusesWhatTheOriginCheckLetsThrough(t *testing.T) {
+	st := setupSessionTimeoutTest(t, "noPassword", 0)
+	config.HashedPassword = ""
+	setPassword := webRequest{
+		method:      http.MethodPost,
+		target:      "/auth/password-local",
+		host:        "rebind.evil.example",
+		origin:      "http://rebind.evil.example",
+		contentType: "application/json",
+		body:        `{"password":"chosen by another site"}`,
+	}
+	hostRefusal(t, st.serve(setPassword), "rebind.evil.example")
+
+	setPassword.host = "kvm.local"
+	expectStatus(t, st.serve(setPassword), http.StatusForbidden, "own name, Origin of another site")
+	if config.HashedPassword != "" {
+		t.Fatal("a refused request set a password")
+	}
+
+	setPassword.origin = "http://kvm.local"
+	expectStatus(t, st.serve(setPassword), http.StatusCreated, "own name, own Origin")
+}
+
+func TestForeignHostWorksWithAPassword(t *testing.T) {
+	st := setupSessionTimeoutTest(t, "password", 0)
+	rec := st.serve(webRequest{method: http.MethodGet, target: "/device/status", host: "kvm.example.com"})
+	expectStatus(t, rec, http.StatusOK, "foreign name with a password")
+}
+
+func TestAddedNameWorksAtOnce(t *testing.T) {
+	st := setupSessionTimeoutTest(t, "noPassword", 0)
+	status := webRequest{method: http.MethodGet, target: "/device/status", host: "kvm.example.com"}
+	hostRefusal(t, st.serve(status), "kvm.example.com")
+
+	names, err := rpcSetExtraHostnames([]string{"KVM.Example.com.", " rack-3 "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"kvm.example.com", "rack-3"}; !slices.Equal(names, want) {
+		t.Fatalf("stored %q, want %q", names, want)
+	}
+	expectStatus(t, st.serve(status), http.StatusOK, "added name")
+	status.host = "RACK-3:8080"
+	expectStatus(t, st.serve(status), http.StatusOK, "added name in upper case with a port")
+}
+
+func TestSetExtraHostnamesRefusesInvalidNames(t *testing.T) {
+	setupSessionTimeoutTest(t, "noPassword", 0)
+	stored := []string{"kvm.example.com"}
+	config.ExtraHostnames = stored
+	invalid := [][]string{
+		{"bad_name"},
+		{"kvm.example.com", "-rack"},
+		{"rack-"},
+		{"a..b"},
+		{".a"},
+		{"192.168.1.102"},
+		{"kvm.example.com:8080"},
+		{"[::1]"},
+		{"fe80::1"},
+		{""},
+		{strings.Repeat("a", 64) + ".example"},
+		{strings.Repeat("abcdefg.", 15) + "abcdefgh"},
+		{"a", "b", "c", "d", "e", "f", "g", "h", "i"},
+	}
+	for _, names := range invalid {
+		if _, err := rpcSetExtraHostnames(names); err == nil {
+			t.Errorf("setExtraHostnames(%q) was accepted", names)
+		}
+		if !slices.Equal(config.ExtraHostnames, stored) {
+			t.Fatalf("setExtraHostnames(%q) changed the stored names to %q", names, config.ExtraHostnames)
+		}
+	}
+	if _, err := rpcSetExtraHostnames([]string{strings.Repeat("a", 63) + "." + strings.Repeat("b", 63)}); err != nil {
+		t.Errorf("a name of 127 characters was refused: %v", err)
+	}
+	if names, err := rpcSetExtraHostnames(nil); err != nil || names == nil || len(names) != 0 {
+		t.Errorf("clearing the list: got %q, %v", names, err)
+	}
+}
+
+func TestSignalingWebSocketRefusesForeignHost(t *testing.T) {
+	st := setupSessionTimeoutTest(t, "noPassword", 0)
+	srv := httptest.NewServer(st.router)
+	t.Cleanup(srv.Close)
+	url := "ws" + strings.TrimPrefix(srv.URL, "http") + localSignalingPath
+
+	conn, resp, err := websocket.Dial(testContext(t), url, &websocket.DialOptions{Host: "rebind.evil.example"})
+	if err == nil {
+		_ = conn.CloseNow()
+		t.Fatal("the signaling WebSocket opened under a foreign name")
+	}
+	if resp == nil || resp.StatusCode != http.StatusMisdirectedRequest {
+		t.Fatalf("handshake under a foreign name: got %v, want status 421", resp)
+	}
+}

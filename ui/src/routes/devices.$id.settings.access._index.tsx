@@ -82,6 +82,7 @@ export default function SettingsAccessIndexRoute() {
   const [tlsCert, setTlsCert] = useState<string>("");
   const [tlsKey, setTlsKey] = useState<string>("");
   const [sessionTimeout, setSessionTimeout] = useState<string>("0");
+  const [hostnames, setHostnames] = useState<string>("");
 
   useEffect(() => {
     send("getLocalAuthSessionTimeout", {}, (resp: JsonRpcResponse) => {
@@ -89,6 +90,32 @@ export default function SettingsAccessIndexRoute() {
       setSessionTimeout(String(resp.result as number));
     });
   }, [send]);
+
+  useEffect(() => {
+    send("getExtraHostnames", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp) return console.error(resp.error);
+      setHostnames((resp.result as string[]).join("\n"));
+    });
+  }, [send]);
+
+  const saveExtraHostnames = () => {
+    const list = hostnames
+      .split("\n")
+      .map(name => name.trim())
+      .filter(name => name !== "");
+    send("setExtraHostnames", { hostnames: list }, (resp: JsonRpcResponse) => {
+      if ("error" in resp) {
+        notifications.error(
+          m.access_failed_update_extra_hostnames({
+            error: resp.error.data || resp.error.message || m.unknown_error(),
+          }),
+        );
+        return;
+      }
+      setHostnames((resp.result as string[]).join("\n"));
+      notifications.success(m.access_extra_hostnames_updated());
+    });
+  };
 
   const handleSessionTimeoutChange = (value: string) => {
     send(
@@ -332,6 +359,26 @@ export default function SettingsAccessIndexRoute() {
           />
         </SettingsItem>
       )}
+
+      <SettingsItem
+        title={m.access_extra_hostnames_title()}
+        description={m.access_extra_hostnames_description()}
+      />
+      <TextAreaWithLabel
+        label={m.access_extra_hostnames_label()}
+        rows={3}
+        placeholder={"kvm.example.lan"}
+        value={hostnames}
+        onChange={e => setHostnames(e.target.value)}
+      />
+      <div className="flex items-center gap-x-2">
+        <Button
+          size="SM"
+          theme="primary"
+          text={m.access_extra_hostnames_save()}
+          onClick={saveExtraHostnames}
+        />
+      </div>
     </div>
   );
 }

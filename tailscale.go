@@ -20,16 +20,12 @@ var (
 )
 
 func initTailscale() {
-	if !config.TailscaleEnabled {
-		return
-	}
 	go func() {
 		tailscaleMu.Lock()
 		defer tailscaleMu.Unlock()
-		if !config.TailscaleEnabled || tailscaleNode != nil {
-			return
+		if config.TailscaleEnabled && tailscaleNode == nil {
+			_ = startTailscaleLocked("")
 		}
-		_ = startTailscaleLocked("")
 		broadcastTailscaleStatus(tailscaleStatusLocked())
 	}()
 }
@@ -107,6 +103,7 @@ func tailscaleDebugf(format string, args ...any) {
 }
 
 func broadcastTailscaleStatus(status *tailscale.Status) {
+	setTailscaleHostNames(status)
 	tailscaleCert.setDomain(tailscaleCertDomain(status))
 	if session := currentSession; session != nil {
 		writeJSONRPCEvent("tailscaleStatus", status, session)
@@ -141,7 +138,9 @@ func rpcGetTailscaleStatus() (*tailscale.Status, error) {
 	ensureConfigLoaded()
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
-	return tailscaleStatusLocked(), nil
+	status := tailscaleStatusLocked()
+	setTailscaleHostNames(status)
+	return status, nil
 }
 
 func rpcSetTailscaleEnabled(enabled bool) error {
