@@ -120,6 +120,10 @@ func videoSetStreamQualityFactor(factor float64) error {
 	return errNotSupported
 }
 
+func videoSetBitrateLimit(kbps uint32) (VideoBitrate, error) {
+	return VideoBitrate{}, errNotSupported
+}
+
 func videoSetCodecType(codecType int) error {
 	return errNotSupported
 }

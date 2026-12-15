@@ -23,6 +23,10 @@ func (e *EmptyNativeInterface) VideoGetQualityFactor() (float64, error) {
 	return 0, nil
 }
 
+func (e *EmptyNativeInterface) VideoSetBitrateLimit(kbps uint32) (VideoBitrate, error) {
+	return VideoBitrate{}, nil
+}
+
 func (e *EmptyNativeInterface) VideoSetCodecType(codecType int) error {
 	return nil
 }

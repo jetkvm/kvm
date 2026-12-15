@@ -77,6 +77,7 @@ func Main() {
 	setProcTitle("initNative")
 	initNative(systemVersionLocal, appVersionLocal)
 	initDisplay()
+	go runVideoBitrate()
 
 	http.DefaultClient.Timeout = 1 * time.Minute
 

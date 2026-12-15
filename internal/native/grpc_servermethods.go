@@ -48,6 +48,14 @@ func (s *grpcServer) VideoGetQualityFactor(ctx context.Context, req *pb.Empty) (
 	return &pb.VideoGetQualityFactorResponse{Factor: factor}, nil
 }
 
+func (s *grpcServer) VideoSetBitrateLimit(ctx context.Context, req *pb.VideoSetBitrateLimitRequest) (*pb.VideoBitrateResponse, error) {
+	rate, err := s.native.VideoSetBitrateLimit(req.Kbps)
+	if err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &pb.VideoBitrateResponse{CeilingKbps: rate.CeilingKbps, Kbps: rate.Kbps}, nil
+}
+
 func (s *grpcServer) VideoSetCodecType(ctx context.Context, req *pb.VideoSetCodecTypeRequest) (*pb.Empty, error) {
 	if err := s.native.VideoSetCodecType(int(req.CodecType)); err != nil {
 		return nil, status.Error(codes.Internal, err.Error())

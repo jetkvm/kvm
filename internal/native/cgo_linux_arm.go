@@ -440,6 +440,15 @@ func videoSetStreamQualityFactor(factor float64) error {
 	return nil
 }
 
+func videoSetBitrateLimit(kbps uint32) (VideoBitrate, error) {
+	cgoLock.Lock()
+	defer cgoLock.Unlock()
+
+	var ceiling, inForce C.uint32_t
+	C.jetkvm_video_set_bitrate_limit(C.uint32_t(kbps), &ceiling, &inForce)
+	return VideoBitrate{CeilingKbps: uint32(ceiling), Kbps: uint32(inForce)}, nil
+}
+
 func videoSetCodecType(codecType int) error {
 	cgoLock.Lock()
 	defer cgoLock.Unlock()

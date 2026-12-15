@@ -46,6 +46,14 @@ func (c *GRPCClient) VideoGetQualityFactor() (float64, error) {
 	return resp.Factor, nil
 }
 
+func (c *GRPCClient) VideoSetBitrateLimit(kbps uint32) (VideoBitrate, error) {
+	resp, err := c.client.VideoSetBitrateLimit(context.Background(), &pb.VideoSetBitrateLimitRequest{Kbps: kbps})
+	if err != nil {
+		return VideoBitrate{}, err
+	}
+	return VideoBitrate{CeilingKbps: resp.CeilingKbps, Kbps: resp.Kbps}, nil
+}
+
 func (c *GRPCClient) VideoSetCodecType(codecType int) error {
 	_, err := c.client.VideoSetCodecType(context.Background(), &pb.VideoSetCodecTypeRequest{CodecType: int32(codecType)})
 	return err

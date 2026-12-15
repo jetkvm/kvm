@@ -61,6 +61,7 @@ void jetkvm_video_request_keyframe();
 uint8_t jetkvm_video_get_streaming_status();
 int jetkvm_video_set_quality_factor(float quality_factor);
 float jetkvm_video_get_quality_factor();
+void jetkvm_video_set_bitrate_limit(uint32_t kbps, uint32_t *ceiling_kbps, uint32_t *kbps_in_force);
 int jetkvm_video_set_codec_type(int codec_type);
 int jetkvm_video_get_codec_type();
 int jetkvm_video_set_edid(const char *edid_hex);

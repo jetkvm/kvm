@@ -35,6 +35,11 @@ type VideoState struct {
 	FramePerSecond float64              `json:"fps"`
 }
 
+type VideoBitrate struct {
+	CeilingKbps uint32
+	Kbps        uint32
+}
+
 func isSleepModeSupported() bool {
 	_, err := os.Stat(sleepModeFile)
 	return err == nil
@@ -147,9 +152,11 @@ func (n *Native) VideoSetQualityFactor(factor float64) error {
 	n.videoLock.Lock()
 	defer n.videoLock.Unlock()
 
-	return n.useExtraLock(func() error {
-		return videoSetStreamQualityFactor(factor)
-	})
+	return videoSetStreamQualityFactor(factor)
+}
+
+func (n *Native) VideoSetBitrateLimit(kbps uint32) (VideoBitrate, error) {
+	return videoSetBitrateLimit(kbps)
 }
 
 // VideoGetQualityFactor gets the quality factor for the video stream.
