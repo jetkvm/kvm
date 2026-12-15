@@ -30,6 +30,34 @@ const extension = (state: DeviceState, id: string, getter?: string, patch = {}) 
   if (getter) merge(state, getter, patch);
 };
 
+const wireguardKeys = [
+  "7wC+wmmuhMq84y/W3caos4LeN4Fa0KxjxMerW5o4wGU=",
+  "CjK/fQF8mnH7CUC/7YHHwDfAIp/ph5f6hITOYYGhfvg=",
+  "Eldh8SflJibwLl0rhlMfrP0uUgCVLWjLw6BNdPgok7Y=",
+  "m1v7mmq2gM8LoYC6ArVaK/jyym9aVjJj3U6DFZWxD4Q=",
+];
+
+const wireguard = (
+  state: DeviceState,
+  peers: { name?: string; endpoint?: string }[] = [{ endpoint: "vpn.example.com:51820" }],
+  enabled = true,
+) => {
+  state.authMode = "password";
+  state.wireguard = { since: Date.now() - 600_000, publicKey: wireguardKeys[0], error: "" };
+  state.values.getWireguardSettings = {
+    enabled,
+    private_key: "********",
+    addresses: ["10.8.0.5/24", "fd00:8::5/64"],
+    peers: peers.map((peer, index) => ({
+      name: peer.name ?? "",
+      public_key: wireguardKeys[index + 1],
+      endpoint: peer.endpoint ?? "",
+      allowed_ips: ["10.8.0.0/24", "fd00:8::/64"],
+      persistent_keepalive: peer.endpoint ? 25 : 0,
+    })),
+  };
+};
+
 const firstRun = (state: DeviceState) => {
   state.tailscaleAfterLogin = state.values.getTailscaleStatus as Record<string, unknown>;
   merge(state, "getTailscaleStatus", {
@@ -119,6 +147,29 @@ export const scenarios: Record<string, (state: DeviceState) => void> = {
   "wake-fails": state => {
     state.failures.sendWOLMagicPacket = { code: -32000, message: "Internal error" };
   },
+  "wireguard-connected": state => wireguard(state),
+  "wireguard-connecting": state => {
+    wireguard(state);
+    state.wireguard.since = Date.now() + 3_600_000;
+  },
+  "wireguard-no-answer": state => wireguard(state, [{ endpoint: "silent.example.com:51820" }]),
+  "wireguard-not-found": state => wireguard(state, [{ endpoint: "missing.example.com:51820" }]),
+  "wireguard-off": state => wireguard(state, undefined, false),
+  "wireguard-error": state => {
+    wireguard(state);
+    state.wireguard.error =
+      "this device's system has no WireGuard, update the system to the latest version: exit status 1";
+  },
+  "wireguard-no-password": state => {
+    wireguard(state);
+    state.authMode = "noPassword";
+  },
+  "wireguard-peers": state =>
+    wireguard(state, [
+      { name: "Office", endpoint: "office.example.com:51820" },
+      { name: "Home", endpoint: "silent.example.com:51820" },
+      { name: "Laptop" },
+    ]),
   "tailscale-login": state =>
     merge(state, "getTailscaleStatus", {
       running: false,

@@ -2,6 +2,7 @@ import { keyboardLayout } from "./layouts";
 import { scenarios } from "./scenarios";
 import { createScreen } from "./screen";
 import { createDeviceState, deviceId } from "./state";
+import { createWireguard } from "./wireguard";
 import { CLOUD_API } from "@/ui.config";
 
 interface SignalingClient {
@@ -106,6 +107,7 @@ export function createLabDevice(scenario: string) {
   };
 
   const actions: Record<string, Handler> = {
+    ...createWireguard(values, state),
     reboot,
     tryUpdate: update,
     tryUpdateComponents: update,

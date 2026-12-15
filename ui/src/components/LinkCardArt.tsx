@@ -2,6 +2,7 @@ import { ArrowLineDownIcon } from "@phosphor-icons/react/ArrowLineDown";
 import { ArrowElbowDownLeftIcon } from "@phosphor-icons/react/ArrowElbowDownLeft";
 import { DiscIcon } from "@phosphor-icons/react/Disc";
 import { FileArchiveIcon } from "@phosphor-icons/react/FileArchive";
+import { FileTextIcon } from "@phosphor-icons/react/FileText";
 import { FolderSimpleIcon } from "@phosphor-icons/react/FolderSimple";
 import { GlobeIcon } from "@phosphor-icons/react/Globe";
 import { LaptopIcon } from "@phosphor-icons/react/Laptop";
@@ -118,6 +119,26 @@ export function TailnetArt() {
         <LaptopIcon className={glyph} />
         <span className="whitespace-nowrap">laptop</span>
         <span className={`${bar} w-12 bg-line-strong`} />
+      </span>
+    </span>
+  );
+}
+
+export function WireguardArt() {
+  return (
+    <span className={panel}>
+      <span className={`${picked} font-mono`}>
+        <FileTextIcon weight="fill" className={glyph} />
+        <span className="font-medium whitespace-nowrap">jetkvm.conf</span>
+      </span>
+      <span className={`${row} font-mono text-ink-muted`}>
+        <GlobeIcon className={glyph} />
+        <span className="whitespace-nowrap">vpn.example.com</span>
+      </span>
+      <span className={`${row} font-mono text-ink-muted`}>
+        <JetKVMMarkIcon className={glyph} />
+        <span className="whitespace-nowrap">10.8.0.5</span>
+        <span className={`${bar} w-10 bg-line-strong`} />
       </span>
     </span>
   );
