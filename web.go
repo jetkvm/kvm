@@ -144,6 +144,7 @@ func setupRouter() *gin.Engine {
 		c.Next()
 	})
 
+	r.Use(hostNamesMiddleware())
 	r.Use(sameOriginMiddleware())
 
 	// Add a custom middleware to set cache headers for images
