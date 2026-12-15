@@ -278,20 +278,151 @@ static void venc_configure_limited_range_vui(RK_U32 height)
 
 pthread_t *venc_read_thread = NULL;
 volatile bool venc_running = false;
-static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, int32_t height, int32_t fps)
+static pthread_mutex_t venc_rate_mutex = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t venc_width = 0;
+static uint32_t venc_height = 0;
+static uint32_t venc_kbps = 0;
+static uint32_t bitrate_limit_kbps = 0;
+static volatile uint32_t venc_frame_divisor = 1;
+
+static uint32_t venc_ceiling_kbps()
+{
+    return (uint32_t)calculate_bitrate(quality_factor, venc_width, venc_height);
+}
+
+static uint32_t venc_target_kbps()
+{
+    uint32_t ceiling = venc_ceiling_kbps();
+    if (bitrate_limit_kbps > 0 && bitrate_limit_kbps < ceiling)
+    {
+        return bitrate_limit_kbps;
+    }
+    return ceiling;
+}
+
+static uint32_t venc_divisor_for(uint32_t kbps, uint32_t ceiling)
+{
+    uint32_t divisor = 1;
+    while (divisor < 4 && kbps * divisor * 3 < ceiling)
+    {
+        divisor *= 2;
+    }
+    return divisor;
+}
+
+static VENC_RC_PARAM_S venc_rc_param;
+static bool venc_rc_limited = false;
+
+static void venc_set_limited_rc_locked(bool limited)
+{
+    VENC_RC_PARAM_S param = venc_rc_param;
+    if (limited && codec_type == 1)
+    {
+        param.stParamH265.u32MaxQp = 51;
+        param.stParamH265.u32MaxIQp = 51;
+        param.stParamH265.u32FrmMaxQp = 51;
+        param.stParamH265.u32FrmMaxIQp = 51;
+    }
+    else if (limited)
+    {
+        param.stParamH264.u32MaxQp = 51;
+        param.stParamH264.u32MaxIQp = 51;
+        param.stParamH264.u32FrmMaxQp = 51;
+        param.stParamH264.u32FrmMaxIQp = 51;
+    }
+    int32_t ret = RK_MPI_VENC_SetRcParam(VENC_CHANNEL, &param);
+    if (ret != RK_SUCCESS)
+    {
+        log_warn("RK_MPI_VENC_SetRcParam failed: %#x", ret);
+        return;
+    }
+    venc_rc_limited = limited;
+}
+
+static void venc_apply_bitrate_locked()
+{
+    if (!venc_running)
+    {
+        return;
+    }
+    uint32_t kbps = venc_target_kbps();
+    uint32_t ceiling = venc_ceiling_kbps();
+    uint32_t divisor = venc_divisor_for(kbps, ceiling);
+    if (kbps == venc_kbps && divisor == venc_frame_divisor)
+    {
+        return;
+    }
+    bool limited = kbps < ceiling;
+    uint32_t rc_kbps = kbps * divisor;
+    VENC_CHN_ATTR_S attr;
+    memset(&attr, 0, sizeof(attr));
+    int32_t ret = RK_MPI_VENC_GetChnAttr(VENC_CHANNEL, &attr);
+    if (ret != RK_SUCCESS)
+    {
+        log_warn("RK_MPI_VENC_GetChnAttr failed: %#x", ret);
+        return;
+    }
+    RK_U32 min_kbps = rc_kbps / 2 < 2 ? 2 : rc_kbps / 2;
+    switch (attr.stRcAttr.enRcMode)
+    {
+    case VENC_RC_MODE_H265VBR:
+        attr.stRcAttr.stH265Vbr.u32BitRate = rc_kbps;
+        attr.stRcAttr.stH265Vbr.u32MaxBitRate = rc_kbps * 3 / 2;
+        attr.stRcAttr.stH265Vbr.u32MinBitRate = min_kbps;
+        break;
+    case VENC_RC_MODE_H264VBR:
+        attr.stRcAttr.stH264Vbr.u32BitRate = rc_kbps;
+        attr.stRcAttr.stH264Vbr.u32MaxBitRate = rc_kbps * 3 / 2;
+        attr.stRcAttr.stH264Vbr.u32MinBitRate = min_kbps;
+        break;
+    default:
+        log_warn("unexpected VENC rate control mode %d", attr.stRcAttr.enRcMode);
+        return;
+    }
+    ret = RK_MPI_VENC_SetChnAttr(VENC_CHANNEL, &attr);
+    if (ret != RK_SUCCESS)
+    {
+        log_warn("RK_MPI_VENC_SetChnAttr failed: %#x", ret);
+        return;
+    }
+    if (limited || venc_rc_limited)
+    {
+        venc_set_limited_rc_locked(limited);
+    }
+    log_info("VENC bitrate %u -> %u kbps, every %u frames", venc_kbps, kbps, divisor);
+    venc_kbps = kbps;
+    venc_frame_divisor = divisor;
+}
+
+static int32_t venc_start(int32_t width, int32_t height, int32_t fps)
 {
     int32_t ret;
+    pthread_mutex_lock(&venc_rate_mutex);
+    venc_width = width;
+    venc_height = height;
+    uint32_t kbps = venc_target_kbps();
+    uint32_t divisor = venc_divisor_for(kbps, venc_ceiling_kbps());
+    uint32_t rc_kbps = kbps * divisor;
     VENC_CHN_ATTR_S stAttr;
-    populate_venc_attr(&stAttr, bitrate, max_bitrate, width, height, fps);
+    populate_venc_attr(&stAttr, rc_kbps, rc_kbps * 3 / 2, width, height, fps);
 
     ret = RK_MPI_VENC_CreateChn(VENC_CHANNEL, &stAttr);
     if (ret < 0)
     {
         RK_LOGE("error RK_MPI_VENC_CreateChn, %d", ret);
+        pthread_mutex_unlock(&venc_rate_mutex);
         return ret;
     }
 
     venc_configure_limited_range_vui(height);
+
+    venc_rc_limited = false;
+    memset(&venc_rc_param, 0, sizeof(venc_rc_param));
+    ret = RK_MPI_VENC_GetRcParam(VENC_CHANNEL, &venc_rc_param);
+    if (ret != RK_SUCCESS)
+    {
+        log_warn("RK_MPI_VENC_GetRcParam failed: %#x", ret);
+    }
 
     VENC_RECV_PIC_PARAM_S stRecvParam;
     memset(&stRecvParam, 0, sizeof(VENC_RECV_PIC_PARAM_S));
@@ -300,10 +431,18 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
     if (ret < 0)
     {
         RK_LOGE("error RK_MPI_VENC_StartRecvFrame, %d", ret);
+        pthread_mutex_unlock(&venc_rate_mutex);
         return ret;
     }
 
+    if (kbps < venc_ceiling_kbps())
+    {
+        venc_set_limited_rc_locked(true);
+    }
+    venc_kbps = kbps;
+    venc_frame_divisor = divisor;
     venc_running = true;
+    pthread_mutex_unlock(&venc_rate_mutex);
     venc_read_thread = malloc(sizeof(pthread_t));
     if (pthread_create(venc_read_thread, NULL, venc_read_stream, NULL) != 0)
     {
@@ -329,7 +468,10 @@ void video_request_keyframe()
 
 static int32_t venc_stop()
 {
+    pthread_mutex_lock(&venc_rate_mutex);
     venc_running = false;
+    venc_kbps = 0;
+    pthread_mutex_unlock(&venc_rate_mutex);
 
     int32_t ret;
     ret = RK_MPI_VENC_StopRecvFrame(VENC_CHANNEL);
@@ -1158,8 +1300,7 @@ static void *run_video_stream_body(void *arg)
         struct v4l2_plane tmp_plane;
 
         // Set VENC parameters
-        int32_t bitrate = calculate_bitrate(quality_factor, width, height);
-        RK_S32 ret = venc_start(bitrate, bitrate * 3 / 2, width, height, fps);
+        RK_S32 ret = venc_start(width, height, fps);
         if (ret != RK_SUCCESS)
         {
             log_error("Set VENC parameters failed with %#x", ret);
@@ -1228,7 +1369,7 @@ static void *run_video_stream_body(void *arg)
             snapshot_serve(tmp_plane.m.fd, &stFrame, width, height);
             bool retried = false;
         retry_send_frame:
-            if (RK_MPI_VENC_SendFrame(VENC_CHANNEL, &stFrame, 2000) != RK_SUCCESS)
+            if (num % venc_frame_divisor == 0 && RK_MPI_VENC_SendFrame(VENC_CHANNEL, &stFrame, 2000) != RK_SUCCESS)
             {
                 if (retried == true)
                 {
@@ -1556,10 +1697,20 @@ exit:
 
 void video_set_quality_factor(float factor)
 {
+    pthread_mutex_lock(&venc_rate_mutex);
     quality_factor = factor;
+    venc_apply_bitrate_locked();
+    pthread_mutex_unlock(&venc_rate_mutex);
+}
 
-    // TODO: update venc bitrate without stopping streaming
-    video_restart_streaming();
+void video_set_bitrate_limit(uint32_t kbps, uint32_t *ceiling_kbps, uint32_t *kbps_in_force)
+{
+    pthread_mutex_lock(&venc_rate_mutex);
+    bitrate_limit_kbps = kbps;
+    venc_apply_bitrate_locked();
+    *ceiling_kbps = venc_running ? venc_ceiling_kbps() : 0;
+    *kbps_in_force = venc_kbps;
+    pthread_mutex_unlock(&venc_rate_mutex);
 }
 
 float video_get_quality_factor() {

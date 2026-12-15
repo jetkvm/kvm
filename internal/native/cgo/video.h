@@ -56,6 +56,8 @@ void video_set_quality_factor(float factor);
  */
 float video_get_quality_factor();
 
+void video_set_bitrate_limit(uint32_t kbps, uint32_t *ceiling_kbps, uint32_t *kbps_in_force);
+
 /**
  * @brief Set the codec type (0 = H.264, 1 = H.265)
  */

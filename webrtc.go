@@ -8,11 +8,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jetkvm/kvm/internal/abssendtime"
 	"github.com/jetkvm/kvm/internal/diagnostics"
 	"github.com/jetkvm/kvm/internal/hidrpc"
 	"github.com/jetkvm/kvm/internal/logging"
 	"github.com/jetkvm/kvm/internal/osservices"
 	"github.com/jetkvm/kvm/internal/playoutdelay"
+	"github.com/jetkvm/kvm/internal/resendbudget"
 	"github.com/jetkvm/kvm/internal/rtpclock"
 	"github.com/jetkvm/kvm/internal/sync"
 	"github.com/jetkvm/kvm/internal/timinglog"
@@ -70,6 +72,8 @@ type Session struct {
 	videoClockMu sync.Mutex
 	videoClock   rtpclock.Clock
 	videoSource  videoClockSource
+
+	videoFeedback videoFeedback
 }
 
 type videoClockSource int
@@ -102,7 +106,15 @@ func (s *Session) writeVideoFrame(source videoClockSource, frame []byte, pts tim
 			return err
 		}
 	}
-	return s.VideoTrack.WriteSample(media.Sample{Data: frame})
+	err := s.VideoTrack.WriteSample(media.Sample{Data: frame})
+	if source == videoClockHardware {
+		if err != nil {
+			s.videoFeedback.stalls.Add(1)
+		} else {
+			s.videoFeedback.sentBytes.Add(uint64(len(frame)))
+		}
+	}
+	return err
 }
 
 var (
@@ -226,7 +238,7 @@ func (s *Session) attachAudioTrack(offerSDP string) error {
 	}
 	s.AudioTrack = track
 	webrtcLogger.Info().Str("codec", audioMime).Msg("audio track added")
-	go drainRTCP(sender)
+	go drainRTCP(sender, nil)
 	return nil
 }
 
@@ -259,7 +271,7 @@ func preferDecodableAudioCodecs(pc *webrtc.PeerConnection) {
 
 // drainRTCP reads and discards RTCP packets from a sender. Required for NACK
 // handling on outgoing tracks; the sender stops on connection close.
-func drainRTCP(sender *webrtc.RTPSender) {
+func drainRTCP(sender *webrtc.RTPSender, feedback *videoFeedback) {
 	buf := make([]byte, 1500)
 	for {
 		n, _, err := sender.Read(buf)
@@ -271,6 +283,10 @@ func drainRTCP(sender *webrtc.RTPSender) {
 				switch packet.(type) {
 				case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
 					requestVideoKeyframe()
+				default:
+					if feedback != nil {
+						feedback.handle(packet)
+					}
 				}
 			}
 		}
@@ -333,8 +349,11 @@ func (s *Session) ExchangeOffer(offerStr string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if encodings := rtpSender.GetParameters().Encodings; len(encodings) > 0 {
+			s.videoFeedback.ssrc = uint32(encodings[0].SSRC)
+		}
 
-		go drainRTCP(rtpSender)
+		go drainRTCP(rtpSender, &s.videoFeedback)
 	}
 
 	if err := s.attachAudioTrack(offer.SDP); err != nil {
@@ -667,7 +686,16 @@ func newSession(config SessionConfig) (*Session, error) {
 			return nil, err
 		}
 	}
+	if err := mediaEngine.RegisterHeaderExtension(
+		webrtc.RTPHeaderExtensionCapability{URI: abssendtime.URI},
+		webrtc.RTPCodecTypeVideo,
+	); err != nil {
+		scopedLogger.Warn().Err(err).Msg("Failed to register abs-send-time header extension")
+		return nil, err
+	}
 	interceptorRegistry := &interceptor.Registry{}
+	interceptorRegistry.Add(abssendtime.Factory{})
+	interceptorRegistry.Add(resendbudget.Factory{})
 	if err := webrtc.RegisterDefaultInterceptors(mediaEngine, interceptorRegistry); err != nil {
 		scopedLogger.Warn().Err(err).Msg("Failed to register default interceptors")
 		return nil, err

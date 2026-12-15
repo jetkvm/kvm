@@ -31,6 +31,7 @@ var (
 	_ func() string                      = videoLogStatus
 	_ func() (float64, error)            = videoGetStreamQualityFactor
 	_ func(float64) error                = videoSetStreamQualityFactor
+	_ func(uint32) (VideoBitrate, error) = videoSetBitrateLimit
 	_ func(int) error                    = videoSetCodecType
 	_ func() (int, error)                = videoGetCodecType
 	_ func() (string, error)             = videoGetEDID

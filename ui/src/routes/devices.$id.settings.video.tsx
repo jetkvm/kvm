@@ -20,6 +20,7 @@ interface EDIDPreset {
 }
 
 const streamQualityOptions = [
+  { value: "0", label: m.video_quality_auto() },
   { value: "1", label: m.video_quality_high() },
   { value: "0.5", label: m.video_quality_medium() },
   { value: "0.1", label: m.video_quality_low() },

@@ -213,8 +213,11 @@ func rpcGetStreamQualityFactor() (float64, error) {
 }
 
 func rpcSetStreamQualityFactor(factor float64) error {
+	if factor != videoQualityAuto && (factor < 0.1 || factor > 1) {
+		return fmt.Errorf("invalid stream quality factor: %v (must be 0 for Auto, or from 0.1 to 1)", factor)
+	}
 	logger.Info().Float64("factor", factor).Msg("Setting stream quality factor")
-	err := nativeInstance.VideoSetQualityFactor(factor)
+	err := nativeInstance.VideoSetQualityFactor(encoderQualityFactor(factor))
 	if err != nil {
 		return err
 	}

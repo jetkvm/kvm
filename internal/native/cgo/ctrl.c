@@ -395,6 +395,10 @@ float jetkvm_video_get_quality_factor() {
     return video_get_quality_factor();
 }
 
+void jetkvm_video_set_bitrate_limit(uint32_t kbps, uint32_t *ceiling_kbps, uint32_t *kbps_in_force) {
+    video_set_bitrate_limit(kbps, ceiling_kbps, kbps_in_force);
+}
+
 int jetkvm_video_set_codec_type(int codec_type) {
     if (codec_type < 0 || codec_type > 1) {
         return -1;

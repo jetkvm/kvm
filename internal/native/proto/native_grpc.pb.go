@@ -25,6 +25,7 @@ const (
 	NativeService_VideoSleepModeSupported_FullMethodName           = "/native.NativeService/VideoSleepModeSupported"
 	NativeService_VideoSetQualityFactor_FullMethodName             = "/native.NativeService/VideoSetQualityFactor"
 	NativeService_VideoGetQualityFactor_FullMethodName             = "/native.NativeService/VideoGetQualityFactor"
+	NativeService_VideoSetBitrateLimit_FullMethodName              = "/native.NativeService/VideoSetBitrateLimit"
 	NativeService_VideoSetCodecType_FullMethodName                 = "/native.NativeService/VideoSetCodecType"
 	NativeService_VideoGetCodecType_FullMethodName                 = "/native.NativeService/VideoGetCodecType"
 	NativeService_VideoSetEDID_FullMethodName                      = "/native.NativeService/VideoSetEDID"
@@ -71,6 +72,7 @@ type NativeServiceClient interface {
 	VideoSleepModeSupported(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoSleepModeSupportedResponse, error)
 	VideoSetQualityFactor(ctx context.Context, in *VideoSetQualityFactorRequest, opts ...grpc.CallOption) (*Empty, error)
 	VideoGetQualityFactor(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoGetQualityFactorResponse, error)
+	VideoSetBitrateLimit(ctx context.Context, in *VideoSetBitrateLimitRequest, opts ...grpc.CallOption) (*VideoBitrateResponse, error)
 	VideoSetCodecType(ctx context.Context, in *VideoSetCodecTypeRequest, opts ...grpc.CallOption) (*Empty, error)
 	VideoGetCodecType(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*VideoGetCodecTypeResponse, error)
 	VideoSetEDID(ctx context.Context, in *VideoSetEDIDRequest, opts ...grpc.CallOption) (*Empty, error)
@@ -168,6 +170,16 @@ func (c *nativeServiceClient) VideoGetQualityFactor(ctx context.Context, in *Emp
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(VideoGetQualityFactorResponse)
 	err := c.cc.Invoke(ctx, NativeService_VideoGetQualityFactor_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nativeServiceClient) VideoSetBitrateLimit(ctx context.Context, in *VideoSetBitrateLimitRequest, opts ...grpc.CallOption) (*VideoBitrateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(VideoBitrateResponse)
+	err := c.cc.Invoke(ctx, NativeService_VideoSetBitrateLimit_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -497,6 +509,7 @@ type NativeServiceServer interface {
 	VideoSleepModeSupported(context.Context, *Empty) (*VideoSleepModeSupportedResponse, error)
 	VideoSetQualityFactor(context.Context, *VideoSetQualityFactorRequest) (*Empty, error)
 	VideoGetQualityFactor(context.Context, *Empty) (*VideoGetQualityFactorResponse, error)
+	VideoSetBitrateLimit(context.Context, *VideoSetBitrateLimitRequest) (*VideoBitrateResponse, error)
 	VideoSetCodecType(context.Context, *VideoSetCodecTypeRequest) (*Empty, error)
 	VideoGetCodecType(context.Context, *Empty) (*VideoGetCodecTypeResponse, error)
 	VideoSetEDID(context.Context, *VideoSetEDIDRequest) (*Empty, error)
@@ -557,6 +570,9 @@ func (UnimplementedNativeServiceServer) VideoSetQualityFactor(context.Context, *
 }
 func (UnimplementedNativeServiceServer) VideoGetQualityFactor(context.Context, *Empty) (*VideoGetQualityFactorResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method VideoGetQualityFactor not implemented")
+}
+func (UnimplementedNativeServiceServer) VideoSetBitrateLimit(context.Context, *VideoSetBitrateLimitRequest) (*VideoBitrateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method VideoSetBitrateLimit not implemented")
 }
 func (UnimplementedNativeServiceServer) VideoSetCodecType(context.Context, *VideoSetCodecTypeRequest) (*Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method VideoSetCodecType not implemented")
@@ -773,6 +789,24 @@ func _NativeService_VideoGetQualityFactor_Handler(srv interface{}, ctx context.C
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(NativeServiceServer).VideoGetQualityFactor(ctx, req.(*Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NativeService_VideoSetBitrateLimit_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(VideoSetBitrateLimitRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NativeServiceServer).VideoSetBitrateLimit(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NativeService_VideoSetBitrateLimit_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NativeServiceServer).VideoSetBitrateLimit(ctx, req.(*VideoSetBitrateLimitRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1340,6 +1374,10 @@ var NativeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "VideoGetQualityFactor",
 			Handler:    _NativeService_VideoGetQualityFactor_Handler,
+		},
+		{
+			MethodName: "VideoSetBitrateLimit",
+			Handler:    _NativeService_VideoSetBitrateLimit_Handler,
 		},
 		{
 			MethodName: "VideoSetCodecType",

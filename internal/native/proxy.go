@@ -502,12 +502,12 @@ func (p *NativeProxy) Stop() error {
 	return nil
 }
 
-func zeroValue[V string | bool | float64 | int | *Snapshot]() V {
+func zeroValue[V string | bool | float64 | int | *Snapshot | VideoBitrate]() V {
 	var v V
 	return v
 }
 
-func nativeProxyClientExec[K comparable, V string | bool | float64 | int | *Snapshot](p *NativeProxy, fn func(*GRPCClient) (V, error)) (V, error) {
+func nativeProxyClientExec[K comparable, V string | bool | float64 | int | *Snapshot | VideoBitrate](p *NativeProxy, fn func(*GRPCClient) (V, error)) (V, error) {
 	p.clientMu.RLock()
 	defer p.clientMu.RUnlock()
 
@@ -558,6 +558,12 @@ func (p *NativeProxy) VideoSetQualityFactor(factor float64) error {
 func (p *NativeProxy) VideoGetQualityFactor() (float64, error) {
 	return nativeProxyClientExec[float64](p, func(client *GRPCClient) (float64, error) {
 		return client.VideoGetQualityFactor()
+	})
+}
+
+func (p *NativeProxy) VideoSetBitrateLimit(kbps uint32) (VideoBitrate, error) {
+	return nativeProxyClientExec[VideoBitrate](p, func(client *GRPCClient) (VideoBitrate, error) {
+		return client.VideoSetBitrateLimit(kbps)
 	})
 }
 
