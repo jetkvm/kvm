@@ -3,6 +3,7 @@ package kvm
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 	_ "time/tzdata"
 )
@@ -128,7 +129,12 @@ func scheduledBrightness(settings BacklightSettings, inDim, inOff bool, idle tim
 	return min(value, limit)
 }
 
+var displayScheduleLock sync.Mutex
+
 func rpcGetDisplaySchedule() (*DisplaySchedule, error) {
+	displayScheduleLock.Lock()
+	defer displayScheduleLock.Unlock()
+
 	schedule := config.DisplaySchedule
 	return &schedule, nil
 }
@@ -138,6 +144,9 @@ func rpcSetDisplaySchedule(params DisplaySchedule) error {
 	if err != nil {
 		return err
 	}
+
+	displayScheduleLock.Lock()
+	defer displayScheduleLock.Unlock()
 
 	previous := config.DisplaySchedule
 	config.DisplaySchedule = params

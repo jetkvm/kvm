@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { LuX } from "react-icons/lu";
 
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
@@ -191,14 +191,16 @@ export function DisplayScheduleTimezone({ state }: { state: DisplayScheduleState
     () => timezones.map(timezone => ({ value: timezone, label: timezone })),
     [timezones],
   );
+  const id = useId();
   if (!schedule || !(schedule.dim.enabled || schedule.off.enabled)) return null;
   const [before, after] = m.hardware_display_schedule_timezone({ timezone: "\n" }).split("\n");
 
   return (
     <div className="flex items-center gap-x-2 text-xs text-slate-600 dark:text-slate-400">
-      {before && <span>{before.trim()}</span>}
+      {before && <label htmlFor={id}>{before.trim()}</label>}
       <SelectMenuBasic
         size="XS"
+        id={id}
         label=""
         value={schedule.timezone}
         options={
@@ -206,7 +208,7 @@ export function DisplayScheduleTimezone({ state }: { state: DisplayScheduleState
         }
         onChange={e => store({ ...schedule, timezone: e.target.value })}
       />
-      {after && <span>{after.trim()}</span>}
+      {after && <label htmlFor={id}>{after.trim()}</label>}
     </div>
   );
 }

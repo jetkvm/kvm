@@ -17,6 +17,7 @@ import (
 var (
 	backlightLock      sync.Mutex
 	backlightLevel     = -1
+	backlightRefused   = -1
 	backlightWokeAt    time.Time
 	backlightTouched   bool
 	backlightTouchedAt time.Time
@@ -271,6 +272,8 @@ func setDisplayBrightness(brightness int, reason string) error {
 	return nil
 }
 
+var writeBacklight = setDisplayBrightness
+
 var displayClockSynced = func() bool {
 	return timeSync != nil && timeSync.IsSyncSuccess()
 }
@@ -293,10 +296,15 @@ func updateBacklightLocked(now time.Time, reason string) {
 	if level == backlightLevel {
 		return
 	}
-	backlightLevel = level
-	if err := setDisplayBrightness(level, reason); err != nil {
-		displayLogger.Warn().Err(err).Msg("failed to set display brightness")
+	if err := writeBacklight(level, reason); err != nil {
+		if backlightRefused != level {
+			displayLogger.Warn().Err(err).Int("brightness", level).Msg("failed to set display brightness")
+		}
+		backlightRefused = level
+		return
 	}
+	backlightLevel = level
+	backlightRefused = -1
 }
 
 func wakeDisplay(reason string) {

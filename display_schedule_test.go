@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -138,6 +139,8 @@ func useBacklightTestState(t *testing.T, synced bool, schedule DisplaySchedule) 
 	t.Helper()
 	originalConfig := config
 	originalSynced := displayClockSynced
+	originalWrite := writeBacklight
+	writeBacklight = func(int, string) error { return nil }
 	c := getDefaultConfig()
 	c.DisplayMaxBrightness = 64
 	c.DisplayDimAfterSec = 120
@@ -147,6 +150,7 @@ func useBacklightTestState(t *testing.T, synced bool, schedule DisplaySchedule) 
 
 	backlightLock.Lock()
 	backlightLevel = -1
+	backlightRefused = -1
 	backlightWokeAt = time.Now()
 	backlightTouched = false
 	backlightWindows = mustWindows(t, schedule)
@@ -155,8 +159,10 @@ func useBacklightTestState(t *testing.T, synced bool, schedule DisplaySchedule) 
 	t.Cleanup(func() {
 		config = originalConfig
 		displayClockSynced = originalSynced
+		writeBacklight = originalWrite
 		backlightLock.Lock()
 		backlightLevel = -1
+		backlightRefused = -1
 		backlightWindows = displayWindows{}
 		backlightLock.Unlock()
 	})
@@ -229,6 +235,33 @@ func TestATouchOnALitDisplayCountsAsUse(t *testing.T) {
 	pass(20 * time.Second)
 	if level := backlightLevelAfterTimer(); level != 0 {
 		t.Fatalf("120 s after the last touch the brightness is %d, want 0", level)
+	}
+}
+
+func TestARefusedBacklightWriteIsTriedAgain(t *testing.T) {
+	useBacklightTestState(t, true, defaultDisplaySchedule)
+	var written []int
+	refuse := true
+	writeBacklight = func(level int, _ string) error {
+		if refuse {
+			return errors.New("refused")
+		}
+		written = append(written, level)
+		return nil
+	}
+
+	wakeDisplay("indev_event")
+	if level := backlightLevelAfterTimer(); level != -1 {
+		t.Fatalf("after a refused write the known brightness is %d, want none", level)
+	}
+
+	refuse = false
+	if level := backlightLevelAfterTimer(); level != 64 {
+		t.Fatalf("after the next timer the brightness is %d, want 64", level)
+	}
+	backlightLevelAfterTimer()
+	if len(written) != 1 || written[0] != 64 {
+		t.Fatalf("the backlight was written %v, want one write of 64", written)
 	}
 }
 
