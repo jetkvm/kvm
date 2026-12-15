@@ -365,81 +365,88 @@ test("web interface through Tailscale only refuses the local network until it is
   await callJsonRpc(page, "setTLSState", {
     state: { mode: "self-signed", certificate: "", privateKey: "" },
   });
-  await expect.poll(() => answerOnNewConnection(443, true), { timeout: 20_000 }).toMatch(/ 200 /);
-  expect(await answerOnNewConnection(80, false)).toMatch(/ 200 /);
+  try {
+    await expect.poll(() => answerOnNewConnection(443, true), { timeout: 20_000 }).toMatch(/ 200 /);
+    expect(await answerOnNewConnection(80, false)).toMatch(/ 200 /);
 
-  expect(await callJsonRpc(page, "getTailscaleOnlyAccess")).toEqual({
-    enabled: false,
-    throughTailscale: false,
-  } satisfies TailscaleOnlyAccess);
-  await expect(callJsonRpc(page, "setTailscaleOnlyAccess", { enabled: true })).rejects.toThrow(
-    "open the web interface through Tailscale to turn this on",
-  );
+    expect(await callJsonRpc(page, "getTailscaleOnlyAccess")).toEqual({
+      enabled: false,
+      throughTailscale: false,
+    } satisfies TailscaleOnlyAccess);
+    await expect(callJsonRpc(page, "setTailscaleOnlyAccess", { enabled: true })).rejects.toThrow(
+      "open the web interface through Tailscale to turn this on",
+    );
 
-  const lanPage = page;
-  await withPage(browser, `http://${tailnetIPv4}`, async tailnetPage => {
-    try {
-      await openTailscaleSettings(tailnetPage);
-      const onlyAccess = tailnetPage.getByRole("checkbox", {
-        name: "Web Interface Through Tailscale Only",
-      });
-      await expect(onlyAccess).toBeEnabled();
-      await onlyAccess.click();
-      const dialog = tailnetPage.getByRole("dialog");
-      await expect(dialog).toContainText("Menu > Advanced > Tailscale Only");
-      await dialog.getByRole("button", { name: "Turn On" }).click();
-      await expect(onlyAccess).toBeChecked({ timeout: 20_000 });
-      await expect(tailnetPage.getByRole("checkbox", { name: "Enable Tailscale" })).toBeDisabled();
-      await expect(
-        tailnetPage.getByRole("button", { name: "Log out", exact: true }),
-      ).toBeDisabled();
+    const lanPage = page;
+    await withPage(browser, `http://${tailnetIPv4}`, async tailnetPage => {
+      try {
+        await openTailscaleSettings(tailnetPage);
+        const onlyAccess = tailnetPage.getByRole("checkbox", {
+          name: "Web Interface Through Tailscale Only",
+        });
+        await expect(onlyAccess).toBeEnabled();
+        await onlyAccess.click();
+        const dialog = tailnetPage.getByRole("dialog");
+        await expect(dialog).toContainText("Menu > Advanced > Tailscale Only");
+        await dialog.getByRole("button", { name: "Turn On" }).click();
+        await expect(onlyAccess).toBeChecked({ timeout: 20_000 });
+        await expect(
+          tailnetPage.getByRole("checkbox", { name: "Enable Tailscale" }),
+        ).toBeDisabled();
+        await expect(
+          tailnetPage.getByRole("button", { name: "Log out", exact: true }),
+        ).toBeDisabled();
 
-      for (const port of [80, 443]) {
-        for (let attempt = 0; attempt < 3; attempt++) {
-          expect(await answerOnNewConnection(port, port === 443), `port ${port}`).toBe("closed");
+        for (const port of [80, 443]) {
+          for (let attempt = 0; attempt < 3; attempt++) {
+            expect(await answerOnNewConnection(port, port === 443), `port ${port}`).toBe("closed");
+          }
         }
+        expect(await signalingSocketOpens()).toBe(false);
+        await expect(
+          lanPage.evaluate(() =>
+            fetch("/device/status", { cache: "no-store" }).then(r => r.status),
+          ),
+        ).rejects.toThrow();
+
+        for (const [method, params] of [
+          ["setTailscaleEnabled", { enabled: false }],
+          ["logoutTailscale", {}],
+          ["loginTailscale", { authKey: AUTH_KEY }],
+          ["setTailscaleControlURL", { controlURL: "" }],
+          ["setLocalLoopbackOnly", { enabled: true }],
+        ] as const) {
+          await expect(callJsonRpc(tailnetPage, method, params), method).rejects.toThrow(
+            TURN_OFF_FIRST,
+          );
+        }
+        const status = await tailscaleStatus(tailnetPage);
+        expect(status.running).toBe(true);
+        expect(status.controlURL).toBe(controlURL);
+        expect(await callJsonRpc(tailnetPage, "getTailscaleOnlyAccess")).toEqual({
+          enabled: true,
+          throughTailscale: true,
+        } satisfies TailscaleOnlyAccess);
+        await tailnetPage.goto("/");
+        await waitForWebRTCReady(tailnetPage);
+        await openTailscaleSettings(tailnetPage);
+      } finally {
+        await callJsonRpc(tailnetPage, "setTailscaleOnlyAccess", { enabled: false }, 30_000);
       }
-      expect(await signalingSocketOpens()).toBe(false);
       await expect(
-        lanPage.evaluate(() => fetch("/device/status", { cache: "no-store" }).then(r => r.status)),
-      ).rejects.toThrow();
+        tailnetPage.getByRole("checkbox", { name: "Web Interface Through Tailscale Only" }),
+      ).not.toBeChecked();
+    });
 
-      for (const [method, params] of [
-        ["setTailscaleEnabled", { enabled: false }],
-        ["logoutTailscale", {}],
-        ["loginTailscale", { authKey: AUTH_KEY }],
-        ["setTailscaleControlURL", { controlURL: "" }],
-        ["setLocalLoopbackOnly", { enabled: true }],
-      ] as const) {
-        await expect(callJsonRpc(tailnetPage, method, params), method).rejects.toThrow(
-          TURN_OFF_FIRST,
-        );
-      }
-      const status = await tailscaleStatus(tailnetPage);
-      expect(status.running).toBe(true);
-      expect(status.controlURL).toBe(controlURL);
-      expect(await callJsonRpc(tailnetPage, "getTailscaleOnlyAccess")).toEqual({
-        enabled: true,
-        throughTailscale: true,
-      } satisfies TailscaleOnlyAccess);
-      await tailnetPage.goto("/");
-      await waitForWebRTCReady(tailnetPage);
-      await openTailscaleSettings(tailnetPage);
-    } finally {
-      await callJsonRpc(tailnetPage, "setTailscaleOnlyAccess", { enabled: false }, 30_000);
-    }
-    await expect(
-      tailnetPage.getByRole("checkbox", { name: "Web Interface Through Tailscale Only" }),
-    ).not.toBeChecked();
-  });
-
-  expect(await answerOnNewConnection(80, false)).toMatch(/ 200 /);
-  expect(await answerOnNewConnection(443, true)).toMatch(/ 200 /);
-  expect(await signalingSocketOpens()).toBe(true);
-  await ensureRpcReady(lanPage, { navigateFirst: true, timeoutMs: 60_000 });
-  await callJsonRpc(lanPage, "setTLSState", {
-    state: { mode: "disabled", certificate: "", privateKey: "" },
-  });
+    expect(await answerOnNewConnection(80, false)).toMatch(/ 200 /);
+    expect(await answerOnNewConnection(443, true)).toMatch(/ 200 /);
+    expect(await signalingSocketOpens()).toBe(true);
+  } finally {
+    await ensureRpcReady(page, { navigateFirst: true, timeoutMs: 60_000 });
+    await callJsonRpc(page, "setTLSState", {
+      state: { mode: "disabled", certificate: "", privateKey: "" },
+    });
+  }
 });
 
 test("switching a script installation keeps the tailnet address and removes the script files", async ({

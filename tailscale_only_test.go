@@ -185,6 +185,17 @@ func TestTailscaleOnlyAccessTurnsOffInAnySession(t *testing.T) {
 	assert.Equal(t, "ok", body)
 }
 
+func TestTurningOffTailscaleOnlyAccessRewritesAStaleConfigFile(t *testing.T) {
+	withTailscaleOnlyGate(t)
+	config.TailscaleOnlyAccess = true
+	require.NoError(t, SaveConfig())
+	config.TailscaleOnlyAccess = false
+
+	require.NoError(t, setTailscaleOnlyAccess(nil, false))
+
+	assert.False(t, storedTailscaleOnlyAccess(t))
+}
+
 func TestDisplayTurnsOffTailscaleOnlyAccess(t *testing.T) {
 	address := withTailscaleOnlyGate(t)
 	require.NoError(t, webGate.setTailscaleOnly(true))

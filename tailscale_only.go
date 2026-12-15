@@ -93,12 +93,10 @@ func (g *webConnGate) requestThroughTailscale(r *http.Request) bool {
 func (g *webConnGate) setTailscaleOnly(enabled bool) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if config.TailscaleOnlyAccess == enabled {
-		return nil
-	}
+	previous := config.TailscaleOnlyAccess
 	config.TailscaleOnlyAccess = enabled
 	if err := SaveConfig(); err != nil {
-		config.TailscaleOnlyAccess = !enabled
+		config.TailscaleOnlyAccess = previous
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 	for conn := range g.conns {
@@ -108,6 +106,24 @@ func (g *webConnGate) setTailscaleOnly(enabled bool) error {
 		}
 	}
 	return nil
+}
+
+func (g *webConnGate) enabled() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return config.TailscaleOnlyAccess
+}
+
+var tailscaleOnlyDisplayEntryMu sync.Mutex
+
+func updateTailscaleOnlyDisplayEntry() {
+	tailscaleOnlyDisplayEntryMu.Lock()
+	defer tailscaleOnlyDisplayEntryMu.Unlock()
+	if webGate.enabled() {
+		_, _ = nativeInstance.UIObjShow("menu_btn_advanced_tailscale_only")
+	} else {
+		_, _ = nativeInstance.UIObjHide("menu_btn_advanced_tailscale_only")
+	}
 }
 
 func addrOf(hostPort string) netip.Addr {
