@@ -311,10 +311,15 @@ static uint32_t venc_divisor_for(uint32_t kbps, uint32_t ceiling)
 }
 
 static VENC_RC_PARAM_S venc_rc_param;
+static bool venc_rc_param_valid = false;
 static bool venc_rc_limited = false;
 
 static void venc_set_limited_rc_locked(bool limited)
 {
+    if (!venc_rc_param_valid)
+    {
+        return;
+    }
     VENC_RC_PARAM_S param = venc_rc_param;
     if (limited && codec_type == 1)
     {
@@ -348,11 +353,12 @@ static void venc_apply_bitrate_locked()
     uint32_t kbps = venc_target_kbps();
     uint32_t ceiling = venc_ceiling_kbps();
     uint32_t divisor = venc_divisor_for(kbps, ceiling);
-    if (kbps == venc_kbps && divisor == venc_frame_divisor)
+    bool limited = kbps < ceiling;
+    bool rc_settled = !venc_rc_param_valid || limited == venc_rc_limited;
+    if (kbps == venc_kbps && divisor == venc_frame_divisor && rc_settled)
     {
         return;
     }
-    bool limited = kbps < ceiling;
     uint32_t rc_kbps = kbps * divisor;
     VENC_CHN_ATTR_S attr;
     memset(&attr, 0, sizeof(attr));
@@ -419,7 +425,8 @@ static int32_t venc_start(int32_t width, int32_t height, int32_t fps)
     venc_rc_limited = false;
     memset(&venc_rc_param, 0, sizeof(venc_rc_param));
     ret = RK_MPI_VENC_GetRcParam(VENC_CHANNEL, &venc_rc_param);
-    if (ret != RK_SUCCESS)
+    venc_rc_param_valid = ret == RK_SUCCESS;
+    if (!venc_rc_param_valid)
     {
         log_warn("RK_MPI_VENC_GetRcParam failed: %#x", ret);
     }

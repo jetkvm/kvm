@@ -317,3 +317,25 @@ func TestLossKeepsCuttingWhileTheEncoderOvershoots(t *testing.T) {
 		expectTarget(t, c.Step(testCeiling, sent, 0, 0, at), want, at)
 	}
 }
+
+func TestLossCutsWhenReportsArriveEveryTwoSeconds(t *testing.T) {
+	var c Controller
+	var r receiver
+	var sent uint64
+	c.Step(testCeiling, sent, 0, 0, 0)
+	r.report(&c, 700, 0)
+	c.Remb(8000000, 900)
+	sent += secondAt(3000000)
+	c.Step(testCeiling, sent, 0, 0, 1000)
+	for i := int64(2); i <= 7; i++ {
+		if i%2 == 0 {
+			r.report(&c, 1000, 100)
+		}
+		c.Remb(8000000, i*1000-100)
+		sent += secondAt(3000000)
+		c.Step(testCeiling, sent, 0, 0, i*1000)
+	}
+	if c.decisions[Cut] == 0 {
+		t.Fatalf("no cut after 6 s at 10%% loss with a report every 2 s, target %d", c.target)
+	}
+}

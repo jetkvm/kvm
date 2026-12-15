@@ -172,11 +172,14 @@ func (c *Controller) Step(ceiling uint32, sentBytes, stalls, slotDrops uint64, n
 	c.sentBytes = sentBytes
 	c.stepMS = nowMS
 
+	newLossReport := c.lossReports != c.stepLossReports
 	var expected uint32
 	c.lossPermille, expected = c.intervalLossPermille()
 	intervalLossy := expected >= lossMinPackets && c.lossPermille >= lossCutPermille
 	lossy := intervalLossy && c.previousIntervalLossy
-	c.previousIntervalLossy = intervalLossy
+	if newLossReport {
+		c.previousIntervalLossy = intervalLossy
+	}
 	if lossy {
 		c.lossArmedUntilMS = nowMS + lossArmMS
 	}
