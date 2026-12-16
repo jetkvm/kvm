@@ -5,9 +5,9 @@ import { PlusIcon } from "@phosphor-icons/react/Plus";
 import { SlidersHorizontalIcon } from "@phosphor-icons/react/SlidersHorizontal";
 import { TerminalIcon } from "@phosphor-icons/react/Terminal";
 import { TrashIcon } from "@phosphor-icons/react/Trash";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
-import { useUiStore, useTerminalStore } from "@/hooks/stores";
+import { useRTCStore, useUiStore, useTerminalStore } from "@/hooks/stores";
 import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import { InputFieldWithLabel } from "@components/InputField";
@@ -82,6 +82,7 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
   const { setTerminalType } = useUiStore();
   const { setTerminator } = useTerminalStore();
   const { send } = useJsonRpc();
+  const channel = useRTCStore(state => state.rpcDataChannel);
 
   const [settings, setSettings] = useState<SerialSettings | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -91,11 +92,17 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
   const [draftCommand, setDraftCommand] = useState("");
   const [draftTerminator, setDraftTerminator] = useState<Terminator>(lineFeed);
 
+  // Failsafe notifications can change send while an edit is in flight.
+  // Reload only on a new channel or an explicit retry.
+  const requestSettings = useEffectEvent((receive: (resp: JsonRpcResponse) => void) =>
+    send("getSerialSettings", {}, receive),
+  );
+
   useEffect(() => {
     let current = true;
     setSettings(null);
     setLoadError("");
-    send("getSerialSettings", {}, (resp: JsonRpcResponse) => {
+    requestSettings(resp => {
       if (!current) return;
       if ("error" in resp) {
         setLoadError(
@@ -113,7 +120,7 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
     return () => {
       current = false;
     };
-  }, [send, setTerminator, attempt]);
+  }, [channel, setTerminator, attempt]);
 
   const openConsole = (
     <Button
