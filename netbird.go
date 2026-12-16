@@ -146,9 +146,7 @@ func rpcSetNetbirdEnabled(enabled bool) error {
 }
 
 func rpcLoginNetbird(setupKey string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), netbirdLoginTimeout)
-	defer cancel()
-	return loginNetbird(ctx, setupKey)
+	return loginNetbird(context.Background(), setupKey)
 }
 
 func loginNetbird(ctx context.Context, setupKey string) error {
@@ -166,6 +164,8 @@ func loginNetbird(ctx context.Context, setupKey string) error {
 
 	// localAccessMu serializes configuration changes. Leave netbirdMu free so
 	// a page reload can read the connection state while the server responds.
+	ctx, cancel := context.WithTimeout(ctx, netbirdLoginTimeout)
+	defer cancel()
 	var login *netbird.BrowserLogin
 	if setupKey = strings.TrimSpace(setupKey); setupKey != "" {
 		err = netbird.Register(ctx, opts, setupKey)
