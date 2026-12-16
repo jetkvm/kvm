@@ -15,6 +15,8 @@ const bundle = await rolldown({
       name: "test-rpc-store",
       resolveId(source) {
         if (source === entry) return entry;
+        if (source === "@hooks/useJsonRpc")
+          return fileURLToPath(new URL("../src/hooks/useJsonRpc.ts", import.meta.url));
         if (source === "@hooks/stores") return "\0rpc-store";
       },
       load(id) {
@@ -27,8 +29,19 @@ const bundle = await rolldown({
           import { createRoot } from 'react-dom/client';
           import { flushSync } from 'react-dom';
           import { holdRpcEvents, useJsonRpc } from '../src/hooks/useJsonRpc';
+          import { useTailscaleStatus } from '../src/hooks/useTailscaleStatus';
           window.holdRpcEvents = holdRpcEvents;
           const root = createRoot(document.getElementById('root'));
+          function Tailscale() {
+            const { status, refresh } = useTailscaleStatus();
+            window.refresh = refresh;
+            return status?.backendState;
+          }
+          window.mountTailscale = () => flushSync(() => root.render(createElement(Tailscale)));
+          window.deliver = data => flushSync(() =>
+            window.testStore.rpcDataChannel.dispatchEvent(new MessageEvent("message", {
+              data: JSON.stringify({ jsonrpc: "2.0", ...data }),
+            })));
           function Subscriber({ name, receiveHeldEvents }) {
             useJsonRpc(event => window.received.push(name + ":" + event.method), { receiveHeldEvents });
             return null;
@@ -83,6 +96,23 @@ try {
     "route:usbState",
   ]);
   console.log("rpc events sent before the route subscribes: OK");
+
+  // A window focus refresh can finish before the previous status query.
+  const states = await page.evaluate(() => {
+    const ids = [];
+    window.testStore.rpcDataChannel.send = data => ids.push(JSON.parse(data).id);
+    window.mountTailscale();
+    window.refresh();
+    window.deliver({ id: ids[1], result: { backendState: "Stopped" } });
+    window.deliver({ id: ids[0], result: { backendState: "Running" } });
+    const afterRefresh = document.getElementById("root").textContent;
+
+    window.refresh();
+    window.deliver({ method: "tailscaleStatus", params: { backendState: "NeedsLogin" } });
+    window.deliver({ id: ids[2], result: { backendState: "Running" } });
+    return [afterRefresh, document.getElementById("root").textContent];
+  });
+  assert.deepEqual(states, ["Stopped", "NeedsLogin"]);
 } finally {
   await browser.close();
 }

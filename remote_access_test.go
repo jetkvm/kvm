@@ -45,7 +45,7 @@ func TestStoppedClientsReportStoredState(t *testing.T) {
 	require.NoError(t, err)
 	nb, err = rpcGetNetbirdStatus()
 	require.NoError(t, err)
-	assert.True(t, ts.HasStoredState)
+	assert.False(t, ts.HasStoredState, "a store created before login has no saved profile")
 	assert.False(t, ts.Enabled)
 	assert.True(t, nb.HasStoredState)
 	assert.False(t, nb.Enabled)
