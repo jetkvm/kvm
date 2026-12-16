@@ -3,6 +3,7 @@ package tailscale
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -154,6 +155,25 @@ func (n *Node) Logout() error {
 		return closeErr
 	}
 	return errors.Join(closeErr, os.RemoveAll(n.opts.StateDir))
+}
+
+func HasStoredState(stateDir string) bool {
+	// Opening a Tailscale store can create it. Read the file without writing
+	// and ignore the empty store created before the first login.
+	data, err := os.ReadFile(filepath.Join(stateDir, "tailscaled.state"))
+	if err != nil {
+		return false
+	}
+	var state map[ipn.StateKey][]byte
+	if json.Unmarshal(data, &state) != nil {
+		return false
+	}
+	current := ipn.StateKey(state[ipn.CurrentProfileStateKey])
+	var prefs ipn.Prefs
+	if current == "" || json.Unmarshal(state[current], &prefs) != nil {
+		return false
+	}
+	return !prefs.LoggedOut && prefs.Persist != nil && prefs.Persist.NodeID != ""
 }
 
 func LogoutStored(opts NodeOptions) error {

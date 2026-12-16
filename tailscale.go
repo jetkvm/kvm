@@ -168,10 +168,11 @@ func tailscaleStatusLocked() *tailscale.Status {
 	}
 
 	status := &tailscale.Status{
-		Installed:  true,
-		Builtin:    true,
-		Enabled:    config.TailscaleEnabled,
-		ControlURL: tailscale.EffectiveControlURL(config.TailscaleControlURL),
+		HasStoredState: tailscale.HasStoredState(tailscaleStatePath),
+		Installed:      true,
+		Builtin:        true,
+		Enabled:        config.TailscaleEnabled,
+		ControlURL:     tailscale.EffectiveControlURL(config.TailscaleControlURL),
 	}
 	if tailscaleStartErr != nil {
 		status.Error = tailscaleStartErr.Error()

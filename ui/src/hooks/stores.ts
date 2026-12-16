@@ -906,6 +906,7 @@ export interface TailscalePeer {
 }
 
 export interface TailscaleStatus {
+  hasStoredState?: boolean;
   installed: boolean;
   builtin?: boolean;
   enabled?: boolean;
@@ -921,6 +922,7 @@ export interface TailscaleStatus {
 }
 
 export interface NetbirdStatus {
+  hasStoredState?: boolean;
   enabled: boolean;
   state: "stopped" | "connecting" | "needs-login" | "connected";
   managementURL: string;

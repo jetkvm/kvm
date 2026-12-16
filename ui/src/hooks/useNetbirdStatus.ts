@@ -5,11 +5,13 @@ import { type JsonRpcRequest, useJsonRpc } from "@hooks/useJsonRpc";
 
 export function useNetbirdStatus() {
   const [status, setStatus] = useState<NetbirdStatus | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const events = useRef(0);
 
   const onEvent = useCallback((payload: JsonRpcRequest) => {
     if (payload.method !== "netbirdStatus") return;
     events.current++;
+    setUnavailable(false);
     setStatus(payload.params as NetbirdStatus);
   }, []);
   const { send } = useJsonRpc(onEvent);
@@ -17,12 +19,14 @@ export function useNetbirdStatus() {
   const refresh = useCallback(() => {
     const before = events.current;
     void send("getNetbirdStatus", {}, resp => {
-      if ("error" in resp || events.current !== before) return;
+      if (events.current !== before) return;
+      setUnavailable("error" in resp);
+      if ("error" in resp) return;
       setStatus(resp.result as NetbirdStatus);
     });
   }, [send]);
 
   useEffect(refresh, [refresh]);
 
-  return { status, refresh, send };
+  return { status, unavailable, refresh, send };
 }

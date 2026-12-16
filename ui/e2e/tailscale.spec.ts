@@ -64,6 +64,7 @@ test.describe.configure({ mode: "serial" });
 async function openTailscaleSettings(page: Page) {
   await ensureRpcReady(page, { navigateFirst: true });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Remote access", exact: true }).click();
   await page.getByRole("link", { name: "Tailscale", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Tailscale", exact: true, level: 1 })).toBeVisible(
     {

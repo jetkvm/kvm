@@ -84,8 +84,9 @@ func netbirdStatusLocked() netbird.Status {
 		return netbirdNode.Status()
 	}
 	return netbird.Status{
-		State:         netbird.StateStopped,
-		ManagementURL: netbird.EffectiveManagementURL(config.NetbirdManagementURL),
+		HasStoredState: netbird.HasStoredState(netbirdStatePath),
+		State:          netbird.StateStopped,
+		ManagementURL:  netbird.EffectiveManagementURL(config.NetbirdManagementURL),
 	}
 }
 

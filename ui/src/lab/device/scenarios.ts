@@ -73,6 +73,7 @@ const firstRun = (state: DeviceState) => {
     enabled: false,
     running: false,
     backendState: "Stopped",
+    hasStoredState: false,
     tailnet: "",
     self: null,
     certDomains: [],
@@ -163,6 +164,15 @@ export const scenarios: Record<string, (state: DeviceState) => void> = {
   },
   "wireguard-no-answer": state => wireguard(state, [{ endpoint: "silent.example.com:51820" }]),
   "wireguard-not-found": state => wireguard(state, [{ endpoint: "missing.example.com:51820" }]),
+  "remote-access": state => {
+    merge(state, "getCloudState", { connected: true, online: true });
+    wireguard(state, undefined, false);
+  },
+  "remote-access-active": state => {
+    merge(state, "getCloudState", { connected: true, online: false });
+    merge(state, "getNetbirdStatus", { enabled: true, ...netbirdConnected() });
+    wireguard(state);
+  },
   "wireguard-off": state => wireguard(state, undefined, false),
   "wireguard-error": state => {
     wireguard(state);

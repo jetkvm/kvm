@@ -1,4 +1,6 @@
+import { ArrowLeftIcon } from "@phosphor-icons/react/ArrowLeft";
 import { CaretLeftIcon } from "@phosphor-icons/react/CaretLeft";
+import { GlobeHemisphereWestIcon } from "@phosphor-icons/react/GlobeHemisphereWest";
 import { XIcon } from "@phosphor-icons/react/X";
 import { KeyboardIcon as KeyboardOpenIcon } from "@solar-icons/react/bold-duotone/keyboard";
 import { MonitorIcon as VideoOpenIcon } from "@solar-icons/react/bold-duotone/monitor";
@@ -7,7 +9,6 @@ import { BugIcon as DeveloperOpenIcon } from "@solar-icons/react/bold/bug";
 import { Code2Icon as AgentsOpenIcon } from "@solar-icons/react/bold/code-2";
 import { GlobalIcon as NetworkOpenIcon } from "@solar-icons/react/bold/global";
 import { LockIcon as AccessOpenIcon } from "@solar-icons/react/bold/lock";
-import { ShieldNetworkIcon as WireguardOpenIcon } from "@solar-icons/react/bold/shield-network";
 import { StationMinimalisticIcon as MqttOpenIcon } from "@solar-icons/react/bold/station-minimalistic";
 import { Sun2Icon as HardwareOpenIcon } from "@solar-icons/react/bold/sun-2";
 import { UsbIcon as UsbOpenIcon } from "@solar-icons/react/bold/usb";
@@ -19,20 +20,20 @@ import { GlobalIcon as NetworkIcon } from "@solar-icons/react/linear/global";
 import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
 import { LockIcon as AccessIcon } from "@solar-icons/react/linear/lock";
 import { MonitorIcon as VideoIcon } from "@solar-icons/react/linear/monitor";
-import { ShieldNetworkIcon as WireguardIcon } from "@solar-icons/react/linear/shield-network";
 import { StationMinimalisticIcon as MqttIcon } from "@solar-icons/react/linear/station-minimalistic";
 import { Sun2Icon as HardwareIcon } from "@solar-icons/react/linear/sun-2";
 import { UsbIcon } from "@solar-icons/react/linear/usb";
 import { WindowFrameIcon as OsServicesIcon } from "@solar-icons/react/linear/window-frame";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Navigate, Outlet, useLocation } from "react-router";
+import { Link, Navigate, Outlet, useLocation } from "react-router";
 import { useMediaQuery } from "usehooks-ts";
 
 import { cx } from "@/cva.config";
 import DeviceImage from "@assets/jetkvm-device-still.webp";
 import { LinkButton } from "@components/Button";
 import { FailsafeModeBanner } from "@components/FailSafeModeBanner";
-import { JetKVMMarkIcon, NetbirdIcon, TailscaleIcon } from "@components/Icons";
+import { JetKVMMarkIcon } from "@components/Icons";
+import { remoteAccessProviders } from "@components/RemoteAccessProviders";
 import { SettingsPageIconContext } from "@components/SettingsPageheader";
 import { type SettingsPanelLink, SettingsPanelsContext } from "@components/SettingsPanels";
 import {
@@ -55,10 +56,6 @@ function CloseIcon({ className }: { className: string | undefined }) {
 
 function BackIcon({ className }: { className: string | undefined }) {
   return <CaretLeftIcon className={className} weight="bold" />;
-}
-
-function TailscaleGlyph({ className }: { className?: string }) {
-  return <TailscaleIcon className={cx(className, "fill-current!")} />;
 }
 
 export default function SettingsRoute() {
@@ -97,6 +94,12 @@ export default function SettingsRoute() {
     contentRef.current?.scrollTo({ top: 0 });
   }, [location.pathname, location.search]);
 
+  const remoteAccess = {
+    to: "access/remote",
+    label: m.remote_access_title(),
+    icon: GlobeHemisphereWestIcon,
+  };
+  const provider = remoteAccessProviders().find(item => item.to === section);
   const clusters: SettingsDestination[][] = [
     [
       {
@@ -143,15 +146,7 @@ export default function SettingsRoute() {
     ],
     [
       { to: "access", label: m.settings_access(), icon: AccessIcon, openIcon: AccessOpenIcon },
-      { to: "access/cloud", label: m.access_provider_jetkvm(), icon: JetKVMMarkIcon },
-      { to: "access/tailscale", label: m.tailscale_title(), icon: TailscaleGlyph },
-      { to: "access/netbird", label: m.netbird_title(), icon: NetbirdIcon },
-      {
-        to: "access/wireguard",
-        label: m.wireguard_title(),
-        icon: WireguardIcon,
-        openIcon: WireguardOpenIcon,
-      },
+      remoteAccess,
       {
         to: "access/agents",
         label: "Agents and API",
@@ -187,10 +182,12 @@ export default function SettingsRoute() {
     <LinkButton to=".." size={size} theme="blank" LeadingIcon={CloseIcon} aria-label={m.close()} />
   );
 
-  const active = clusters
-    .flat()
-    .filter(destination => section === destination.to || section.startsWith(`${destination.to}/`))
-    .sort((a, b) => b.to.length - a.to.length)[0];
+  const active =
+    provider ??
+    clusters
+      .flat()
+      .filter(destination => section === destination.to || section.startsWith(`${destination.to}/`))
+      .sort((a, b) => b.to.length - a.to.length)[0];
 
   return (
     <div className="pointer-events-auto relative mx-auto flex h-dvh w-full max-w-[920px] overflow-hidden bg-column text-left text-ink md:h-[min(860px,calc(100dvh-4rem))] md:rounded-2xl md:shadow-panel">
@@ -208,17 +205,22 @@ export default function SettingsRoute() {
           <div className="md:hidden">{close("SM")}</div>
         </div>
 
-        <SettingsSidebar clusters={clusters} active={active?.to} panels={panels} list={!isWide} />
+        <SettingsSidebar
+          clusters={clusters}
+          active={provider ? remoteAccess.to : active?.to}
+          panels={panels}
+          list={!isWide}
+        />
       </nav>
 
       <div className={cx("min-w-0 flex-1 flex-col", atMenu ? "hidden md:flex" : "flex")}>
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-line px-3 md:hidden">
           <LinkButton
-            to="."
+            to={provider ? remoteAccess.to : "."}
             size="SM"
             theme="blank"
             LeadingIcon={BackIcon}
-            text={m.action_bar_settings()}
+            text={provider ? remoteAccess.label : m.action_bar_settings()}
           />
           {close("SM")}
         </div>
@@ -230,6 +232,14 @@ export default function SettingsRoute() {
         >
           <div className="space-y-5 px-4 py-6 md:px-8 md:pt-11 md:pb-8">
             {isFailsafeMode && failsafeReason && <FailsafeModeBanner reason={failsafeReason} />}
+            {provider && (
+              <Link
+                to={remoteAccess.to}
+                className="hidden items-center gap-1.5 text-[13px] text-accent-ink hover:underline md:inline-flex"
+              >
+                <ArrowLeftIcon /> {remoteAccess.label}
+              </Link>
+            )}
             <SettingsPageIconContext.Provider
               value={active ? <SettingsDestinationTile destination={active} /> : null}
             >

@@ -6,6 +6,7 @@ import { DEVICE_API } from "@/ui.config";
 
 export interface CloudState {
   connected: boolean;
+  online?: boolean;
   url: string;
   appUrl: string;
 }

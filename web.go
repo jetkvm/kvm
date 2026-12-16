@@ -969,6 +969,7 @@ func handleDeviceStatus(c *gin.Context) {
 
 func handleCloudState(c *gin.Context) {
 	response := CloudState{
+		Online:    cloudConnected(),
 		Connected: config.CloudToken != "",
 		URL:       config.CloudURL,
 		AppURL:    config.CloudAppURL,

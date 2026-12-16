@@ -158,12 +158,14 @@ func TestNodeJoinsTailnetWithAuthKey(t *testing.T) {
 	control.RequireAuth = false
 	control.RequireAuthKey = "tskey-auth-test"
 
-	rejected := startTestNode(t, control, t.TempDir(), "tskey-auth-wrong", &testLink{})
+	rejectedDir := t.TempDir()
+	rejected := startTestNode(t, control, rejectedDir, "tskey-auth-wrong", &testLink{})
 	waitForStatus(t, rejected, "the wrong key to be refused", func(status *Status) bool {
 		return status.BackendState == "NeedsLogin"
 	})
 	assert.Empty(t, control.AllNodes())
 	require.NoError(t, rejected.Close())
+	assert.False(t, HasStoredState(rejectedDir))
 
 	node := startTestNode(t, control, t.TempDir(), "tskey-auth-test", &testLink{})
 	waitForStatus(t, node, "the node to connect", running)
@@ -177,6 +179,7 @@ func TestNodeKeepsIdentityAcrossRestart(t *testing.T) {
 	first := startTestNode(t, control, stateDir, "", &testLink{})
 	before := login(t, control, first)
 	require.NoError(t, first.Close())
+	assert.True(t, HasStoredState(stateDir))
 
 	link := &testLink{}
 	second := startTestNode(t, control, stateDir, "", link)

@@ -1,7 +1,7 @@
 import { CaretDownIcon } from "@phosphor-icons/react/CaretDown";
 import { CaretUpIcon } from "@phosphor-icons/react/CaretUp";
 import { ClipboardTextIcon } from "@phosphor-icons/react/ClipboardText";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
 import api from "@/api";
@@ -13,18 +13,17 @@ import { formatters } from "@/utils";
 import {
   configText,
   fromConfig,
-  peerState,
   peerTitle,
   peerTone,
   plainError,
   vpnAddress,
-  type PeerState,
   type Tone,
   type WireguardPeer,
   type WireguardPeerStatus,
   type WireguardSettings,
   type WireguardStatus,
 } from "@/utils/wireguard";
+import { ago, stateText, wireguardPeers, wireguardSummary } from "@/utils/wireguardStatus";
 import { Button } from "@components/Button";
 import { ConfirmDialog } from "@components/ConfirmDialog";
 import { CopyField } from "@components/CopyField";
@@ -84,32 +83,6 @@ function StateLine({ tone, label, hint }: { tone: Tone; label: string; hint?: st
   );
 }
 
-function stateText(state: PeerState | undefined): { label: string; hint?: string } {
-  switch (state?.kind) {
-    case "connected":
-      return { label: m.wireguard_status_connected() };
-    case "connecting":
-      return { label: m.wireguard_status_connecting() };
-    case "no-answer":
-      return { label: m.wireguard_peer_no_answer(), hint: m.wireguard_peer_no_answer_hint() };
-    case "not-found":
-      return {
-        label: m.wireguard_peer_not_found(),
-        hint: m.wireguard_peer_not_found_hint({ host: state.host }),
-      };
-    case "last-seen":
-      return { label: m.wireguard_peer_last_seen({ time: ago(state.seconds) }) };
-    case "waiting":
-      return { label: m.wireguard_peer_not_connected() };
-    default:
-      return { label: m.wireguard_status_off() };
-  }
-}
-
-function ago(seconds: number) {
-  return formatters.timeAgo(new Date(Date.now() - seconds * 1000)) ?? "";
-}
-
 export default function SettingsAccessWireguardRoute() {
   const { send } = useJsonRpc();
   const navigate = useNavigate();
@@ -160,13 +133,7 @@ export default function SettingsAccessWireguardRoute() {
     refreshStatus();
   }, [call, refreshStatus, rpcDataChannel]);
 
-  const states = (settings?.peers ?? []).map(peer =>
-    peerState(
-      status?.peers.find(each => each.publicKey === peer.public_key),
-      Boolean(peer.endpoint),
-    ),
-  );
-  const connected = states.filter(state => state?.kind === "connected").length;
+  const { states, connected } = wireguardPeers(settings, status);
 
   useEffect(() => {
     if (!status?.enabled) return;
@@ -413,20 +380,6 @@ export default function SettingsAccessWireguardRoute() {
 
   const live = settings.enabled && !status.error;
 
-  const overall = (): ReactNode => {
-    if (!settings.enabled) return <StateLine tone="idle" label={m.wireguard_status_off()} />;
-    if (status.error) return <StateLine tone="error" label={m.wireguard_status_failed()} />;
-    if (single) {
-      return <StateLine tone={peerTone(states[0])} {...stateText(states[0])} />;
-    }
-    return (
-      <StateLine
-        tone={connected > 0 ? "ok" : "idle"}
-        label={m.wireguard_status_some({ connected, total: settings.peers.length })}
-      />
-    );
-  };
-
   return (
     <>
       <SettingsPageHeader
@@ -453,7 +406,9 @@ export default function SettingsAccessWireguardRoute() {
                 ? (peerTitle(settings.peers[0]) ?? m.wireguard_server_fallback())
                 : m.wireguard_title()
             }
-            description={overall()}
+            description={
+              <StateLine {...wireguardSummary(settings, status, { states, connected })} />
+            }
             loading={busy}
           >
             <Switch

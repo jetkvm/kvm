@@ -103,7 +103,7 @@ export default function SettingsAccessTailscaleRoute() {
   useEffect(() => {
     setBusy(null);
     setIsSavingControlURL(false);
-  }, [refreshStatus]);
+  }, [send]);
 
   if (status === null || !status.installed) {
     return (

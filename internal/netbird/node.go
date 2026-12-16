@@ -285,6 +285,11 @@ func prepareConfig(stateDir string) error {
 	return os.WriteFile(configPath(stateDir), []byte(`{"DisableDNS":true}`), 0o600)
 }
 
+func HasStoredState(stateDir string) bool {
+	key, err := storedPrivateKey(stateDir)
+	return err == nil && key != ""
+}
+
 func storedPrivateKey(stateDir string) (string, error) {
 	data, err := os.ReadFile(configPath(stateDir))
 	if errors.Is(err, os.ErrNotExist) {
