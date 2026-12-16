@@ -28,5 +28,13 @@ export function useTailscaleStatus() {
 
   useEffect(refresh, [refresh]);
 
+  // Only the built-in client pushes changes. Schedule the next script query
+  // after its previous reply so a slow CLI cannot queue overlapping requests.
+  useEffect(() => {
+    if (!status?.installed || status.builtin) return;
+    const timer = window.setTimeout(refresh, 10_000);
+    return () => window.clearTimeout(timer);
+  }, [status, refresh]);
+
   return { status, unavailable, refresh, send };
 }

@@ -116,13 +116,13 @@ function ProviderRow({
       to={`../../${provider.to}`}
       aria-label={provider.label}
       aria-describedby={`${id}-status ${id}-summary`}
-      className="group/row grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 px-4 py-4 text-[13px] transition-colors duration-150 first:rounded-t-xl last:rounded-b-xl hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+      className="group/row grid w-full grid-cols-[auto_minmax(min-content,1fr)_auto_auto] items-center gap-x-3 px-4 py-4 text-[13px] transition-colors duration-150 first:rounded-t-xl last:rounded-b-xl hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
     >
       <span className="row-span-2 grid size-9 shrink-0 place-items-center rounded-lg bg-column text-accent-ink shadow-xs ring-1 ring-line dark:bg-surface-strong">
         <Icon className="size-5" />
       </span>
       <span className="text-sm font-medium">{provider.label}</span>
-      <span id={`${id}-status`} className="text-xs font-medium sm:row-span-2">
+      <span id={`${id}-status`} className="min-w-0 text-xs font-medium wrap-anywhere sm:row-span-2">
         {status ? (
           <span
             className={cx(
