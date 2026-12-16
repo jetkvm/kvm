@@ -15,10 +15,9 @@ import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
 import type { NetbirdStatus } from "@hooks/stores";
-import { useNetbirdStatus } from "@hooks/useNetbirdStatus";
+import { defaultNetbirdServerURL, useNetbirdStatus } from "@hooks/useNetbirdStatus";
 import { m } from "@localizations/messages.js";
 
-const defaultServerURL = "https://api.netbird.io";
 const serverDefault = "default";
 const serverCustom = "custom";
 
@@ -31,8 +30,8 @@ export default function SettingsAccessNetbirdRoute() {
   const [busy, setBusy] = useState<string | null>(null);
   const isBusy = busy !== null;
 
-  const activeServerURL = status?.managementURL ?? defaultServerURL;
-  const customServerActive = activeServerURL !== defaultServerURL;
+  const activeServerURL = status?.managementURL ?? defaultNetbirdServerURL;
+  const customServerActive = activeServerURL !== defaultNetbirdServerURL;
   useEffect(() => {
     setServer(customServerActive ? serverCustom : serverDefault);
     setServerURL(customServerActive ? activeServerURL : "");

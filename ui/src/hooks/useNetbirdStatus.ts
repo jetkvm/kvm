@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { NetbirdStatus } from "@hooks/stores";
 import { type JsonRpcRequest, useJsonRpc } from "@hooks/useJsonRpc";
 
+export const defaultNetbirdServerURL = "https://api.netbird.io";
+
 export function useNetbirdStatus() {
   const [status, setStatus] = useState<NetbirdStatus | null>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -27,7 +29,7 @@ export function useNetbirdStatus() {
   }, [send]);
 
   useEffect(() => {
-    // Safari can suspend the settings tab while the user confirms the login.
+    // Safari can suspend the device tab while the user confirms the login.
     const resume = () => {
       if (document.visibilityState === "visible") refresh();
     };

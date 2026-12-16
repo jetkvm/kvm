@@ -29,7 +29,7 @@ import UpdatingStatusCard from "@components/UpdatingStatusCard";
 import { type NetworkSettings, type NetworkState, useRTCStore } from "@hooks/stores";
 import { useDeviceUpdate } from "@hooks/useDeviceUpdate";
 import { type JsonRpcRequest, type JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { useNetbirdStatus } from "@hooks/useNetbirdStatus";
+import { defaultNetbirdServerURL, useNetbirdStatus } from "@hooks/useNetbirdStatus";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import { useTailscaleStatus } from "@hooks/useTailscaleStatus";
 import { m } from "@localizations/messages.js";
@@ -324,6 +324,7 @@ export function WelcomeRemoteRoute() {
   const [deviceId, setDeviceId] = useState("");
   const [connecting, setConnecting] = useState(false);
   const [startingNetbird, setStartingNetbird] = useState(false);
+  const [netbirdError, setNetbirdError] = useState<string | null>(null);
   const [adopting, setAdopting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const loginTab = useRef<Window | null>(null);
@@ -360,6 +361,10 @@ export function WelcomeRemoteRoute() {
 
   useEffect(() => setStartingNetbird(false), [send]);
 
+  useEffect(() => {
+    if (netbird?.state === "connected" || netbird?.loginURL) setNetbirdError(null);
+  }, [netbird]);
+
   const connectTailscale = () => {
     const tab = window.open("", "_blank");
     if (tab) tab.opener = null;
@@ -391,25 +396,19 @@ export function WelcomeRemoteRoute() {
   const connectNetbird = () => {
     if (!netbird) return;
     setStartingNetbird(true);
-    setError(null);
+    setNetbirdError(null);
     const done = (resp: JsonRpcResponse) => {
       setStartingNetbird(false);
-      const failure = errorText(resp);
-      if (failure) setError(m.netbird_connect_failed({ error: failure }));
+      setNetbirdError(errorText(resp));
       refreshNetbird();
     };
-    const sent = (ok: boolean) => {
-      if (!ok) setStartingNetbird(false);
-    };
-    const login = () => void send("loginNetbird", { setupKey: "" }, done).then(sent);
-    if (netbird.enabled) login();
-    else {
-      void send("setNetbirdEnabled", { enabled: true }, resp => {
-        // Enabling a registered device already starts the saved connection.
-        if ("error" in resp || netbird.hasStoredState) done(resp);
-        else login();
-      }).then(sent);
-    }
+    // Enabling can resume a saved connection. Only request login on a separate click.
+    const request = netbird.enabled
+      ? send("loginNetbird", { setupKey: "" }, done)
+      : send("setNetbirdEnabled", { enabled: true }, done);
+    void request.then(sent => {
+      if (!sent) setStartingNetbird(false);
+    });
   };
 
   const adoptCloud = () => {
@@ -494,7 +493,16 @@ export function WelcomeRemoteRoute() {
     return (
       <LinkCard
         {...card}
-        description={m.netbird_description()}
+        title={netbird.enabled ? m.netbird_login_title() : m.netbird_enable_title()}
+        description={
+          netbird.managementURL && netbird.managementURL !== defaultNetbirdServerURL ? (
+            <span className="wrap-anywhere">{netbird.managementURL}</span>
+          ) : netbird.enabled ? (
+            m.netbird_login_description()
+          ) : (
+            m.netbird_description()
+          )
+        }
         onClick={connectNetbird}
         loading={startingNetbird}
         testId="welcome-netbird"
@@ -523,6 +531,7 @@ export function WelcomeRemoteRoute() {
   };
 
   const connected = tailscaleOn || netbirdOn || cloudOn;
+  const netbirdFailure = netbird?.error || netbirdError;
 
   return (
     <Page
@@ -539,8 +548,8 @@ export function WelcomeRemoteRoute() {
             {cloudCard()}
           </LinkCards>
           {error && <InlineError text={error} />}
-          {netbird?.error && !startingNetbird && (
-            <InlineError text={m.netbird_connect_failed({ error: netbird.error })} />
+          {netbirdFailure && !netbirdOn && !startingNetbird && (
+            <InlineError text={m.netbird_connect_failed({ error: netbirdFailure })} />
           )}
           <div className="flex flex-col items-center">
             {connected ? (
