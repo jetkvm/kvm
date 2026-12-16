@@ -93,6 +93,22 @@ func TestNodeWithoutLoginAsksForOne(t *testing.T) {
 	assert.Equal(t, StateNeedsLogin, node.Status().State)
 }
 
+func TestNodeAsksForALoginWhenTheStoredOneIsDamaged(t *testing.T) {
+	changes := make(chan Status, 1)
+	opts := testOptions(t, "")
+	opts.OnChange = func(status Status) { changes <- status }
+	require.NoError(t, os.WriteFile(configPath(opts.StateDir), []byte(storedLogin[:20]), 0o600))
+
+	node := StartNode(opts, nil)
+	defer node.Close()
+	assert.Equal(t, StateNeedsLogin, (<-changes).State)
+
+	require.NoError(t, prepareConfig(opts.StateDir))
+	fresh, err := os.ReadFile(configPath(opts.StateDir))
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"DisableDNS":true}`, string(fresh))
+}
+
 func TestNodeStopsWhileItsServerDoesNotAnswer(t *testing.T) {
 	opts := testOptions(t, unreachableServer(t))
 	require.NoError(t, os.WriteFile(configPath(opts.StateDir), []byte(storedLogin), 0o600))

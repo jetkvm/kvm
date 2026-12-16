@@ -279,7 +279,7 @@ func prepareConfig(stateDir string) error {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return err
 	}
-	if _, err := os.Stat(configPath(stateDir)); !errors.Is(err, os.ErrNotExist) {
+	if key, err := storedPrivateKey(stateDir); err != nil || key != "" {
 		return err
 	}
 	return os.WriteFile(configPath(stateDir), []byte(`{"DisableDNS":true}`), 0o600)
@@ -295,7 +295,7 @@ func storedPrivateKey(stateDir string) (string, error) {
 	}
 	var stored struct{ PrivateKey string }
 	if err := json.Unmarshal(data, &stored); err != nil {
-		return "", fmt.Errorf("failed to read the stored login: %w", err)
+		return "", nil
 	}
 	return stored.PrivateKey, nil
 }

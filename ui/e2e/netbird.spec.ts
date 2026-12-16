@@ -42,6 +42,23 @@ async function netbirdInterface() {
   return (await sshExec("ip -4 addr show dev wt0", true)).trim();
 }
 
+async function useOnlyRemoteAddress(page: Page, address: string) {
+  await page.addInitScript(allowed => {
+    const addCandidate: (
+      this: RTCPeerConnection,
+      candidate?: RTCIceCandidateInit | null,
+    ) => Promise<void> = RTCPeerConnection.prototype.addIceCandidate;
+    RTCPeerConnection.prototype.addIceCandidate = async function (
+      this: RTCPeerConnection,
+      candidate?: RTCIceCandidateInit | null,
+    ) {
+      const line = candidate?.candidate;
+      if (line && !line.includes(` ${allowed} `)) return;
+      await addCandidate.call(this, candidate);
+    };
+  }, address);
+}
+
 async function withPage(browser: Browser, baseURL: string, fn: (page: Page) => Promise<void>) {
   const context = await browser.newContext({ baseURL });
   const page = await context.newPage();
@@ -127,6 +144,7 @@ test("a setup key joins the network, and the UI and WebRTC work over the NetBird
   await page.close();
 
   await withPage(browser, `http://${ipv4}`, async peerPage => {
+    await useOnlyRemoteAddress(peerPage, ipv4!);
     await ensureRpcReady(peerPage, { navigateFirst: true, timeoutMs: 90_000 });
     await waitForWebRTCReady(peerPage);
     const usedAddress = await peerPage.evaluate(async () => {
@@ -137,7 +155,7 @@ test("a setup key joins the network, and the UI and WebRTC work over the NetBird
       const pair = stats.get(transport?.selectedCandidatePairId);
       return stats.get(pair?.remoteCandidateId)?.address as string | undefined;
     });
-    expect([ipv4, (await netbirdStatus(peerPage)).ipv6]).toContain(usedAddress);
+    expect(usedAddress).toBe(ipv4);
     expect(await callJsonRpc(peerPage, "getLocalAccess")).toMatchObject({ remoteSession: true });
   });
 

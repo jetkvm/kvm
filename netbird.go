@@ -149,7 +149,7 @@ func rpcLoginNetbird(setupKey string) error {
 	if !config.NetbirdEnabled {
 		return errors.New("netbird is not enabled")
 	}
-	if netbirdStatusLocked().State != netbird.StateNeedsLogin {
+	if netbirdStatusLocked().State == netbird.StateConnected {
 		return errors.New("log out of netbird first")
 	}
 

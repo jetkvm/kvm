@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/netbirdio/netbird/client/embed"
 	mgm "github.com/netbirdio/netbird/shared/management/client"
@@ -15,6 +16,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+const deregisterTimeout = 10 * time.Second
 
 type BrowserLogin struct {
 	config     oauth2.Config
@@ -39,6 +42,8 @@ func Register(ctx context.Context, opts Options, setupKey string) error {
 		return err
 	}
 	if previousKey != "" {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deregisterTimeout)
+		defer cancel()
 		if err := deregister(ctx, opts.ManagementURL, previousKey); err != nil {
 			opts.Logf("failed to remove the previous device from the server: %v", err)
 		}
