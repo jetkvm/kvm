@@ -7,7 +7,7 @@ const reportIntervalMs = 5;
 
 export function listenForMouseMotion(
   video: HTMLVideoElement,
-  send: (event: MouseEvent, sample?: MouseMotion) => void,
+  send: (event: MouseEvent, sample?: MouseMotion, locked?: boolean) => void,
   signal: AbortSignal,
   rawMode: MouseMode | null,
 ) {
@@ -49,18 +49,23 @@ export function listenForMouseMotion(
   function syncLock() {
     const current = document.pointerLockElement === video;
     if (locked !== current) {
+      if (locked) sendPending();
       locked = current;
       reset();
     }
   }
 
-  function flush() {
-    syncLock();
+  function sendPending() {
     if (!pending) return;
     const { event, sample } = pending;
     clearPending();
     lastTime = performance.now();
-    send(event, sample);
+    send(event, sample, locked);
+  }
+
+  function flush() {
+    syncLock();
+    sendPending();
   }
 
   function move(e: MouseEvent, dx = e.movementX, dy = e.movementY) {
@@ -147,7 +152,9 @@ export function listenForMouseMotion(
   video.addEventListener("wheel", flush, options);
   window.addEventListener("blur", reset, options);
   document.addEventListener("visibilitychange", reset, options);
-  document.addEventListener("pointerlockchange", syncLock, options);
+  // Finish the drag in its original mode before WebRTCVideo releases the
+  // buttons in its non-capturing listener.
+  document.addEventListener("pointerlockchange", syncLock, { signal, capture: true });
   signal.addEventListener("abort", reset, { once: true });
 
   return cancelPosition;

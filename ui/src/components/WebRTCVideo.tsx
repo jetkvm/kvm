@@ -823,12 +823,11 @@ export default function WebRTCVideo({
       if (!videoElmRefValue) return;
 
       const isRelativeMouseMode = mouseMode === "relative";
-      const sendMouse = (e: MouseMotion) =>
-        isRelativeMouseMode || document.pointerLockElement
-          ? relMouseMoveHandler(e)
-          : absMouseMoveHandler(e);
-
-      const mouseHandler = (e: MouseEvent, sample: MouseMotion = e) => {
+      const mouseHandler = (
+        e: MouseEvent,
+        sample: MouseMotion = e,
+        locked = !!document.pointerLockElement,
+      ) => {
         const agent = useAgentStore.getState();
         if (agentWatching(agent) && !dragInProgressRef.current) {
           if (e.type === "pointerdown") agent.noteBlockedInput();
@@ -836,7 +835,8 @@ export default function WebRTCVideo({
         }
         if (!isRelativeMouseMode && "pointerType" in e && e.pointerType === "touch") return;
         dragInProgressRef.current = e.buttons !== 0;
-        sendMouse(sample);
+        if (isRelativeMouseMode || locked) relMouseMoveHandler(sample);
+        else absMouseMoveHandler(sample);
       };
 
       const wheelHandler = (e: WheelEvent) => {

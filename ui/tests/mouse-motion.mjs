@@ -28,9 +28,17 @@ try {
       const sent = [];
       let locked = false;
       Object.defineProperty(document, "pointerLockElement", { get: () => (locked ? video : null) });
-      const send = (e, sample = e) => {
+      // WebRTCVideo registers the release before the movement listener.
+      document.addEventListener(
+        "pointerlockchange",
+        () => {
+          if (!locked) sent.push("release");
+        },
+        { signal: controller.signal },
+      );
+      const send = (e, sample = e, wasLocked = locked) => {
         if (e.pointerType === "touch") return;
-        if (locked || mode === "relative")
+        if (wasLocked || mode === "relative")
           sent.push([sample.movementX, sample.movementY, sample.buttons]);
         else sent.push([e.type, sample.offsetX, sample.buttons]);
       };
@@ -124,7 +132,8 @@ try {
   ]);
 
   await page.evaluate(() => {
-    move(99);
+    emit("pointerdown", 0, 1);
+    move(99, 1, -3);
     lock(false);
     move(31);
     move(32);
@@ -136,6 +145,9 @@ try {
   });
   await page.clock.runFor(10);
   assert.deepEqual(await take(), [
+    [0, 0, 1],
+    [99, -3, 1],
+    "release",
     ["pointerrawupdate", 31, 0],
     ["pointerrawupdate", 34, 0],
   ]);
@@ -186,8 +198,10 @@ try {
   await page.evaluate(() => {
     lock(true);
     move(7, 0, -2);
-    lock(false);
+    move(2, 0, 3);
+    lock(false, false);
     move(3, 0, 4);
+    document.dispatchEvent(new Event("pointerlockchange"));
     move(-8, 0, -1);
     move(4, 0, 2);
     lock(true);
@@ -196,7 +210,9 @@ try {
   });
   assert.deepEqual(await take(), [
     [7, -2, 0],
+    [2, 3, 0],
     [3, 4, 0],
+    "release",
     [-8, -1, 0],
     [4, 2, 0],
     [2, 6, 0],
@@ -226,10 +242,7 @@ try {
     document.dispatchEvent(new Event("pointerlockchange"));
   });
   await page.clock.runFor(5);
-  assert.deepEqual(await take(), [
-    [7, -4, 0],
-    [-1, 2, 0],
-  ]);
+  assert.deepEqual(await take(), ["release", [7, -4, 0], [-1, 2, 0]]);
 
   // Other video sources and plain HTTP keep the original event stream.
   for (const [url, mode] of [
