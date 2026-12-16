@@ -30,6 +30,13 @@ export function listenForMouseMotion(
     pending = undefined;
   }
 
+  // Pen and touch can supersede an absolute mouse position, including
+  // from a VideoTouch hold timer. Keep the mouse buttons and the raw
+  // event so its matching pointermove cannot undo the newer position.
+  function cancelPosition() {
+    if (!locked) clearPending();
+  }
+
   function reset() {
     clearPending();
     raw = undefined;
@@ -89,10 +96,8 @@ export function listenForMouseMotion(
     }
     if (!(e instanceof PointerEvent) || (!locked && rawMode === "relative")) return;
     if (e.pointerType !== "mouse") {
-      if (!locked && e.type === "pointermove" && e.pointerType === "pen" && e.isPrimary) {
-        reset();
-        send(e);
-      }
+      cancelPosition();
+      if (!locked && e.type === "pointermove" && e.pointerType === "pen" && e.isPrimary) send(e);
       return;
     }
     if (e.type === "pointerrawupdate") {
@@ -124,8 +129,10 @@ export function listenForMouseMotion(
 
   // Clicks carry the latest absolute position. For pointer lock, send
   // outstanding movement with the old buttons before the click.
-  const click = (e: PointerEvent) => {
+  const button = (e: PointerEvent) => {
     syncLock();
+    if (e.pointerType !== "mouse") return cancelPosition();
+    if (e.type === "pointercancel") return reset();
     if (locked) flush();
     else reset();
     buttons = e.buttons;
@@ -134,18 +141,14 @@ export function listenForMouseMotion(
   video.addEventListener("pointerrawupdate", motion, options);
   video.addEventListener("pointermove", motion, options);
   video.addEventListener("mousemove", motion, options);
-  video.addEventListener("pointerdown", click, options);
-  video.addEventListener("pointerup", click, options);
+  video.addEventListener("pointerdown", button, options);
+  video.addEventListener("pointerup", button, options);
+  video.addEventListener("pointercancel", button, options);
   video.addEventListener("wheel", flush, options);
-  video.addEventListener("pointercancel", reset, options);
   window.addEventListener("blur", reset, options);
   document.addEventListener("visibilitychange", reset, options);
   document.addEventListener("pointerlockchange", syncLock, options);
   signal.addEventListener("abort", reset, { once: true });
 
-  // VideoTouch also sends absolute positions, including from hold timers.
-  // Keep the last raw event to suppress its matching pointermove.
-  return () => {
-    if (!locked) clearPending();
-  };
+  return cancelPosition;
 }

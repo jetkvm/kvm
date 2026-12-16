@@ -29,6 +29,7 @@ try {
       let locked = false;
       Object.defineProperty(document, "pointerLockElement", { get: () => (locked ? video : null) });
       const send = (e, sample = e) => {
+        if (e.pointerType === "touch") return;
         if (locked || mode === "relative")
           sent.push([sample.movementX, sample.movementY, sample.buttons]);
         else sent.push([e.type, sample.offsetX, sample.buttons]);
@@ -144,14 +145,39 @@ try {
   await page.evaluate(() => {
     move(10);
     emit("pointerrawupdate", 20);
+    emit("pointerdown", 30, 1, 0, "touch");
     touchDrag(30);
     emit("pointermove", 20);
     emit("mousemove", 20);
+    emit("pointerrawupdate", 35);
+    touchDrag(40);
+    emit("pointerup", 40, 0, 0, "touch");
+    emit("pointermove", 35);
+    emit("pointerrawupdate", 45);
+    emit("pointercancel", 50, 0, 0, "touch");
+    emit("pointermove", 45);
   });
   await page.clock.runFor(5);
   assert.deepEqual(await take(), [
     ["pointerrawupdate", 10, 0],
     ["touch", 30, 1],
+    ["touch", 40, 1],
+  ]);
+
+  await page.evaluate(() => {
+    move(10);
+    emit("pointerrawupdate", 15);
+    emit("pointerdown", 20, 1, 0, "pen");
+    emit("pointermove", 22, 1, 0, "pen");
+    emit("pointerup", 25, 0, 0, "pen");
+    emit("pointermove", 15);
+  });
+  await page.clock.runFor(5);
+  assert.deepEqual(await take(), [
+    ["pointerrawupdate", 10, 0],
+    ["pointerdown", 20, 1],
+    ["pointermove", 22, 1],
+    ["pointerup", 25, 0],
   ]);
 
   // Relative mode must forward every delta after unlock, even before React
