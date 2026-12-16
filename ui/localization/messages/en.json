@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "Hide status bar",
     "appearance_hide_status_bar_description": "The bar at the bottom with the stream details.",
     "appearance_page_description": "How this interface looks, and its language.",
+    "appearance_terminal_theme": "Terminal theme",
     "appearance_theme": "Theme",
     "appearance_theme_dark": "Dark",
     "appearance_theme_light": "Light",

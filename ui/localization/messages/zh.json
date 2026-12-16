@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "隐藏状态栏",
     "appearance_hide_status_bar_description": "底部显示视频流详情的状态栏。",
     "appearance_page_description": "此界面的外观和语言。",
+    "appearance_terminal_theme": "终端主题",
     "appearance_theme": "主题",
     "appearance_theme_dark": "深色",
     "appearance_theme_light": "浅色",

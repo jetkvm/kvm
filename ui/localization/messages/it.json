@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "Nascondi barra di stato",
     "appearance_hide_status_bar_description": "La barra in basso con i dettagli dello stream.",
     "appearance_page_description": "Aspetto e lingua di questa interfaccia.",
+    "appearance_terminal_theme": "Tema del terminale",
     "appearance_theme": "Tema",
     "appearance_theme_dark": "Scuro",
     "appearance_theme_light": "Chiaro",

@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "Dölj statusfält",
     "appearance_hide_status_bar_description": "Fältet längst ner med uppgifter om videoströmmen.",
     "appearance_page_description": "Gränssnittets utseende och språk.",
+    "appearance_terminal_theme": "Terminaltema",
     "appearance_theme": "Tema",
     "appearance_theme_dark": "Mörk",
     "appearance_theme_light": "Ljus",

@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "Ocultar barra de estado",
     "appearance_hide_status_bar_description": "A barra inferior com os detalhes da transmissão.",
     "appearance_page_description": "O aspeto desta interface e o idioma.",
+    "appearance_terminal_theme": "Tema do terminal",
     "appearance_theme": "Tema",
     "appearance_theme_dark": "Escuro",
     "appearance_theme_light": "Claro",

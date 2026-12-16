@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "Skjul statuslinje",
     "appearance_hide_status_bar_description": "Linjen nederst med detaljer om strømmen.",
     "appearance_page_description": "Hvordan dette grensesnittet ser ut, og språket det bruker.",
+    "appearance_terminal_theme": "Terminaltema",
     "appearance_theme": "Tema",
     "appearance_theme_dark": "Mørk",
     "appearance_theme_light": "Lys",
