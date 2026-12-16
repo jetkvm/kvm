@@ -398,16 +398,23 @@ func usbDevicesConfigHasAudio(rawConfig []byte) bool {
 	return ok
 }
 
-// A stalled save must not block reset indefinitely. Refuse before any
-// destructive work, or exclude queued saves until the process restarts.
-func blockConfigWritesForReset() error {
+// Do not log out or reboot if the next process could reload the old
+// credentials. Remove the backup first so a failure leaves the live
+// configuration in place. Keep queued saves out until the process restarts.
+func beginFactoryReset() error {
 	if !configLock.TryLock() {
 		return errors.New("configuration is busy, retry factory reset")
 	}
 	defer configLock.Unlock()
-	if factoryResetting.Swap(true) {
+	if factoryResetting.Load() {
 		return errFactoryResetting
 	}
+	for _, path := range []string{configPath + ".bak", configPath} {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("cannot reset device configuration: %w", err)
+		}
+	}
+	factoryResetting.Store(true)
 	return nil
 }
 

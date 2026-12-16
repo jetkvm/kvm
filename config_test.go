@@ -165,15 +165,11 @@ func TestFactoryResetRejectsQueuedConfigWrites(t *testing.T) {
 	localAccessMu.Lock()
 	done := make(chan error, 1)
 	go func() { done <- rpcSetCloudUrl(apiURL, "https://new.example.com") }()
-	resetErr := blockConfigWritesForReset()
-	removeConfig := os.Remove(configPath)
-	removeBackup := os.Remove(configPath + ".bak")
+	resetErr := beginFactoryReset()
 	localAccessMu.Unlock()
 
 	require.ErrorIs(t, <-done, errFactoryResetting)
 	require.NoError(t, resetErr)
-	require.NoError(t, removeConfig)
-	require.NoError(t, removeBackup)
 	require.Equal(t, appURL, config.CloudAppURL)
 	require.ErrorIs(t, SaveConfig(), errFactoryResetting)
 	require.ErrorIs(t, SaveBackupConfig(), errFactoryResetting)
@@ -182,12 +178,37 @@ func TestFactoryResetRejectsQueuedConfigWrites(t *testing.T) {
 }
 
 func TestFactoryResetRefusesABusyConfigBeforeDeletion(t *testing.T) {
-	t.Cleanup(func() { factoryResetting.Store(false) })
+	previousPath := configPath
+	t.Cleanup(func() {
+		configPath = previousPath
+		factoryResetting.Store(false)
+	})
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	require.NoError(t, os.WriteFile(configPath, []byte("{}"), 0o600))
 	configLock.Lock()
-	err := blockConfigWritesForReset()
+	err := beginFactoryReset()
 	configLock.Unlock()
 	require.Error(t, err)
-	require.False(t, factoryResetting.Load())
-	require.NoError(t, blockConfigWritesForReset())
-	require.ErrorIs(t, blockConfigWritesForReset(), errFactoryResetting)
+	require.FileExists(t, configPath)
+	require.NoError(t, beginFactoryReset())
+	require.NoFileExists(t, configPath)
+	require.ErrorIs(t, beginFactoryReset(), errFactoryResetting)
+}
+
+func TestFactoryResetAbortsIfConfigRemovalFails(t *testing.T) {
+	previousPath := configPath
+	t.Cleanup(func() {
+		configPath = previousPath
+		factoryResetting.Store(false)
+	})
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	// A nonempty directory cannot be unlinked, even as root.
+	require.NoError(t, os.Mkdir(configPath, 0o700))
+	child := filepath.Join(configPath, "keep")
+	require.NoError(t, os.WriteFile(child, nil, 0o600))
+	require.Error(t, beginFactoryReset())
+	require.FileExists(t, child)
+	require.NoError(t, os.Remove(child))
+	require.NoError(t, os.Remove(configPath))
+	require.NoError(t, beginFactoryReset())
 }

@@ -318,7 +318,7 @@ func TestCloudRegisterCannotActivateALoginDuringReset(t *testing.T) {
 	cloudAnswersTokenExchange(t, `{"secretToken":"new-token","googleClientId":"cloud-client"}`)
 	login := startFakeGoogle(t).idToken(t, "cloud-client", "user-1")
 	code := startAdoption(t)
-	if err := blockConfigWritesForReset(); err != nil {
+	if err := beginFactoryReset(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { factoryResetting.Store(false) })

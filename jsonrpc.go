@@ -819,10 +819,8 @@ func resetConfig() error {
 	return nil
 }
 
-// factoryResetPaths lists all user data paths that should be removed during a factory reset.
+// beginFactoryReset removes the configuration before we clear the remaining user data.
 var factoryResetPaths = []string{
-	configPath,
-	configPath + ".bak",
 	imagesFolder,
 	tlsStorePath,
 	sshKeyDir,
@@ -835,7 +833,7 @@ var factoryResetPaths = []string{
 }
 
 func rpcFactoryReset() error {
-	if err := blockConfigWritesForReset(); err != nil {
+	if err := beginFactoryReset(); err != nil {
 		return err
 	}
 	logger.Info().Msg("Factory reset initiated, removing all user data")
