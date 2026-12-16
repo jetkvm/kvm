@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/jetkvm/kvm/internal/network/types"
 )
 
@@ -66,5 +67,45 @@ func TestLeaseExpiryAfterClockSync(t *testing.T) {
 	expiry, err = lease.setLeaseExpiry(now, 5*time.Minute)
 	if err != nil || !expiry.Equal(now.Add(57*time.Minute)) {
 		t.Fatalf("expiry with a recorded acquisition time = %v, %v", expiry, err)
+	}
+}
+
+func TestLeaseWatcherResync(t *testing.T) {
+	var applied []*types.DHCPLease
+	client := NewDHCPClient(&DHCPClientOptions{OnLeaseChange: func(lease *types.DHCPLease) {
+		applied = append(applied, lease)
+	}})
+	client.leaseFile = filepath.Join(t.TempDir(), "udhcpc.eth0.info")
+	if err := os.WriteFile(client.leaseFile, []byte("ip=10.1.1.107\nhostname=rack\nlease=4294967295\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.loadLeaseFile(); err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan fsnotify.Event)
+	errs := make(chan error)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		client.watchLeaseFile(events, errs)
+	}()
+	t.Cleanup(func() {
+		close(events)
+		<-done
+	})
+
+	// Sending the next event on the unbuffered channel waits for the reload.
+	events <- fsnotify.Event{Name: client.leaseFile, Op: fsnotify.Write}
+	events <- fsnotify.Event{Name: "other"}
+	if len(applied) != 2 || applied[0].LeaseExpiry == nil || applied[1].LeaseExpiry == nil || !applied[0].LeaseExpiry.Equal(*applied[1].LeaseExpiry) {
+		t.Fatalf("duplicate write should retry the same lease without moving its deadline: %+v", applied)
+	}
+	if err := os.Remove(client.leaseFile); err != nil {
+		t.Fatal(err)
+	}
+	errs <- fsnotify.ErrEventOverflow
+	events <- fsnotify.Event{Name: "other"}
+	if client.Lease4() != nil {
+		t.Fatal("lost removal event left a stale lease after queue overflow")
 	}
 }

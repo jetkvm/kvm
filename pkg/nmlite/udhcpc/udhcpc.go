@@ -96,44 +96,32 @@ func (c *DHCPClient) run() error {
 		return err
 	}
 
-	go func() {
-		for {
-			select {
-			case event, ok := <-watcher.Events:
-				if !ok {
-					continue
-				}
-				if !event.Has(fsnotify.Write | fsnotify.Create | fsnotify.Remove | fsnotify.Rename) {
-					continue
-				}
-
-				if event.Name == c.leaseFile {
-					c.logger.Debug().
-						Str("event", event.Op.String()).
-						Str("path", event.Name).
-						Msg("udhcpc lease file updated, reloading lease")
-					_ = c.loadLeaseFile()
-				}
-			case err, ok := <-watcher.Errors:
-				if !ok {
-					return
-				}
-				c.logger.Error().Err(err).Msg("error watching lease file")
-			}
-		}
-	}()
-
-	// TODO: update udhcpc pid file
-	// we'll comment this out for now because the pid might change
-	// process := c.GetProcess()
-	// if process == nil {
-	// 	c.logger.Error().Msg("udhcpc process not found")
-	// }
-
-	// block the goroutine
-	<-make(chan struct{})
-
+	c.watchLeaseFile(watcher.Events, watcher.Errors)
 	return nil
+}
+
+func (c *DHCPClient) watchLeaseFile(events <-chan fsnotify.Event, errs <-chan error) {
+	defer c.lease.Store(nil)
+	for {
+		select {
+		case event, ok := <-events:
+			if !ok {
+				return
+			}
+			if event.Name != c.leaseFile || !event.Has(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename) {
+				continue
+			}
+		case err, ok := <-errs:
+			if !ok {
+				return
+			}
+			// A queue overflow can hide a removal or replacement.
+			c.logger.Error().Err(err).Msg("error watching lease file, reloading")
+		}
+		if err := c.loadLeaseFile(); err != nil && !errors.Is(err, os.ErrNotExist) {
+			c.logger.Error().Err(err).Msg("failed to reload DHCP lease")
+		}
+	}
 }
 
 func (c *DHCPClient) loadLeaseFile() error {
@@ -164,7 +152,9 @@ func (c *DHCPClient) loadLeaseFile() error {
 		// Keep the monotonic deadline when multiple events report the same file.
 		before := *previous
 		before.LeaseExpiry = nil
-		if reflect.DeepEqual(&before, lease) {
+		if previous.LeaseExpiry != nil && reflect.DeepEqual(&before, lease) {
+			// A previous attempt to apply the resolver configuration may have failed.
+			c.onLeaseChange(&previous.DHCPLease)
 			return nil
 		}
 	}
