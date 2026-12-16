@@ -24,9 +24,11 @@ import {
   skipWithoutRemoteHost,
 } from "./remote-agent";
 
-// An app restart keeps the previous instance's gadget bound when nothing in
-// the configuration changed, so the host never sees a disconnect. These tests
-// pin the two things the new process has to do on its own in that case:
+// With the camera off, an app restart keeps the previous instance's gadget
+// bound when nothing in the configuration changed, so the host never sees a
+// disconnect. With the camera on, the kernel disconnects the gadget when the
+// app closes the camera's video node, so these tests turn the camera off.
+// They pin the two things the new process has to do on its own in that case:
 // release inputs the old process left pressed, and carry over the host's LED
 // state, which the host only sends again after an enumeration.
 
@@ -39,6 +41,7 @@ test.beforeEach(async () => {
 test.describe.configure({ mode: "serial" });
 
 let page: Page;
+let savedDevices: Record<string, boolean> | undefined;
 
 function remoteHostExec(cmd: string, timeoutMs = 15_000): string {
   const target = process.env.JETKVM_REMOTE_HOST;
@@ -71,7 +74,7 @@ function gadgetDeviceNumber(): number {
   return devnum!;
 }
 
-async function waitForReenumeration(previous: number, timeout: number): Promise<number> {
+async function waitForReenumeration(previous: number | null, timeout: number): Promise<number> {
   await expect
     .poll(
       () => {
@@ -94,17 +97,39 @@ async function reconnect(): Promise<void> {
   await ensureRpcReady(page);
 }
 
+async function setUsbDevices(devices: Record<string, boolean>): Promise<void> {
+  const before = findGadgetDeviceNumber();
+  await callJsonRpc(page, "setUsbDevices", { devices }, 30_000);
+  await waitForReenumeration(before, 30_000);
+  await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 30_000);
+}
+
 test.beforeAll(async ({ browser }) => {
+  test.setTimeout(120_000);
   skipWithoutRemoteHost();
   await Promise.all([agent!.ensureDeployed(), ensureNoPasswordViaAPI()]);
 
   page = await browser.newPage();
   await reconnect();
   await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 30_000);
+
+  const devices = (await callJsonRpc(page, "getUsbDevices")) as Record<string, boolean>;
+  if (devices.camera) {
+    savedDevices = devices;
+    await setUsbDevices({ ...devices, camera: false });
+  }
 });
 
 test.afterAll(async () => {
-  if (page) await page.close();
+  test.setTimeout(120_000);
+  try {
+    if (savedDevices) {
+      await reconnect();
+      await setUsbDevices(savedDevices);
+    }
+  } finally {
+    if (page) await page.close();
+  }
 });
 
 test("app restart releases keys the previous process left held @ssh", async () => {
