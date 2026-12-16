@@ -5,9 +5,9 @@ import { PlusIcon } from "@phosphor-icons/react/Plus";
 import { SlidersHorizontalIcon } from "@phosphor-icons/react/SlidersHorizontal";
 import { TerminalIcon } from "@phosphor-icons/react/Terminal";
 import { TrashIcon } from "@phosphor-icons/react/Trash";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
-import { useUiStore, useTerminalStore } from "@/hooks/stores";
+import { useRTCStore, useUiStore, useTerminalStore } from "@/hooks/stores";
 import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import { InputFieldWithLabel } from "@components/InputField";
@@ -82,31 +82,30 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
   const { setTerminalType } = useUiStore();
   const { setTerminator } = useTerminalStore();
   const { send } = useJsonRpc();
+  const channel = useRTCStore(state => state.rpcDataChannel);
 
-  const [settings, setSettings] = useState<SerialSettings>({
-    baudRate: 9600,
-    dataBits: 8,
-    stopBits: "1",
-    parity: "none",
-    terminator: lineFeed,
-    hideSerialSettings: false,
-    enableEcho: false,
-    normalizeMode: "names",
-    normalizeLineEnd: "keep",
-    tabRender: "",
-    preserveANSI: true,
-    showNLTag: true,
-    buttons: [],
-  });
+  const [settings, setSettings] = useState<SerialSettings | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<View>({ name: "main" });
   const [draftLabel, setDraftLabel] = useState("");
   const [draftCommand, setDraftCommand] = useState("");
   const [draftTerminator, setDraftTerminator] = useState<Terminator>(lineFeed);
 
+  // Failsafe notifications can change send while an edit is in flight.
+  // Reload only on a new channel or an explicit retry.
+  const requestSettings = useEffectEvent((receive: (resp: JsonRpcResponse) => void) =>
+    send("getSerialSettings", {}, receive),
+  );
+
   useEffect(() => {
-    send("getSerialSettings", {}, (resp: JsonRpcResponse) => {
+    let current = true;
+    setSettings(null);
+    setLoadError("");
+    requestSettings(resp => {
+      if (!current) return;
       if ("error" in resp) {
-        notifications.error(
+        setLoadError(
           m.serial_console_get_settings_error({ error: resp.error.data || m.unknown_error() }),
         );
         return;
@@ -114,8 +113,47 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
       const loaded = resp.result as SerialSettings;
       setSettings(loaded);
       setTerminator(loaded.terminator.value);
+    }).then(sent => {
+      if (current && !sent)
+        setLoadError(m.serial_console_get_settings_error({ error: m.unknown_error() }));
     });
-  }, [send, setTerminator]);
+    return () => {
+      current = false;
+    };
+  }, [channel, setTerminator, attempt]);
+
+  const openConsole = (
+    <Button
+      size="SM"
+      theme="primary"
+      fullWidth
+      LeadingIcon={TerminalIcon}
+      text={m.serial_console_open_console()}
+      onClick={() => setTerminalType("serial")}
+    />
+  );
+
+  // Each edit saves the entire configuration, including quick commands.
+  if (!settings) {
+    return (
+      <div className="space-y-4">
+        <SettingsPageHeader
+          title={m.extension_serial_console()}
+          description={loadError || m.loading()}
+          action={
+            <Button
+              size="XS"
+              theme="light"
+              text={m.retry()}
+              onClick={() => setAttempt(n => n + 1)}
+            />
+          }
+        />
+        {openConsole}
+        {footer}
+      </div>
+    );
+  }
 
   const change = (key: keyof SerialSettings, value: unknown) => {
     const next = { ...settings, [key]: value };
@@ -453,14 +491,7 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
         }
       />
 
-      <Button
-        size="SM"
-        theme="primary"
-        fullWidth
-        LeadingIcon={TerminalIcon}
-        text={m.serial_console_open_console()}
-        onClick={() => setTerminalType("serial")}
-      />
+      {openConsole}
 
       <SettingsSection
         title={m.serial_console_commands()}

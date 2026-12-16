@@ -972,7 +972,7 @@ func rpcSendCustomCommand(command string) error {
 }
 
 func rpcGetSerialSettings() (SerialSettings, error) {
-	return getSerialSettings()
+	return getSerialSettings(serialSettingsPath)
 }
 
 func rpcSetSerialSettings(settings SerialSettings) error {
