@@ -142,6 +142,10 @@ type Config struct {
 	AudioEnabled         bool                 `json:"audio_enabled"`
 	OSServices           *OSServicesConfig    `json:"os_services"`
 	APIAccess            APIAccessConfig      `json:"api_access"`
+
+	// SavedNetworkMedia holds the images and logins saved from the Network
+	// mount source, newest first.
+	SavedNetworkMedia []NetworkMediaSettings `json:"saved_network_media,omitempty"`
 }
 
 // GetUpdateAPIURL returns the update API URL
@@ -464,6 +468,11 @@ func redactConfigForDiagnostics(c *Config) Config {
 	redacted.APIAccess.Tokens = slices.Clone(redacted.APIAccess.Tokens)
 	for i := range redacted.APIAccess.Tokens {
 		redacted.APIAccess.Tokens[i].Hash = ""
+	}
+
+	redacted.SavedNetworkMedia = slices.Clone(redacted.SavedNetworkMedia)
+	for i := range redacted.SavedNetworkMedia {
+		redacted.SavedNetworkMedia[i].Password = ""
 	}
 
 	return redacted
