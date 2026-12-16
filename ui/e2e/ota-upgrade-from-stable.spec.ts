@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import { isIPv4 } from "net";
 import * as os from "os";
 import * as path from "path";
 
@@ -6,6 +7,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 import {
   getCurrentVersion,
+  getDeviceHost,
   rebootDeviceViaSSH,
   reconnectAfterReboot,
   callJsonRpc,
@@ -91,6 +93,7 @@ async function readSettings(page: Page, getters: string[]): Promise<Record<strin
  * binary is unsigned). This mirrors the customVersionUpdate code path.
  */
 test.describe("OTA Upgrade from Latest Stable", () => {
+  test.skip(!isIPv4(getDeviceHost()), "A hostname change can move a device reached by name");
   test.setTimeout(420000);
 
   let mockServer: MockUpdateServer;
