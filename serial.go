@@ -3,6 +3,7 @@ package kvm
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -433,32 +434,13 @@ type DCMsg struct {
 	Data json.RawMessage `json:"data"`           // string for "serial", object for "system"
 }
 
-func getSerialSettings() (SerialSettings, error) {
-	switch defaultMode.StopBits {
-	case serial.OneStopBit:
-		serialConfig.StopBits = "1"
-	case serial.OnePointFiveStopBits:
-		serialConfig.StopBits = "1.5"
-	case serial.TwoStopBits:
-		serialConfig.StopBits = "2"
+func getSerialSettings(path string) (SerialSettings, error) {
+	file, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		// Before the first save, the console runs with the built-in settings.
+		return serialConfig, nil
 	}
-
-	switch defaultMode.Parity {
-	case serial.NoParity:
-		serialConfig.Parity = "none"
-	case serial.OddParity:
-		serialConfig.Parity = "odd"
-	case serial.EvenParity:
-		serialConfig.Parity = "even"
-	case serial.MarkParity:
-		serialConfig.Parity = "mark"
-	case serial.SpaceParity:
-		serialConfig.Parity = "space"
-	}
-
-	file, err := os.Open(serialSettingsPath)
 	if err != nil {
-		logger.Info().Msg("SerialSettings file doesn't exist, using default")
 		return serialConfig, err
 	}
 	defer file.Close()
