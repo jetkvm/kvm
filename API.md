@@ -202,8 +202,11 @@ says what to do.
 | 503 | -32603 | No screenshot is available. The message gives the cause. |
 
 While the JetKVM has no password, it answers only to its IP addresses, its
-hostname (also with `.local` and with its DNS domain), its Tailscale names,
-`localhost`, and the names in **Settings > Access > Other Names for This KVM**.
+hostname (also with `.local` and with its DNS domain), its Tailscale and
+NetBird names, `localhost`, and the names in **Settings > Password and HTTPS >
+Other names for this JetKVM**. It also accepts the hostname from the active
+DHCPv4 lease. If the lease supplies a short hostname and a domain, it accepts
+the combined name too, for example `jetkvm1.wl.lan`.
 A request with another name in its `Host` header gets HTTP status 421 and
 `{"error":"Unknown host","hint":"..."}`. Add the name to the list, or set a
 password. The methods `getExtraHostnames` and `setExtraHostnames` read and

@@ -2,6 +2,7 @@ package kvm
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/jetkvm/kvm/internal/netbird"
+	"github.com/jetkvm/kvm/internal/network/types"
 	"github.com/jetkvm/kvm/internal/tailscale"
 )
 
@@ -56,6 +58,59 @@ func TestHostAllowed(t *testing.T) {
 		if got := hostAllowed(tc.host, own); got != tc.want {
 			t.Errorf("hostAllowed(%q) = %v, want %v", tc.host, got, tc.want)
 		}
+	}
+}
+
+func TestDHCPHostNamesFollowTheLease(t *testing.T) {
+	future := time.Now().Add(time.Hour)
+	past := time.Now().Add(-time.Hour)
+	lease := &types.DHCPLease{
+		IPAddress:   net.ParseIP("10.1.1.107"),
+		HostName:    "jetkvm1",
+		Domain:      "wl.lan",
+		LeaseExpiry: &future,
+	}
+	check := func(host string, want bool) {
+		t.Helper()
+		names := appendDHCPHostNames([]string{"configured"}, lease)
+		if got := hostAllowed(host, names); got != want {
+			t.Errorf("Host %q with names %q: allowed = %v, want %v", host, names, got, want)
+		}
+	}
+	check("jetkvm1", true)
+	check("JETKVM1.wl.lan.:8080", true)
+	check("wl.lan", false)
+	check("jetkvm1.local", false)
+	check("other.wl.lan", false)
+	check("jetkvm1.wl.lan.example", false)
+
+	lease.HostName = "rack2.wl.lan."
+	check("jetkvm1", false)
+	check("jetkvm1.wl.lan", false)
+	check("rack2.wl.lan", true)
+	check("rack2.wl.lan.wl.lan", false)
+	lease.LeaseExpiry = &past
+	check("rack2.wl.lan", false)
+	lease.LeaseExpiry = nil
+	check("rack2.wl.lan", false)
+	lease = nil
+	check("rack2.wl.lan", false)
+	check("configured", true)
+}
+
+func TestInvalidDHCPHostNames(t *testing.T) {
+	expiry := time.Now().Add(time.Hour)
+	lease := &types.DHCPLease{IPAddress: net.ParseIP("10.1.1.107"), Domain: "wl.lan", LeaseExpiry: &expiry}
+	for _, name := range []string{"", "*.wl.lan", "rack:80", "a..b", "-rack", "10.1.1.1", "rack/other"} {
+		lease.HostName = name
+		if names := appendDHCPHostNames(nil, lease); len(names) != 0 {
+			t.Errorf("DHCP hostname %q added %q", name, names)
+		}
+	}
+	lease.HostName = "rack"
+	lease.Domain = "wl.lan other.example"
+	if names := appendDHCPHostNames(nil, lease); !slices.Equal(names, []string{"rack"}) {
+		t.Errorf("invalid DHCP domain added names %q", names)
 	}
 }
 

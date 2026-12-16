@@ -3,10 +3,10 @@ package udhcpc
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
-	"reflect"
-
+	"sync/atomic"
 	"time"
 
 	"github.com/jetkvm/kvm/internal/sync"
@@ -26,7 +26,7 @@ type DHCPClient struct {
 	InterfaceName string
 	leaseFile     string
 	pidFile       string
-	lease         *Lease
+	lease         atomic.Pointer[Lease]
 	logger        *zerolog.Logger
 	process       *os.Process
 	runOnce       sync.Once
@@ -75,16 +75,27 @@ func (c *DHCPClient) getWatchPaths() []string {
 // Run starts the DHCP client and watches the lease file for changes.
 // this is a blocking call.
 func (c *DHCPClient) run() error {
-	err := c.loadLeaseFile()
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
 		return err
 	}
 	defer watcher.Close()
+
+	for _, path := range c.getWatchPaths() {
+		err = watcher.Add(path)
+		if err != nil {
+			c.logger.Error().
+				Err(err).
+				Str("path", path).
+				Msg("failed to watch directory")
+			return err
+		}
+	}
+
+	err = c.loadLeaseFile()
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 
 	go func() {
 		for {
@@ -93,7 +104,7 @@ func (c *DHCPClient) run() error {
 				if !ok {
 					continue
 				}
-				if !event.Has(fsnotify.Write) && !event.Has(fsnotify.Create) {
+				if !event.Has(fsnotify.Write | fsnotify.Create | fsnotify.Remove | fsnotify.Rename) {
 					continue
 				}
 
@@ -113,17 +124,6 @@ func (c *DHCPClient) run() error {
 		}
 	}()
 
-	for _, path := range c.getWatchPaths() {
-		err = watcher.Add(path)
-		if err != nil {
-			c.logger.Error().
-				Err(err).
-				Str("path", path).
-				Msg("failed to watch directory")
-			return err
-		}
-	}
-
 	// TODO: update udhcpc pid file
 	// we'll comment this out for now because the pid might change
 	// process := c.GetProcess()
@@ -138,58 +138,28 @@ func (c *DHCPClient) run() error {
 }
 
 func (c *DHCPClient) loadLeaseFile() error {
-	file, err := os.ReadFile(c.leaseFile)
+	lease, err := c.readLeaseFile()
 	if err != nil {
+		c.lease.Store(nil)
 		return err
 	}
-
-	data := string(file)
-	if data == "" {
-		c.logger.Debug().Msg("udhcpc lease file is empty")
-		return nil
-	}
-
-	lease := &Lease{}
-	err = UnmarshalDHCPCLease(lease, string(file))
-	if err != nil {
-		return err
-	}
-
-	isFirstLoad := c.lease == nil
-
-	// Skip processing if lease hasn't changed to avoid unnecessary wake-ups.
-	if reflect.DeepEqual(c.lease, lease) {
-		return nil
-	}
-
-	c.lease = lease
 
 	if lease.IPAddress == nil {
+		c.lease.Store(nil)
 		c.logger.Info().
 			Interface("lease", lease).
-			Str("data", string(file)).
 			Msg("udhcpc lease cleared")
 		return nil
 	}
 
 	msg := "udhcpc lease updated"
-	if isFirstLoad {
+	if c.lease.Load() == nil {
 		msg = "udhcpc lease loaded"
 	}
 
-	leaseExpiry, err := lease.SetLeaseExpiry()
-	if err != nil {
-		// Non-fatal: lease still works, we just can't calculate expiry time
-		c.logger.Debug().Err(err).Msg("could not calculate dhcp lease expiry")
-	} else {
-		expiresIn := time.Until(leaseExpiry)
-		c.logger.Info().
-			Interface("expiry", leaseExpiry).
-			Str("expiresIn", expiresIn.String()).
-			Msg("current dhcp lease expiry time calculated")
-	}
-
-	c.onLeaseChange(lease.ToDHCPLease())
+	dhcpLease := lease.ToDHCPLease()
+	c.lease.Store(lease)
+	c.onLeaseChange(dhcpLease)
 
 	c.logger.Info().
 		Str("ip", lease.IPAddress.String()).
@@ -200,19 +170,54 @@ func (c *DHCPClient) loadLeaseFile() error {
 	return nil
 }
 
+func (c *DHCPClient) readLeaseFile() (*Lease, error) {
+	file, err := os.Open(c.leaseFile)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
+	if err != nil {
+		return nil, err
+	}
+	lease := &Lease{}
+	if err := UnmarshalDHCPCLease(lease, string(data)); err != nil {
+		return nil, err
+	}
+	if lease.IPAddress == nil || lease.LeaseTime <= 0 {
+		return lease, nil
+	}
+	if lease.Uptime > 0 {
+		if _, err := lease.SetLeaseExpiry(); err != nil {
+			c.logger.Debug().Err(err).Msg("could not calculate dhcp lease expiry")
+		}
+	} else if info, err := file.Stat(); err == nil {
+		// Older lease files omit uptime. Reloading one must not restart its lifetime.
+		now := time.Now()
+		if age := now.Sub(info.ModTime()); age >= 0 {
+			expiry := now.Add(lease.LeaseTime - age)
+			lease.LeaseExpiry = &expiry
+		}
+	}
+	return lease, nil
+}
+
 func (c *DHCPClient) GetLease() *Lease {
-	return c.lease
+	return c.lease.Load()
 }
 
 func (c *DHCPClient) Domain() string {
-	return c.lease.Domain
+	if lease := c.lease.Load(); lease != nil {
+		return lease.Domain
+	}
+	return ""
 }
 
 func (c *DHCPClient) Lease4() *types.DHCPLease {
-	if c.lease == nil {
-		return nil
+	if lease := c.lease.Load(); lease != nil {
+		return &lease.DHCPLease
 	}
-	return c.lease.ToDHCPLease()
+	return nil
 }
 
 func (c *DHCPClient) Lease6() *types.DHCPLease {

@@ -39,6 +39,7 @@ func (c *Client) requestLease4(ifname string) (*Lease, error) {
 				dhcpv4.OptionSubnetMask,
 				dhcpv4.OptionInterfaceMTU,
 				dhcpv4.OptionNTPServers,
+				dhcpv4.OptionHostName,
 				dhcpv4.OptionDomainName,
 				dhcpv4.OptionDomainNameServer,
 				dhcpv4.OptionDNSDomainSearchList,

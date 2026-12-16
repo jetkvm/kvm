@@ -35,14 +35,13 @@ type Lease struct {
 
 // ToDHCPLease converts a lease to a DHCP lease.
 func (l *Lease) ToDHCPLease() *types.DHCPLease {
-	lease := &l.DHCPLease
-	lease.DHCPClient = "jetdhcpc"
-	return lease
+	return &l.DHCPLease
 }
 
 // fromNclient4Lease creates a lease from a nclient4.Lease.
 func fromNclient4Lease(l *nclient4.Lease, iface string) *Lease {
 	lease := &Lease{}
+	lease.DHCPClient = "jetdhcpc"
 
 	lease.p4 = l
 
@@ -75,6 +74,8 @@ func fromNclient4Lease(l *nclient4.Lease, iface string) *Lease {
 
 	lease.Message = l.ACK.Message()
 	lease.LeaseTime = l.ACK.IPAddressLeaseTime(defaultLeaseTime)
+	expiry := l.CreationTime.Add(lease.LeaseTime)
+	lease.LeaseExpiry = &expiry
 	lease.RenewalTime = l.ACK.IPAddressRenewalTime(defaultRenewalTime)
 
 	lease.InterfaceName = iface
@@ -85,6 +86,7 @@ func fromNclient4Lease(l *nclient4.Lease, iface string) *Lease {
 // fromNclient6Lease creates a lease from a nclient6.Message.
 func fromNclient6Lease(l *dhcpv6.Message, iface string) *Lease {
 	lease := &Lease{}
+	lease.DHCPClient = "jetdhcpc"
 
 	lease.p6 = l
 
