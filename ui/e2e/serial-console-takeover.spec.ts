@@ -92,8 +92,9 @@ test.describe("serial console sink across a session takeover", () => {
         parity: expect.any(String),
         stopBits: expect.any(String),
         enableEcho: expect.any(Boolean),
-        buttons: expect.any(Array),
       });
+      // Go returns null when the saved settings omit the quick command list.
+      if (settings.buttons !== null) expect(settings.buttons).toEqual(expect.any(Array));
 
       // The console reads the extension port only while it is the active
       // extension.
