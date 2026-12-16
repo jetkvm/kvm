@@ -203,3 +203,20 @@ func TestSessionThatEndsBeforeItsAnswerSendsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSignalingPeerFollowsSocketOwnership(t *testing.T) {
+	st := setupSessionTimeoutTest(t, "noPassword", 0)
+	first, _ := signalingPair(t)
+	second, _ := signalingPair(t)
+	local := st.openLocalSession()
+	local.signaling = first
+	if signalingPeer(first) != local.peerConnection || signalingPeer(second) != nil {
+		t.Fatal("only the socket with the accepted offer should have a peer")
+	}
+	cloud := st.openLocalSession()
+	cloud.local = false
+	cloud.signaling = second
+	if signalingPeer(first) != nil || signalingPeer(second) != cloud.peerConnection {
+		t.Fatal("only the new socket should have a peer after takeover")
+	}
+}

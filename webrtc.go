@@ -702,9 +702,9 @@ func newSession(config SessionConfig) (*Session, error) {
 	if !config.IsCloud {
 		session.local = true
 		session.throughTunnel = config.ThroughTunnel
-		session.signaling = config.ws
 	}
 	if config.ws != nil {
+		session.signaling = config.ws
 		session.signal = func(message any) error {
 			return wsjson.Write(context.Background(), config.ws, message)
 		}

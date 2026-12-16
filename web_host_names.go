@@ -8,8 +8,10 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jetkvm/kvm/internal/network/types"
 	"github.com/jetkvm/kvm/internal/tailscale"
 )
 
@@ -33,7 +35,7 @@ const hostRefusalPage = `<!doctype html>
 </head>
 <body>
 <h1>This KVM does not answer to this name</h1>
-<p>This JetKVM has no password. For protection, it answers only to its IP addresses, its hostname, its Tailscale and NetBird names and the names in its list.</p>
+<p>This JetKVM has no password. A malicious website could point its own name at your JetKVM and use your browser to control it. To prevent this, JetKVM rejects requests for names it does not recognize.</p>
 <p>To use this name:</p>
 <ol>
 <li>Open the KVM by its IP address. The screen of the KVM shows the IP address. If the first setup starts, complete it.</li>
@@ -77,6 +79,9 @@ func ownHostNames() []string {
 				names = append(names, name+".local")
 			}
 		}
+		if iface, err := networkManager.GetInterface(NetIfName); err == nil {
+			names = appendDHCPHostNames(names, iface.DHCPLease4())
+		}
 	}
 	for _, vpnNames := range []*[]string{tailscaleHostNames.Load(), netbirdHostNames.Load()} {
 		if vpnNames != nil {
@@ -86,6 +91,24 @@ func ownHostNames() []string {
 	extraHostnamesMu.Lock()
 	defer extraHostnamesMu.Unlock()
 	return append(names, config.ExtraHostnames...)
+}
+
+func appendDHCPHostNames(names []string, lease *types.DHCPLease) []string {
+	if lease == nil || lease.IPAddress.To4() == nil || lease.LeaseExpiry == nil || !time.Now().Before(*lease.LeaseExpiry) {
+		return names
+	}
+	host, ok := normalizeHostname(lease.HostName)
+	if !ok {
+		return names
+	}
+	names = append(names, host)
+	// DHCP option 12 can already contain a fully qualified name.
+	if !strings.Contains(host, ".") && lease.Domain != "" {
+		if fqdn, ok := normalizeHostname(host + "." + lease.Domain); ok {
+			names = append(names, fqdn)
+		}
+	}
+	return names
 }
 
 func hostAllowed(host string, names []string) bool {

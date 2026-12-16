@@ -18,6 +18,7 @@ const (
 	localAuthMaxIdleMinutes                            = 24 * 60
 	localAuthExpirySweepInterval                       = 10 * time.Second
 	signalingStatusSessionExpired websocket.StatusCode = 4003
+	signalingStatusUnknownHost    websocket.StatusCode = 4421
 	sessionExpiredCode                                 = "session_expired"
 )
 
@@ -137,13 +138,21 @@ func checkLocalAuthCookie(c *gin.Context) localAuthCookieState {
 	return localAuthCookieValid
 }
 
-func localSignalingTokenValid(token string) bool {
+func localSignalingRejection(token, host string) websocket.StatusCode {
 	localAuthMu.Lock()
-	defer localAuthMu.Unlock()
-	if config.LocalAuthMode != "password" {
-		return true
+	if config.LocalAuthMode == "password" {
+		defer localAuthMu.Unlock()
+		if token == "" || token != config.LocalAuthToken || localAuthIdleLocked() {
+			return signalingStatusSessionExpired
+		}
+		return 0
 	}
-	return token != "" && token == config.LocalAuthToken && !localAuthIdleLocked()
+	localAuthMu.Unlock()
+	// The lease or approved names may have changed since the upgrade.
+	if !hostAllowed(host, ownHostNames()) {
+		return signalingStatusUnknownHost
+	}
+	return 0
 }
 
 func sendSessionExpiredThenAbort(c *gin.Context) {
