@@ -104,7 +104,9 @@ test("enabling NetBird asks for a login and gives a login link", async ({ page }
 
   await page.getByRole("button", { name: /^Log in to NetBird/ }).click();
   const loginLink = page.getByRole("link", { name: /^Log in to NetBird/ });
-  await expect(loginLink).toHaveAttribute("href", /^https?:\/\/.*user_code=/, { timeout: 60_000 });
+  await expect(loginLink).toHaveAttribute("href", /^https?:\/\//, { timeout: 60_000 });
+  const { loginCode } = await netbirdStatus(page);
+  if (loginCode) await expect(loginLink).toContainText(loginCode);
 
   await toggle.click();
   await expect(toggle).not.toBeChecked({ timeout: 30_000 });

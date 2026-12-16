@@ -162,8 +162,10 @@ export function createLabDevice(scenario: string) {
     },
     logoutNetbird: () => setNetbird({ enabled: true, state: "needs-login" }),
     setNetbirdManagementURL: ({ managementURL }) => {
-      const { enabled } = values.getNetbirdStatus as Params;
-      merge("getNetbirdStatus", { managementURL: managementURL || "https://api.netbird.io" });
+      const { enabled, managementURL: previous } = values.getNetbirdStatus as Params;
+      const next = managementURL || "https://api.netbird.io";
+      if (next === previous) return;
+      merge("getNetbirdStatus", { managementURL: next });
       setNetbird({ state: enabled ? "needs-login" : "stopped" });
     },
     setApiAccessEnabled: ({ enabled }) => merge("getApiAccess", { enabled }),
