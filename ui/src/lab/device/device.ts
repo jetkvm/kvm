@@ -168,7 +168,10 @@ export function createLabDevice(scenario: string) {
         setNetbird({ ...netbirdConnected(), loginEndsAt: undefined });
         return;
       }
-      setNetbird({ loginURL: "https://login.netbird.io/activate?user_code=WDJB-MJHT" });
+      setNetbird({
+        loginURL: "https://login.netbird.io/activate?user_code=WDJB-MJHT",
+        loginCode: "WDJB-MJHT",
+      });
       netbirdTimer = window.setTimeout(() => setNetbird(netbirdConnected()), 5000);
     },
     logoutNetbird: () => setNetbird({ enabled: true, state: "needs-login" }),

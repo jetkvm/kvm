@@ -132,13 +132,6 @@ func (l *BrowserLogin) url() string {
 	return l.device.VerificationURI
 }
 
-func (l *BrowserLogin) code() string {
-	if l.device.VerificationURIComplete != "" {
-		return ""
-	}
-	return l.device.UserCode
-}
-
 func (l *BrowserLogin) wait(ctx context.Context) (string, error) {
 	token, err := l.config.DeviceAccessToken(ctx, l.device)
 	var refusal *oauth2.RetrieveError

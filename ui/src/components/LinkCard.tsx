@@ -40,7 +40,7 @@ export function LinkCard({
   ...target
 }: {
   title: string;
-  description?: string;
+  description?: ReactNode;
   art?: ReactNode;
   secondary?: ReactNode;
   testId?: string;

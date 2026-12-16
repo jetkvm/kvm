@@ -142,9 +142,16 @@ export default function SettingsAccessNetbirdRoute() {
             {...(status.loginURL
               ? {
                   href: status.loginURL,
-                  description: status.loginCode
-                    ? m.netbird_login_open_with_code({ code: status.loginCode })
-                    : m.netbird_login_open(),
+                  description: status.loginCode ? (
+                    <>
+                      <span className="my-1 block font-mono text-lg font-semibold tracking-wider text-ink">
+                        {status.loginCode}
+                      </span>
+                      {m.netbird_login_verify_code()}
+                    </>
+                  ) : (
+                    m.netbird_login_open()
+                  ),
                 }
               : {
                   onClick: () => run("loginNetbird", { setupKey: "" }),
@@ -152,7 +159,7 @@ export default function SettingsAccessNetbirdRoute() {
                   description: m.netbird_login_description(),
                 })}
             title={m.netbird_login_title()}
-            art={<NetbirdArt />}
+            art={status.loginCode ? undefined : <NetbirdArt />}
             secondary={
               <Button
                 size="XS"
