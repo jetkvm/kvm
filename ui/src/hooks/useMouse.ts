@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 
 import { useMouseMode, useMouseStore, useSettingsStore } from "./stores";
 import { useHidRpc } from "./useHidRpc";
@@ -18,7 +18,8 @@ export default function useMouse() {
   // states
   const { setMousePosition, setMouseMove } = useMouseStore();
   const mouseMode = useMouseMode();
-  const [blockWheelEvent, setBlockWheelEvent] = useState(false);
+  // Wheel throttling must not restart the listener and drop queued movement.
+  const nextScrollAt = useRef(0);
 
   const { scrollThrottling, invertScroll } = useSettingsStore();
 
@@ -123,9 +124,7 @@ export default function useMouse() {
 
   const scrollBy = useCallback(
     (stepsY: number, stepsX: number) => {
-      if (scrollThrottling && blockWheelEvent) {
-        return;
-      }
+      if (scrollThrottling && performance.now() < nextScrollAt.current) return;
 
       const clamp = (steps: number) => Math.max(-127, Math.min(127, steps));
 
@@ -139,13 +138,9 @@ export default function useMouse() {
 
       reportWheelEvent(wheelY, wheelX);
 
-      // Apply blocking delay based of throttling settings
-      if (scrollThrottling && !blockWheelEvent) {
-        setBlockWheelEvent(true);
-        setTimeout(() => setBlockWheelEvent(false), scrollThrottling);
-      }
+      if (scrollThrottling) nextScrollAt.current = performance.now() + scrollThrottling;
     },
-    [reportWheelEvent, blockWheelEvent, scrollThrottling, invertScroll],
+    [reportWheelEvent, scrollThrottling, invertScroll],
   );
 
   const getMouseWheelHandler = useCallback(
