@@ -398,12 +398,17 @@ func usbDevicesConfigHasAudio(rawConfig []byte) bool {
 	return ok
 }
 
-// Wait for any current save to finish. Queued saves must not recreate
-// configuration files after factory reset removes them and before reboot.
-func blockConfigWritesForReset() {
-	configLock.Lock()
+// A stalled save must not block reset indefinitely. Refuse before any
+// destructive work, or exclude queued saves until the process restarts.
+func blockConfigWritesForReset() error {
+	if !configLock.TryLock() {
+		return errors.New("configuration is busy, retry factory reset")
+	}
 	defer configLock.Unlock()
-	factoryResetting.Store(true)
+	if factoryResetting.Swap(true) {
+		return errFactoryResetting
+	}
+	return nil
 }
 
 func SaveConfig() error {
@@ -417,7 +422,10 @@ func SaveBackupConfig() error {
 func saveConfig(path string) error {
 	configLock.Lock()
 	defer configLock.Unlock()
+	return saveConfigLocked(path, config)
+}
 
+func saveConfigLocked(path string, next *Config) error {
 	if factoryResetting.Load() {
 		return errFactoryResetting
 	}
@@ -431,7 +439,7 @@ func saveConfig(path string) error {
 
 	encoder := json.NewEncoder(file)
 	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(config); err != nil {
+	if err := encoder.Encode(next); err != nil {
 		return fmt.Errorf("failed to encode config: %w", err)
 	}
 

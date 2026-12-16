@@ -835,6 +835,9 @@ var factoryResetPaths = []string{
 }
 
 func rpcFactoryReset() error {
+	if err := blockConfigWritesForReset(); err != nil {
+		return err
+	}
 	logger.Info().Msg("Factory reset initiated, removing all user data")
 
 	if config.CloudToken != "" && config.CloudURL != "" {
@@ -843,7 +846,6 @@ func rpcFactoryReset() error {
 		}
 	}
 
-	blockConfigWritesForReset()
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
 	if err := logoutTailscaleLocked(config.TailscaleControlURL); err != nil {

@@ -335,16 +335,33 @@ func handleCloudRegister(c *gin.Context) {
 		return
 	}
 
-	config.CloudToken = tokenResp.SecretToken
-	config.GoogleIdentity = idToken.Audience[0] + ":" + idToken.Subject
-
-	// Save the updated configuration
-	if err := SaveConfig(); err != nil {
+	if err := saveCloudRegistration(tokenResp.SecretToken, idToken.Audience[0]+":"+idToken.Subject); err != nil {
+		if errors.Is(err, errFactoryResetting) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			return
+		}
 		c.JSON(500, gin.H{"error": "Failed to save configuration"})
 		return
 	}
 
 	c.JSON(200, gin.H{"message": "Cloud registration successful"})
+}
+
+// Publish the login only after the save succeeds. Reset uses the same
+// lock so it either sees the registration or prevents it from taking effect.
+func saveCloudRegistration(token, identity string) error {
+	configLock.Lock()
+	defer configLock.Unlock()
+	if factoryResetting.Load() {
+		return errFactoryResetting
+	}
+	next := *config
+	next.CloudToken, next.GoogleIdentity = token, identity
+	if err := saveConfigLocked(configPath, &next); err != nil {
+		return err
+	}
+	config.CloudToken, config.GoogleIdentity = token, identity
+	return nil
 }
 
 func disconnectCloud(reason error) {
@@ -639,8 +656,11 @@ func deregisterDevice() error {
 	config.CloudToken = ""
 	config.GoogleIdentity = ""
 
-	if err := SaveConfig(); err != nil {
-		return fmt.Errorf("failed to save configuration after deregistering: %w", err)
+	// Factory reset removes the entire configuration after disconnecting.
+	if !factoryResetting.Load() {
+		if err := SaveConfig(); err != nil {
+			return fmt.Errorf("failed to save configuration after deregistering: %w", err)
+		}
 	}
 
 	cloudLogger.Info().Msg("device deregistered, disconnecting from cloud")

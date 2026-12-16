@@ -165,12 +165,13 @@ func TestFactoryResetRejectsQueuedConfigWrites(t *testing.T) {
 	localAccessMu.Lock()
 	done := make(chan error, 1)
 	go func() { done <- rpcSetCloudUrl(apiURL, "https://new.example.com") }()
-	blockConfigWritesForReset()
+	resetErr := blockConfigWritesForReset()
 	removeConfig := os.Remove(configPath)
 	removeBackup := os.Remove(configPath + ".bak")
 	localAccessMu.Unlock()
 
 	require.ErrorIs(t, <-done, errFactoryResetting)
+	require.NoError(t, resetErr)
 	require.NoError(t, removeConfig)
 	require.NoError(t, removeBackup)
 	require.Equal(t, appURL, config.CloudAppURL)
@@ -178,4 +179,15 @@ func TestFactoryResetRejectsQueuedConfigWrites(t *testing.T) {
 	require.ErrorIs(t, SaveBackupConfig(), errFactoryResetting)
 	require.NoFileExists(t, configPath)
 	require.NoFileExists(t, configPath+".bak")
+}
+
+func TestFactoryResetRefusesABusyConfigBeforeDeletion(t *testing.T) {
+	t.Cleanup(func() { factoryResetting.Store(false) })
+	configLock.Lock()
+	err := blockConfigWritesForReset()
+	configLock.Unlock()
+	require.Error(t, err)
+	require.False(t, factoryResetting.Load())
+	require.NoError(t, blockConfigWritesForReset())
+	require.ErrorIs(t, blockConfigWritesForReset(), errFactoryResetting)
 }
