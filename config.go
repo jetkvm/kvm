@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
+	"tailscale.com/atomicfile"
 )
 
 const (
@@ -130,6 +132,7 @@ type Config struct {
 	TLSMode              string               `json:"tls_mode"` // options: "self-signed", "user-defined", ""
 	UsbConfig            *usbgadget.Config    `json:"usb_config"`
 	UsbDevices           *usbgadget.Devices   `json:"usb_devices"`
+	USBMediaMigrated     bool                 `json:"usb_media_migrated"`
 	NetworkConfig        *types.NetworkConfig `json:"network_config"`
 	DefaultLogLevel      string               `json:"default_log_level"`
 	VideoSleepAfterSec   int                  `json:"video_sleep_after_sec"`
@@ -198,6 +201,8 @@ var (
 		Keyboard:      true,
 		MassStorage:   true,
 		Audio:         true,
+		Camera:        true,
+		Microphone:    true,
 	}
 )
 
@@ -216,6 +221,7 @@ func getDefaultConfig() Config {
 		DisplayDimAfterSec:   120,  // 2 minutes
 		DisplayOffAfterSec:   1800, // 30 minutes
 		DisplaySchedule:      defaultDisplaySchedule,
+		USBMediaMigrated:     true,
 		JigglerEnabled:       false,
 		// This is the "Standard" jiggler option in the UI
 		JigglerConfig: func() *JigglerConfig { c := defaultJigglerConfig; return &c }(),
@@ -294,6 +300,8 @@ func LoadConfig() {
 	}
 
 	loadedConfig := defaultConfig
+	// New and reset configs already use the media defaults. Older files lack the marker.
+	loadedConfig.USBMediaMigrated = false
 	if err := json.Unmarshal(rawConfig, &loadedConfig); err != nil {
 		logger.Warn().Err(err).Msg("config file JSON parsing failed")
 		configSuccess.Set(0.0)
@@ -307,8 +315,15 @@ func LoadConfig() {
 
 	if loadedConfig.UsbDevices == nil {
 		loadedConfig.UsbDevices = getDefaultConfig().UsbDevices
-	} else if !usbDevicesConfigHasAudio(rawConfig) {
-		loadedConfig.UsbDevices.Audio = defaultUsbDevices.Audio
+	}
+	if !loadedConfig.USBMediaMigrated {
+		// 0.5.12 saved both devices as off even when the user never changed them.
+		loadedConfig.UsbDevices.Camera = true
+		loadedConfig.UsbDevices.Microphone = true
+		loadedConfig.USBMediaMigrated = true
+		if err := persistUSBMediaDefaults(rawConfig); err != nil {
+			logger.Warn().Err(err).Msg("could not save USB media defaults")
+		}
 	}
 
 	if !loadedConfig.UsbDevices.Audio {
@@ -381,17 +396,31 @@ func LoadConfig() {
 	logger.Info().Str("path", configPath).Msg("config loaded")
 }
 
-func usbDevicesConfigHasAudio(rawConfig []byte) bool {
-	var payload struct {
-		UsbDevices map[string]json.RawMessage `json:"usb_devices"`
+// Update only the USB media flags and marker. A full config save here would
+// also persist unrelated defaults and discard fields this version doesn't know.
+func persistUSBMediaDefaults(rawConfig []byte) error {
+	var saved map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(rawConfig))
+	decoder.UseNumber()
+	if err := decoder.Decode(&saved); err != nil {
+		return err
 	}
-
-	if err := json.Unmarshal(rawConfig, &payload); err != nil || payload.UsbDevices == nil {
-		return true
+	if saved == nil {
+		return fmt.Errorf("expected a configuration object")
 	}
-
-	_, ok := payload.UsbDevices["audio"]
-	return ok
+	devices, _ := saved["usb_devices"].(map[string]any)
+	if devices == nil {
+		devices = make(map[string]any)
+		saved["usb_devices"] = devices
+	}
+	devices["camera"] = true
+	devices["microphone"] = true
+	saved["usb_media_migrated"] = true
+	data, err := json.MarshalIndent(saved, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicfile.WriteFile(configPath, append(data, '\n'), 0o600)
 }
 
 func SaveConfig() error {

@@ -100,6 +100,75 @@ func TestSetKeyboardMacrosLimitsChangedStepsToOneKeyboardReport(t *testing.T) {
 	}
 }
 
+func TestUSBMediaDefaultsApplyOnce(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
+	for _, c := range []struct {
+		name, saved string
+	}{
+		{"first boot", ""},
+		{"before USB media", `{"usb_devices":{"keyboard":true}}`},
+		{"previous defaults", `{"usb_devices":{"camera":false,"microphone":false}}`},
+		{"camera only", `{"usb_devices":{"camera":true,"microphone":false}}`},
+		{"microphone only", `{"usb_devices":{"camera":false,"microphone":true}}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+			if c.saved != "" {
+				if err := os.WriteFile(configPath, []byte(c.saved), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			config = nil
+			LoadConfig()
+			d := config.UsbDevices
+			if !d.Camera || !d.Microphone || !d.Audio {
+				t.Fatalf("missing USB media devices on first boot: %+v", d)
+			}
+
+			d.Camera, d.Microphone = false, false
+			if err := SaveConfig(); err != nil {
+				t.Fatal(err)
+			}
+			config = nil
+			LoadConfig()
+			if config.UsbDevices.Camera || config.UsbDevices.Microphone {
+				t.Fatal("restart re-enabled USB media after the user disabled it")
+			}
+		})
+	}
+}
+
+func TestUSBMediaMigrationPersistsAtStartup(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	const old = `{"usb_devices":{"camera":false,"microphone":false,"audio":false,"serial_console":true},"other":42}`
+	if err := os.WriteFile(configPath, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config = nil
+	LoadConfig()
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved struct {
+		USBMediaMigrated bool            `json:"usb_media_migrated"`
+		Devices          map[string]bool `json:"usb_devices"`
+		Other            int             `json:"other"`
+	}
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if !saved.USBMediaMigrated || !saved.Devices["camera"] || !saved.Devices["microphone"] {
+		t.Fatalf("missing USB media migration on disk: %s", data)
+	}
+	if audio, ok := saved.Devices["audio"]; !ok || audio || !saved.Devices["serial_console"] || saved.Other != 42 {
+		t.Fatalf("migration changed unrelated settings: %s", data)
+	}
+}
+
 func TestLoadConfigMovesJetKVMEDIDsFromJETToCID(t *testing.T) {
 	previousConfig, previousPath := config, configPath
 	t.Cleanup(func() { config, configPath = previousConfig, previousPath })

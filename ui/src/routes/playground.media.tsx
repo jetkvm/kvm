@@ -11,7 +11,11 @@ import HostMediaPopover, {
   type HostMediaViewProps,
 } from "@components/popovers/HostMediaPopover";
 import type { UsbDeviceChange, UsbDeviceFix, UsbDeviceSet } from "@components/UsbDeviceFixes";
-import { UsbDeviceSetting, type UsbDeviceConfig } from "@components/UsbDeviceSetting";
+import {
+  defaultUsbDeviceConfig,
+  UsbDeviceSetting,
+  type UsbDeviceConfig,
+} from "@components/UsbDeviceSetting";
 import { useRTCStore } from "@hooks/stores";
 import { type ShareError, shareError, useHostMediaStore } from "@hooks/useHostMedia";
 import { m } from "@localizations/messages.js";
@@ -52,17 +56,6 @@ interface Case {
   speakerStarts?: boolean;
 }
 
-const factoryUsb: UsbDeviceConfig = {
-  keyboard: true,
-  absolute_mouse: true,
-  relative_mouse: true,
-  mass_storage: true,
-  serial_console: false,
-  audio: true,
-  camera: false,
-  microphone: false,
-};
-const baseUsb: UsbDeviceConfig = { ...factoryUsb, camera: true, microphone: true };
 const devicesOff = { camera: false, microphone: false };
 
 function define(
@@ -81,7 +74,7 @@ function define(
     name,
     speakerStarts: change.speakerStarts,
     device: {
-      usb: { ...baseUsb, ...change.usb },
+      usb: { ...defaultUsbDeviceConfig, ...change.usb },
       osServices: false,
       sound: true,
       https: true,
@@ -114,7 +107,7 @@ const targetUsesBoth = { targetCamera: true, targetMicrophone: true };
 const sharesBoth = { camera: true, microphone: true };
 
 const cases: Case[] = [
-  define("factory", "Factory settings", { usb: devicesOff, device: { sound: false } }),
+  define("factory", "Factory settings", { device: { sound: false } }),
   define("devices-off", "Microphone and camera off", { usb: devicesOff }),
   define("turning-on", "After Turn on: the speaker starts", {
     usb: { ...devicesOff, audio: false },

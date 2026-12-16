@@ -306,7 +306,9 @@ test("a mouse mode that needs no USB change closes the question about the other 
   });
 });
 
-test("the USB settings match the default preset only with both mice", async ({ page }) => {
+test("restoring USB defaults enables both mice, the camera and the microphone", async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   const set = {
     ...ALL,
@@ -322,7 +324,7 @@ test("the USB settings match the default preset only with both mice", async ({ p
     await page.getByTestId("usb-device-restore-default").click();
     await expect
       .poll(() => devices(page), { timeout: 30_000 })
-      .toEqual({ ...set, absolute_mouse: true });
+      .toEqual({ ...ALL, serial_console: false });
     await expect(preset).toHaveAttribute("data-value", "default", { timeout: 30_000 });
   });
 });
