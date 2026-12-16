@@ -3,6 +3,7 @@ package ffs
 import (
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"sync"
 	"time"
@@ -11,14 +12,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Linux native AIO, for bulk transfers that can be cancelled. A FunctionFS
-// endpoint takes a synchronous write() until the host reads it, with no way
-// to stop it from another thread; an AIO request can be cancelled, and the
-// kernel then dequeues its USB request.
+// Linux native AIO for bulk transfers. The reader waits for a completion
+// notification. The writer can cancel a transfer if the host stops reading.
 
 const (
 	iocbCmdPread  = 0
 	iocbCmdPwrite = 1
+	iocbFlagResfd = 1 // IOCB_FLAG_RESFD in linux/aio_abi.h
 )
 
 // iocb is struct iocb (64 bytes, little-endian layout of aio_key and
@@ -51,10 +51,11 @@ var ErrTimeout = errors.New("ffs: transfer timed out")
 
 // aioEndpoint runs one transfer at a time on an endpoint file.
 type aioEndpoint struct {
-	mu  sync.Mutex
-	ctx uintptr
-	fd  int
-	buf []byte
+	mu    sync.Mutex
+	ctx   uintptr
+	fd    int
+	buf   []byte
+	ready *os.File
 	// abandoned holds the context and the buffer of each request that the
 	// kernel did not give back after a cancel. The kernel can still use
 	// the buffer and can still complete the request in that context, so
@@ -75,6 +76,23 @@ func newAIOEndpoint(fd int, size int) (*aioEndpoint, error) {
 	return &aioEndpoint{ctx: ctx, fd: fd, buf: make([]byte, size)}, nil
 }
 
+// On a single-core KVM, a blocking FunctionFS read can hold Go's only
+// processor until the runtime takes it back. A nonblocking eventfd lets
+// Go's poller park the reader so input and video handlers can run.
+func newAIOReader(fd int) (*aioEndpoint, error) {
+	e, err := newAIOEndpoint(fd, readCapacity)
+	if err != nil {
+		return nil, err
+	}
+	notify, err := unix.Eventfd(0, unix.EFD_NONBLOCK|unix.EFD_CLOEXEC)
+	if err != nil {
+		e.close()
+		return nil, fmt.Errorf("eventfd: %w", err)
+	}
+	e.ready = os.NewFile(uintptr(notify), "ffs-out-completion")
+	return e, nil
+}
+
 func (e *aioEndpoint) close() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -86,6 +104,10 @@ func (e *aioEndpoint) close() {
 		_, _, _ = unix.Syscall(unix.SYS_IO_DESTROY, request.ctx, 0, 0)
 	}
 	e.abandoned = nil
+	if e.ready != nil {
+		_ = e.ready.Close()
+		e.ready = nil
+	}
 }
 
 // abandon leaves the request in flight to the kernel: the endpoint takes a
@@ -143,9 +165,22 @@ func (e *aioEndpoint) transfer(opcode uint16, data []byte, timeout time.Duration
 	} else {
 		cb.buf = uint64(uintptr(unsafe.Pointer(&e.buf[:1][0])))
 	}
+	notify := e.ready != nil && timeout < 0
+	if notify {
+		cb.flags = iocbFlagResfd
+		cb.resfd = uint32(e.ready.Fd())
+	}
 	cbs := [1]*iocb{&cb}
-	if _, _, errno := unix.Syscall(unix.SYS_IO_SUBMIT, e.ctx, 1, uintptr(unsafe.Pointer(&cbs[0]))); errno != 0 {
+	if n, _, errno := unix.Syscall(unix.SYS_IO_SUBMIT, e.ctx, 1, uintptr(unsafe.Pointer(&cbs[0]))); errno != 0 {
 		return 0, fmt.Errorf("io_submit: %w", errno)
+	} else if n != 1 {
+		return 0, errors.New("ffs: io_submit did not queue the request")
+	}
+	if notify {
+		// One request is in flight. Even if the notification fails, reap
+		// the result before the next transfer can reuse the buffer.
+		var count [8]byte
+		_, _ = e.ready.Read(count[:])
 	}
 	event, done, err := e.getEvent(timeout)
 	if err == nil && !done {
