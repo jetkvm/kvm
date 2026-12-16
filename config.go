@@ -1,7 +1,6 @@
 package kvm
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -22,7 +21,6 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
-	"tailscale.com/atomicfile"
 )
 
 const (
@@ -132,7 +130,6 @@ type Config struct {
 	TLSMode              string               `json:"tls_mode"` // options: "self-signed", "user-defined", ""
 	UsbConfig            *usbgadget.Config    `json:"usb_config"`
 	UsbDevices           *usbgadget.Devices   `json:"usb_devices"`
-	USBMediaMigrated     bool                 `json:"usb_media_migrated"`
 	NetworkConfig        *types.NetworkConfig `json:"network_config"`
 	DefaultLogLevel      string               `json:"default_log_level"`
 	VideoSleepAfterSec   int                  `json:"video_sleep_after_sec"`
@@ -221,7 +218,6 @@ func getDefaultConfig() Config {
 		DisplayDimAfterSec:   120,  // 2 minutes
 		DisplayOffAfterSec:   1800, // 30 minutes
 		DisplaySchedule:      defaultDisplaySchedule,
-		USBMediaMigrated:     true,
 		JigglerEnabled:       false,
 		// This is the "Standard" jiggler option in the UI
 		JigglerConfig: func() *JigglerConfig { c := defaultJigglerConfig; return &c }(),
@@ -300,12 +296,6 @@ func LoadConfig() {
 	}
 
 	loadedConfig := defaultConfig
-	// New and reset configs already use the media defaults. Older files lack the marker.
-	loadedConfig.USBMediaMigrated = false
-	// Pre-0.5.12 layouts have no media flags. Only add devices that fit.
-	savedUSB := defaultUsbDevices
-	savedUSB.Camera, savedUSB.Microphone = false, false
-	loadedConfig.UsbDevices = &savedUSB
 	if err := json.Unmarshal(rawConfig, &loadedConfig); err != nil {
 		logger.Warn().Err(err).Msg("config file JSON parsing failed")
 		configSuccess.Set(0.0)
@@ -319,18 +309,8 @@ func LoadConfig() {
 
 	if loadedConfig.UsbDevices == nil {
 		loadedConfig.UsbDevices = getDefaultConfig().UsbDevices
-	}
-	if !loadedConfig.USBMediaMigrated {
-		// 0.5.12 saved both devices as off even when the user never changed them.
-		var external *usbgadget.ExternalFunction
-		if loadedConfig.OSServices != nil && loadedConfig.OSServices.Enabled {
-			external = &osServicesUSBFunction
-		}
-		*loadedConfig.UsbDevices = usbgadget.WithMediaDefaults(*loadedConfig.UsbDevices, external)
-		loadedConfig.USBMediaMigrated = true
-		if err := persistUSBMediaDefaults(rawConfig, *loadedConfig.UsbDevices); err != nil {
-			logger.Warn().Err(err).Msg("could not save USB media defaults")
-		}
+	} else {
+		applyLegacyUSBDefaults(rawConfig, loadedConfig.UsbDevices)
 	}
 
 	if !loadedConfig.UsbDevices.Audio {
@@ -403,31 +383,25 @@ func LoadConfig() {
 	logger.Info().Str("path", configPath).Msg("config loaded")
 }
 
-// Update only the USB media flags and marker. A full config save here would
-// also persist unrelated defaults and discard fields this version doesn't know.
-func persistUSBMediaDefaults(rawConfig []byte, usb usbgadget.Devices) error {
-	var saved map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(rawConfig))
-	decoder.UseNumber()
-	if err := decoder.Decode(&saved); err != nil {
-		return err
+func applyLegacyUSBDefaults(rawConfig []byte, devices *usbgadget.Devices) {
+	var payload struct {
+		UsbDevices map[string]json.RawMessage `json:"usb_devices"`
 	}
-	if saved == nil {
-		return fmt.Errorf("expected a configuration object")
+
+	if err := json.Unmarshal(rawConfig, &payload); err != nil || payload.UsbDevices == nil {
+		return
 	}
-	devices, _ := saved["usb_devices"].(map[string]any)
-	if devices == nil {
-		devices = make(map[string]any)
-		saved["usb_devices"] = devices
+
+	if _, ok := payload.UsbDevices["audio"]; !ok {
+		devices.Audio = defaultUsbDevices.Audio
 	}
-	devices["camera"] = usb.Camera
-	devices["microphone"] = usb.Microphone
-	saved["usb_media_migrated"] = true
-	data, err := json.MarshalIndent(saved, "", "  ")
-	if err != nil {
-		return err
+	// USB layouts saved before 0.5.12 have neither media device.
+	if _, ok := payload.UsbDevices["camera"]; !ok {
+		devices.Camera = false
 	}
-	return atomicfile.WriteFile(configPath, append(data, '\n'), 0o600)
+	if _, ok := payload.UsbDevices["microphone"]; !ok {
+		devices.Microphone = false
+	}
 }
 
 func SaveConfig() error {

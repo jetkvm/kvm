@@ -38,13 +38,6 @@ const (
 
 var osServices *osServicesService
 
-var osServicesUSBFunction = usbgadget.ExternalFunction{
-	Key:             osServicesUSBKey,
-	Instance:        osServicesFFSInstance,
-	Order:           5000,
-	MSOSDescriptors: true,
-}
-
 type clipboardResult struct {
 	status    osservices.ClipboardStatus
 	answered  bool
@@ -119,11 +112,15 @@ func initOSServices() {
 	s.link.SetSession(s.session)
 	osServices = s
 
-	usb := osServicesUSBFunction
-	usb.Prepare = s.prepareFunction
-	usb.Release = s.releaseFunction
-	usb.Enabled = func() bool { return s.config().Enabled }
-	usbgadget.RegisterExternalFunction(usb)
+	usbgadget.RegisterExternalFunction(usbgadget.ExternalFunction{
+		Key:             osServicesUSBKey,
+		Instance:        osServicesFFSInstance,
+		Order:           5000,
+		Prepare:         s.prepareFunction,
+		Release:         s.releaseFunction,
+		MSOSDescriptors: true,
+		Enabled:         func() bool { return s.config().Enabled },
+	})
 	go s.ticker()
 	go s.stateNotifier()
 	osServicesLogger.Info().Str("fingerprint", s.fingerprint).Msg("OS Services ready")

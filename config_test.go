@@ -100,17 +100,19 @@ func TestSetKeyboardMacrosLimitsChangedStepsToOneKeyboardReport(t *testing.T) {
 	}
 }
 
-func TestUSBMediaDefaultsApplyOnce(t *testing.T) {
+func TestLoadConfigUSBMedia(t *testing.T) {
 	previousConfig, previousPath := config, configPath
 	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
 	for _, c := range []struct {
-		name, saved string
+		name, saved        string
+		camera, microphone bool
 	}{
-		{"first boot", ""},
-		{"before USB media", `{"usb_devices":{"keyboard":true}}`},
-		{"previous defaults", `{"usb_devices":{"camera":false,"microphone":false}}`},
-		{"camera only", `{"usb_devices":{"camera":true,"microphone":false}}`},
-		{"microphone only", `{"usb_devices":{"camera":false,"microphone":true}}`},
+		{"first boot", "", true, true},
+		{"no USB settings", `{}`, true, true},
+		{"older keyboard-only layout", `{"usb_devices":{"keyboard":true,"absolute_mouse":false,"relative_mouse":false,"mass_storage":false,"audio":false}}`, false, false},
+		{"previous defaults", `{"usb_devices":{"camera":false,"microphone":false}}`, false, false},
+		{"camera only", `{"usb_devices":{"camera":true,"microphone":false}}`, true, false},
+		{"microphone only", `{"usb_devices":{"camera":false,"microphone":true}}`, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			configPath = filepath.Join(t.TempDir(), "kvm_config.json")
@@ -122,68 +124,16 @@ func TestUSBMediaDefaultsApplyOnce(t *testing.T) {
 			config = nil
 			LoadConfig()
 			d := config.UsbDevices
-			if !d.Camera || !d.Microphone || !d.Audio {
-				t.Fatalf("missing USB media devices on first boot: %+v", d)
+			if d.Camera != c.camera || d.Microphone != c.microphone {
+				t.Errorf("loaded camera=%t microphone=%t, want camera=%t microphone=%t", d.Camera, d.Microphone, c.camera, c.microphone)
 			}
-
-			d.Camera, d.Microphone = false, false
-			if err := SaveConfig(); err != nil {
-				t.Fatal(err)
-			}
-			config = nil
-			LoadConfig()
-			if config.UsbDevices.Camera || config.UsbDevices.Microphone {
-				t.Fatal("restart re-enabled USB media after the user disabled it")
+			if c.saved != "" {
+				data, err := os.ReadFile(configPath)
+				if err != nil || string(data) != c.saved {
+					t.Errorf("startup changed the saved config: %s, %v", data, err)
+				}
 			}
 		})
-	}
-}
-
-func TestUSBMediaMigrationRespectsEndpointLimits(t *testing.T) {
-	previousConfig, previousPath := config, configPath
-	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
-	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
-	const old = `{"usb_devices":{"serial_console":true},"os_services":{"enabled":true}}`
-	if err := os.WriteFile(configPath, []byte(old), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for boot := 1; boot <= 2; boot++ {
-		config = nil
-		LoadConfig()
-		d := config.UsbDevices
-		if d.Camera || !d.Microphone || !d.SerialConsole || !d.MassStorage || !config.OSServices.Enabled {
-			t.Fatalf("boot %d: expected only the microphone to fit alongside serial and OS Services, got %+v", boot, d)
-		}
-	}
-}
-
-func TestUSBMediaMigrationPersistsAtStartup(t *testing.T) {
-	previousConfig, previousPath := config, configPath
-	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
-	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
-	const old = `{"usb_devices":{"camera":false,"microphone":false,"audio":false,"serial_console":true},"other":42}`
-	if err := os.WriteFile(configPath, []byte(old), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	config = nil
-	LoadConfig()
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var saved struct {
-		USBMediaMigrated bool            `json:"usb_media_migrated"`
-		Devices          map[string]bool `json:"usb_devices"`
-		Other            int             `json:"other"`
-	}
-	if err := json.Unmarshal(data, &saved); err != nil {
-		t.Fatal(err)
-	}
-	if !saved.USBMediaMigrated || !saved.Devices["camera"] || !saved.Devices["microphone"] {
-		t.Fatalf("missing USB media migration on disk: %s", data)
-	}
-	if audio, ok := saved.Devices["audio"]; !ok || audio || !saved.Devices["serial_console"] || saved.Other != 42 {
-		t.Fatalf("migration changed unrelated settings: %s", data)
 	}
 }
 

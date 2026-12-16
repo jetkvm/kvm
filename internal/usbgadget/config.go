@@ -15,7 +15,6 @@ type gadgetConfigItem struct {
 	reportDesc  []byte
 	links       map[string][]string
 	in          []endpointUse
-	external    bool
 }
 
 type gadgetAttributes map[string]string

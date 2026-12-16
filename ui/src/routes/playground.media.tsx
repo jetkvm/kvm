@@ -310,7 +310,6 @@ const microphoneState = (device: Device) => {
 };
 
 const soundOn = (device: Device) => device.usb.audio && device.sound;
-const shares = (device: Device) => device.usb.camera || device.usb.microphone;
 
 const inputs = (kind: MediaDeviceKind, labels: string[]) =>
   labels.map((label, i) => ({ kind, label, deviceId: `${kind}-${i}`, groupId: "" }));
@@ -373,7 +372,6 @@ const fakeCamera = () => ({ media: picture(), stats: cameraStats }) as unknown a
 function staticProps({ device, browser, shared, speakerStarts }: Case): HostMediaViewProps {
   const nothing = () => undefined;
   return {
-    share: shares(device),
     secure: browser.secure,
     securing: false,
     session: browser.session,
@@ -401,6 +399,8 @@ function staticProps({ device, browser, shared, speakerStarts }: Case): HostMedi
     },
     onSecure: nothing,
     onSpeaker: nothing,
+    onTurnOn: nothing,
+    switching: speakerStarts ? "speaker" : null,
     onShareCamera: nothing,
     onStopCamera: nothing,
     onShareMicrophone: nothing,
@@ -560,21 +560,13 @@ function mockBrowser(secure: boolean, session: boolean) {
   });
 }
 
-function ActionBarButton({
-  share,
-  sound,
-  sharing,
-}: {
-  share: boolean;
-  sound: boolean;
-  sharing: boolean;
-}) {
+function ActionBarButton({ sound, sharing }: { sound: boolean; sharing: boolean }) {
   return (
     <div>
       <Button
         size="XS"
         theme="light"
-        text={share ? m.action_bar_host_media() : m.host_media_audio_title()}
+        text={m.action_bar_host_media()}
         data-testid="action-bar-host-media"
         LeadingIcon={({ className }) => (
           <HostMediaIcon className={className} sound={sound} sharing={sharing} />
@@ -590,11 +582,7 @@ function StaticCase({ c }: { c: Case }) {
       <Link to={link({ case: c.id })} className="block font-semibold hover:underline">
         {c.name}
       </Link>
-      <ActionBarButton
-        share={shares(c.device)}
-        sound={soundOn(c.device)}
-        sharing={c.shared.camera || c.shared.microphone}
-      />
+      <ActionBarButton sound={soundOn(c.device)} sharing={c.shared.camera || c.shared.microphone} />
       <HostMediaView {...staticProps(c)} />
     </div>
   );
@@ -724,7 +712,6 @@ function Controls() {
 function Sandbox() {
   const { device, browser } = useLab();
   const sharing = useHostMediaStore(s => !!s.camera || !!s.microphone);
-  const share = useHostMediaStore(s => s.shareDevices);
   useMemo(() => mockBrowser(browser.secure, browser.session), [browser.secure, browser.session]);
 
   const speaker = `${device.usb.audio}-${device.sound}`;
@@ -732,7 +719,7 @@ function Sandbox() {
     <div className="flex flex-wrap items-start gap-8" data-testid="lab-sandbox">
       <Controls />
       <div className="w-[420px] shrink-0 space-y-2">
-        <ActionBarButton share={share} sound={soundOn(device)} sharing={sharing} />
+        <ActionBarButton sound={soundOn(device)} sharing={sharing} />
         <HostMediaPopover key={`${browser.secure}-${browser.session}-${speaker}`} />
       </div>
       <div className="w-[600px]" key={`${JSON.stringify(device.usb)}-${device.osServices}`}>
