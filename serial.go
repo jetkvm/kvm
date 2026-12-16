@@ -396,6 +396,9 @@ var defaultSerialSettings = SerialSettings{
 
 const serialSettingsPath = "/userdata/serialSettings.json"
 
+// Keep each file operation and its port update together across concurrent RPCs.
+var serialSettingsMu sync.Mutex
+
 type Terminator struct {
 	Label string `json:"label"` // Terminator label
 	Value string `json:"value"` // Terminator value
@@ -433,6 +436,9 @@ type DCMsg struct {
 }
 
 func getSerialSettings(path string) (SerialSettings, error) {
+	serialSettingsMu.Lock()
+	defer serialSettingsMu.Unlock()
+
 	file, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		// The file is absent before the first save and after a factory reset.
@@ -485,6 +491,9 @@ func getSerialSettings(path string) (SerialSettings, error) {
 }
 
 func setSerialSettings(newSettings SerialSettings) error {
+	serialSettingsMu.Lock()
+	defer serialSettingsMu.Unlock()
+
 	logger.Trace().Str("path", serialSettingsPath).Msg("Saving config")
 
 	file, err := os.Create(serialSettingsPath)
