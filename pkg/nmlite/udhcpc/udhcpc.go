@@ -6,8 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync/atomic"
-	"time"
 
 	"github.com/jetkvm/kvm/internal/sync"
 
@@ -152,12 +152,22 @@ func (c *DHCPClient) loadLeaseFile() error {
 		return nil
 	}
 
+	dhcpLease := lease.ToDHCPLease()
 	msg := "udhcpc lease updated"
-	if c.lease.Load() == nil {
+	if previous := c.lease.Load(); previous == nil {
 		msg = "udhcpc lease loaded"
+	} else {
+		// Keep the monotonic deadline when multiple events report the same file.
+		before := *previous
+		before.LeaseExpiry = nil
+		if reflect.DeepEqual(&before, lease) {
+			return nil
+		}
 	}
 
-	dhcpLease := lease.ToDHCPLease()
+	if _, err := lease.SetLeaseExpiry(); err != nil {
+		c.logger.Debug().Err(err).Msg("could not calculate dhcp lease expiry")
+	}
 	c.lease.Store(lease)
 	c.onLeaseChange(dhcpLease)
 
@@ -184,20 +194,8 @@ func (c *DHCPClient) readLeaseFile() (*Lease, error) {
 	if err := UnmarshalDHCPCLease(lease, string(data)); err != nil {
 		return nil, err
 	}
-	if lease.IPAddress == nil || lease.LeaseTime <= 0 {
-		return lease, nil
-	}
-	if lease.Uptime > 0 {
-		if _, err := lease.SetLeaseExpiry(); err != nil {
-			c.logger.Debug().Err(err).Msg("could not calculate dhcp lease expiry")
-		}
-	} else if info, err := file.Stat(); err == nil {
-		// Older lease files omit uptime. Reloading one must not restart its lifetime.
-		now := time.Now()
-		if age := now.Sub(info.ModTime()); age >= 0 {
-			expiry := now.Add(lease.LeaseTime - age)
-			lease.LeaseExpiry = &expiry
-		}
+	if info, err := file.Stat(); err == nil {
+		lease.modified = info.ModTime()
 	}
 	return lease, nil
 }
