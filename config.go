@@ -2,14 +2,12 @@ package kvm
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 
 	"github.com/jetkvm/kvm/internal/confparser"
 	"github.com/jetkvm/kvm/internal/hidrpc"
@@ -246,10 +244,8 @@ func getDefaultConfig() Config {
 }
 
 var (
-	config              *Config
-	configLock          = &sync.Mutex{}
-	factoryResetting    atomic.Bool
-	errFactoryResetting = errors.New("factory reset in progress")
+	config     *Config
+	configLock = &sync.Mutex{}
 )
 
 var (
@@ -398,26 +394,6 @@ func usbDevicesConfigHasAudio(rawConfig []byte) bool {
 	return ok
 }
 
-// Do not log out or reboot if the next process could reload the old
-// credentials. Remove the backup first so a failure leaves the live
-// configuration in place. Keep queued saves out until the process restarts.
-func beginFactoryReset() error {
-	if !configLock.TryLock() {
-		return errors.New("configuration is busy, retry factory reset")
-	}
-	defer configLock.Unlock()
-	if factoryResetting.Load() {
-		return errFactoryResetting
-	}
-	for _, path := range []string{configPath + ".bak", configPath} {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("cannot reset device configuration: %w", err)
-		}
-	}
-	factoryResetting.Store(true)
-	return nil
-}
-
 func SaveConfig() error {
 	return saveConfig(configPath)
 }
@@ -429,13 +405,7 @@ func SaveBackupConfig() error {
 func saveConfig(path string) error {
 	configLock.Lock()
 	defer configLock.Unlock()
-	return saveConfigLocked(path, config)
-}
 
-func saveConfigLocked(path string, next *Config) error {
-	if factoryResetting.Load() {
-		return errFactoryResetting
-	}
 	logger.Trace().Str("path", path).Msg("Saving config")
 
 	file, err := os.Create(path)
@@ -446,7 +416,7 @@ func saveConfigLocked(path string, next *Config) error {
 
 	encoder := json.NewEncoder(file)
 	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(next); err != nil {
+	if err := encoder.Encode(config); err != nil {
 		return fmt.Errorf("failed to encode config: %w", err)
 	}
 

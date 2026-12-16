@@ -312,21 +312,3 @@ func TestCloudRegisterStoresTheLoginForTheCloudsClientID(t *testing.T) {
 		t.Fatalf("saved registration is token %q, identity %q, want new-token and cloud-client:user-1", saved.CloudToken, saved.GoogleIdentity)
 	}
 }
-
-func TestCloudRegisterCannotActivateALoginDuringReset(t *testing.T) {
-	register, _ := setupCloudRegisterTest(t)
-	cloudAnswersTokenExchange(t, `{"secretToken":"new-token","googleClientId":"cloud-client"}`)
-	login := startFakeGoogle(t).idToken(t, "cloud-client", "user-1")
-	code := startAdoption(t)
-	if err := beginFactoryReset(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { factoryResetting.Store(false) })
-
-	rec := register(`{"token":"temp","oidcGoogle":"` + login + `","state":"` + code + `"}`)
-	expectStatus(t, rec, http.StatusConflict, "registration during reset")
-	expectRegistrationUnchanged(t, "registration during reset")
-	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
-		t.Fatalf("expected no config file after reset, stat returned %v", err)
-	}
-}

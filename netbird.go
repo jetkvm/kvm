@@ -15,10 +15,12 @@ import (
 const netbirdLoginTimeout = 30 * time.Second
 
 var (
-	netbirdStatePath      = "/userdata/jetkvm/netbird"
-	netbirdMu             sync.Mutex
-	netbirdNode           *netbird.Node
-	netbirdLoggingIn      bool
+	netbirdStatePath = "/userdata/jetkvm/netbird"
+	netbirdMu        sync.Mutex
+	netbirdNode      *netbird.Node
+	netbirdLoggingIn bool
+	// Registration can write credentials while netbirdMu is free for status
+	// reads. Factory reset takes this lock before netbirdMu to wait for it.
 	netbirdRegistrationMu sync.Mutex
 )
 
@@ -62,9 +64,6 @@ func netbirdOptions(managementURL string) netbird.Options {
 }
 
 func startNetbirdLocked(login *netbird.BrowserLogin) {
-	if factoryResetting.Load() {
-		return
-	}
 	netbirdNode = netbird.StartNode(netbirdOptions(config.NetbirdManagementURL), login)
 }
 
@@ -163,9 +162,6 @@ func loginNetbird(ctx context.Context, setupKey string) error {
 
 	netbirdRegistrationMu.Lock()
 	defer netbirdRegistrationMu.Unlock()
-	if factoryResetting.Load() {
-		return errFactoryResetting
-	}
 	opts, err := beginNetbirdLogin()
 	if err != nil {
 		return err

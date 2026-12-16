@@ -23,7 +23,6 @@ import (
 	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/logging"
 	"github.com/jetkvm/kvm/internal/osservices"
-	"github.com/jetkvm/kvm/internal/supervisor"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/jetkvm/kvm/internal/utils"
 )
@@ -819,8 +818,10 @@ func resetConfig() error {
 	return nil
 }
 
-// beginFactoryReset removes the configuration before we clear the remaining user data.
+// factoryResetPaths lists all user data paths that should be removed during a factory reset.
 var factoryResetPaths = []string{
+	configPath,
+	configPath + ".bak",
 	imagesFolder,
 	tlsStorePath,
 	sshKeyDir,
@@ -833,9 +834,6 @@ var factoryResetPaths = []string{
 }
 
 func rpcFactoryReset() error {
-	if err := beginFactoryReset(); err != nil {
-		return err
-	}
 	logger.Info().Msg("Factory reset initiated, removing all user data")
 
 	if config.CloudToken != "" && config.CloudURL != "" {
@@ -850,7 +848,6 @@ func rpcFactoryReset() error {
 		logger.Warn().Err(err).Msg("failed to log out of tailscale during factory reset")
 	}
 
-	// Registration writes client state while netbirdMu is available for status reads.
 	netbirdRegistrationMu.Lock()
 	defer netbirdRegistrationMu.Unlock()
 	netbirdMu.Lock()
@@ -877,8 +874,7 @@ func rpcFactoryReset() error {
 	go func() {
 		time.Sleep(1 * time.Second)
 		if err := hwReboot(true, nil, 0); err != nil {
-			logger.Error().Err(err).Msg("failed to reboot after factory reset, restarting the application")
-			os.Exit(supervisor.ExitRestartAfterReset)
+			logger.Error().Err(err).Msg("failed to reboot after factory reset")
 		}
 	}()
 
@@ -1118,9 +1114,6 @@ func rpcSetUsbDevices(set usbDeviceSet) error {
 func rpcSetCloudUrl(apiUrl string, appUrl string) error {
 	localAccessMu.Lock()
 	defer localAccessMu.Unlock()
-	if factoryResetting.Load() {
-		return errFactoryResetting
-	}
 	currentCloudURL := config.CloudURL
 	if currentCloudURL != apiUrl {
 		if err := keepRemoteWayIn(remoteWayCloud); err != nil {
