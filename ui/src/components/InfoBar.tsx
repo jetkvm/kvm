@@ -111,10 +111,26 @@ function Light({ on, label }: { on: boolean; label: string }) {
   );
 }
 
-export default function InfoBar({ deviceName }: { deviceName?: string | null }) {
-  const { keysDownState, isPasteInProgress, keyboardLedState, usbState } = useHidStore();
+function MouseStat() {
   const { mouseX, mouseY, mouseMove } = useMouseStore();
   const mouseMode = useMouseMode();
+  return mouseMode === "absolute" ? (
+    <Stat label={m.info_pointer()} wide>
+      {mouseX},{mouseY}
+    </Stat>
+  ) : (
+    <Stat label={m.info_last_move()} wide>
+      {mouseMove
+        ? `${mouseMove.x},${mouseMove.y} ${mouseMove.buttons ? `(${mouseMove.buttons})` : ""}`
+        : "N/A"}
+    </Stat>
+  );
+}
+
+export default function InfoBar({ deviceName }: { deviceName?: string | null }) {
+  const isPasteInProgress = useHidStore(state => state.isPasteInProgress);
+  const keyboardLedState = useHidStore(state => state.keyboardLedState);
+  const usbState = useHidStore(state => state.usbState);
   const { rpcHidStatus, rpcHidReady } = useHidRpc();
   const { handleKeyPress } = useKeyboard();
   const isPhone = usePhoneLayout();
@@ -147,9 +163,10 @@ export default function InfoBar({ deviceName }: { deviceName?: string | null }) 
     setTimeout(() => void handleKeyPress(key, false), 100);
   };
 
+  const keysDownState = useHidStore(state => (showPressedKeys ? state.keysDownState : null));
   const displayKeys = useMemo(
-    () => (showPressedKeys ? downKeyNames(keysDownState).join(", ") : ""),
-    [keysDownState, showPressedKeys],
+    () => (keysDownState ? downKeyNames(keysDownState).join(", ") : ""),
+    [keysDownState],
   );
 
   const stats = (
@@ -158,17 +175,7 @@ export default function InfoBar({ deviceName }: { deviceName?: string | null }) 
         <>
           <Stat label={m.info_resolution()}>{videoSize}</Stat>
           <Stat label={m.info_video_size()}>{videoClientSize}</Stat>
-          {mouseMode === "absolute" ? (
-            <Stat label={m.info_pointer()} wide>
-              {mouseX},{mouseY}
-            </Stat>
-          ) : (
-            <Stat label={m.info_last_move()} wide>
-              {mouseMove
-                ? `${mouseMove.x},${mouseMove.y} ${mouseMove.buttons ? `(${mouseMove.buttons})` : ""}`
-                : "N/A"}
-            </Stat>
-          )}
+          <MouseStat />
           <Stat label={m.info_usb_state()}>{usbState}</Stat>
           <Stat label={m.info_hdmi_state()}>{hdmiState}</Stat>
           {videoCodec && <Stat label={m.info_codec()}>{videoCodec}</Stat>}
