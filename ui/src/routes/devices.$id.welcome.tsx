@@ -15,8 +15,9 @@ import { FlowPage } from "@components/FlowPage";
 import { InlineError } from "@components/InlineError";
 import InputField from "@components/InputField";
 import { LinkCard, LinkCards } from "@components/LinkCard";
-import { CloudArt, TailnetArt } from "@components/LinkCardArt";
+import { CloudArt, NetbirdArt, TailnetArt } from "@components/LinkCardArt";
 import LoadingSpinner from "@components/LoadingSpinner";
+import { NetbirdLoginInstructions } from "@components/NetbirdLoginInstructions";
 import {
   formatRetryAfter,
   TailscaleHttpsDialog,
@@ -28,6 +29,7 @@ import UpdatingStatusCard from "@components/UpdatingStatusCard";
 import { type NetworkSettings, type NetworkState, useRTCStore } from "@hooks/stores";
 import { useDeviceUpdate } from "@hooks/useDeviceUpdate";
 import { type JsonRpcRequest, type JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { useNetbirdStatus } from "@hooks/useNetbirdStatus";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import { useTailscaleStatus } from "@hooks/useTailscaleStatus";
 import { m } from "@localizations/messages.js";
@@ -315,10 +317,13 @@ export function WelcomeNameRoute() {
 export function WelcomeRemoteRoute() {
   const { sku, link } = useOutletContext<WelcomeContext>();
   const navigate = useNavigate();
+  const isPhone = usePhoneLayout();
   const { status, refresh, send } = useTailscaleStatus();
+  const { status: netbird, refresh: refreshNetbird } = useNetbirdStatus();
   const [cloud, setCloud] = useState<CloudState | null>(null);
   const [deviceId, setDeviceId] = useState("");
   const [connecting, setConnecting] = useState(false);
+  const [startingNetbird, setStartingNetbird] = useState(false);
   const [adopting, setAdopting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const loginTab = useRef<Window | null>(null);
@@ -353,6 +358,8 @@ export function WelcomeRemoteRoute() {
     if (!tab.closed) tab.location.href = authURL;
   }, [authURL]);
 
+  useEffect(() => setStartingNetbird(false), [send]);
+
   const connectTailscale = () => {
     const tab = window.open("", "_blank");
     if (tab) tab.opener = null;
@@ -381,6 +388,30 @@ export function WelcomeRemoteRoute() {
     }
   };
 
+  const connectNetbird = () => {
+    if (!netbird) return;
+    setStartingNetbird(true);
+    setError(null);
+    const done = (resp: JsonRpcResponse) => {
+      setStartingNetbird(false);
+      const failure = errorText(resp);
+      if (failure) setError(m.netbird_connect_failed({ error: failure }));
+      refreshNetbird();
+    };
+    const sent = (ok: boolean) => {
+      if (!ok) setStartingNetbird(false);
+    };
+    const login = () => void send("loginNetbird", { setupKey: "" }, done).then(sent);
+    if (netbird.enabled) login();
+    else {
+      void send("setNetbirdEnabled", { enabled: true }, resp => {
+        // Enabling a registered device already starts the saved connection.
+        if ("error" in resp || netbird.hasStoredState) done(resp);
+        else login();
+      }).then(sent);
+    }
+  };
+
   const adoptCloud = () => {
     if (!cloud) return;
     const tab = window.open("", "_blank");
@@ -402,11 +433,13 @@ export function WelcomeRemoteRoute() {
   };
 
   const tailscaleOn = Boolean(status?.running && status.self);
+  const netbirdOn = netbird?.state === "connected";
   const cloudOn = Boolean(cloud?.connected);
 
+  const showTailscale = status?.installed && (status.builtin || tailscaleOn);
   const tailscaleCard = () => {
-    if (!status?.installed || (!status.builtin && !tailscaleOn)) return null;
-    const card = { title: m.tailscale_title(), art: <TailnetArt /> };
+    if (!showTailscale) return null;
+    const card = { title: m.tailscale_title(), art: !isPhone && <TailnetArt /> };
     if (tailscaleOn) return <LinkCard {...card} description={tailnetName(status)} state="done" />;
     if (status.backendState === "NeedsMachineAuth")
       return (
@@ -432,9 +465,48 @@ export function WelcomeRemoteRoute() {
     );
   };
 
+  const netbirdCard = () => {
+    if (!netbird) return null;
+    const card = { title: m.netbird_title(), art: !isPhone && <NetbirdArt /> };
+    if (netbirdOn)
+      return (
+        <LinkCard
+          {...card}
+          description={
+            <span className="wrap-anywhere">
+              {netbird.dnsName || netbird.ipv4 || netbird.ipv6 || m.netbird_connected()}
+            </span>
+          }
+          state="done"
+        />
+      );
+    if (netbird.loginURL)
+      return (
+        <LinkCard
+          title={m.netbird_login_title()}
+          description={<NetbirdLoginInstructions code={netbird.loginCode} />}
+          href={netbird.loginURL}
+        />
+      );
+    if (netbird.state === "connecting" && !netbird.error)
+      return <LinkCard {...card} description={m.netbird_connecting()} state="waiting" />;
+    return (
+      <LinkCard
+        {...card}
+        description={m.netbird_description()}
+        onClick={connectNetbird}
+        loading={startingNetbird}
+        testId="welcome-netbird"
+      />
+    );
+  };
+
   const cloudCard = () => {
     if (!cloud) return null;
-    const card = { title: m.welcome_remote_cloud_title(), art: <CloudArt /> };
+    const card = {
+      title: m.welcome_remote_cloud_title(),
+      art: !isPhone && !(showTailscale && netbird) && <CloudArt />,
+    };
     if (cloudOn)
       return <LinkCard {...card} description={m.welcome_remote_cloud_connected()} state="done" />;
     if (!deviceId) return null;
@@ -449,7 +521,7 @@ export function WelcomeRemoteRoute() {
     );
   };
 
-  const connected = tailscaleOn || cloudOn;
+  const connected = tailscaleOn || netbirdOn || cloudOn;
 
   return (
     <Page
@@ -462,9 +534,13 @@ export function WelcomeRemoteRoute() {
         <>
           <LinkCards>
             {tailscaleCard()}
+            {netbirdCard()}
             {cloudCard()}
           </LinkCards>
           {error && <InlineError text={error} />}
+          {netbird?.error && !startingNetbird && (
+            <InlineError text={m.netbird_connect_failed({ error: netbird.error })} />
+          )}
           <div className="flex flex-col items-center">
             {connected ? (
               <Button

@@ -8,6 +8,7 @@ import { InfoRow } from "@components/InfoRow";
 import { InputFieldWithLabel } from "@components/InputField";
 import { LinkCard, LinkCards } from "@components/LinkCard";
 import { NetbirdArt } from "@components/LinkCardArt";
+import { NetbirdLoginInstructions } from "@components/NetbirdLoginInstructions";
 import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
@@ -151,21 +152,7 @@ export default function SettingsAccessNetbirdRoute() {
               ? {
                   href: status.loginURL,
                   title: m.netbird_waiting_confirmation(),
-                  description: (
-                    <>
-                      {status.loginCode && (
-                        <>
-                          <span className="my-1 block font-mono text-lg font-semibold tracking-wider text-ink">
-                            {status.loginCode}
-                          </span>
-                          {m.netbird_login_verify_code()}
-                        </>
-                      )}
-                      <span className="mt-1 block font-medium text-accent-ink">
-                        {m.netbird_login_open()}
-                      </span>
-                    </>
-                  ),
+                  description: <NetbirdLoginInstructions code={status.loginCode} />,
                 }
               : {
                   title: m.netbird_login_title(),
