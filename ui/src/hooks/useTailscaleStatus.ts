@@ -21,11 +21,12 @@ export function useTailscaleStatus() {
 
   const refresh = useCallback(() => {
     // An action can finish after the page closes or its channel changes.
-    if (activeSend.current !== send) return;
+    const query = activeSend.current;
+    if (!query) return;
     const request = ++revision.current;
-    const isCurrent = () => revision.current === request && activeSend.current === send;
+    const isCurrent = () => revision.current === request && activeSend.current === query;
     setRefreshing(true);
-    void send("getTailscaleStatus", {}, resp => {
+    void query("getTailscaleStatus", {}, resp => {
       // A newer refresh or a pushed status supersedes this request.
       if (!isCurrent()) return;
       setRefreshing(false);
@@ -35,7 +36,7 @@ export function useTailscaleStatus() {
     }).then(sent => {
       if (!sent && isCurrent()) setRefreshing(false);
     });
-  }, [send]);
+  }, []);
 
   useEffect(() => {
     activeSend.current = send;

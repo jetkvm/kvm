@@ -114,6 +114,23 @@ try {
   });
   assert.deepEqual(states, ["Stopped", "NeedsLogin"]);
 
+  // An action can complete after the device reconnects. Its refresh must
+  // request the post-action status on the new channel.
+  const afterReconnect = await page.evaluate(() => {
+    const completeAction = window.refresh;
+    const channel = new EventTarget();
+    const ids = [];
+    channel.readyState = "open";
+    channel.send = data => ids.push(JSON.parse(data).id);
+    window.testStore.rpcDataChannel = channel;
+    window.mountTailscale();
+    window.deliver({ id: ids[0], result: { backendState: "Stopped" } });
+    completeAction();
+    window.deliver({ id: ids[1], result: { backendState: "Running" } });
+    return document.getElementById("root").textContent;
+  });
+  assert.equal(afterReconnect, "Running");
+
   await page.clock.install();
   await page.evaluate(() => {
     window.queries = [];
