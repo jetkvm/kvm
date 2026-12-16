@@ -392,6 +392,8 @@ export const USB_DEVICES_DEFAULT = {
   relative_mouse: true,
   mass_storage: true,
   audio: true,
+  camera: true,
+  microphone: true,
 };
 
 export const USB_DEVICES_KEYBOARD_ONLY = {

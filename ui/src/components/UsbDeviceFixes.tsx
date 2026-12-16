@@ -46,7 +46,6 @@ export function syncUsbDevices(
   devices: Pick<UsbDeviceConfig, "absolute_mouse" | "relative_mouse" | "camera" | "microphone">,
 ) {
   const media = useHostMediaStore.getState();
-  media.setShareDevices(devices.camera || devices.microphone);
   if (!devices.camera) media.stopCamera();
   if (!devices.microphone) media.stopMicrophone();
   useMouseStore

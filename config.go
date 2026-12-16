@@ -198,6 +198,8 @@ var (
 		Keyboard:      true,
 		MassStorage:   true,
 		Audio:         true,
+		Camera:        true,
+		Microphone:    true,
 	}
 )
 
@@ -307,8 +309,8 @@ func LoadConfig() {
 
 	if loadedConfig.UsbDevices == nil {
 		loadedConfig.UsbDevices = getDefaultConfig().UsbDevices
-	} else if !usbDevicesConfigHasAudio(rawConfig) {
-		loadedConfig.UsbDevices.Audio = defaultUsbDevices.Audio
+	} else {
+		applyLegacyUSBDefaults(rawConfig, loadedConfig.UsbDevices)
 	}
 
 	if !loadedConfig.UsbDevices.Audio {
@@ -381,17 +383,25 @@ func LoadConfig() {
 	logger.Info().Str("path", configPath).Msg("config loaded")
 }
 
-func usbDevicesConfigHasAudio(rawConfig []byte) bool {
+func applyLegacyUSBDefaults(rawConfig []byte, devices *usbgadget.Devices) {
 	var payload struct {
 		UsbDevices map[string]json.RawMessage `json:"usb_devices"`
 	}
 
 	if err := json.Unmarshal(rawConfig, &payload); err != nil || payload.UsbDevices == nil {
-		return true
+		return
 	}
 
-	_, ok := payload.UsbDevices["audio"]
-	return ok
+	if _, ok := payload.UsbDevices["audio"]; !ok {
+		devices.Audio = defaultUsbDevices.Audio
+	}
+	// USB layouts saved before 0.5.12 have neither media device.
+	if _, ok := payload.UsbDevices["camera"]; !ok {
+		devices.Camera = false
+	}
+	if _, ok := payload.UsbDevices["microphone"]; !ok {
+		devices.Microphone = false
+	}
 }
 
 func SaveConfig() error {

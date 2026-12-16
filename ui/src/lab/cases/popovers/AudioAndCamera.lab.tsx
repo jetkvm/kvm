@@ -171,20 +171,12 @@ const cameraFrames: Play = async () => {
 
 const shareBoth = steps(share("microphone"), share("camera"), cameraFrames);
 
-function ActionBarButton({
-  sound,
-  sharing,
-  share = true,
-}: {
-  sound: boolean;
-  sharing: boolean;
-  share?: boolean;
-}) {
+function ActionBarButton({ sound, sharing }: { sound: boolean; sharing: boolean }) {
   return (
     <Button
       size="XS"
       theme="light"
-      text={share ? m.action_bar_host_media() : m.host_media_audio_title()}
+      text={m.action_bar_host_media()}
       LeadingIcon={({ className }) => (
         <HostMediaIcon className={className} sound={sound} sharing={sharing} />
       )}
@@ -294,7 +286,6 @@ export default function AudioAndCameraLab() {
       </Case>
 
       <Case title="Action bar button">
-        <ActionBarButton sound sharing={false} share={false} />
         <ActionBarButton sound sharing={false} />
         <ActionBarButton sound={false} sharing={false} />
         <ActionBarButton sound sharing />

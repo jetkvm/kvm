@@ -100,6 +100,43 @@ func TestSetKeyboardMacrosLimitsChangedStepsToOneKeyboardReport(t *testing.T) {
 	}
 }
 
+func TestLoadConfigUSBMedia(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
+	for _, c := range []struct {
+		name, saved        string
+		camera, microphone bool
+	}{
+		{"first boot", "", true, true},
+		{"no USB settings", `{}`, true, true},
+		{"older keyboard-only layout", `{"usb_devices":{"keyboard":true,"absolute_mouse":false,"relative_mouse":false,"mass_storage":false,"audio":false}}`, false, false},
+		{"previous defaults", `{"usb_devices":{"camera":false,"microphone":false}}`, false, false},
+		{"camera only", `{"usb_devices":{"camera":true,"microphone":false}}`, true, false},
+		{"microphone only", `{"usb_devices":{"camera":false,"microphone":true}}`, false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+			if c.saved != "" {
+				if err := os.WriteFile(configPath, []byte(c.saved), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			config = nil
+			LoadConfig()
+			d := config.UsbDevices
+			if d.Camera != c.camera || d.Microphone != c.microphone {
+				t.Errorf("loaded camera=%t microphone=%t, want camera=%t microphone=%t", d.Camera, d.Microphone, c.camera, c.microphone)
+			}
+			if c.saved != "" {
+				data, err := os.ReadFile(configPath)
+				if err != nil || string(data) != c.saved {
+					t.Errorf("startup changed the saved config: %s, %v", data, err)
+				}
+			}
+		})
+	}
+}
+
 func TestLoadConfigMovesJetKVMEDIDsFromJETToCID(t *testing.T) {
 	previousConfig, previousPath := config, configPath
 	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
