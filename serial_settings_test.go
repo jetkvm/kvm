@@ -9,6 +9,7 @@ import (
 )
 
 func TestSerialSettingsBeforeFirstSave(t *testing.T) {
+	useFakeExtensionPort(t)
 	path := filepath.Join(t.TempDir(), "serialSettings.json")
 	settings, err := getSerialSettings(path)
 	if err != nil {
@@ -36,18 +37,30 @@ func TestSerialSettingsReportsOpenError(t *testing.T) {
 	}
 }
 
-func TestMissingSerialSettingsFilePreservesActiveMode(t *testing.T) {
+func TestSerialSettingsRejectsTruncatedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "serialSettings.json")
+	if err := os.WriteFile(path, []byte(`{"baudRate":9600,`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := getSerialSettings(path); err == nil {
+		t.Fatal("expected an error for incomplete settings")
+	}
+}
+
+func TestSerialSettingsAfterFileRemoval(t *testing.T) {
 	useFakeExtensionPort(t)
-	originalConfig, originalMode := serialConfig, serialPortMode
-	t.Cleanup(func() { serialConfig, serialPortMode = originalConfig, originalMode })
 
 	path := filepath.Join(t.TempDir(), "serialSettings.json")
-	data := []byte(`{"baudRate":9600,"dataBits":7,"parity":"even","stopBits":"2"}`)
+	data := []byte(`{"baudRate":9600,"dataBits":7,"parity":"even","stopBits":"2","buttons":[{"label":"Status","command":"uptime"}]}`)
 	if err := os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := getSerialSettings(path); err != nil {
+	saved, err := getSerialSettings(path)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if extPort.settings.mode.BaudRate != 9600 || saved.BaudRate != 9600 || len(saved.Buttons) != 1 || saved.Buttons[0].Command != "uptime" {
+		t.Fatalf("failed to load saved settings: %+v", saved)
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
@@ -56,7 +69,10 @@ func TestMissingSerialSettingsFilePreservesActiveMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings.BaudRate != 9600 || settings.DataBits != 7 || settings.Parity != "even" || settings.StopBits != "2" {
-		t.Fatalf("expected active mode 9600 baud 7E2, got %+v", settings)
+	if settings.BaudRate != 115200 || settings.Buttons == nil || len(settings.Buttons) != 0 {
+		t.Fatalf("expected defaults without saved commands after file removal, got %+v", settings)
+	}
+	if extPort.settings.mode.BaudRate != 115200 {
+		t.Fatalf("console still uses %d baud after file removal", extPort.settings.mode.BaudRate)
 	}
 }

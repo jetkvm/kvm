@@ -378,9 +378,7 @@ var defaultMode = &serial.Mode{
 	StopBits: serial.OneStopBit,
 }
 
-var serialPortMode = defaultMode
-
-var serialConfig = SerialSettings{
+var defaultSerialSettings = SerialSettings{
 	BaudRate:           defaultMode.BaudRate,
 	DataBits:           defaultMode.DataBits,
 	Parity:             "none",
@@ -437,26 +435,23 @@ type DCMsg struct {
 func getSerialSettings(path string) (SerialSettings, error) {
 	file, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
-		// Before the first save, the console runs with the built-in settings.
-		return serialConfig, nil
+		// The file is absent before the first save and after a factory reset.
+		applyConsoleSettings(defaultSerialSettings, defaultMode)
+		return defaultSerialSettings, nil
 	}
 	if err != nil {
-		return serialConfig, err
+		return SerialSettings{}, err
 	}
 	defer file.Close()
 
-	// load and merge the default config with the user config
 	var loadedConfig SerialSettings
 	if err := json.NewDecoder(file).Decode(&loadedConfig); err != nil {
-		logger.Warn().Err(err).Msg("SerialSettings file JSON parsing failed")
-		return serialConfig, nil
+		return SerialSettings{}, fmt.Errorf("failed to decode serial settings: %w", err)
 	}
-
-	serialConfig = loadedConfig // Update global config
 
 	// Apply settings to serial port, when opening the extension
 	var stopBits serial.StopBits
-	switch serialConfig.StopBits {
+	switch loadedConfig.StopBits {
 	case "1":
 		stopBits = serial.OneStopBit
 	case "1.5":
@@ -466,7 +461,7 @@ func getSerialSettings(path string) (SerialSettings, error) {
 	}
 
 	var parity serial.Parity
-	switch serialConfig.Parity {
+	switch loadedConfig.Parity {
 	case "none":
 		parity = serial.NoParity
 	case "odd":
@@ -479,14 +474,12 @@ func getSerialSettings(path string) (SerialSettings, error) {
 		parity = serial.SpaceParity
 	}
 
-	serialPortMode = &serial.Mode{
-		BaudRate: serialConfig.BaudRate,
-		DataBits: serialConfig.DataBits,
+	applyConsoleSettings(loadedConfig, &serial.Mode{
+		BaudRate: loadedConfig.BaudRate,
+		DataBits: loadedConfig.DataBits,
 		StopBits: stopBits,
 		Parity:   parity,
-	}
-
-	applyConsoleSettings()
+	})
 
 	return loadedConfig, nil
 }
@@ -533,25 +526,21 @@ func setSerialSettings(newSettings SerialSettings) error {
 	default:
 		return fmt.Errorf("invalid parity: %s", newSettings.Parity)
 	}
-	serialPortMode = &serial.Mode{
+	applyConsoleSettings(newSettings, &serial.Mode{
 		BaudRate: newSettings.BaudRate,
 		DataBits: newSettings.DataBits,
 		StopBits: stopBits,
 		Parity:   parity,
-	}
-
-	serialConfig = newSettings // Update global config
-
-	applyConsoleSettings()
+	})
 
 	return nil
 }
 
-func applyConsoleSettings() {
+func applyConsoleSettings(settings SerialSettings, mode *serial.Mode) {
 	extPort.setConsoleSettings(consoleSettings{
-		mode: serialPortMode,
-		echo: serialConfig.EnableEcho,
-		norm: normalizationOptions(serialConfig),
+		mode: mode,
+		echo: settings.EnableEcho,
+		norm: normalizationOptions(settings),
 	})
 }
 
@@ -638,7 +627,7 @@ func handleSerialChannelMessage(msg webrtc.DataChannelMessage) {
 				return
 			}
 
-			// Write to UART (echo controlled by serialConfig.EnableEcho inside mux)
+			// Write to UART. The mux handles echo.
 			mux.Enqueue([]byte(s), "webrtc", true, TXUser)
 
 		default:
