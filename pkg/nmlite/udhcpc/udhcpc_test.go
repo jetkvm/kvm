@@ -19,7 +19,7 @@ func TestLeaseWatcherResync(t *testing.T) {
 	if err := os.WriteFile(client.leaseFile, []byte("ip=10.1.1.107\nhostname=rack\ndomain=wl.lan\ndns=10.1.1.1\nlease=3600\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.loadLeaseFile(time.Time{}); err != nil {
+	if err := client.loadLeaseFile(false); err != nil {
 		t.Fatal(err)
 	}
 	if len(applied) != 1 || len(applied[0].DNS) != 1 || applied[0].DNS[0].String() != "10.1.1.1" {
@@ -52,21 +52,38 @@ func TestLeaseWatcherResync(t *testing.T) {
 	if len(applied) != 3 || applied[2].LeaseExpiry == nil || !first.LeaseExpiry.Equal(*applied[2].LeaseExpiry) {
 		t.Fatalf("duplicate write should retry the same lease without moving its deadline: %+v", applied)
 	}
-	// The firmware rewrites the same DHCP options on renewal. Use an old
-	// wall timestamp to simulate an unset clock at the time of the write.
-	data := []byte("ip=10.1.1.107\nhostname=rack\ndomain=wl.lan\ndns=10.1.1.1\nlease=3600\n")
-	if err := os.WriteFile(client.leaseFile, data, 0600); err != nil {
-		t.Fatal(err)
+	// The same options can be written again on renewal. An event that
+	// was queued before re-enabling DHCP must not revive the old file.
+	write := func(age time.Duration) {
+		t.Helper()
+		stamp := time.Now().Add(-age)
+		if err := os.Chtimes(client.leaseFile, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.Chtimes(client.leaseFile, time.Unix(5, 0), time.Unix(5, 0)); err != nil {
-		t.Fatal(err)
+	notify := func() {
+		t.Helper()
+		events <- fsnotify.Event{Name: client.leaseFile, Op: fsnotify.Write}
+		events <- fsnotify.Event{Name: "other"}
 	}
-	before := time.Now()
-	events <- fsnotify.Event{Name: client.leaseFile, Op: fsnotify.Write}
-	events <- fsnotify.Event{Name: "other"}
+	write(2 * time.Minute)
+	client.SetIPv4(false)
+	client.SetIPv4(true)
+	notify()
+	if client.Lease4() != nil {
+		t.Fatal("a queued event restored the pre-enable lease")
+	}
+	write(0)
+	notify()
 	renewed := client.Lease4()
-	if renewed == nil || renewed.LeaseExpiry == nil || renewed.LeaseExpiry.Add(-renewed.LeaseTime).Before(before) {
-		t.Fatalf("live renewal without an acquisition timestamp stayed stale: %+v", renewed)
+	if renewed == nil || renewed.LeaseExpiry == nil || !renewed.LeaseExpiry.After(time.Now()) {
+		t.Fatalf("fresh renewal unavailable: %+v", renewed)
+	}
+
+	write(2 * time.Hour)
+	notify()
+	if delayed := client.Lease4(); delayed == nil || delayed.LeaseExpiry == nil || !delayed.LeaseExpiry.Before(time.Now()) {
+		t.Fatalf("a delayed event extended an expired lease: %+v", delayed)
 	}
 
 	if err := os.Remove(client.leaseFile); err != nil {
@@ -76,5 +93,18 @@ func TestLeaseWatcherResync(t *testing.T) {
 	events <- fsnotify.Event{Name: "other"}
 	if client.Lease4() != nil {
 		t.Fatal("lost removal event left a stale lease after queue overflow")
+	}
+}
+
+func TestLeaseExpiryUsesAcquisitionUptime(t *testing.T) {
+	lease := Lease{observed: true, modified: time.Now()}
+	lease.LeaseTime = time.Second
+	lease.Uptime = time.Second
+	if _, err := os.Stat("/proc/uptime"); err != nil {
+		t.Skip("system uptime unavailable")
+	}
+	expiry, err := lease.SetLeaseExpiry()
+	if err != nil || !expiry.Before(time.Now()) {
+		t.Fatalf("a new file timestamp extended an expired recorded lease: %v, %v", expiry, err)
 	}
 }

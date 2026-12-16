@@ -54,7 +54,7 @@ func (dc *DHCPClient) SetIPv4(enabled bool) {
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
 
-	if dc.ipv4Enabled && !enabled {
+	if dc.ipv4Enabled != enabled && (!enabled || dc.client != nil) {
 		dc.lease4InvalidatedAt = time.Now()
 	}
 	dc.ipv4Enabled = enabled

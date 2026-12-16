@@ -28,6 +28,7 @@ type DHCPClient struct {
 	leaseFile     string
 	pidFile       string
 	lease         atomic.Pointer[Lease]
+	preEnableFile atomic.Pointer[time.Time]
 	logger        *zerolog.Logger
 	processMu     sync.Mutex
 	process       *os.Process
@@ -87,7 +88,7 @@ func (c *DHCPClient) run() error {
 
 	// Import DNS settings even if the watcher cannot start. A file left
 	// behind on another network cannot authorize a hostname on its own.
-	if err := c.loadLeaseFile(time.Time{}); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := c.loadLeaseFile(false); err != nil && !errors.Is(err, os.ErrNotExist) {
 		c.logger.Warn().Err(err).Msg("failed to read the initial DHCP lease")
 	}
 	if watchErr != nil {
@@ -107,7 +108,7 @@ func (c *DHCPClient) run() error {
 func (c *DHCPClient) watchLeaseFile(events <-chan fsnotify.Event, errs <-chan error) {
 	defer c.lease.Store(nil)
 	for {
-		var writtenAt time.Time
+		var observed bool
 		select {
 		case event, ok := <-events:
 			if !ok {
@@ -116,9 +117,7 @@ func (c *DHCPClient) watchLeaseFile(events <-chan fsnotify.Event, errs <-chan er
 			if event.Name != c.leaseFile || !event.Has(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename) {
 				continue
 			}
-			if event.Has(fsnotify.Write | fsnotify.Create) {
-				writtenAt = time.Now()
-			}
+			observed = event.Has(fsnotify.Write | fsnotify.Create)
 		case err, ok := <-errs:
 			if !ok {
 				return
@@ -126,13 +125,13 @@ func (c *DHCPClient) watchLeaseFile(events <-chan fsnotify.Event, errs <-chan er
 			// A queue overflow can hide a removal or replacement.
 			c.logger.Error().Err(err).Msg("error watching lease file, reloading")
 		}
-		if err := c.loadLeaseFile(writtenAt); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := c.loadLeaseFile(observed); err != nil && !errors.Is(err, os.ErrNotExist) {
 			c.logger.Error().Err(err).Msg("failed to reload DHCP lease")
 		}
 	}
 }
 
-func (c *DHCPClient) loadLeaseFile(writtenAt time.Time) error {
+func (c *DHCPClient) loadLeaseFile(observed bool) error {
 	file, err := os.Open(c.leaseFile)
 	if err != nil {
 		c.lease.Store(nil)
@@ -150,8 +149,7 @@ func (c *DHCPClient) loadLeaseFile(writtenAt time.Time) error {
 		return err
 	}
 
-	// Use mtime only to distinguish writes, never to calculate a lease age.
-	lease := &Lease{modified: info.ModTime(), observed: !writtenAt.IsZero()}
+	lease := &Lease{modified: info.ModTime(), observed: observed}
 	if err := UnmarshalDHCPCLease(lease, string(data)); err != nil {
 		c.lease.Store(nil)
 		return err
@@ -182,12 +180,7 @@ func (c *DHCPClient) loadLeaseFile(writtenAt time.Time) error {
 		}
 	}
 
-	// The system script writes the file on bound and renew. Use the live
-	// event even if the file lacks uptime or retains the original uptime.
-	if lease.observed && lease.LeaseTime > 0 {
-		expiry := writtenAt.Add(lease.LeaseTime)
-		lease.LeaseExpiry = &expiry
-	} else if _, err := lease.SetLeaseExpiry(); err != nil {
+	if _, err := lease.SetLeaseExpiry(); err != nil {
 		c.logger.Debug().Err(err).Msg("could not calculate dhcp lease expiry")
 	}
 	c.lease.Store(lease)
@@ -215,10 +208,14 @@ func (c *DHCPClient) Domain() string {
 
 // Lease4 exposes only leases observed on this attachment.
 func (c *DHCPClient) Lease4() *types.DHCPLease {
-	if lease := c.lease.Load(); lease != nil && lease.observed {
-		return &lease.DHCPLease
+	lease := c.lease.Load()
+	if lease == nil || !lease.observed {
+		return nil
 	}
-	return nil
+	if blocked := c.preEnableFile.Load(); blocked != nil && (blocked.IsZero() || blocked.Equal(lease.modified)) {
+		return nil
+	}
+	return &lease.DHCPLease
 }
 
 func (c *DHCPClient) Lease6() *types.DHCPLease {
@@ -227,7 +224,24 @@ func (c *DHCPClient) Lease6() *types.DHCPLease {
 }
 
 func (c *DHCPClient) SetIPv4(enabled bool) {
-	// TODO: implement
+	if !enabled {
+		c.preEnableFile.Store(&time.Time{})
+		return
+	}
+	if blocked := c.preEnableFile.Load(); blocked == nil || !blocked.IsZero() {
+		return
+	}
+	// A notification for this version may still be queued. Only a new
+	// write can authorize a lease after DHCP is re-enabled.
+	info, err := os.Stat(c.leaseFile)
+	if errors.Is(err, os.ErrNotExist) {
+		c.preEnableFile.Store(nil)
+	} else if err == nil {
+		modified := info.ModTime()
+		c.preEnableFile.Store(&modified)
+	} else {
+		c.logger.Warn().Err(err).Msg("failed to identify lease file on DHCP enable")
+	}
 }
 
 func (c *DHCPClient) SetIPv6(enabled bool) {

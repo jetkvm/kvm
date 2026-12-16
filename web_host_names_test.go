@@ -297,23 +297,30 @@ func TestSignalingWebSocketRefusesForeignHost(t *testing.T) {
 	}
 }
 
-func TestSignalingOfferRechecksHost(t *testing.T) {
-	st := setupSessionTimeoutTest(t, "noPassword", 0)
-	server := st.signalingServer()
-	setExtraHostnames([]string{"rack.wl.lan"})
-	ctx := testContext(t)
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+localSignalingPath,
-		&websocket.DialOptions{Host: "rack.wl.lan"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.CloseNow()
-	if _, _, err := conn.Read(ctx); err != nil {
-		t.Fatal(err)
-	}
-	setExtraHostnames(nil)
-	if err := offerThenPing(t, conn); websocket.CloseStatus(err) != signalingStatusSessionExpired {
-		t.Fatalf("offer after hostname removal: got %v, want the connection to close", err)
+func TestSignalingRechecksHost(t *testing.T) {
+	for _, kind := range []string{"offer", "new-ice-candidate"} {
+		t.Run(kind, func(t *testing.T) {
+			st := setupSessionTimeoutTest(t, "noPassword", 0)
+			server := st.signalingServer()
+			setExtraHostnames([]string{"rack.wl.lan"})
+			ctx := testContext(t)
+			conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+localSignalingPath,
+				&websocket.DialOptions{Host: "rack.wl.lan"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.CloseNow()
+			if _, _, err := conn.Read(ctx); err != nil {
+				t.Fatal(err)
+			}
+			setExtraHostnames(nil)
+			if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"`+kind+`","data":{}}`)); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := conn.Read(ctx); websocket.CloseStatus(err) != signalingStatusUnknownHost {
+				t.Fatalf("signaling after hostname removal: got %v, want unknown host", err)
+			}
+		})
 	}
 }
 

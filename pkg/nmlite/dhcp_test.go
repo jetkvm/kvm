@@ -23,9 +23,10 @@ func TestDHCPLeaseOnlyAvailableWhileRunning(t *testing.T) {
 	logger := zerolog.Nop()
 	expiry := time.Now().Add(30 * time.Minute)
 	system := systemLeaseClient{lease: &types.DHCPLease{HostName: "jetkvm1", LeaseTime: time.Hour, LeaseExpiry: &expiry}}
-	client := &DHCPClient{client: system, logger: &logger}
+	client := &DHCPClient{logger: &logger}
 	iface := &InterfaceManager{dhcpClient: client}
 	client.SetIPv4(true)
+	client.client = system
 	if lease := iface.DHCPLease4(); lease == nil || lease.HostName != "jetkvm1" {
 		t.Fatalf("missing active lease: %+v", lease)
 	}

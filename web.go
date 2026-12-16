@@ -342,6 +342,15 @@ func externalIPFromHost(host string, ownAddrs []netip.Addr) string {
 	return addr.String()
 }
 
+// Only the socket that negotiated the active session can update its peer.
+func signalingPeer(conn *websocket.Conn) *webrtc.PeerConnection {
+	session := activeSession()
+	if session == nil || session.signaling != conn {
+		return nil
+	}
+	return session.peerConnection
+}
+
 func handleWebRTCSignalWsMessages(
 	wsCon *websocket.Conn,
 	isCloudConnection bool,
@@ -468,13 +477,19 @@ func handleWebRTCSignalWsMessages(
 			continue
 		}
 
-		if message.Type == "offer" {
-			l.Info().Msg("new session request received")
-			if !isCloudConnection && !localSignalingValid(localAuthToken, localHost) {
-				l.Info().Msg("local signaling access expired, closing the connection")
+		if !isCloudConnection && (message.Type == "offer" || message.Type == "new-ice-candidate") {
+			switch localSignalingRejection(localAuthToken, localHost) {
+			case signalingStatusUnknownHost:
+				_ = wsCon.Close(signalingStatusUnknownHost, "unknown host")
+				return nil
+			case signalingStatusSessionExpired:
 				_ = wsCon.Close(signalingStatusSessionExpired, "session expired")
 				return nil
 			}
+		}
+
+		if message.Type == "offer" {
+			l.Info().Msg("new session request received")
 			var req WebRTCSessionRequest
 			err = json.Unmarshal(message.Data, &req)
 			if err != nil {
@@ -514,13 +529,14 @@ func handleWebRTCSignalWsMessages(
 
 			l.Info().Str("data", fmt.Sprintf("%v", candidate)).Msg("unmarshalled incoming ICE candidate")
 
-			if currentSession == nil {
-				l.Warn().Msg("no current session, skipping incoming ICE candidate")
+			peer := signalingPeer(wsCon)
+			if peer == nil {
+				l.Warn().Msg("no active session on this socket, skipping incoming ICE candidate")
 				continue
 			}
 
 			l.Info().Str("data", fmt.Sprintf("%v", candidate)).Msg("adding incoming ICE candidate to current session")
-			if err = currentSession.peerConnection.AddICECandidate(candidate); err != nil {
+			if err = peer.AddICECandidate(candidate); err != nil {
 				l.Warn().Str("error", err.Error()).Msg("failed to add incoming ICE candidate to our peer connection")
 			}
 		}

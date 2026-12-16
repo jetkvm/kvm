@@ -210,8 +210,9 @@ the combined name too, for example `jetkvm1.wl.lan`.
 
 With udhcpc, JetKVM waits for a new lease update before accepting a name
 from a file already on disk. It requests a renewal at startup if that file
-contains a hostname. The check also applies to new session requests on an
-open local signaling connection.
+contains a hostname. JetKVM rechecks the hostname for session offers and ICE
+candidates on an open local signaling connection. If the name is no longer
+valid, the browser reloads the page to show the recovery instructions.
 
 A request with another name in its `Host` header gets HTTP status 421 and
 `{"error":"Unknown host","hint":"..."}`. Add the name to the list, or set a
