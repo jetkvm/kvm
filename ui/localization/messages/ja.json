@@ -982,6 +982,7 @@
     "netbird_login_description": "ログインリンクを取得します。ログインには期限がありますが、セットアップキーなら接続が維持されます。",
     "netbird_login_ends": "ログインの期限",
     "netbird_login_open": "ログインページを開いてください。",
+    "netbird_login_open_with_code": "ログインページを開き、コード {code} を入力してください。",
     "netbird_login_title": "NetBirdにログイン",
     "netbird_needs_login": "ログインが必要",
     "netbird_save": "保存",

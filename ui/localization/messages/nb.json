@@ -982,6 +982,7 @@
     "netbird_login_description": "Få en innloggingslenke. Innloggingen utløper, men en oppsettsnøkkel beholder tilkoblingen.",
     "netbird_login_ends": "Innlogging utløper",
     "netbird_login_open": "Åpne innloggingssiden.",
+    "netbird_login_open_with_code": "Åpne innloggingssiden og skriv inn koden {code}.",
     "netbird_login_title": "Logg inn på NetBird",
     "netbird_needs_login": "Må logge inn",
     "netbird_save": "Lagre",

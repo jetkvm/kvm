@@ -140,7 +140,12 @@ export default function SettingsAccessNetbirdRoute() {
         <LinkCards>
           <LinkCard
             {...(status.loginURL
-              ? { href: status.loginURL, description: m.netbird_login_open() }
+              ? {
+                  href: status.loginURL,
+                  description: status.loginCode
+                    ? m.netbird_login_open_with_code({ code: status.loginCode })
+                    : m.netbird_login_open(),
+                }
               : {
                   onClick: () => run("loginNetbird", { setupKey: "" }),
                   loading: isBusy,

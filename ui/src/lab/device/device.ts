@@ -112,6 +112,7 @@ export function createLabDevice(scenario: string) {
   };
 
   const setNetbird = (patch: Params) => {
+    window.clearTimeout(netbirdTimer);
     const { enabled, managementURL } = values.getNetbirdStatus as Params;
     values.getNetbirdStatus = { enabled, managementURL, state: "needs-login", ...patch };
     emit("netbirdStatus", values.getNetbirdStatus);
@@ -157,12 +158,14 @@ export function createLabDevice(scenario: string) {
         return;
       }
       setNetbird({ loginURL: "https://login.netbird.io/activate?user_code=WDJB-MJHT" });
-      window.clearTimeout(netbirdTimer);
       netbirdTimer = window.setTimeout(() => setNetbird(netbirdConnected()), 5000);
     },
     logoutNetbird: () => setNetbird({ enabled: true, state: "needs-login" }),
-    setNetbirdManagementURL: ({ managementURL }) =>
-      merge("getNetbirdStatus", { managementURL: managementURL || "https://api.netbird.io" }),
+    setNetbirdManagementURL: ({ managementURL }) => {
+      const { enabled } = values.getNetbirdStatus as Params;
+      merge("getNetbirdStatus", { managementURL: managementURL || "https://api.netbird.io" });
+      setNetbird({ state: enabled ? "needs-login" : "stopped" });
+    },
     setApiAccessEnabled: ({ enabled }) => merge("getApiAccess", { enabled }),
     setExtraHostnames: ({ hostnames }) => {
       const names = (hostnames as string[]).map(name => name.toLowerCase().replace(/\.$/, ""));
@@ -357,6 +360,7 @@ export function createLabDevice(scenario: string) {
     window.clearTimeout(rebootTimer);
     window.clearTimeout(loginTimer);
     window.clearTimeout(tlsTimer);
+    window.clearTimeout(netbirdTimer);
     for (const send of rpcChannels) {
       for (const [method, params] of connectEvents()) {
         send(JSON.stringify({ jsonrpc: "2.0", method, params }));

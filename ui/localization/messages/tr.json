@@ -982,6 +982,7 @@
     "netbird_login_description": "Bir giriş bağlantısı alın. Girişin süresi dolar, kurulum anahtarı ise bağlantıyı korur.",
     "netbird_login_ends": "Girişin bitişi",
     "netbird_login_open": "Giriş sayfasını açın.",
+    "netbird_login_open_with_code": "Giriş sayfasını açın ve {code} kodunu girin.",
     "netbird_login_title": "NetBird'e giriş yapın",
     "netbird_needs_login": "Giriş gerekli",
     "netbird_save": "Kaydet",

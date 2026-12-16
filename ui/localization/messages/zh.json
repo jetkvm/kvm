@@ -982,6 +982,7 @@
     "netbird_login_description": "获取登录链接。登录会过期，使用安装密钥则可保持连接。",
     "netbird_login_ends": "登录到期时间",
     "netbird_login_open": "打开登录页面。",
+    "netbird_login_open_with_code": "打开登录页面并输入代码 {code}。",
     "netbird_login_title": "登录 NetBird",
     "netbird_needs_login": "需要登录",
     "netbird_save": "保存",

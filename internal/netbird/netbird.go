@@ -28,6 +28,7 @@ type Status struct {
 	State         State      `json:"state"`
 	ManagementURL string     `json:"managementURL"`
 	LoginURL      string     `json:"loginURL,omitempty"`
+	LoginCode     string     `json:"loginCode,omitempty"`
 	LoginEndsAt   *time.Time `json:"loginEndsAt,omitempty"`
 	DNSName       string     `json:"dnsName,omitempty"`
 	IPv4          string     `json:"ipv4,omitempty"`
@@ -60,7 +61,7 @@ func NormalizeManagementURL(managementURL string) (string, error) {
 	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || strings.Trim(parsed.Path, "/") != "" {
 		return "", errors.New("the server URL can have only a host and a port")
 	}
-	normalized := parsed.Scheme + "://" + strings.ToLower(parsed.Host)
+	normalized := (&url.URL{Scheme: parsed.Scheme, Host: strings.ToLower(parsed.Host)}).String()
 	if normalized == DefaultManagementURL || normalized == DefaultManagementURL+":443" {
 		return "", nil
 	}

@@ -925,6 +925,7 @@ export interface NetbirdStatus {
   state: "stopped" | "connecting" | "needs-login" | "connected";
   managementURL: string;
   loginURL?: string;
+  loginCode?: string;
   loginEndsAt?: string;
   dnsName?: string;
   ipv4?: string;

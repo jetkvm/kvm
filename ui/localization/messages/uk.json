@@ -982,6 +982,7 @@
     "netbird_login_description": "Отримайте посилання для входу. Термін входу спливає, а ключ встановлення зберігає підключення.",
     "netbird_login_ends": "Вхід спливає",
     "netbird_login_open": "Відкрийте сторінку входу.",
+    "netbird_login_open_with_code": "Відкрийте сторінку входу та введіть код {code}.",
     "netbird_login_title": "Увійти в NetBird",
     "netbird_needs_login": "Потрібен вхід",
     "netbird_save": "Зберегти",

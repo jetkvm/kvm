@@ -149,6 +149,9 @@ func rpcLoginNetbird(setupKey string) error {
 	if !config.NetbirdEnabled {
 		return errors.New("netbird is not enabled")
 	}
+	if netbirdStatusLocked().State != netbird.StateNeedsLogin {
+		return errors.New("log out of netbird first")
+	}
 
 	stopNetbirdLocked()
 	ctx, cancel := context.WithTimeout(context.Background(), netbirdLoginTimeout)

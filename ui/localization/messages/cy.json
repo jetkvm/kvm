@@ -982,6 +982,7 @@
     "netbird_login_description": "Cael dolen mewngofnodi. Mae'r mewngofnodi yn dod i ben, ond mae allwedd gosod yn cadw'r cysylltiad.",
     "netbird_login_ends": "Mewngofnodi'n dod i ben",
     "netbird_login_open": "Agorwch y dudalen mewngofnodi.",
+    "netbird_login_open_with_code": "Agorwch y dudalen mewngofnodi a rhowch y cod {code}.",
     "netbird_login_title": "Mewngofnodi i NetBird",
     "netbird_needs_login": "Angen mewngofnodi",
     "netbird_save": "Cadw",

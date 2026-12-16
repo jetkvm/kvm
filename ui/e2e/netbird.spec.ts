@@ -14,6 +14,8 @@ import {
 const MANAGEMENT_URL = process.env.NETBIRD_MANAGEMENT_URL ?? "";
 const SETUP_KEY = process.env.NETBIRD_SETUP_KEY ?? "";
 
+let changedNetbird = false;
+
 test.describe.configure({ mode: "serial" });
 
 async function openNetbirdSettings(page: Page) {
@@ -54,11 +56,15 @@ test.beforeEach(async ({ page }) => {
   await ensureNoPasswordViaAPI();
   await skipWithoutDeviceShell();
   await ensureRpcReady(page, { navigateFirst: true });
+  changedNetbird = true;
+  await callJsonRpc(page, "setNetbirdEnabled", { enabled: true }, 30_000);
+  await callJsonRpc(page, "logoutNetbird", {}, 60_000);
   await callJsonRpc(page, "setNetbirdEnabled", { enabled: false }, 30_000);
   await callJsonRpc(page, "setNetbirdManagementURL", { managementURL: MANAGEMENT_URL }, 60_000);
 });
 
 test.afterAll(async ({ browser }) => {
+  if (!changedNetbird) return;
   test.setTimeout(120_000);
   await withPage(browser, process.env.JETKVM_URL!, async page => {
     await ensureRpcReady(page, { navigateFirst: true, timeoutMs: 90_000 });
@@ -123,13 +129,15 @@ test("a setup key joins the network, and the UI and WebRTC work over the NetBird
   await withPage(browser, `http://${ipv4}`, async peerPage => {
     await ensureRpcReady(peerPage, { navigateFirst: true, timeoutMs: 90_000 });
     await waitForWebRTCReady(peerPage);
-    const addresses = await peerPage.evaluate(async () => {
+    const usedAddress = await peerPage.evaluate(async () => {
       const stats = await window.__kvmTestHooks!._getPeerConnection!()!.getStats();
-      return [...stats.values()]
-        .filter(report => report.type === "remote-candidate")
-        .map(report => report.address as string);
+      const transport = [...stats.values()].find(
+        report => report.type === "transport" && report.selectedCandidatePairId,
+      );
+      const pair = stats.get(transport?.selectedCandidatePairId);
+      return stats.get(pair?.remoteCandidateId)?.address as string | undefined;
     });
-    expect(addresses).toContain(ipv4);
+    expect([ipv4, (await netbirdStatus(peerPage)).ipv6]).toContain(usedAddress);
     expect(await callJsonRpc(peerPage, "getLocalAccess")).toMatchObject({ remoteSession: true });
   });
 

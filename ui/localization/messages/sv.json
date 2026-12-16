@@ -982,6 +982,7 @@
     "netbird_login_description": "Hämta en inloggningslänk. Inloggningen går ut, men en installationsnyckel behåller anslutningen.",
     "netbird_login_ends": "Inloggningen går ut",
     "netbird_login_open": "Öppna inloggningssidan.",
+    "netbird_login_open_with_code": "Öppna inloggningssidan och ange koden {code}.",
     "netbird_login_title": "Logga in på NetBird",
     "netbird_needs_login": "Kräver inloggning",
     "netbird_save": "Spara",

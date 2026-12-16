@@ -982,6 +982,7 @@
     "netbird_login_description": "Einen Anmeldelink abrufen. Die Anmeldung läuft ab, mit einem Setup-Key bleibt die Verbindung bestehen.",
     "netbird_login_ends": "Anmeldung läuft ab",
     "netbird_login_open": "Anmeldeseite öffnen.",
+    "netbird_login_open_with_code": "Anmeldeseite öffnen und den Code {code} eingeben.",
     "netbird_login_title": "Bei NetBird anmelden",
     "netbird_needs_login": "Anmeldung erforderlich",
     "netbird_save": "Speichern",

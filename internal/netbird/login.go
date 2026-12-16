@@ -23,6 +23,10 @@ type BrowserLogin struct {
 }
 
 func Register(ctx context.Context, opts Options, setupKey string) error {
+	previousKey, err := storedPrivateKey(opts.StateDir)
+	if err != nil {
+		return err
+	}
 	joining := opts
 	joining.StateDir = filepath.Join(opts.StateDir, "joining")
 	if err := os.RemoveAll(joining.StateDir); err != nil {
@@ -33,6 +37,11 @@ func Register(ctx context.Context, opts Options, setupKey string) error {
 	}
 	if err := os.Rename(configPath(joining.StateDir), configPath(opts.StateDir)); err != nil {
 		return err
+	}
+	if previousKey != "" {
+		if err := deregister(ctx, opts.ManagementURL, previousKey); err != nil {
+			opts.Logf("failed to remove the previous device from the server: %v", err)
+		}
 	}
 	return os.RemoveAll(joining.StateDir)
 }
@@ -116,6 +125,13 @@ func (l *BrowserLogin) url() string {
 		return l.device.VerificationURIComplete
 	}
 	return l.device.VerificationURI
+}
+
+func (l *BrowserLogin) code() string {
+	if l.device.VerificationURIComplete != "" {
+		return ""
+	}
+	return l.device.UserCode
 }
 
 func (l *BrowserLogin) wait(ctx context.Context) (string, error) {

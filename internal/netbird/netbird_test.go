@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/oauth2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -46,6 +47,7 @@ func TestNormalizeManagementURL(t *testing.T) {
 		"https://NetBird.example.com/":       "https://netbird.example.com",
 		"http://192.168.1.10:8080":           "http://192.168.1.10:8080",
 		"https://netbird.example.com:33073/": "https://netbird.example.com:33073",
+		"http://[fe80::1%25eth0]:33073":      "http://[fe80::1%25eth0]:33073",
 	} {
 		got, err := NormalizeManagementURL(input)
 		require.NoError(t, err, input)
@@ -133,6 +135,19 @@ func TestLogoutRemovesTheLoginWhenTheServerDoesNotAnswer(t *testing.T) {
 	defer cancel()
 	require.Error(t, Logout(ctx, opts))
 	assert.NoDirExists(t, opts.StateDir)
+}
+
+func TestBrowserLoginShowsTheCodeOnlyWhenTheLinkLacksIt(t *testing.T) {
+	login := &BrowserLogin{device: &oauth2.DeviceAuthResponse{
+		UserCode:        "WDJB-MJHT",
+		VerificationURI: "https://login.example.com/device",
+	}}
+	assert.Equal(t, "https://login.example.com/device", login.url())
+	assert.Equal(t, "WDJB-MJHT", login.code())
+
+	login.device.VerificationURIComplete = "https://login.example.com/device?user_code=WDJB-MJHT"
+	assert.Equal(t, "https://login.example.com/device?user_code=WDJB-MJHT", login.url())
+	assert.Empty(t, login.code())
 }
 
 func TestOnlyARefusalOfTheServerNeedsANewLogin(t *testing.T) {

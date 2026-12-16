@@ -982,6 +982,7 @@
     "netbird_login_description": "Obtenha um link de início de sessão. A sessão expira; uma chave de configuração mantém a ligação.",
     "netbird_login_ends": "A sessão expira",
     "netbird_login_open": "Abra a página de início de sessão.",
+    "netbird_login_open_with_code": "Abra a página de início de sessão e introduza o código {code}.",
     "netbird_login_title": "Iniciar sessão no NetBird",
     "netbird_needs_login": "Precisa de início de sessão",
     "netbird_save": "Guardar",
