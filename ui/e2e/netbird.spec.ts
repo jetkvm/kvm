@@ -21,6 +21,7 @@ test.describe.configure({ mode: "serial" });
 async function openNetbirdSettings(page: Page) {
   await ensureRpcReady(page, { navigateFirst: true });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Remote access", exact: true }).click();
   await page.getByRole("link", { name: "NetBird", exact: true }).click();
   await expect(page.getByRole("heading", { name: "NetBird", exact: true, level: 1 })).toBeVisible({
     timeout: 20_000,
@@ -101,6 +102,12 @@ test("enabling NetBird asks for a login and gives a login link", async ({ page }
 
   await toggle.click();
   await expect(netbirdBadge(page, "Needs login")).toBeVisible({ timeout: 30_000 });
+
+  await page.getByRole("link", { name: "Remote access", exact: true }).last().click();
+  const connections = page.getByRole("region", { name: "Your connections" });
+  const netbird = connections.getByRole("link", { name: "NetBird" });
+  await expect(netbird).toContainText("Needs login");
+  await netbird.click();
 
   await page.getByRole("button", { name: /^Log in to NetBird/ }).click();
   const loginLink = page.getByRole("link", { name: /^Log in to NetBird/ });

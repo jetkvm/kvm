@@ -24,16 +24,17 @@ const (
 )
 
 type Status struct {
-	Enabled       bool       `json:"enabled"`
-	State         State      `json:"state"`
-	ManagementURL string     `json:"managementURL"`
-	LoginURL      string     `json:"loginURL,omitempty"`
-	LoginCode     string     `json:"loginCode,omitempty"`
-	LoginEndsAt   *time.Time `json:"loginEndsAt,omitempty"`
-	DNSName       string     `json:"dnsName,omitempty"`
-	IPv4          string     `json:"ipv4,omitempty"`
-	IPv6          string     `json:"ipv6,omitempty"`
-	Error         string     `json:"error,omitempty"`
+	HasStoredState bool       `json:"hasStoredState,omitempty"`
+	Enabled        bool       `json:"enabled"`
+	State          State      `json:"state"`
+	ManagementURL  string     `json:"managementURL"`
+	LoginURL       string     `json:"loginURL,omitempty"`
+	LoginCode      string     `json:"loginCode,omitempty"`
+	LoginEndsAt    *time.Time `json:"loginEndsAt,omitempty"`
+	DNSName        string     `json:"dnsName,omitempty"`
+	IPv4           string     `json:"ipv4,omitempty"`
+	IPv6           string     `json:"ipv6,omitempty"`
+	Error          string     `json:"error,omitempty"`
 }
 
 func EffectiveManagementURL(managementURL string) string {

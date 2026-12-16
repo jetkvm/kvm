@@ -5,11 +5,13 @@ import { type JsonRpcRequest, useJsonRpc } from "@hooks/useJsonRpc";
 
 export function useTailscaleStatus() {
   const [status, setStatus] = useState<TailscaleStatus | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   const events = useRef(0);
 
   const onEvent = useCallback((payload: JsonRpcRequest) => {
     if (payload.method !== "tailscaleStatus") return;
     events.current++;
+    setUnavailable(false);
     setStatus(payload.params as TailscaleStatus);
   }, []);
   const { send } = useJsonRpc(onEvent);
@@ -17,12 +19,14 @@ export function useTailscaleStatus() {
   const refresh = useCallback(() => {
     const before = events.current;
     void send("getTailscaleStatus", {}, resp => {
-      if ("error" in resp || events.current !== before) return;
+      if (events.current !== before) return;
+      setUnavailable("error" in resp);
+      if ("error" in resp) return;
       setStatus(resp.result as TailscaleStatus);
     });
   }, [send]);
 
   useEffect(refresh, [refresh]);
 
-  return { status, refresh, send };
+  return { status, unavailable, refresh, send };
 }

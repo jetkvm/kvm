@@ -121,6 +121,7 @@ async function tunnelAnswers() {
 async function openWireguardSettings(page: Page) {
   await ensureRpcReady(page, { navigateFirst: true });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Remote access", exact: true }).click();
   await page.getByRole("link", { name: "WireGuard", exact: true }).click();
   await expect(page.getByRole("heading", { name: "WireGuard", exact: true })).toBeVisible({
     timeout: 20_000,
@@ -389,6 +390,12 @@ test("turning WireGuard off removes the tunnel and keeps the setup in view, and 
   const stored = await savedOnDevice();
   expect(stored.enabled).toBe(false);
   expect(stored.peers?.map(peer => peer.public_key)).toEqual([peerPublicKey]);
+
+  await page.getByRole("link", { name: "Remote access", exact: true }).last().click();
+  const saved = page.getByRole("region", { name: "Your connections" });
+  const wireguard = saved.getByRole("link", { name: "WireGuard" });
+  await expect(wireguard).toContainText("Off");
+  await wireguard.click();
 
   await enableToggle(page).click();
   await expect(peerStatus(page)).toHaveText("Connected", { timeout: 40_000 });

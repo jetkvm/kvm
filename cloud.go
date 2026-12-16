@@ -577,6 +577,8 @@ func RunWebsocketClient() {
 }
 
 type CloudState struct {
+	// Connected indicates registration. Online tracks the live connection.
+	Online    bool   `json:"online"`
 	Connected bool   `json:"connected"`
 	URL       string `json:"url,omitempty"`
 	AppURL    string `json:"appUrl,omitempty"`
@@ -584,6 +586,7 @@ type CloudState struct {
 
 func rpcGetCloudState() CloudState {
 	return CloudState{
+		Online:    cloudConnected(),
 		Connected: config.CloudToken != "" && config.CloudURL != "",
 		URL:       config.CloudURL,
 		AppURL:    config.CloudAppURL,

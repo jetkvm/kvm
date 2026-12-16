@@ -136,6 +136,7 @@ export function createLabDevice(scenario: string) {
       const loggedIn = Boolean((values.getTailscaleStatus as Params).self);
       merge("getTailscaleStatus", {
         enabled,
+        hasStoredState: loggedIn,
         running: Boolean(enabled) && loggedIn,
         backendState: !enabled ? "Stopped" : loggedIn ? "Running" : "NeedsLogin",
       });
@@ -150,8 +151,12 @@ export function createLabDevice(scenario: string) {
         emit("tailscaleStatus", after);
       }, 5000);
     },
-    setNetbirdEnabled: ({ enabled }) =>
-      setNetbird({ enabled, state: enabled ? "needs-login" : "stopped" }),
+    setNetbirdEnabled: ({ enabled }) => {
+      const current = values.getNetbirdStatus as Params;
+      const hasStoredState = current.state === "connected" || current.hasStoredState;
+      if (enabled && hasStoredState) setNetbird({ enabled, ...netbirdConnected() });
+      else setNetbird({ enabled, hasStoredState, state: enabled ? "needs-login" : "stopped" });
+    },
     loginNetbird: ({ setupKey }) => {
       if (setupKey) {
         setNetbird({ ...netbirdConnected(), loginEndsAt: undefined });
@@ -308,7 +313,7 @@ export function createLabDevice(scenario: string) {
     renewDHCPLease: () => null,
     sendWOLMagicPacket: () => null,
     testMqttConnection: () => ({ success: true }),
-    deregisterDevice: () => merge("getCloudState", { connected: false }),
+    deregisterDevice: () => merge("getCloudState", { connected: false, online: false }),
   };
 
   const set = (getter: string, params: Params) => {
@@ -574,7 +579,7 @@ export function createLabDevice(scenario: string) {
       case "GET /cloud/state":
         return json(values.getCloudState);
       case "POST /cloud/register":
-        merge("getCloudState", { connected: true });
+        merge("getCloudState", { connected: true, online: true });
         return json({ message: "Cloud registration successful" });
     }
     console.warn(`[lab device] No answer for ${route}`);

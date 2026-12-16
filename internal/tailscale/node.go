@@ -156,6 +156,11 @@ func (n *Node) Logout() error {
 	return errors.Join(closeErr, os.RemoveAll(n.opts.StateDir))
 }
 
+func HasStoredState(stateDir string) bool {
+	_, err := os.Stat(filepath.Join(stateDir, "tailscaled.state"))
+	return err == nil
+}
+
 func LogoutStored(opts NodeOptions) error {
 	if _, err := os.Stat(filepath.Join(opts.StateDir, "tailscaled.state")); errors.Is(err, os.ErrNotExist) {
 		return nil
