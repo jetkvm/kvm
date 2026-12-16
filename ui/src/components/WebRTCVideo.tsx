@@ -814,6 +814,8 @@ export default function WebRTCVideo({
     ],
   );
 
+  const cancelPendingPosition = useRef<(() => void) | undefined>(undefined);
+
   // Setup Mouse Events
   useEffect(
     function setMouseModeEventListeners() {
@@ -847,7 +849,12 @@ export default function WebRTCVideo({
       const signal = abortController.signal;
 
       const rawMode = isOnDevice && videoSource === "guest" && !watching ? mouseMode : null;
-      listenForMouseMotion(videoElmRefValue, mouseHandler, signal, rawMode);
+      cancelPendingPosition.current = listenForMouseMotion(
+        videoElmRefValue,
+        mouseHandler,
+        signal,
+        rawMode,
+      );
       videoElmRefValue.addEventListener("pointerdown", mouseHandler, { signal });
       videoElmRefValue.addEventListener("pointerup", mouseHandler, { signal });
       videoElmRefValue.addEventListener("wheel", wheelHandler, {
@@ -879,9 +886,7 @@ export default function WebRTCVideo({
             }
 
             if (agentWatching(useAgentStore.getState())) return;
-            if (isPointerLockPossible && !isPointerLockActive && !document.pointerLockElement) {
-              requestPointerLock();
-            }
+            void requestPointerLock();
           },
           { signal },
         );
@@ -907,13 +912,12 @@ export default function WebRTCVideo({
       videoElmRefValue.addEventListener("auxclick", preventXButtonNav, { signal });
 
       return () => {
+        cancelPendingPosition.current = undefined;
         abortController.abort();
       };
     },
     [
       hdmiError,
-      isPointerLockActive,
-      isPointerLockPossible,
       requestPointerLock,
       absMouseMoveHandler,
       relMouseMoveHandler,
@@ -1130,7 +1134,10 @@ export default function WebRTCVideo({
                       <VideoTouch
                         video={videoElm}
                         enabled={mouseMode === "absolute" && !isOcrMode && !watching}
-                        send={absMouseMoveHandler}
+                        send={sample => {
+                          cancelPendingPosition.current?.();
+                          absMouseMoveHandler(sample);
+                        }}
                         scroll={scrollBy}
                       />
                       {peerConnection?.connectionState == "connected" && !screen && (

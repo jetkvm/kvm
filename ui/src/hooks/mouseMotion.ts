@@ -16,52 +16,61 @@ export function listenForMouseMotion(
     return;
   }
 
-  const locked = () => document.pointerLockElement === video;
-  // Check the actual lock before each event. React may still be updating.
-  const unlockedRelative = () => rawMode === "relative" && !locked();
+  let locked = document.pointerLockElement === video;
   let raw: PointerEvent | undefined;
   let rawDeltas = false;
-  let pending: { event: MouseEvent; sample: MouseMotion; locked: boolean } | undefined;
+  let pending: { event: MouseEvent; sample: MouseMotion } | undefined;
   let lastTime = -Infinity;
   let buttons = 0;
   let timer = 0;
 
-  function reset() {
+  function clearPending() {
     clearTimeout(timer);
     timer = 0;
     pending = undefined;
+  }
+
+  function reset() {
+    clearPending();
     raw = undefined;
     rawDeltas = false;
     lastTime = -Infinity;
   }
 
-  function flush() {
-    clearTimeout(timer);
-    timer = 0;
-    const report = pending;
-    pending = undefined;
-    if (!report || report.locked !== locked()) return;
-    lastTime = performance.now();
-    send(report.event, report.sample);
+  // The actual lock can change before pointerlockchange arrives. Reset
+  // once per transition so a late notification keeps the new movement.
+  function syncLock() {
+    const current = document.pointerLockElement === video;
+    if (locked !== current) {
+      locked = current;
+      reset();
+    }
   }
 
-  function move(e: MouseEvent) {
-    const relative = locked();
+  function flush() {
+    syncLock();
+    if (!pending) return;
+    const { event, sample } = pending;
+    clearPending();
+    lastTime = performance.now();
+    send(event, sample);
+  }
+
+  function move(e: MouseEvent, dx = e.movementX, dy = e.movementY) {
     const changed = buttons !== e.buttons;
-    if (relative && !changed && !e.movementX && !e.movementY) return;
-    if (changed && relative) flush();
+    if (locked && !changed && !dx && !dy) return;
+    if (changed && locked) flush();
     buttons = e.buttons;
     // Offsets can become document-relative after dispatch. Save the latest
     // position now. Under pointer lock every delta contributes to travel.
-    const delta = relative && pending?.locked ? pending.sample : undefined;
+    const delta = locked ? pending?.sample : undefined;
     pending = {
       event: e,
-      locked: relative,
       sample: {
-        offsetX: relative ? 0 : e.offsetX,
-        offsetY: relative ? 0 : e.offsetY,
-        movementX: (delta?.movementX ?? 0) + e.movementX,
-        movementY: (delta?.movementY ?? 0) + e.movementY,
+        offsetX: locked ? 0 : e.offsetX,
+        offsetY: locked ? 0 : e.offsetY,
+        movementX: (delta?.movementX ?? 0) + dx,
+        movementY: (delta?.movementY ?? 0) + dy,
         buttons,
       },
     };
@@ -70,72 +79,73 @@ export function listenForMouseMotion(
     else if (!timer) timer = window.setTimeout(flush, Math.ceil(remaining));
   }
 
-  const options = { signal, passive: true };
-  video.addEventListener(
-    "pointerrawupdate",
-    e => {
-      if (!(e instanceof PointerEvent) || e.pointerType !== "mouse" || unlockedRelative()) return;
-      // A raw report can have zero movement even when mousemove carries
-      // the full distance. Switch only after receiving a usable delta.
-      if (!locked()) raw = e;
+  function motion(e: Event) {
+    if (!(e instanceof MouseEvent)) return;
+    syncLock();
+    if (e.type === "mousemove") {
+      if (!locked && rawMode === "relative") send(e);
+      else if (locked && !rawDeltas) move(e);
+      return;
+    }
+    if (!(e instanceof PointerEvent) || (!locked && rawMode === "relative")) return;
+    if (e.pointerType !== "mouse") {
+      if (!locked && e.type === "pointermove" && e.pointerType === "pen" && e.isPrimary) {
+        reset();
+        send(e);
+      }
+      return;
+    }
+    if (e.type === "pointerrawupdate") {
+      // Some browsers report zero raw movement. Only suppress mousemove
+      // after receiving a usable delta in this lock.
+      if (!locked) raw = e;
       else if (e.movementX || e.movementY) rawDeltas = true;
       move(e);
-    },
-    options,
-  );
-  video.addEventListener(
-    "pointermove",
-    e => {
-      if (unlockedRelative()) return;
-      if (e.pointerType !== "mouse") {
-        if (e.pointerType === "pen" && e.isPrimary && !locked()) {
-          reset();
-          send(e);
-        }
-        return;
-      }
-      // A second button can change without a pointerdown or pointerup.
-      if (locked()) {
-        if (e.buttons !== buttons) move(e);
-        return;
-      }
-      const previous = raw;
-      raw = undefined;
-      if (
-        previous &&
-        previous.clientX === e.clientX &&
-        previous.clientY === e.clientY &&
-        previous.buttons === e.buttons
-      )
-        return;
-      move(e);
-    },
-    options,
-  );
-  // Some browsers deliver only mousemove under pointer lock. Once raw
-  // events arrive, mousemove repeats the same distance.
-  video.addEventListener(
-    "mousemove",
-    e => {
-      if (unlockedRelative()) send(e);
-      else if (locked() && !rawDeltas) move(e);
-    },
-    options,
-  );
+      return;
+    }
+
+    // A second button can change through pointermove alone. Under lock,
+    // movement comes from raw reports or mousemove, never both.
+    if (locked) {
+      if (e.buttons !== buttons) move(e, 0, 0);
+      return;
+    }
+    const previous = raw;
+    raw = undefined;
+    if (
+      previous &&
+      previous.clientX === e.clientX &&
+      previous.clientY === e.clientY &&
+      previous.buttons === e.buttons
+    )
+      return;
+    move(e);
+  }
 
   // Clicks carry the latest absolute position. For pointer lock, send
   // outstanding movement with the old buttons before the click.
   const click = (e: PointerEvent) => {
-    if (locked()) flush();
+    syncLock();
+    if (locked) flush();
     else reset();
     buttons = e.buttons;
   };
+  const options = { signal, passive: true };
+  video.addEventListener("pointerrawupdate", motion, options);
+  video.addEventListener("pointermove", motion, options);
+  video.addEventListener("mousemove", motion, options);
   video.addEventListener("pointerdown", click, options);
   video.addEventListener("pointerup", click, options);
   video.addEventListener("wheel", flush, options);
   video.addEventListener("pointercancel", reset, options);
   window.addEventListener("blur", reset, options);
   document.addEventListener("visibilitychange", reset, options);
-  document.addEventListener("pointerlockchange", reset, options);
+  document.addEventListener("pointerlockchange", syncLock, options);
   signal.addEventListener("abort", reset, { once: true });
+
+  // VideoTouch also sends absolute positions, including from hold timers.
+  // Keep the last raw event to suppress its matching pointermove.
+  return () => {
+    if (!locked) clearPending();
+  };
 }

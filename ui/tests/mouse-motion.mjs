@@ -33,15 +33,19 @@ try {
           sent.push([sample.movementX, sample.movementY, sample.buttons]);
         else sent.push([e.type, sample.offsetX, sample.buttons]);
       };
-      motion.listenForMouseMotion(video, send, controller.signal, mode);
+      const cancelPosition = motion.listenForMouseMotion(video, send, controller.signal, mode);
+      window.touchDrag = x => {
+        cancelPosition?.();
+        send({ type: "touch", offsetX: x, buttons: 1 });
+      };
       video.addEventListener("pointerdown", send, { signal: controller.signal });
       video.addEventListener("pointerup", send, { signal: controller.signal });
       video.addEventListener("wheel", () => sent.push("wheel"));
       window.take = () => sent.splice(0);
       window.stopListening = () => controller.abort();
-      window.lock = value => {
+      window.lock = (value, notify = true) => {
         locked = value;
-        document.dispatchEvent(new Event("pointerlockchange"));
+        if (notify) document.dispatchEvent(new Event("pointerlockchange"));
       };
       window.emit = (type, dx, buttons = 0, dy = 0, pointerType = "mouse") =>
         video.dispatchEvent(
@@ -135,6 +139,21 @@ try {
     ["pointerrawupdate", 34, 0],
   ]);
 
+  // A queued absolute move must not release a newer touch drag.
+  await setup("http://localhost");
+  await page.evaluate(() => {
+    move(10);
+    emit("pointerrawupdate", 20);
+    touchDrag(30);
+    emit("pointermove", 20);
+    emit("mousemove", 20);
+  });
+  await page.clock.runFor(5);
+  assert.deepEqual(await take(), [
+    ["pointerrawupdate", 10, 0],
+    ["touch", 30, 1],
+  ]);
+
   // Relative mode must forward every delta after unlock, even before React
   // has had a chance to replace the listeners.
   await setup("http://localhost", "relative");
@@ -155,6 +174,35 @@ try {
     [-8, -1, 0],
     [4, 2, 0],
     [2, 6, 0],
+  ]);
+
+  // Under lock a chord can arrive through pointermove and mousemove.
+  // Only the latter should contribute to fallback travel.
+  await page.evaluate(() => {
+    emit("pointerdown", 0, 1);
+    emit("pointermove", 6, 3, -3);
+    emit("mousemove", 6, 3, -3);
+    emit("pointerup", 0);
+  });
+  assert.deepEqual(await take(), [
+    [0, 0, 1],
+    [0, 0, 3],
+    [6, -3, 3],
+    [0, 0, 0],
+  ]);
+
+  // The actual lock can change before pointerlockchange arrives.
+  await page.evaluate(() => {
+    lock(false);
+    lock(true, false);
+    move(7, 0, -4);
+    move(-1, 0, 2);
+    document.dispatchEvent(new Event("pointerlockchange"));
+  });
+  await page.clock.runFor(5);
+  assert.deepEqual(await take(), [
+    [7, -4, 0],
+    [-1, 2, 0],
   ]);
 
   // Other video sources and plain HTTP keep the original event stream.
