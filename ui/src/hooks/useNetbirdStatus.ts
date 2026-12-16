@@ -6,27 +6,39 @@ import { type JsonRpcRequest, useJsonRpc } from "@hooks/useJsonRpc";
 export function useNetbirdStatus() {
   const [status, setStatus] = useState<NetbirdStatus | null>(null);
   const [unavailable, setUnavailable] = useState(false);
-  const events = useRef(0);
+  const revision = useRef(0);
 
   const onEvent = useCallback((payload: JsonRpcRequest) => {
     if (payload.method !== "netbirdStatus") return;
-    events.current++;
+    revision.current++;
     setUnavailable(false);
     setStatus(payload.params as NetbirdStatus);
   }, []);
   const { send } = useJsonRpc(onEvent);
 
   const refresh = useCallback(() => {
-    const before = events.current;
+    const request = ++revision.current;
     void send("getNetbirdStatus", {}, resp => {
-      if (events.current !== before) return;
+      if (revision.current !== request) return;
       setUnavailable("error" in resp);
       if ("error" in resp) return;
       setStatus(resp.result as NetbirdStatus);
     });
   }, [send]);
 
-  useEffect(refresh, [refresh]);
+  useEffect(() => {
+    // Safari can suspend the settings tab while the user confirms the login.
+    const resume = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    refresh();
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("focus", resume);
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("focus", resume);
+    };
+  }, [refresh]);
 
   return { status, unavailable, refresh, send };
 }

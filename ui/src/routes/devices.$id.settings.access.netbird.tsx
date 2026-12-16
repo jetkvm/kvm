@@ -68,14 +68,16 @@ export default function SettingsAccessNetbirdRoute() {
     return <SettingsPageHeader title={m.netbird_title()} description={m.netbird_description()} />;
   }
 
-  const needsLogin = status.state === "needs-login";
+  const requestingLogin = busy === "loginNetbird" && status.state === "connecting";
+  const needsLogin = status.state === "needs-login" || requestingLogin;
+  const connecting = status.state === "connecting" && !requestingLogin && !status.error;
 
   return (
     <>
       <SettingsPageHeader
         title={m.netbird_title()}
         description={m.netbird_description()}
-        action={status.enabled && <StatusBadge state={status.state} />}
+        action={status.enabled && !status.loginURL && statusBadge(status.state)}
       />
 
       <SettingsSection>
@@ -136,23 +138,42 @@ export default function SettingsAccessNetbirdRoute() {
         </p>
       )}
 
+      {connecting && (
+        <div role="status">
+          <LinkCard state="waiting" title={m.netbird_connecting_title()} />
+        </div>
+      )}
+
       {needsLogin && !setupKeyOpen && (
         <LinkCards>
           <LinkCard
             {...(status.loginURL
               ? {
                   href: status.loginURL,
-                  description: status.loginCode
-                    ? m.netbird_login_open_with_code({ code: status.loginCode })
-                    : m.netbird_login_open(),
+                  title: m.netbird_waiting_confirmation(),
+                  description: (
+                    <>
+                      {status.loginCode && (
+                        <>
+                          <span className="my-1 block font-mono text-lg font-semibold tracking-wider text-ink">
+                            {status.loginCode}
+                          </span>
+                          {m.netbird_login_verify_code()}
+                        </>
+                      )}
+                      <span className="mt-1 block font-medium text-accent-ink">
+                        {m.netbird_login_open()}
+                      </span>
+                    </>
+                  ),
                 }
               : {
+                  title: m.netbird_login_title(),
+                  art: <NetbirdArt />,
                   onClick: () => run("loginNetbird", { setupKey: "" }),
                   loading: isBusy,
                   description: m.netbird_login_description(),
                 })}
-            title={m.netbird_login_title()}
-            art={<NetbirdArt />}
             secondary={
               <Button
                 size="XS"
@@ -227,7 +248,7 @@ export default function SettingsAccessNetbirdRoute() {
   );
 }
 
-function StatusBadge({ state }: { state: NetbirdStatus["state"] }) {
+function statusBadge(state: NetbirdStatus["state"]) {
   if (state === "connected") {
     return (
       <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">
@@ -242,9 +263,5 @@ function StatusBadge({ state }: { state: NetbirdStatus["state"] }) {
       </span>
     );
   }
-  return (
-    <span className="rounded-full bg-surface-strong px-2 py-0.5 text-xs font-medium text-ink-muted">
-      {m.netbird_connecting()}
-    </span>
-  );
+  return null;
 }

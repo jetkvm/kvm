@@ -153,17 +153,28 @@ func TestLogoutRemovesTheLoginWhenTheServerDoesNotAnswer(t *testing.T) {
 	assert.NoDirExists(t, opts.StateDir)
 }
 
-func TestBrowserLoginShowsTheCodeOnlyWhenTheLinkLacksIt(t *testing.T) {
-	login := &BrowserLogin{device: &oauth2.DeviceAuthResponse{
-		UserCode:        "WDJB-MJHT",
-		VerificationURI: "https://login.example.com/device",
-	}}
-	assert.Equal(t, "https://login.example.com/device", login.url())
-	assert.Equal(t, "WDJB-MJHT", login.code())
-
-	login.device.VerificationURIComplete = "https://login.example.com/device?user_code=WDJB-MJHT"
-	assert.Equal(t, "https://login.example.com/device?user_code=WDJB-MJHT", login.url())
-	assert.Empty(t, login.code())
+func TestBrowserLoginShowsUserCodeWithBothVerificationLinks(t *testing.T) {
+	const base = "https://login.example.com/device"
+	const complete = base + "?user_code=WDJB-MJHT"
+	for _, tc := range []struct{ name, prefilled, want string }{
+		{"manual", "", base},
+		{"prefilled", complete, complete},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			login := &BrowserLogin{device: &oauth2.DeviceAuthResponse{
+				UserCode:                "WDJB-MJHT",
+				DeviceCode:              "private-device-code",
+				VerificationURI:         base,
+				VerificationURIComplete: tc.prefilled,
+			}}
+			node := StartNode(testOptions(t, ""), login)
+			defer node.Close()
+			status := node.Status()
+			assert.Equal(t, StateNeedsLogin, status.State)
+			assert.Equal(t, tc.want, status.LoginURL)
+			assert.Equal(t, "WDJB-MJHT", status.LoginCode)
+		})
+	}
 }
 
 func TestOnlyARefusalOfTheServerNeedsANewLogin(t *testing.T) {

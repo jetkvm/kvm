@@ -75,7 +75,8 @@ func StartNode(opts Options, login *BrowserLogin) *Node {
 	if login != nil {
 		n.status.State = StateNeedsLogin
 		n.status.LoginURL = login.url()
-		n.status.LoginCode = login.code()
+		// Even a prefilled link can ask the user to confirm the displayed code.
+		n.status.LoginCode = login.device.UserCode
 	}
 	go n.run(ctx, login)
 	return n

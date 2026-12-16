@@ -1,5 +1,5 @@
 import { CaretRightIcon } from "@phosphor-icons/react/CaretRight";
-import { useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { Link } from "react-router";
 
 import { cx } from "@/cva.config";
@@ -46,7 +46,7 @@ function useSnapshot<T>(send: ReturnType<typeof useJsonRpc>["send"], method: str
   return value;
 }
 
-type Connection = { summary: string; status?: string; tone?: Tone };
+type Connection = { summary: ReactNode; status?: string; tone?: Tone };
 
 function cloudConnection(cloud: CloudState): Connection {
   if (!cloud.connected) return { summary: m.welcome_remote_cloud() };
@@ -62,15 +62,28 @@ function cloudConnection(cloud: CloudState): Connection {
   };
 }
 
-function stoppedConnection(summary: string, hasStoredState?: boolean): Connection {
+function stoppedConnection(summary: ReactNode, hasStoredState?: boolean): Connection {
   // Older firmware only reports that the client is off. Offer setup only
   // when the device confirms there is no saved state.
   return { summary, status: hasStoredState === false ? undefined : m.wireguard_status_off() };
 }
 
+function networkSummary(name?: string, ip?: string) {
+  if (!name || !ip) return name || ip;
+  return (
+    <>
+      <span className="max-sm:block max-sm:truncate" title={name}>
+        {name}
+      </span>
+      <span className="hidden sm:inline"> · </span>
+      {ip}
+    </>
+  );
+}
+
 function tailscaleConnection(ts: TailscaleStatus): Connection {
   const ip = ts.self?.tailscaleIPs?.find(ip => !ip.includes(":")) ?? ts.self?.tailscaleIPs?.[0];
-  const summary = [ts.tailnet, ip].filter(Boolean).join(" · ") || m.tailscale_description();
+  const summary = networkSummary(ts.tailnet, ip) || m.tailscale_description();
   if (ts.builtin && !ts.enabled) {
     return stoppedConnection(summary, ts.hasStoredState);
   }
@@ -85,11 +98,14 @@ function tailscaleConnection(ts: TailscaleStatus): Connection {
 }
 
 function netbirdConnection(nb: NetbirdStatus): Connection {
-  const summary =
-    [nb.dnsName, nb.ipv4 || nb.ipv6].filter(Boolean).join(" · ") || m.netbird_description();
+  const summary = networkSummary(nb.dnsName, nb.ipv4 || nb.ipv6) || m.netbird_description();
   if (!nb.enabled) return stoppedConnection(summary, nb.hasStoredState);
   if (nb.state === "needs-login")
-    return { summary, status: m.netbird_needs_login(), tone: "attention" };
+    return {
+      summary,
+      status: nb.loginURL ? m.netbird_waiting_confirmation() : m.netbird_needs_login(),
+      tone: "attention",
+    };
   if (nb.state === "connected") return { summary, status: m.netbird_connected(), tone: "ok" };
   return { summary, status: m.netbird_connecting(), tone: nb.error ? "error" : "busy" };
 }
@@ -121,13 +137,18 @@ function ProviderRow({
       to={`../../${provider.to}`}
       aria-label={provider.label}
       aria-describedby={`${id}-status ${id}-summary`}
-      className="group/row grid w-full grid-cols-[auto_minmax(min-content,1fr)_auto_auto] items-center gap-x-3 px-4 py-4 text-[13px] transition-colors duration-150 first:rounded-t-xl last:rounded-b-xl hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+      className="group/row grid w-full grid-cols-[auto_minmax(0,1fr)_fit-content(40%)_auto] items-center gap-x-2 px-3 py-4 text-[13px] transition-colors duration-150 first:rounded-t-xl last:rounded-b-xl hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:gap-x-3 sm:px-4"
     >
-      <span className="row-span-2 grid size-9 shrink-0 place-items-center rounded-lg bg-column text-accent-ink shadow-xs ring-1 ring-line dark:bg-surface-strong">
+      <span className="grid size-9 place-items-center rounded-lg bg-column text-accent-ink shadow-xs ring-1 ring-line dark:bg-surface-strong">
         <Icon className="size-5" />
       </span>
-      <span className="text-sm font-medium">{provider.label}</span>
-      <span id={`${id}-status`} className="min-w-0 text-xs font-medium wrap-anywhere sm:row-span-2">
+      <span className="min-w-0 wrap-anywhere">
+        <span className="block text-sm font-medium">{provider.label}</span>
+        <span id={`${id}-summary`} className="block text-[12.5px] text-ink-subtle">
+          {summary}
+        </span>
+      </span>
+      <span id={`${id}-status`} className="min-w-0 text-xs font-medium wrap-anywhere">
         {status ? (
           <span
             className={cx(
@@ -147,14 +168,8 @@ function ProviderRow({
           <span className="text-accent-ink">{m.remote_access_set_up()}</span>
         )}
       </span>
-      <span className="row-span-2 text-ink-faint transition-colors duration-150 group-hover/row:text-accent-ink">
+      <span className="text-ink-faint transition-colors duration-150 group-hover/row:text-accent-ink">
         <CaretRightIcon className="size-4" />
-      </span>
-      <span
-        id={`${id}-summary`}
-        className="col-span-2 text-[12.5px] wrap-anywhere text-ink-subtle sm:col-span-1"
-      >
-        {summary}
       </span>
     </Link>
   );

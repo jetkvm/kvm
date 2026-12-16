@@ -8,13 +8,13 @@ import { cx } from "@/cva.config";
 import LoadingSpinner from "@components/LoadingSpinner";
 
 export const cardShell =
-  "relative isolate flex h-[168px] flex-col overflow-hidden rounded-xl bg-surface select-none";
+  "relative isolate flex min-h-[168px] flex-col overflow-hidden rounded-xl bg-surface select-none";
 
 export const cardGlow =
   "pointer-events-none absolute inset-0 -z-10 bg-radial-[at_100%_100%] from-accent/30 to-transparent to-70% opacity-60 dark:from-accent/45";
 
 export const cardArt =
-  "pointer-events-none absolute top-[92px] right-[-28px] left-[34%] block [mask-image:linear-gradient(to_bottom,black_50%,transparent)]";
+  "pointer-events-none @container mt-auto -mb-7 ml-auto block h-[104px] w-[66%] min-w-0 *:-mr-7 *:@max-[90px]:hidden [mask-image:linear-gradient(to_bottom,black_50%,transparent)]";
 
 export const cardTitle = "block text-sm leading-5 font-medium text-ink md:text-[13px]";
 
@@ -40,7 +40,7 @@ export function LinkCard({
   ...target
 }: {
   title: string;
-  description?: string;
+  description?: ReactNode;
   art?: ReactNode;
   secondary?: ReactNode;
   testId?: string;
@@ -70,7 +70,7 @@ export function LinkCard({
   );
 
   return (
-    <div className={cx("group/card", cardShell)}>
+    <div className={cx("group/card", cardShell, !art && "min-h-0")}>
       <span
         aria-hidden
         className={cx(
@@ -109,18 +109,25 @@ export function LinkCard({
           {content}
         </button>
       )}
-      {art && (
-        <span
-          aria-hidden
-          className={cx(
-            cardArt,
-            "transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] group-has-[[data-main]:hover]/card:-translate-x-1 group-has-[[data-main]:hover]/card:-translate-y-1 motion-reduce:transition-none sm:group-only/card:left-[56%]",
+      {(art || secondary) && (
+        <div className="mt-auto flex items-end">
+          {secondary && (
+            <div className="relative z-10 max-w-full shrink-0 px-1.5 pb-2">{secondary}</div>
           )}
-        >
-          {art}
-        </span>
+          {art && (
+            <span
+              aria-hidden
+              className={cx(
+                cardArt,
+                "transition-transform duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] group-has-[[data-main]:hover]/card:-translate-x-1 group-has-[[data-main]:hover]/card:-translate-y-1 motion-reduce:transition-none sm:group-only/card:w-[44%]",
+                secondary && "w-[44%]",
+              )}
+            >
+              {art}
+            </span>
+          )}
+        </div>
       )}
-      {secondary && <div className="relative z-10 mt-auto self-start px-1.5 pb-2">{secondary}</div>}
     </div>
   );
 }

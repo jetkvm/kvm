@@ -848,6 +848,8 @@ func rpcFactoryReset() error {
 		logger.Warn().Err(err).Msg("failed to log out of tailscale during factory reset")
 	}
 
+	netbirdRegistrationMu.Lock()
+	defer netbirdRegistrationMu.Unlock()
 	netbirdMu.Lock()
 	defer netbirdMu.Unlock()
 	if err := logoutNetbirdLocked(config.NetbirdManagementURL); err != nil {
