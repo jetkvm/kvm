@@ -18,6 +18,7 @@ var (
 	netbirdStatePath = "/userdata/jetkvm/netbird"
 	netbirdMu        sync.Mutex
 	netbirdNode      *netbird.Node
+	netbirdLoggingIn bool
 )
 
 type netbirdLogWriter struct{}
@@ -80,6 +81,13 @@ func logoutNetbirdLocked(managementURL string) error {
 }
 
 func netbirdStatusLocked() netbird.Status {
+	if netbirdLoggingIn {
+		return netbird.Status{
+			Enabled:       true,
+			State:         netbird.StateConnecting,
+			ManagementURL: netbird.EffectiveManagementURL(config.NetbirdManagementURL),
+		}
+	}
 	if netbirdNode != nil {
 		return netbirdNode.Status()
 	}
@@ -138,36 +146,54 @@ func rpcSetNetbirdEnabled(enabled bool) error {
 }
 
 func rpcLoginNetbird(setupKey string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), netbirdLoginTimeout)
+	defer cancel()
+	return loginNetbird(ctx, setupKey)
+}
+
+func loginNetbird(ctx context.Context, setupKey string) error {
 	ensureConfigLoaded()
 	localAccessMu.Lock()
 	defer localAccessMu.Unlock()
 	if err := keepRemoteWayIn(remoteWayNetbird); err != nil {
 		return err
 	}
+
+	opts, err := beginNetbirdLogin()
+	if err != nil {
+		return err
+	}
+
+	// localAccessMu serializes configuration changes. Leave netbirdMu free so
+	// a page reload can read the connection state while the server responds.
+	var login *netbird.BrowserLogin
+	if setupKey = strings.TrimSpace(setupKey); setupKey != "" {
+		err = netbird.Register(ctx, opts, setupKey)
+	} else {
+		login, err = netbird.BeginBrowserLogin(ctx, opts.ManagementURL)
+	}
+
 	netbirdMu.Lock()
 	defer netbirdMu.Unlock()
-
-	if !config.NetbirdEnabled {
-		return errors.New("netbird is not enabled")
-	}
-	if netbirdStatusLocked().State == netbird.StateConnected {
-		return errors.New("log out of netbird first")
-	}
-
-	stopNetbirdLocked()
-	ctx, cancel := context.WithTimeout(context.Background(), netbirdLoginTimeout)
-	defer cancel()
-
-	var login *netbird.BrowserLogin
-	var err error
-	if setupKey = strings.TrimSpace(setupKey); setupKey != "" {
-		err = netbird.Register(ctx, netbirdOptions(config.NetbirdManagementURL), setupKey)
-	} else {
-		login, err = netbird.BeginBrowserLogin(ctx, config.NetbirdManagementURL)
-	}
+	netbirdLoggingIn = false
 	startNetbirdLocked(login)
 	broadcastNetbirdStatus(netbirdStatusLocked())
 	return err
+}
+
+func beginNetbirdLogin() (netbird.Options, error) {
+	netbirdMu.Lock()
+	defer netbirdMu.Unlock()
+	if !config.NetbirdEnabled {
+		return netbird.Options{}, errors.New("netbird is not enabled")
+	}
+	if netbirdStatusLocked().State == netbird.StateConnected {
+		return netbird.Options{}, errors.New("log out of netbird first")
+	}
+	stopNetbirdLocked()
+	netbirdLoggingIn = true
+	broadcastNetbirdStatus(netbirdStatusLocked())
+	return netbirdOptions(config.NetbirdManagementURL), nil
 }
 
 func rpcLogoutNetbird() error {

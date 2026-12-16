@@ -842,6 +842,9 @@ func rpcFactoryReset() error {
 		}
 	}
 
+	// Finish any pending registration before deleting the client state.
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
 	if err := logoutTailscaleLocked(config.TailscaleControlURL); err != nil {
