@@ -36,6 +36,7 @@ type DHCPClient struct {
 	process       *os.Process
 	runOnce       sync.Once
 	onLeaseChange func(lease *types.DHCPLease)
+	renewLease    func() error
 }
 
 type DHCPClientOptions struct {
@@ -54,7 +55,7 @@ func NewDHCPClient(options *DHCPClientOptions) *DHCPClient {
 
 	l := options.Logger.With().Str("interface", options.InterfaceName).Logger()
 	now := time.Now()
-	return &DHCPClient{
+	c := &DHCPClient{
 		InterfaceName: options.InterfaceName,
 		logger:        &l,
 		leaseFile:     fmt.Sprintf(DHCPLeaseFile, options.InterfaceName),
@@ -63,6 +64,8 @@ func NewDHCPClient(options *DHCPClientOptions) *DHCPClient {
 		pidFile:       options.PidFile,
 		onLeaseChange: options.OnLeaseChange,
 	}
+	c.renewLease = c.Renew
+	return c
 }
 
 func (c *DHCPClient) getWatchPaths() []string {
@@ -102,7 +105,7 @@ func (c *DHCPClient) run() error {
 
 	// Ask udhcpc for a fresh lease once we can observe the reply.
 	if lease := c.GetLease(); lease != nil && lease.HostName != "" {
-		if err := c.Renew(); err != nil {
+		if err := c.renewLease(); err != nil {
 			c.logger.Warn().Err(err).Msg("could not refresh the initial DHCP lease")
 		}
 	}
@@ -190,6 +193,7 @@ func (c *DHCPClient) loadLeaseFile(observed bool) error {
 	// Sample before opening the file so a write during the read is covered too.
 	now := time.Now()
 	projected := c.lastWallTime.Add(now.Sub(c.lastLeaseRead))
+	var refresh bool
 	if _, err := lease.setLeaseExpiry(now, projected); err != nil {
 		c.logger.Debug().Err(err).Msg("could not calculate dhcp lease expiry")
 	} else if observed {
@@ -197,9 +201,19 @@ func (c *DHCPClient) loadLeaseFile(observed bool) error {
 		// Only a confirmed write can advance the clock reference.
 		c.lastLeaseRead = started
 		c.lastWallTime = started.Round(0)
+		// A timestamp on the new clock is indistinguishable from a delayed
+		// write on the old clock. Ask once for a fresh deadline after a
+		// rollback of at least one DHCP lease time unit (one second).
+		refresh = lease.Uptime == 0 && lease.HostName != "" &&
+			!lease.modified.After(now) && projected.Sub(now) >= time.Second
 	}
 	c.lease.Store(lease)
 	c.onLeaseChange(dhcpLease)
+	if refresh {
+		if err := c.renewLease(); err != nil {
+			c.logger.Warn().Err(err).Msg("failed to refresh DHCP lease after clock rollback")
+		}
+	}
 
 	c.logger.Info().
 		Str("ip", lease.IPAddress.String()).

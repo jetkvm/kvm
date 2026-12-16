@@ -16,6 +16,11 @@ func TestLeaseWatcherResync(t *testing.T) {
 		applied = append(applied, lease)
 	}})
 	client.leaseFile = filepath.Join(t.TempDir(), "udhcpc.eth0.info")
+	renewals := 0
+	client.renewLease = func() error {
+		renewals++
+		return nil
+	}
 	if err := os.WriteFile(client.leaseFile, []byte("ip=10.1.1.107\nhostname=rack\ndomain=wl.lan\ndns=10.1.1.1\nlease=3600\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +91,14 @@ func TestLeaseWatcherResync(t *testing.T) {
 		t.Fatalf("a delayed event extended an expired lease: %+v", delayed)
 	}
 
+	// A write ten minutes before a one-hour rollback appears in the future.
+	client.lastWallTime = client.lastWallTime.Add(time.Hour)
+	write(-50 * time.Minute)
+	notify()
+	if lease := client.Lease4(); lease == nil || lease.LeaseExpiry == nil || time.Until(*lease.LeaseExpiry) < 49*time.Minute || time.Until(*lease.LeaseExpiry) > 51*time.Minute {
+		t.Fatalf("lost the original deadline after a large rollback: %+v", lease)
+	}
+
 	// Simulate a one-hour rollback after the write. A resync sees the file
 	// before its queued event. The 70-minute-old lease looks 10 minutes old.
 	client.lastWallTime = client.lastWallTime.Add(time.Hour)
@@ -95,9 +108,13 @@ func TestLeaseWatcherResync(t *testing.T) {
 	if delayed := client.Lease4(); delayed == nil || delayed.LeaseExpiry == nil || !delayed.LeaseExpiry.Before(time.Now()) {
 		t.Fatalf("resync after clock rollback revived an expired lease: %+v", delayed)
 	}
+	notify()
+	if renewals != 1 {
+		t.Fatalf("expected one renewal for the ambiguous timestamp, got %d", renewals)
+	}
 	write(0)
 	notify()
-	if fresh := client.Lease4(); fresh == nil || fresh.LeaseExpiry == nil || !fresh.LeaseExpiry.After(time.Now()) {
+	if fresh := client.Lease4(); fresh == nil || fresh.LeaseExpiry == nil || time.Until(*fresh.LeaseExpiry) < 59*time.Minute || renewals != 1 {
 		t.Fatalf("renewal after clock rollback unavailable: %+v", fresh)
 	}
 
