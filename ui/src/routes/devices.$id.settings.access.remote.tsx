@@ -89,7 +89,11 @@ function netbirdConnection(nb: NetbirdStatus): Connection {
     [nb.dnsName, nb.ipv4 || nb.ipv6].filter(Boolean).join(" · ") || m.netbird_description();
   if (!nb.enabled) return stoppedConnection(summary, nb.hasStoredState);
   if (nb.state === "needs-login")
-    return { summary, status: m.netbird_needs_login(), tone: "attention" };
+    return {
+      summary,
+      status: nb.loginURL ? m.netbird_waiting_confirmation() : m.netbird_needs_login(),
+      tone: "attention",
+    };
   if (nb.state === "connected") return { summary, status: m.netbird_connected(), tone: "ok" };
   return { summary, status: m.netbird_connecting(), tone: nb.error ? "error" : "busy" };
 }

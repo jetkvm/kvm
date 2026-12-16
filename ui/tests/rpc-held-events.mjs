@@ -29,9 +29,14 @@ const bundle = await rolldown({
           import { createRoot } from 'react-dom/client';
           import { flushSync } from 'react-dom';
           import { holdRpcEvents, useJsonRpc } from '../src/hooks/useJsonRpc';
+          import { useNetbirdStatus } from '../src/hooks/useNetbirdStatus';
           import { useTailscaleStatus } from '../src/hooks/useTailscaleStatus';
           window.holdRpcEvents = holdRpcEvents;
           const root = createRoot(document.getElementById('root'));
+          function Netbird() {
+            return useNetbirdStatus().status?.state;
+          }
+          window.mountNetbird = () => flushSync(() => root.render(createElement(Netbird)));
           function Tailscale() {
             const { status, refresh } = useTailscaleStatus();
             window.refresh = refresh;
@@ -96,6 +101,29 @@ try {
     "route:usbState",
   ]);
   console.log("rpc events sent before the route subscribes: OK");
+
+  // Returning from the external login page must recover a missed event.
+  // An older reply must never bring back the confirmation code.
+  const netbird = await page.evaluate(() => {
+    const queries = [];
+    window.testStore.rpcDataChannel.send = data => queries.push(JSON.parse(data));
+    window.mountNetbird();
+    const reply = (index, state) => window.deliver({ id: queries[index].id, result: { state } });
+    reply(0, "needs-login");
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+    reply(2, "connecting");
+    reply(1, "needs-login");
+    const resumed = document.getElementById("root").textContent;
+    window.dispatchEvent(new Event("focus"));
+    window.deliver({ method: "netbirdStatus", params: { state: "connected" } });
+    reply(3, "needs-login");
+    const final = document.getElementById("root").textContent;
+    window.render([]);
+    window.dispatchEvent(new Event("focus"));
+    return { resumed, final, requests: queries.length };
+  });
+  assert.deepEqual(netbird, { resumed: "connecting", final: "connected", requests: 4 });
 
   // A window focus refresh can finish before the previous status query.
   const states = await page.evaluate(() => {
