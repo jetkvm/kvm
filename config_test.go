@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/guregu/null/v6"
+	"github.com/stretchr/testify/require"
+
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/network/types"
 )
@@ -144,4 +146,36 @@ func TestLoadConfigReplacesAnUnknownKeyboardLayout(t *testing.T) {
 			t.Errorf("saved layout %q loaded as %q, want %q", saved, config.KeyboardLayout, want)
 		}
 	}
+}
+
+func TestFactoryResetRejectsQueuedConfigWrites(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() {
+		config, configPath = previousConfig, previousPath
+		factoryResetting.Store(false)
+	})
+	defaults := getDefaultConfig()
+	config = &defaults
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	require.NoError(t, SaveConfig())
+	require.NoError(t, SaveBackupConfig())
+
+	// Hold an unrelated access change until the configuration is gone.
+	apiURL, appURL := config.CloudURL, config.CloudAppURL
+	localAccessMu.Lock()
+	done := make(chan error, 1)
+	go func() { done <- rpcSetCloudUrl(apiURL, "https://new.example.com") }()
+	blockConfigWritesForReset()
+	removeConfig := os.Remove(configPath)
+	removeBackup := os.Remove(configPath + ".bak")
+	localAccessMu.Unlock()
+
+	require.ErrorIs(t, <-done, errFactoryResetting)
+	require.NoError(t, removeConfig)
+	require.NoError(t, removeBackup)
+	require.Equal(t, appURL, config.CloudAppURL)
+	require.ErrorIs(t, SaveConfig(), errFactoryResetting)
+	require.ErrorIs(t, SaveBackupConfig(), errFactoryResetting)
+	require.NoFileExists(t, configPath)
+	require.NoFileExists(t, configPath+".bak")
 }

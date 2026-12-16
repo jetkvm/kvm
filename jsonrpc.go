@@ -842,15 +842,16 @@ func rpcFactoryReset() error {
 		}
 	}
 
-	// Finish any pending registration before deleting the client state.
-	localAccessMu.Lock()
-	defer localAccessMu.Unlock()
+	blockConfigWritesForReset()
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
 	if err := logoutTailscaleLocked(config.TailscaleControlURL); err != nil {
 		logger.Warn().Err(err).Msg("failed to log out of tailscale during factory reset")
 	}
 
+	// Registration writes client state while netbirdMu is available for status reads.
+	netbirdRegistrationMu.Lock()
+	defer netbirdRegistrationMu.Unlock()
 	netbirdMu.Lock()
 	defer netbirdMu.Unlock()
 	if err := logoutNetbirdLocked(config.NetbirdManagementURL); err != nil {
@@ -1115,6 +1116,9 @@ func rpcSetUsbDevices(set usbDeviceSet) error {
 func rpcSetCloudUrl(apiUrl string, appUrl string) error {
 	localAccessMu.Lock()
 	defer localAccessMu.Unlock()
+	if factoryResetting.Load() {
+		return errFactoryResetting
+	}
 	currentCloudURL := config.CloudURL
 	if currentCloudURL != apiUrl {
 		if err := keepRemoteWayIn(remoteWayCloud); err != nil {

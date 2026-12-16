@@ -60,6 +60,9 @@ func tailscaleStatusChanged(status *tailscale.Status) {
 }
 
 func startTailscaleLocked(authKey string) error {
+	if factoryResetting.Load() {
+		return errFactoryResetting
+	}
 	if tailscale.CheckInstalled() {
 		tailscaleLogger.Warn().Msg("turning the built-in tailscale client off beside the installation in /userdata/tailscale")
 		config.TailscaleEnabled = false

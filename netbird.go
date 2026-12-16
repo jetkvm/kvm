@@ -15,10 +15,11 @@ import (
 const netbirdLoginTimeout = 30 * time.Second
 
 var (
-	netbirdStatePath = "/userdata/jetkvm/netbird"
-	netbirdMu        sync.Mutex
-	netbirdNode      *netbird.Node
-	netbirdLoggingIn bool
+	netbirdStatePath      = "/userdata/jetkvm/netbird"
+	netbirdMu             sync.Mutex
+	netbirdNode           *netbird.Node
+	netbirdLoggingIn      bool
+	netbirdRegistrationMu sync.Mutex
 )
 
 type netbirdLogWriter struct{}
@@ -61,6 +62,9 @@ func netbirdOptions(managementURL string) netbird.Options {
 }
 
 func startNetbirdLocked(login *netbird.BrowserLogin) {
+	if factoryResetting.Load() {
+		return
+	}
 	netbirdNode = netbird.StartNode(netbirdOptions(config.NetbirdManagementURL), login)
 }
 
@@ -157,6 +161,11 @@ func loginNetbird(ctx context.Context, setupKey string) error {
 		return err
 	}
 
+	netbirdRegistrationMu.Lock()
+	defer netbirdRegistrationMu.Unlock()
+	if factoryResetting.Load() {
+		return errFactoryResetting
+	}
 	opts, err := beginNetbirdLogin()
 	if err != nil {
 		return err

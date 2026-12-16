@@ -2,12 +2,14 @@ package kvm
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/jetkvm/kvm/internal/confparser"
 	"github.com/jetkvm/kvm/internal/hidrpc"
@@ -244,8 +246,10 @@ func getDefaultConfig() Config {
 }
 
 var (
-	config     *Config
-	configLock = &sync.Mutex{}
+	config              *Config
+	configLock          = &sync.Mutex{}
+	factoryResetting    atomic.Bool
+	errFactoryResetting = errors.New("factory reset in progress")
 )
 
 var (
@@ -394,6 +398,14 @@ func usbDevicesConfigHasAudio(rawConfig []byte) bool {
 	return ok
 }
 
+// Wait for any current save to finish. Queued saves must not recreate
+// configuration files after factory reset removes them and before reboot.
+func blockConfigWritesForReset() {
+	configLock.Lock()
+	defer configLock.Unlock()
+	factoryResetting.Store(true)
+}
+
 func SaveConfig() error {
 	return saveConfig(configPath)
 }
@@ -406,6 +418,9 @@ func saveConfig(path string) error {
 	configLock.Lock()
 	defer configLock.Unlock()
 
+	if factoryResetting.Load() {
+		return errFactoryResetting
+	}
 	logger.Trace().Str("path", path).Msg("Saving config")
 
 	file, err := os.Create(path)
