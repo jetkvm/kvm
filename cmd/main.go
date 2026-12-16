@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -76,6 +77,8 @@ func main() {
 	}
 }
 
+var errRestartAfterReset = errors.New("restart after factory reset")
+
 func supervise() error {
 	setProcTitle("")
 
@@ -107,14 +110,14 @@ func supervise() error {
 	cmd.Args = os.Args
 
 	logFile, err := os.CreateTemp("", "jetkvm-stdout.log")
+	if err != nil {
+		return fmt.Errorf("failed to create log file: %w", err)
+	}
 	defer func() {
 		// we don't care about the errors here
 		_ = logFile.Close()
 		_ = os.Remove(logFile.Name())
 	}()
-	if err != nil {
-		return fmt.Errorf("failed to create log file: %w", err)
-	}
 
 	// Use io.MultiWriter to write to both the original streams and our buffers
 	cmd.Stdout = io.MultiWriter(os.Stdout, logFile)
@@ -125,12 +128,14 @@ func supervise() error {
 
 	setProcTitle(fmt.Sprintf("started (pid=%d)", cmd.Process.Pid))
 
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, syscall.SIGTERM)
+	defer close(sigChan)
+	defer signal.Stop(sigChan)
 	go func() {
-		sigChan := make(chan os.Signal, 1)
-		signal.Notify(sigChan, syscall.SIGTERM)
-
-		sig := <-sigChan
-		_ = cmd.Process.Signal(sig)
+		if sig, ok := <-sigChan; ok {
+			_ = cmd.Process.Signal(sig)
+		}
 	}()
 
 	cmdErr := cmd.Wait()
@@ -139,6 +144,10 @@ func supervise() error {
 	}
 
 	if exiterr, ok := cmdErr.(*exec.ExitError); ok {
+		if exiterr.ExitCode() == supervisor.ExitRestartAfterReset {
+			return errRestartAfterReset
+		}
+
 		// Append crash info to the log file
 		fmt.Fprintf(logFile, "\n=== SUPERVISOR CRASH INFO ===\n")
 		fmt.Fprintf(logFile, "Timestamp: %s\n", time.Now().Format(time.RFC3339))
@@ -266,8 +275,14 @@ func createErrorDump(logFile *os.File) {
 }
 
 func doSupervise() {
-	err := supervise()
-	if err == nil {
+	for {
+		err := supervise()
+		if errors.Is(err, errRestartAfterReset) {
+			continue
+		}
+		if err != nil {
+			supervisorLogger.Error().Err(err).Msg("failed to supervise application")
+		}
 		return
 	}
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/logging"
 	"github.com/jetkvm/kvm/internal/osservices"
+	"github.com/jetkvm/kvm/internal/supervisor"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/jetkvm/kvm/internal/utils"
 )
@@ -876,7 +877,8 @@ func rpcFactoryReset() error {
 	go func() {
 		time.Sleep(1 * time.Second)
 		if err := hwReboot(true, nil, 0); err != nil {
-			logger.Error().Err(err).Msg("failed to reboot after factory reset")
+			logger.Error().Err(err).Msg("failed to reboot after factory reset, restarting the application")
+			os.Exit(supervisor.ExitRestartAfterReset)
 		}
 	}()
 
