@@ -74,7 +74,11 @@ export function Combobox({
           />
 
           {options().length > 0 && (
-            <ComboboxOptions className="hide-scrollbar absolute left-0 z-100 mt-1 max-h-60 w-full overflow-auto rounded-lg bg-column p-1 text-[13px] shadow-lg ring-1 ring-line">
+            <ComboboxOptions
+              anchor={{ to: "bottom start", gap: 4, padding: 8 }}
+              modal={false}
+              className="hide-scrollbar z-100 w-(--input-width) overflow-auto overscroll-contain rounded-lg bg-column p-1 text-[13px] shadow-lg ring-1 ring-line [--anchor-max-height:19rem]"
+            >
               <FluidHighlight />
               {options().map(option => (
                 <ComboboxOption
