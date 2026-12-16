@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { MAX_STEPS_PER_MACRO, MAX_TOTAL_MACROS } from "@/constants/macros";
+import type { TerminalTheme } from "@components/terminalThemes";
 
 // Define the JsonRpc types for better type checking
 interface JsonRpcResponse {
@@ -467,6 +468,9 @@ export interface SettingsState {
   hideStatusBar: boolean;
   setHideStatusBar: (hide: boolean) => void;
 
+  terminalTheme: TerminalTheme;
+  setTerminalTheme: (theme: TerminalTheme) => void;
+
   keyboardTheme: string;
   setKeyboardTheme: (theme: string) => void;
 
@@ -546,6 +550,9 @@ export const useSettingsStore = create(
 
       hideStatusBar: false,
       setHideStatusBar: (hide: boolean) => set({ hideStatusBar: hide }),
+
+      terminalTheme: "JetKVM",
+      setTerminalTheme: terminalTheme => set({ terminalTheme }),
 
       keyboardTheme: "default",
       setKeyboardTheme: (theme: string) => set({ keyboardTheme: theme }),

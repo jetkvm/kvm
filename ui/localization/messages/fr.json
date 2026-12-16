@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "Masquer la barre d'état",
     "appearance_hide_status_bar_description": "La barre en bas avec les détails du flux.",
     "appearance_page_description": "L'apparence de cette interface et sa langue.",
+    "appearance_terminal_theme": "Thème du terminal",
     "appearance_theme": "Thème",
     "appearance_theme_dark": "Sombre",
     "appearance_theme_light": "Clair",

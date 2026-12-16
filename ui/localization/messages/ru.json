@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "Скрыть строку состояния",
     "appearance_hide_status_bar_description": "Строка внизу с данными о потоке.",
     "appearance_page_description": "Внешний вид и язык интерфейса.",
+    "appearance_terminal_theme": "Тема терминала",
     "appearance_theme": "Тема",
     "appearance_theme_dark": "Тёмная",
     "appearance_theme_light": "Светлая",

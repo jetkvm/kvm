@@ -65,7 +65,7 @@ interface BarState {
 }
 
 const GAP = 8;
-const PAD = 2;
+const PAD = 3;
 const LABEL_FROM = 600;
 const iconSize = "[&_svg]:size-[18px]";
 
@@ -75,7 +75,12 @@ function Caret() {
 
 function Tile({ children }: { children: ReactNode }) {
   return (
-    <div className="inline-flex shrink-0 items-center rounded-lg bg-surface p-0.5">{children}</div>
+    <div
+      className="inline-flex shrink-0 items-center rounded-lg bg-surface"
+      style={{ padding: PAD }}
+    >
+      {children}
+    </div>
   );
 }
 
@@ -105,7 +110,7 @@ function Hint({
   return (
     <span
       className={cx(
-        "group/tip relative inline-flex shrink-0 rounded-md",
+        "group/tip relative inline-flex shrink-0 rounded-md [&_button]:flex",
         iconSize,
         lit && "bg-accent/10 [&_button_*]:text-accent-ink",
       )}

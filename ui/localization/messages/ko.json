@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "상태 바 숨기기",
     "appearance_hide_status_bar_description": "스트림 정보가 표시되는 하단 바입니다.",
     "appearance_page_description": "이 인터페이스의 모양과 언어입니다.",
+    "appearance_terminal_theme": "터미널 테마",
     "appearance_theme": "테마",
     "appearance_theme_dark": "어둡게",
     "appearance_theme_light": "밝게",

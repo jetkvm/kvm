@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "ステータスバーを非表示",
     "appearance_hide_status_bar_description": "ストリームの詳細を表示する下部のバー。",
     "appearance_page_description": "このインターフェースの外観と言語。",
+    "appearance_terminal_theme": "ターミナルのテーマ",
     "appearance_theme": "テーマ",
     "appearance_theme_dark": "ダーク",
     "appearance_theme_light": "ライト",

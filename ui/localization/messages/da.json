@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "Skjul statusbjælke",
     "appearance_hide_status_bar_description": "Bjælken nederst med detaljer om streamen.",
     "appearance_page_description": "Grænsefladens udseende og sprog.",
+    "appearance_terminal_theme": "Terminaltema",
     "appearance_theme": "Tema",
     "appearance_theme_dark": "Mørk",
     "appearance_theme_light": "Lys",

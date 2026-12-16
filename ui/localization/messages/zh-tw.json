@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "隱藏狀態列",
     "appearance_hide_status_bar_description": "底部顯示串流資訊的狀態列。",
     "appearance_page_description": "此介面的外觀和語言。",
+    "appearance_terminal_theme": "終端機佈景主題",
     "appearance_theme": "主題",
     "appearance_theme_dark": "深色",
     "appearance_theme_light": "淺色",

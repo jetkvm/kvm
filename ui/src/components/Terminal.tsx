@@ -1,21 +1,37 @@
 import { CaretDownIcon } from "@phosphor-icons/react/CaretDown";
 import { PauseIcon } from "@phosphor-icons/react/Pause";
 import { PlayIcon } from "@phosphor-icons/react/Play";
+import { SettingsIcon } from "@solar-icons/react/linear/settings";
 import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { MutableRefObject, useEffect, useMemo, useCallback, useRef, useState } from "react";
+import {
+  MutableRefObject,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useCallback,
+  useRef,
+  useState,
+} from "react";
 import { useXTerm } from "react-xtermjs";
 
 import { CommandInput } from "@/components/CommandInput";
 import { cx } from "@/cva.config";
-import { AvailableTerminalTypes, useUiStore, useTerminalStore } from "@/hooks/stores";
+import {
+  AvailableTerminalTypes,
+  useSettingsStore,
+  useUiStore,
+  useTerminalStore,
+} from "@/hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@/hooks/useJsonRpc";
 import notifications from "@/notifications";
 import { Button } from "@components/Button";
+import { selectedTerminalTheme, terminalThemes } from "@components/terminalThemes";
 import { KeyBar, PhoneKey } from "@components/VirtualKeyboardPhone";
+import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import { m } from "@localizations/messages.js";
 
@@ -99,36 +115,11 @@ function TerminalKeyBar({
   );
 }
 
-const TERMINAL_BACKGROUND = "#0d1524";
 const TERMINAL_FALLBACK_FONT = "Menlo, Monaco, 'Courier New', monospace";
 const TERMINAL_FONT = `'Source Code Pro Variable', ${TERMINAL_FALLBACK_FONT}`;
 
-const TERMINAL_THEME = {
-  background: TERMINAL_BACKGROUND,
-  foreground: "#e2e8f0",
-  cursor: "#f8fafc",
-  cursorAccent: TERMINAL_BACKGROUND,
-  selectionBackground: "#2563eb66",
-  black: "#1e293b",
-  red: "#f87171",
-  green: "#4ade80",
-  yellow: "#facc15",
-  blue: "#60a5fa",
-  magenta: "#c084fc",
-  cyan: "#22d3ee",
-  white: "#cbd5e1",
-  brightBlack: "#64748b",
-  brightRed: "#fca5a5",
-  brightGreen: "#86efac",
-  brightYellow: "#fde047",
-  brightBlue: "#93c5fd",
-  brightMagenta: "#d8b4fe",
-  brightCyan: "#67e8f9",
-  brightWhite: "#f8fafc",
-} as const;
-
 const TERMINAL_CONFIG = {
-  theme: TERMINAL_THEME,
+  theme: terminalThemes.JetKVM,
   fontFamily: TERMINAL_FALLBACK_FONT,
   fontSize: 13,
   allowProposedApi: true,
@@ -159,7 +150,9 @@ function Terminal({
 }) {
   const { terminalType, setTerminalType, setDisableVideoFocusTrap, disableVideoFocusTrap } =
     useUiStore();
+  const { navigateTo } = useDeviceUiNavigation();
   const { terminator } = useTerminalStore();
+  const theme = terminalThemes[useSettingsStore(selectedTerminalTheme)];
   const { instance, ref } = useXTerm({ options: TERMINAL_CONFIG });
   const fitAddonRef = useRef<FitAddon | null>(null);
   const [terminalPaused, setTerminalPaused] = useState(false);
@@ -170,6 +163,11 @@ function Terminal({
     modsRef.current = next;
     setModsState(next);
   }, []);
+
+  // Replacing the options object recreates xterm and loses the session history.
+  useLayoutEffect(() => {
+    if (instance) instance.options.theme = theme;
+  }, [instance, theme]);
 
   const isTerminalTypeEnabled = useMemo(() => {
     console.log("Terminal type:", terminalType, "Checking against:", type);
@@ -378,12 +376,16 @@ function Terminal({
     <div onKeyDown={e => e.stopPropagation()} onKeyUp={e => e.stopPropagation()}>
       <div
         inert={!isTerminalTypeEnabled}
+        aria-hidden={!isTerminalTypeEnabled}
         className={cx(
-          "fixed bottom-0 z-30 w-full transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+          "fixed bottom-0 z-10 w-full transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
           isTerminalTypeEnabled ? "translate-y-0" : "pointer-events-none translate-y-full",
         )}
       >
-        <div className="flex h-[500px] w-full flex-col" style={{ background: TERMINAL_BACKGROUND }}>
+        <div
+          className="flex h-[500px] max-h-dvh w-full flex-col"
+          style={{ background: theme.background }}
+        >
           <div className="flex h-10 shrink-0 items-center justify-between gap-x-3 border-y border-line bg-column pr-1.5 pl-4">
             <h2 className="truncate font-display text-[13px] leading-5 font-medium text-ink select-none">
               {title}
@@ -398,6 +400,19 @@ function Terminal({
                   onClick={handleTerminalPauseChange}
                 />
               )}
+              <Button
+                size="XS"
+                theme="blank"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  // Give the dialog the terminal as its focus return target.
+                  instance?.focus();
+                  navigateTo("/settings/appearance");
+                }}
+                text={isPhone && type === "serial" ? undefined : m.action_bar_settings()}
+                aria-label={m.action_bar_settings()}
+                LeadingIcon={SettingsIcon}
+              />
               <Button
                 size="XS"
                 theme="blank"

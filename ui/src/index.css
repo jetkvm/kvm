@@ -429,9 +429,8 @@ video::-webkit-media-controls {
   display: none !important;
 }
 
-/* Hide the scrollbar by setting the scrollbar color to the background color */
 .xterm .xterm-viewport {
-  scrollbar-color: var(--color-gray-900) #002b36;
+  scrollbar-color: var(--color-slate-500) transparent;
   scrollbar-width: thin;
 }
 

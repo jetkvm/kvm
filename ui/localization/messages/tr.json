@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "Durum çubuğunu gizle",
     "appearance_hide_status_bar_description": "Altta akış ayrıntılarını gösteren çubuk.",
     "appearance_page_description": "Bu arayüzün görünümü ve dili.",
+    "appearance_terminal_theme": "Terminal teması",
     "appearance_theme": "Tema",
     "appearance_theme_dark": "Koyu",
     "appearance_theme_light": "Açık",

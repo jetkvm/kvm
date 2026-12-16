@@ -37,11 +37,11 @@ export const btnVariants = cva({
 export const iconVariants = cva({
   variants: {
     size: {
-      XS: "h-3.5",
-      SM: "h-3.5",
-      MD: "h-5",
-      LG: "h-6",
-      XL: "h-6",
+      XS: "size-3.5",
+      SM: "size-3.5",
+      MD: "size-5",
+      LG: "size-6",
+      XL: "size-6",
     },
     theme: {
       primary: "text-white",

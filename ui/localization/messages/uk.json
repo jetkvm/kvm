@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "Приховати рядок стану",
     "appearance_hide_status_bar_description": "Панель унизу з даними про потік.",
     "appearance_page_description": "Вигляд цього інтерфейсу та його мова.",
+    "appearance_terminal_theme": "Тема термінала",
     "appearance_theme": "Тема",
     "appearance_theme_dark": "Темна",
     "appearance_theme_light": "Світла",

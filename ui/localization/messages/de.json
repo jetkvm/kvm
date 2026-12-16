@@ -194,6 +194,7 @@
     "appearance_hide_status_bar": "Statusleiste ausblenden",
     "appearance_hide_status_bar_description": "Die Leiste unten mit den Stream-Details.",
     "appearance_page_description": "Aussehen und Sprache dieser Oberfläche.",
+    "appearance_terminal_theme": "Terminaldesign",
     "appearance_theme": "Thema",
     "appearance_theme_dark": "Dunkel",
     "appearance_theme_light": "Hell",
