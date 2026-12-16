@@ -18,10 +18,10 @@ try {
   await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
   await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"));
 
-  async function setup(url, enabled = true) {
+  async function setup(url, mode = "absolute") {
     await page.goto(url);
     await page.addScriptTag({ content: output[0].code });
-    await page.evaluate(enabled => {
+    await page.evaluate(mode => {
       const video = document.querySelector("video");
       const x = video.getBoundingClientRect().left;
       const controller = new AbortController();
@@ -29,10 +29,11 @@ try {
       let locked = false;
       Object.defineProperty(document, "pointerLockElement", { get: () => (locked ? video : null) });
       const send = (e, sample = e) => {
-        if (locked) sent.push([sample.movementX, sample.movementY, sample.buttons]);
+        if (locked || mode === "relative")
+          sent.push([sample.movementX, sample.movementY, sample.buttons]);
         else sent.push([e.type, sample.offsetX, sample.buttons]);
       };
-      motion.listenForMouseMotion(video, send, controller.signal, enabled);
+      motion.listenForMouseMotion(video, send, controller.signal, mode);
       video.addEventListener("pointerdown", send, { signal: controller.signal });
       video.addEventListener("pointerup", send, { signal: controller.signal });
       video.addEventListener("wheel", () => sent.push("wheel"));
@@ -58,7 +59,7 @@ try {
           emit(type, dx, buttons, dy);
         }
       };
-    }, enabled);
+    }, mode);
   }
 
   await setup("http://localhost");
@@ -94,7 +95,10 @@ try {
 
   await page.evaluate(() => {
     lock(true);
+    // Some browsers expose raw events but only report distance in mousemove.
+    emit("pointerrawupdate", 0);
     emit("mousemove", -1, 0, 2);
+    emit("pointerrawupdate", 0);
     emit("mousemove", 3, 0, 2);
     emit("wheel", 0);
     move(7, 0, -4);
@@ -131,12 +135,34 @@ try {
     ["pointerrawupdate", 34, 0],
   ]);
 
+  // Relative mode must forward every delta after unlock, even before React
+  // has had a chance to replace the listeners.
+  await setup("http://localhost", "relative");
+  await page.evaluate(() => {
+    lock(true);
+    move(7, 0, -2);
+    lock(false);
+    move(3, 0, 4);
+    move(-8, 0, -1);
+    move(4, 0, 2);
+    lock(true);
+    emit("pointerrawupdate", 0);
+    emit("mousemove", 2, 0, 6);
+  });
+  assert.deepEqual(await take(), [
+    [7, -2, 0],
+    [3, 4, 0],
+    [-8, -1, 0],
+    [4, 2, 0],
+    [2, 6, 0],
+  ]);
+
   // Other video sources and plain HTTP keep the original event stream.
-  for (const [url, enabled] of [
-    ["http://localhost", false],
-    ["http://device.test", true],
+  for (const [url, mode] of [
+    ["http://localhost", null],
+    ["http://device.test", "absolute"],
   ]) {
-    await setup(url, enabled);
+    await setup(url, mode);
     await page.evaluate(() => {
       move(12);
       move(15);

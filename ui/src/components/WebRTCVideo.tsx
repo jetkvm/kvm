@@ -846,12 +846,8 @@ export default function WebRTCVideo({
       const abortController = new AbortController();
       const signal = abortController.signal;
 
-      const rawMotion =
-        isOnDevice &&
-        videoSource === "guest" &&
-        !watching &&
-        (!isRelativeMouseMode || isPointerLockActive);
-      listenForMouseMotion(videoElmRefValue, mouseHandler, signal, rawMotion);
+      const rawMode = isOnDevice && videoSource === "guest" && !watching ? mouseMode : null;
+      listenForMouseMotion(videoElmRefValue, mouseHandler, signal, rawMode);
       videoElmRefValue.addEventListener("pointerdown", mouseHandler, { signal });
       videoElmRefValue.addEventListener("pointerup", mouseHandler, { signal });
       videoElmRefValue.addEventListener("wheel", wheelHandler, {

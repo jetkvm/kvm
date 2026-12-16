@@ -1,3 +1,4 @@
+import type { MouseMode } from "./stores";
 import type { MouseMotion } from "./useMouse";
 
 // Let the first report through immediately. Bound the rate of subsequent
@@ -8,15 +9,18 @@ export function listenForMouseMotion(
   video: HTMLVideoElement,
   send: (event: MouseEvent, sample?: MouseMotion) => void,
   signal: AbortSignal,
-  enabled: boolean,
+  rawMode: MouseMode | null,
 ) {
-  if (!enabled || !("onpointerrawupdate" in video)) {
+  if (!rawMode || !("onpointerrawupdate" in video)) {
     video.addEventListener("mousemove", send, { signal });
     return;
   }
 
   const locked = () => document.pointerLockElement === video;
+  // Check the actual lock before each event. React may still be updating.
+  const unlockedRelative = () => rawMode === "relative" && !locked();
   let raw: PointerEvent | undefined;
+  let rawDeltas = false;
   let pending: { event: MouseEvent; sample: MouseMotion; locked: boolean } | undefined;
   let lastTime = -Infinity;
   let buttons = 0;
@@ -27,6 +31,7 @@ export function listenForMouseMotion(
     timer = 0;
     pending = undefined;
     raw = undefined;
+    rawDeltas = false;
     lastTime = -Infinity;
   }
 
@@ -69,8 +74,11 @@ export function listenForMouseMotion(
   video.addEventListener(
     "pointerrawupdate",
     e => {
-      if (!(e instanceof PointerEvent) || e.pointerType !== "mouse") return;
-      raw = e;
+      if (!(e instanceof PointerEvent) || e.pointerType !== "mouse" || unlockedRelative()) return;
+      // A raw report can have zero movement even when mousemove carries
+      // the full distance. Switch only after receiving a usable delta.
+      if (!locked()) raw = e;
+      else if (e.movementX || e.movementY) rawDeltas = true;
       move(e);
     },
     options,
@@ -78,6 +86,7 @@ export function listenForMouseMotion(
   video.addEventListener(
     "pointermove",
     e => {
+      if (unlockedRelative()) return;
       if (e.pointerType !== "mouse") {
         if (e.pointerType === "pen" && e.isPrimary && !locked()) {
           reset();
@@ -108,7 +117,8 @@ export function listenForMouseMotion(
   video.addEventListener(
     "mousemove",
     e => {
-      if (locked() && !raw) move(e);
+      if (unlockedRelative()) send(e);
+      else if (locked() && !rawDeltas) move(e);
     },
     options,
   );
