@@ -488,7 +488,8 @@ export function WelcomeRemoteRoute() {
           href={netbird.loginURL}
         />
       );
-    if (netbird.state === "connecting" && !netbird.error)
+    // The client retries connection errors with its saved credentials.
+    if (netbird.state === "connecting")
       return <LinkCard {...card} description={m.netbird_connecting()} state="waiting" />;
     return (
       <LinkCard
