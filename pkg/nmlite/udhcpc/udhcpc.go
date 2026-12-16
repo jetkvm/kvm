@@ -3,10 +3,12 @@ package udhcpc
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sync/atomic"
+	"time"
 
 	"github.com/jetkvm/kvm/internal/sync"
 
@@ -27,6 +29,7 @@ type DHCPClient struct {
 	pidFile       string
 	lease         atomic.Pointer[Lease]
 	logger        *zerolog.Logger
+	processMu     sync.Mutex
 	process       *os.Process
 	runOnce       sync.Once
 	onLeaseChange func(lease *types.DHCPLease)
@@ -71,31 +74,32 @@ func (c *DHCPClient) getWatchPaths() []string {
 	return paths
 }
 
-// Run starts the DHCP client and watches the lease file for changes.
-// this is a blocking call.
 func (c *DHCPClient) run() error {
-	watcher, err := fsnotify.NewWatcher()
-	if err != nil {
-		return err
-	}
-	defer watcher.Close()
-
-	for _, path := range c.getWatchPaths() {
-		err = watcher.Add(path)
-		if err != nil {
-			c.logger.Error().
-				Err(err).
-				Str("path", path).
-				Msg("failed to watch directory")
-			return err
+	watcher, watchErr := fsnotify.NewWatcher()
+	if watchErr == nil {
+		defer watcher.Close()
+		for _, path := range c.getWatchPaths() {
+			if watchErr = watcher.Add(path); watchErr != nil {
+				break
+			}
 		}
 	}
 
-	err = c.loadLeaseFile()
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	// Import DNS settings even if the watcher cannot start. A file left
+	// behind on another network cannot authorize a hostname on its own.
+	if err := c.loadLeaseFile(time.Time{}); err != nil && !errors.Is(err, os.ErrNotExist) {
+		c.logger.Warn().Err(err).Msg("failed to read the initial DHCP lease")
+	}
+	if watchErr != nil {
+		return watchErr
 	}
 
+	// Ask udhcpc for a fresh lease once we can observe the reply.
+	if lease := c.GetLease(); lease != nil && lease.HostName != "" {
+		if err := c.Renew(); err != nil {
+			c.logger.Warn().Err(err).Msg("could not refresh the initial DHCP lease")
+		}
+	}
 	c.watchLeaseFile(watcher.Events, watcher.Errors)
 	return nil
 }
@@ -103,6 +107,7 @@ func (c *DHCPClient) run() error {
 func (c *DHCPClient) watchLeaseFile(events <-chan fsnotify.Event, errs <-chan error) {
 	defer c.lease.Store(nil)
 	for {
+		var writtenAt time.Time
 		select {
 		case event, ok := <-events:
 			if !ok {
@@ -111,6 +116,9 @@ func (c *DHCPClient) watchLeaseFile(events <-chan fsnotify.Event, errs <-chan er
 			if event.Name != c.leaseFile || !event.Has(fsnotify.Write|fsnotify.Create|fsnotify.Remove|fsnotify.Rename) {
 				continue
 			}
+			if event.Has(fsnotify.Write | fsnotify.Create) {
+				writtenAt = time.Now()
+			}
 		case err, ok := <-errs:
 			if !ok {
 				return
@@ -118,20 +126,32 @@ func (c *DHCPClient) watchLeaseFile(events <-chan fsnotify.Event, errs <-chan er
 			// A queue overflow can hide a removal or replacement.
 			c.logger.Error().Err(err).Msg("error watching lease file, reloading")
 		}
-		if err := c.loadLeaseFile(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := c.loadLeaseFile(writtenAt); err != nil && !errors.Is(err, os.ErrNotExist) {
 			c.logger.Error().Err(err).Msg("failed to reload DHCP lease")
 		}
 	}
 }
 
-func (c *DHCPClient) loadLeaseFile() error {
-	data, err := os.ReadFile(c.leaseFile)
+func (c *DHCPClient) loadLeaseFile(writtenAt time.Time) error {
+	file, err := os.Open(c.leaseFile)
+	if err != nil {
+		c.lease.Store(nil)
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		c.lease.Store(nil)
+		return err
+	}
+	data, err := io.ReadAll(file)
 	if err != nil {
 		c.lease.Store(nil)
 		return err
 	}
 
-	lease := &Lease{}
+	// Use mtime only to distinguish writes, never to calculate a lease age.
+	lease := &Lease{modified: info.ModTime(), observed: !writtenAt.IsZero()}
 	if err := UnmarshalDHCPCLease(lease, string(data)); err != nil {
 		c.lease.Store(nil)
 		return err
@@ -152,14 +172,22 @@ func (c *DHCPClient) loadLeaseFile() error {
 		// Keep the monotonic deadline when multiple events report the same file.
 		before := *previous
 		before.LeaseExpiry = nil
-		if previous.LeaseExpiry != nil && reflect.DeepEqual(&before, lease) {
+		if !lease.observed {
+			before.observed = false
+		}
+		if reflect.DeepEqual(&before, lease) {
 			// A previous attempt to apply the resolver configuration may have failed.
 			c.onLeaseChange(&previous.DHCPLease)
 			return nil
 		}
 	}
 
-	if _, err := lease.SetLeaseExpiry(); err != nil {
+	// The system script writes the file on bound and renew. Use the live
+	// event even if the file lacks uptime or retains the original uptime.
+	if lease.observed && lease.LeaseTime > 0 {
+		expiry := writtenAt.Add(lease.LeaseTime)
+		lease.LeaseExpiry = &expiry
+	} else if _, err := lease.SetLeaseExpiry(); err != nil {
 		c.logger.Debug().Err(err).Msg("could not calculate dhcp lease expiry")
 	}
 	c.lease.Store(lease)
@@ -185,8 +213,9 @@ func (c *DHCPClient) Domain() string {
 	return ""
 }
 
+// Lease4 exposes only leases observed on this attachment.
 func (c *DHCPClient) Lease4() *types.DHCPLease {
-	if lease := c.lease.Load(); lease != nil {
+	if lease := c.lease.Load(); lease != nil && lease.observed {
 		return &lease.DHCPLease
 	}
 	return nil

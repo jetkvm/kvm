@@ -1,7 +1,6 @@
 package udhcpc
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,76 +10,23 @@ import (
 	"github.com/jetkvm/kvm/internal/network/types"
 )
 
-func TestLeaseFileReplacementAndRemoval(t *testing.T) {
-	client := NewDHCPClient(&DHCPClientOptions{OnLeaseChange: func(*types.DHCPLease) {}})
-	client.leaseFile = filepath.Join(t.TempDir(), "udhcpc.eth0.info")
-	load := func(name, lifetime string) {
-		t.Helper()
-		data := "ip=10.1.1.107\nhostname=" + name + "\ndomain=wl.lan\nlease=" + lifetime + "\n"
-		if err := os.WriteFile(client.leaseFile, []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := client.loadLeaseFile(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	load("old", "1")
-	if lease := client.Lease4(); lease == nil || lease.LeaseExpiry == nil || !lease.LeaseExpiry.Before(time.Now()) {
-		t.Fatalf("reloading a stale lease must not renew it: %+v", lease)
-	}
-	load("jetkvm1", "4294967295")
-	lease := client.Lease4()
-	if lease == nil || lease.HostName != "jetkvm1" || lease.Domain != "wl.lan" || lease.LeaseExpiry == nil || !lease.LeaseExpiry.After(time.Now()) {
-		t.Fatalf("expected a current lease for jetkvm1.wl.lan, got %+v", lease)
-	}
-	if err := os.Remove(client.leaseFile); err != nil {
-		t.Fatal(err)
-	}
-	if err := client.loadLeaseFile(); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
-	}
-	if lease := client.Lease4(); lease != nil {
-		t.Fatalf("removed lease is still available: %+v", lease)
-	}
-}
-
-func TestLeaseExpiryAfterClockSync(t *testing.T) {
-	now := time.Date(2026, 12, 16, 8, 0, 0, 0, time.UTC)
-	// The lease file was written before the clock was set. At most five
-	// minutes have elapsed since the router granted the one-hour lease.
-	lease := Lease{}
-	lease.LeaseTime = time.Hour
-	expiry, err := lease.setLeaseExpiry(now, 5*time.Minute)
-	if err != nil || !expiry.Equal(now.Add(55*time.Minute)) {
-		t.Fatalf("expiry after clock sync = %v, %v", expiry, err)
-	}
-	// A backward correction must not extend an expired legacy lease.
-	lease.LeaseTime = 4 * time.Minute
-	afterCorrection := now.Add(-2 * time.Minute)
-	expiry, err = lease.setLeaseExpiry(afterCorrection, 10*time.Minute)
-	if err != nil || !expiry.Before(afterCorrection) {
-		t.Fatalf("expired lease accepted after a backward clock correction: %v, %v", expiry, err)
-	}
-
-	lease.LeaseTime = time.Hour
-	lease.Uptime = 2 * time.Minute
-	expiry, err = lease.setLeaseExpiry(now, 5*time.Minute)
-	if err != nil || !expiry.Equal(now.Add(57*time.Minute)) {
-		t.Fatalf("expiry with a recorded acquisition time = %v, %v", expiry, err)
-	}
-}
-
 func TestLeaseWatcherResync(t *testing.T) {
 	var applied []*types.DHCPLease
 	client := NewDHCPClient(&DHCPClientOptions{OnLeaseChange: func(lease *types.DHCPLease) {
 		applied = append(applied, lease)
 	}})
 	client.leaseFile = filepath.Join(t.TempDir(), "udhcpc.eth0.info")
-	if err := os.WriteFile(client.leaseFile, []byte("ip=10.1.1.107\nhostname=rack\nlease=4294967295\n"), 0600); err != nil {
+	if err := os.WriteFile(client.leaseFile, []byte("ip=10.1.1.107\nhostname=rack\ndomain=wl.lan\ndns=10.1.1.1\nlease=3600\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.loadLeaseFile(); err != nil {
+	if err := client.loadLeaseFile(time.Time{}); err != nil {
 		t.Fatal(err)
+	}
+	if len(applied) != 1 || len(applied[0].DNS) != 1 || applied[0].DNS[0].String() != "10.1.1.1" {
+		t.Fatal("startup did not import DNS settings")
+	}
+	if client.Lease4() != nil {
+		t.Fatal("startup trusted a lease file from an unknown attachment")
 	}
 	events := make(chan fsnotify.Event)
 	errs := make(chan error)
@@ -97,9 +43,32 @@ func TestLeaseWatcherResync(t *testing.T) {
 	// Sending the next event on the unbuffered channel waits for the reload.
 	events <- fsnotify.Event{Name: client.leaseFile, Op: fsnotify.Write}
 	events <- fsnotify.Event{Name: "other"}
-	if len(applied) != 2 || applied[0].LeaseExpiry == nil || applied[1].LeaseExpiry == nil || !applied[0].LeaseExpiry.Equal(*applied[1].LeaseExpiry) {
+	first := client.Lease4()
+	if first == nil || first.HostName != "rack" || first.Domain != "wl.lan" || first.LeaseExpiry == nil || !first.LeaseExpiry.After(time.Now()) {
+		t.Fatalf("expected a current lease for rack.wl.lan, got %+v", first)
+	}
+	events <- fsnotify.Event{Name: client.leaseFile, Op: fsnotify.Write}
+	events <- fsnotify.Event{Name: "other"}
+	if len(applied) != 3 || applied[2].LeaseExpiry == nil || !first.LeaseExpiry.Equal(*applied[2].LeaseExpiry) {
 		t.Fatalf("duplicate write should retry the same lease without moving its deadline: %+v", applied)
 	}
+	// The firmware rewrites the same DHCP options on renewal. Use an old
+	// wall timestamp to simulate an unset clock at the time of the write.
+	data := []byte("ip=10.1.1.107\nhostname=rack\ndomain=wl.lan\ndns=10.1.1.1\nlease=3600\n")
+	if err := os.WriteFile(client.leaseFile, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(client.leaseFile, time.Unix(5, 0), time.Unix(5, 0)); err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now()
+	events <- fsnotify.Event{Name: client.leaseFile, Op: fsnotify.Write}
+	events <- fsnotify.Event{Name: "other"}
+	renewed := client.Lease4()
+	if renewed == nil || renewed.LeaseExpiry == nil || renewed.LeaseExpiry.Add(-renewed.LeaseTime).Before(before) {
+		t.Fatalf("live renewal without an acquisition timestamp stayed stale: %+v", renewed)
+	}
+
 	if err := os.Remove(client.leaseFile); err != nil {
 		t.Fatal(err)
 	}

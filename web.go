@@ -307,7 +307,7 @@ func handleLocalWebRTCSignal(c *gin.Context) {
 	localAuthToken, _ := c.Cookie(localAuthCookieName(c.Request))
 	externalIP := externalIPFromHost(c.Request.Host, ownIPAddrs())
 	throughTunnel := webGate.requestThroughTunnel(c.Request)
-	err = handleWebRTCSignalWsMessages(wsCon, false, source, connectionID, localAuthToken, externalIP, throughTunnel, &scopedLogger)
+	err = handleWebRTCSignalWsMessages(wsCon, false, source, connectionID, localAuthToken, c.Request.Host, externalIP, throughTunnel, &scopedLogger)
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("websocket session ended with error")
 	}
@@ -348,6 +348,7 @@ func handleWebRTCSignalWsMessages(
 	source string,
 	connectionID string,
 	localAuthToken string,
+	localHost string,
 	localExternalIP string,
 	throughTunnel bool,
 	scopedLogger *zerolog.Logger,
@@ -469,8 +470,8 @@ func handleWebRTCSignalWsMessages(
 
 		if message.Type == "offer" {
 			l.Info().Msg("new session request received")
-			if !isCloudConnection && !localSignalingTokenValid(localAuthToken) {
-				l.Info().Msg("local login of this signaling connection is not valid, closing it")
+			if !isCloudConnection && !localSignalingValid(localAuthToken, localHost) {
+				l.Info().Msg("local signaling access expired, closing the connection")
 				_ = wsCon.Close(signalingStatusSessionExpired, "session expired")
 				return nil
 			}

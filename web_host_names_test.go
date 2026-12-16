@@ -297,6 +297,26 @@ func TestSignalingWebSocketRefusesForeignHost(t *testing.T) {
 	}
 }
 
+func TestSignalingOfferRechecksHost(t *testing.T) {
+	st := setupSessionTimeoutTest(t, "noPassword", 0)
+	server := st.signalingServer()
+	setExtraHostnames([]string{"rack.wl.lan"})
+	ctx := testContext(t)
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+localSignalingPath,
+		&websocket.DialOptions{Host: "rack.wl.lan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	if _, _, err := conn.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	setExtraHostnames(nil)
+	if err := offerThenPing(t, conn); websocket.CloseStatus(err) != signalingStatusSessionExpired {
+		t.Fatalf("offer after hostname removal: got %v, want the connection to close", err)
+	}
+}
+
 func TestTailscaleScriptInstallNamesAreAccepted(t *testing.T) {
 	setupSessionTimeoutTest(t, "noPassword", 0)
 	installed, exec := tailscale.CheckInstalled, tailscale.ExecCommand

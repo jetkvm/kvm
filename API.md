@@ -207,10 +207,11 @@ NetBird names, `localhost`, and the names in **Settings > Password and HTTPS >
 Other names for this JetKVM**. It also accepts the hostname from the active
 DHCPv4 lease. If the lease supplies a short hostname and a domain, it accepts
 the combined name too, for example `jetkvm1.wl.lan`.
-If a legacy udhcpc lease file omits the acquisition time, JetKVM counts the
-lease duration from boot. After a disconnect, JetKVM requires a lease with
-an acquisition time after the disconnect. To keep using a name from a file
-without that timestamp, add it to **Other names for this JetKVM**.
+
+With udhcpc, JetKVM waits for a new lease update before accepting a name
+from a file already on disk. It requests a renewal at startup if that file
+contains a hostname. The check also applies to new session requests on an
+open local signaling connection.
 
 A request with another name in its `Host` header gets HTTP status 421 and
 `{"error":"Unknown host","hint":"..."}`. Add the name to the list, or set a

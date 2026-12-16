@@ -1,6 +1,7 @@
 package udhcpc
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -16,7 +17,9 @@ import (
 type Lease struct {
 	types.DHCPLease
 	// from https://udhcp.busybox.net/README.udhcpc
-	isEmpty map[string]bool
+	isEmpty  map[string]bool
+	modified time.Time
+	observed bool
 }
 
 func (l *Lease) setIsEmpty(m map[string]bool) {
@@ -44,31 +47,39 @@ func (l *Lease) ToDHCPLease() *types.DHCPLease {
 	return lease
 }
 
-// SetLeaseExpiry uses uptime so a wall clock correction cannot move the deadline.
+// SetLeaseExpiry sets the lease expiry time.
 func (l *Lease) SetLeaseExpiry() (time.Time, error) {
-	data, err := os.ReadFile("/proc/uptime")
-	if err != nil {
-		return time.Time{}, err
+	if l.Uptime == 0 || l.LeaseTime == 0 {
+		return time.Time{}, fmt.Errorf("uptime or lease time isn't set")
 	}
-	seconds, _, _ := strings.Cut(string(data), " ")
-	uptime, err := time.ParseDuration(seconds + "s")
-	if err != nil {
-		return time.Time{}, fmt.Errorf("failed to parse uptime: %w", err)
-	}
-	return l.setLeaseExpiry(time.Now(), uptime)
-}
 
-func (l *Lease) setLeaseExpiry(now time.Time, uptime time.Duration) (time.Time, error) {
-	if l.LeaseTime <= 0 || l.Uptime < 0 || l.Uptime > uptime {
-		return time.Time{}, fmt.Errorf("invalid DHCP lease duration or uptime")
+	// get the uptime of the device
+
+	file, err := os.Open("/proc/uptime")
+	if err != nil {
+		return time.Time{}, fmt.Errorf("failed to open uptime file: %w", err)
 	}
-	// Files in /run cannot predate boot. If the file omits acquisition
-	// uptime, use boot as the earliest possible start. Wall clock corrections
-	// can make a file's modification time appear newer than the actual lease.
-	age := uptime - l.Uptime
-	expiry := now.Add(l.LeaseTime - age)
-	l.LeaseExpiry = &expiry
-	return expiry, nil
+	defer file.Close()
+
+	var uptime time.Duration
+
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		text := scanner.Text()
+		parts := strings.Split(text, " ")
+		uptime, err = time.ParseDuration(parts[0] + "s")
+
+		if err != nil {
+			return time.Time{}, fmt.Errorf("failed to parse uptime: %w", err)
+		}
+	}
+
+	relativeLeaseRemaining := (l.Uptime + l.LeaseTime) - uptime
+	leaseExpiry := time.Now().Add(relativeLeaseRemaining)
+
+	l.LeaseExpiry = &leaseExpiry
+
+	return leaseExpiry, nil
 }
 
 // UnmarshalDHCPCLease unmarshals a lease from a string.

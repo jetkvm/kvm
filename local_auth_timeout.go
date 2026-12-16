@@ -137,13 +137,15 @@ func checkLocalAuthCookie(c *gin.Context) localAuthCookieState {
 	return localAuthCookieValid
 }
 
-func localSignalingTokenValid(token string) bool {
+func localSignalingValid(token, host string) bool {
 	localAuthMu.Lock()
-	defer localAuthMu.Unlock()
-	if config.LocalAuthMode != "password" {
-		return true
+	if config.LocalAuthMode == "password" {
+		defer localAuthMu.Unlock()
+		return token != "" && token == config.LocalAuthToken && !localAuthIdleLocked()
 	}
-	return token != "" && token == config.LocalAuthToken && !localAuthIdleLocked()
+	localAuthMu.Unlock()
+	// The lease or approved names may have changed since the upgrade.
+	return hostAllowed(host, ownHostNames())
 }
 
 func sendSessionExpiredThenAbort(c *gin.Context) {
