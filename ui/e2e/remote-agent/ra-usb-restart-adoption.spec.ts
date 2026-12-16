@@ -74,7 +74,7 @@ function gadgetDeviceNumber(): number {
   return devnum!;
 }
 
-async function waitForReenumeration(previous: number, timeout: number): Promise<number> {
+async function waitForReenumeration(previous: number | null, timeout: number): Promise<number> {
   await expect
     .poll(
       () => {
@@ -98,7 +98,7 @@ async function reconnect(): Promise<void> {
 }
 
 async function setUsbDevices(devices: Record<string, boolean>): Promise<void> {
-  const before = gadgetDeviceNumber();
+  const before = findGadgetDeviceNumber();
   await callJsonRpc(page, "setUsbDevices", { devices }, 30_000);
   await waitForReenumeration(before, 30_000);
   await agent!.waitForInputDevices(["keyboard", "absolute_mouse", "relative_mouse"], 30_000);
