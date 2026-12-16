@@ -86,6 +86,21 @@ func TestLeaseWatcherResync(t *testing.T) {
 		t.Fatalf("a delayed event extended an expired lease: %+v", delayed)
 	}
 
+	// Simulate a one-hour rollback after the write. A resync sees the file
+	// before its queued event. The 70-minute-old lease looks 10 minutes old.
+	client.lastWallTime = client.lastWallTime.Add(time.Hour)
+	write(10 * time.Minute)
+	errs <- fsnotify.ErrEventOverflow
+	notify()
+	if delayed := client.Lease4(); delayed == nil || delayed.LeaseExpiry == nil || !delayed.LeaseExpiry.Before(time.Now()) {
+		t.Fatalf("resync after clock rollback revived an expired lease: %+v", delayed)
+	}
+	write(0)
+	notify()
+	if fresh := client.Lease4(); fresh == nil || fresh.LeaseExpiry == nil || !fresh.LeaseExpiry.After(time.Now()) {
+		t.Fatalf("renewal after clock rollback unavailable: %+v", fresh)
+	}
+
 	if err := os.Remove(client.leaseFile); err != nil {
 		t.Fatal(err)
 	}
@@ -93,17 +108,6 @@ func TestLeaseWatcherResync(t *testing.T) {
 	events <- fsnotify.Event{Name: "other"}
 	if client.Lease4() != nil {
 		t.Fatal("lost removal event left a stale lease after queue overflow")
-	}
-}
-
-func TestLeaseExpiryAfterClockRollback(t *testing.T) {
-	// The write was 70 minutes ago but the clock moved back an hour.
-	now := time.Now()
-	lease := Lease{observed: true, modified: now.Add(-10 * time.Minute).Round(0)}
-	lease.LeaseTime = time.Hour
-	expiry, err := lease.setLeaseExpiry(now, now.Add(time.Hour).Round(0))
-	if err != nil || !expiry.Before(now) {
-		t.Fatalf("clock rollback revived an expired lease: %v, %v", expiry, err)
 	}
 }
 

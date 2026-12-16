@@ -29,7 +29,8 @@ type DHCPClient struct {
 	pidFile       string
 	lease         atomic.Pointer[Lease]
 	preEnableFile atomic.Pointer[time.Time]
-	lastLeaseRead time.Time // owned by the lease watcher
+	lastLeaseRead time.Time // monotonic reference for the watcher
+	lastWallTime  time.Time // corresponding wall time
 	logger        *zerolog.Logger
 	processMu     sync.Mutex
 	process       *os.Process
@@ -52,11 +53,13 @@ func NewDHCPClient(options *DHCPClientOptions) *DHCPClient {
 	}
 
 	l := options.Logger.With().Str("interface", options.InterfaceName).Logger()
+	now := time.Now()
 	return &DHCPClient{
 		InterfaceName: options.InterfaceName,
 		logger:        &l,
 		leaseFile:     fmt.Sprintf(DHCPLeaseFile, options.InterfaceName),
-		lastLeaseRead: time.Now(),
+		lastLeaseRead: now,
+		lastWallTime:  now.Round(0),
 		pidFile:       options.PidFile,
 		onLeaseChange: options.OnLeaseChange,
 	}
@@ -186,10 +189,14 @@ func (c *DHCPClient) loadLeaseFile(observed bool) error {
 	// Advance the previous wall clock by the monotonic time since that read.
 	// Sample before opening the file so a write during the read is covered too.
 	now := time.Now()
-	projected := c.lastLeaseRead.Add(now.Sub(c.lastLeaseRead)).Round(0)
-	c.lastLeaseRead = started
+	projected := c.lastWallTime.Add(now.Sub(c.lastLeaseRead))
 	if _, err := lease.setLeaseExpiry(now, projected); err != nil {
 		c.logger.Debug().Err(err).Msg("could not calculate dhcp lease expiry")
+	} else if observed {
+		// A resync may read a new file before its queued write event.
+		// Only a confirmed write can advance the clock reference.
+		c.lastLeaseRead = started
+		c.lastWallTime = started.Round(0)
 	}
 	c.lease.Store(lease)
 	c.onLeaseChange(dhcpLease)
