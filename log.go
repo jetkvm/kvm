@@ -34,6 +34,7 @@ var (
 	wolLogger       = logging.GetSubsystemLogger("wol")
 	usbLogger       = logging.GetSubsystemLogger("usb")
 	tailscaleLogger = logging.GetSubsystemLogger("tailscale")
+	netbirdLogger   = logging.GetSubsystemLogger("netbird")
 	apiLogger       = logging.GetSubsystemLogger("api")
 	wireguardLogger = logging.GetSubsystemLogger("wireguard")
 	// external components

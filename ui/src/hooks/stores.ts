@@ -920,6 +920,19 @@ export interface TailscaleStatus {
   error?: string;
 }
 
+export interface NetbirdStatus {
+  enabled: boolean;
+  state: "stopped" | "connecting" | "needs-login" | "connected";
+  managementURL: string;
+  loginURL?: string;
+  loginCode?: string;
+  loginEndsAt?: string;
+  dnsName?: string;
+  ipv4?: string;
+  ipv6?: string;
+  error?: string;
+}
+
 export interface LocalAccess {
   enabled: boolean;
   remoteSession: boolean;

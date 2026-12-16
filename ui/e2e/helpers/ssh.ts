@@ -98,7 +98,9 @@ export async function sshExec(cmd: string, ignoreErrors = false): Promise<string
 }
 
 export async function resetConfigViaSSH(): Promise<void> {
-  await sshExec("rm -rf /userdata/kvm_config.json /userdata/jetkvm/tailscale");
+  await sshExec(
+    "rm -rf /userdata/kvm_config.json /userdata/jetkvm/tailscale /userdata/jetkvm/netbird",
+  );
   await sshExec("sync");
 }
 

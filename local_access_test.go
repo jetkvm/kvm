@@ -28,13 +28,13 @@ func withLocalAccessGate(t *testing.T) string {
 	t.Helper()
 	withScriptInstalledTailscale(t, false, "")
 	previousThroughTunnel, previousNative := webGate.throughTunnel, nativeInstance
-	previousLoggedIn, previousWireguardUp := tailscaleLoggedIn, wireguardUp
+	previousLoggedIn, previousNetbirdConnected, previousWireguardUp := tailscaleLoggedIn, netbirdConnected, wireguardUp
 	cloudConnectionStateLock.Lock()
 	previousCloudState := cloudConnectionState
 	cloudConnectionStateLock.Unlock()
 	t.Cleanup(func() {
 		webGate.throughTunnel, nativeInstance = previousThroughTunnel, previousNative
-		tailscaleLoggedIn, wireguardUp = previousLoggedIn, previousWireguardUp
+		tailscaleLoggedIn, netbirdConnected, wireguardUp = previousLoggedIn, previousNetbirdConnected, previousWireguardUp
 		cloudConnectionStateLock.Lock()
 		cloudConnectionState = previousCloudState
 		cloudConnectionStateLock.Unlock()
@@ -44,6 +44,7 @@ func withLocalAccessGate(t *testing.T) string {
 	}
 	nativeInstance = &native.EmptyNativeInterface{}
 	tailscaleLoggedIn = func() bool { return false }
+	netbirdConnected = func() bool { return false }
 	wireguardUp = func() bool { return storedWireguardConfig().Enabled }
 
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -67,6 +68,12 @@ func withTailscaleLoggedIn() {
 	config.TailscaleEnabled = true
 	config.TailscaleControlURL = "https://headscale.example.com"
 	tailscaleLoggedIn = func() bool { return true }
+}
+
+func withNetbirdConnected() {
+	config.NetbirdEnabled = true
+	config.NetbirdManagementURL = "https://netbird.example.com"
+	netbirdConnected = func() bool { return true }
 }
 
 func withWireguardOn() {
@@ -202,6 +209,7 @@ func TestLocalAccessTurnsOffOnlyFromARemoteSessionWithARemoteWayIn(t *testing.T)
 		}, refused: errLoopbackOnlyOn},
 		"through WireGuard": {session: &Session{local: true, throughTunnel: true}, setUp: func(*testing.T) { withWireguardOn() }},
 		"through Tailscale": {session: &Session{local: true, throughTunnel: true}, setUp: func(*testing.T) { withTailscaleLoggedIn() }},
+		"through NetBird":   {session: &Session{local: true, throughTunnel: true}, setUp: func(*testing.T) { withNetbirdConnected() }},
 		"through the cloud": {session: &Session{}, setUp: func(t *testing.T) { withCloudAdopted(t) }},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -278,6 +286,19 @@ func TestTheLastRemoteWayInIsKeptWhileLocalAccessIsOff(t *testing.T) {
 			kept: func(t *testing.T) {
 				assert.True(t, config.TailscaleEnabled)
 				assert.Equal(t, "https://headscale.example.com", config.TailscaleControlURL)
+			},
+		},
+		"NetBird": {
+			setUp: func(*testing.T) { withNetbirdConnected() },
+			calls: map[string]func() error{
+				"turn off":          func() error { return rpcSetNetbirdEnabled(false) },
+				"log in again":      func() error { return rpcLoginNetbird("") },
+				"log out":           rpcLogoutNetbird,
+				"change the server": func() error { return rpcSetNetbirdManagementURL("") },
+			},
+			kept: func(t *testing.T) {
+				assert.True(t, config.NetbirdEnabled)
+				assert.Equal(t, "https://netbird.example.com", config.NetbirdManagementURL)
 			},
 		},
 		"WireGuard": {

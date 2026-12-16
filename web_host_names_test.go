@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/jetkvm/kvm/internal/netbird"
 	"github.com/jetkvm/kvm/internal/tailscale"
 )
 
@@ -76,6 +77,23 @@ func TestTailscaleNamesFollowTheTailnet(t *testing.T) {
 	setTailscaleHostNames(&tailscale.Status{Running: false, Self: loggedIn.Self})
 	if hostAllowed("rack-kvm.tail1234.ts.net", ownHostNames()) {
 		t.Error("the Tailscale name is still accepted after Tailscale stopped")
+	}
+}
+
+func TestNetbirdNamesFollowTheNetwork(t *testing.T) {
+	setupSessionTimeoutTest(t, "noPassword", 0)
+	t.Cleanup(func() { netbirdHostNames.Store(nil) })
+
+	netbirdStatusChanged(netbird.Status{State: netbird.StateConnected, DNSName: "rack-kvm.netbird.cloud"})
+	for _, host := range []string{"rack-kvm.netbird.cloud", "rack-kvm"} {
+		if !hostAllowed(host, ownHostNames()) {
+			t.Errorf("%s is refused while the KVM is in the network", host)
+		}
+	}
+
+	netbirdStatusChanged(netbird.Status{State: netbird.StateNeedsLogin})
+	if hostAllowed("rack-kvm.netbird.cloud", ownHostNames()) {
+		t.Error("the NetBird name is still accepted after the login ended")
 	}
 }
 

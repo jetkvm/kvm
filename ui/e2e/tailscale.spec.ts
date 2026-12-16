@@ -417,14 +417,14 @@ test("local network access turns off only through a remote way and then refuses 
       remoteSession: false,
     } satisfies LocalAccess);
     await expect(callJsonRpc(page, "setLocalAccess", { enabled: false })).rejects.toThrow(
-      "open the web interface through Tailscale, WireGuard or JetKVM Cloud to turn this off",
+      "open the web interface through Tailscale, NetBird, WireGuard or JetKVM Cloud to turn this off",
     );
     await openAccessSettings(page);
     await expect(page.getByRole("switch", { name: "Local network access" })).toBeDisabled({
       timeout: 30_000,
     });
     await expect(
-      page.getByText("Open this page through Tailscale or WireGuard to turn it off."),
+      page.getByText("Open this page through Tailscale, NetBird or WireGuard to turn it off."),
     ).toBeVisible();
 
     const lanPage = page;

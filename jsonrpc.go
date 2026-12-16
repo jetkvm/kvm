@@ -826,6 +826,7 @@ var factoryResetPaths = []string{
 	tlsStorePath,
 	sshKeyDir,
 	tailscaleStatePath,
+	netbirdStatePath,
 	serialSettingsPath,
 	SerialCommandHistoryPath,
 	failsafeDefaultLastCrashPath,
@@ -845,6 +846,12 @@ func rpcFactoryReset() error {
 	defer tailscaleMu.Unlock()
 	if err := logoutTailscaleLocked(config.TailscaleControlURL); err != nil {
 		logger.Warn().Err(err).Msg("failed to log out of tailscale during factory reset")
+	}
+
+	netbirdMu.Lock()
+	defer netbirdMu.Unlock()
+	if err := logoutNetbirdLocked(config.NetbirdManagementURL); err != nil {
+		logger.Warn().Err(err).Msg("failed to log out of netbird during factory reset")
 	}
 
 	var errs []error
@@ -1732,6 +1739,11 @@ var rpcHandlers = map[string]RPCHandler{
 	"logoutTailscale":            {Func: rpcLogoutTailscale},
 	"switchTailscaleToBuiltin":   {Func: rpcSwitchTailscaleToBuiltin},
 	"setTailscaleControlURL":     {Func: rpcSetTailscaleControlURL, Params: []string{"controlURL"}},
+	"getNetbirdStatus":           {Func: rpcGetNetbirdStatus},
+	"setNetbirdEnabled":          {Func: rpcSetNetbirdEnabled, Params: []string{"enabled"}},
+	"loginNetbird":               {Func: rpcLoginNetbird, Params: []string{"setupKey"}},
+	"logoutNetbird":              {Func: rpcLogoutNetbird},
+	"setNetbirdManagementURL":    {Func: rpcSetNetbirdManagementURL, Params: []string{"managementURL"}},
 	"getMqttSettings":            {Func: rpcGetMqttSettings},
 	"setMqttSettings":            {Func: rpcSetMqttSettings, Params: []string{"settings"}},
 	"getMqttStatus":              {Func: rpcGetMqttStatus},

@@ -18,6 +18,7 @@ JetKVM is a high-performance, open-source KVM over IP (Keyboard, Video, Mouse) s
 - **Ultra-low Latency** - 1080p@60FPS video with 30-60ms latency using H.264 encoding. Smooth mouse and keyboard interaction for responsive remote control.
 - **Free & Optional Remote Access** - Remote management via JetKVM Cloud using WebRTC.
 - **Built-in Tailscale** - Join a tailnet from the settings page with no extra install, including custom [Headscale](https://headscale.net/)-compatible control servers.
+- **Built-in NetBird** - Join a [NetBird](https://netbird.io/) network from the settings page with no extra install, including a NetBird server that you host.
 - **Bonjour / DNS-SD Discovery** - JetKVM devices advertise themselves as `_jetkvm._tcp` on the local network, with TXT records exposing the firmware version, device ID, and setup state.
 - **Optional WireGuard VPN** - Connect the device to your own WireGuard server using the kernel's WireGuard, and reach it over the VPN.
 - **Open-source software** - Written in Golang on Linux. Easily customizable through SSH access to the JetKVM device.

@@ -33,7 +33,7 @@ const hostRefusalPage = `<!doctype html>
 </head>
 <body>
 <h1>This KVM does not answer to this name</h1>
-<p>This JetKVM has no password. For protection, it answers only to its IP addresses, its hostname, its Tailscale name and the names in its list.</p>
+<p>This JetKVM has no password. For protection, it answers only to its IP addresses, its hostname, its Tailscale and NetBird names and the names in its list.</p>
 <p>To use this name:</p>
 <ol>
 <li>Open the KVM by its IP address. The screen of the KVM shows the IP address. If the first setup starts, complete it.</li>
@@ -47,6 +47,7 @@ const hostRefusalPage = `<!doctype html>
 
 var (
 	tailscaleHostNames atomic.Pointer[[]string]
+	netbirdHostNames   atomic.Pointer[[]string]
 	extraHostnamesMu   sync.Mutex
 	extraHostnamesSave sync.Mutex
 )
@@ -77,8 +78,10 @@ func ownHostNames() []string {
 			}
 		}
 	}
-	if tailnet := tailscaleHostNames.Load(); tailnet != nil {
-		names = append(names, *tailnet...)
+	for _, vpnNames := range []*[]string{tailscaleHostNames.Load(), netbirdHostNames.Load()} {
+		if vpnNames != nil {
+			names = append(names, *vpnNames...)
+		}
 	}
 	extraHostnamesMu.Lock()
 	defer extraHostnamesMu.Unlock()
@@ -141,6 +144,11 @@ func setTailscaleHostNames(status *tailscale.Status) {
 		}
 	}
 	tailscaleHostNames.Store(&names)
+}
+
+func setNetbirdHostNames(dnsName string) {
+	machine, _, _ := strings.Cut(dnsName, ".")
+	netbirdHostNames.Store(&[]string{dnsName, machine})
 }
 
 func normalizeHostname(name string) (string, bool) {

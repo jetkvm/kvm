@@ -60,6 +60,9 @@ const SettingsNetworkRoute = lazy(() => import("@routes/devices.$id.settings.net
 const SettingsAccessLocalAuthRoute = lazy(
   () => import("@routes/devices.$id.settings.access.local-auth"),
 );
+const SettingsAccessNetbirdRoute = lazy(
+  () => import("@routes/devices.$id.settings.access.netbird"),
+);
 const SettingsAccessTailscaleRoute = lazy(
   () => import("@routes/devices.$id.settings.access.tailscale"),
 );
@@ -229,6 +232,10 @@ const getDeviceRoute = (r: Omit<RouteObject, "children" | "index">): RouteObject
             {
               path: "tailscale",
               element: <SettingsAccessTailscaleRoute />,
+            },
+            {
+              path: "netbird",
+              element: <SettingsAccessNetbirdRoute />,
             },
             {
               path: "wireguard",

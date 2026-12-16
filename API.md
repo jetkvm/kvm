@@ -343,6 +343,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getMicrophoneState` |  | object |
 | `getMqttSettings` |  | object |
 | `getMqttStatus` |  | object |
+| `getNetbirdStatus` |  | object |
 | `getNetworkSettings` |  | object |
 | `getNetworkState` |  | object |
 | `getOsServicesSettings` |  | object |
@@ -365,7 +366,9 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getWireguardStatus` |  | object |
 | `guestFileDrop` | `drop`: object | object |
 | `guestUpdateStart` |  |  |
+| `loginNetbird` | `setupKey`: string |  |
 | `loginTailscale` | `authKey`: string |  |
+| `logoutNetbird` |  |  |
 | `logoutTailscale` |  |  |
 | `parseWireguardConfig` | `text`: string | object |
 | `reboot` | `force`: boolean |  |
@@ -392,6 +395,8 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setLocalAuthSessionTimeout` | `timeoutMinutes`: number |  |
 | `setLocalLoopbackOnly` | `enabled`: boolean |  |
 | `setMqttSettings` | `settings`: object |  |
+| `setNetbirdEnabled` | `enabled`: boolean |  |
+| `setNetbirdManagementURL` | `managementURL`: string |  |
 | `setNetworkSettings` | `settings`: object | object |
 | `setOsServicesSettings` | `settings`: object | object |
 | `setSerialCommandHistory` | `commandHistory`: string[] |  |

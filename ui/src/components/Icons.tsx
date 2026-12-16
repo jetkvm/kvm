@@ -49,6 +49,20 @@ export const TailscaleIcon = ({ className }: { className?: string }) => (
   </svg>
 );
 
+export const NetbirdIcon = ({ className }: { className?: string }) => (
+  <svg
+    viewBox="0 -4 31 31"
+    xmlns="http://www.w3.org/2000/svg"
+    className={clsx(className, "shrink-0 fill-current")}
+  >
+    <g opacity="0.5">
+      <path d="M21.4631 0.523438C17.8173 0.857913 16.0028 2.95675 15.3171 4.01871L4.66406 22.4734H17.5163L30.1929 0.523438H21.4631Z" />
+      <path d="M17.5265 22.4737L0 3.88525C0 3.88525 19.8177 -1.44128 21.7493 15.1738L17.5265 22.4737Z" />
+    </g>
+    <path d="M14.9236 4.70563L9.54688 14.0208L17.5158 22.4747L21.7385 15.158C21.0696 9.44682 18.2851 6.32784 14.9236 4.69727" />
+  </svg>
+);
+
 export const GoogleIcon = ({ className }: { className?: string }) => (
   <svg
     viewBox="0 0 25 24"

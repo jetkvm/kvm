@@ -475,6 +475,11 @@ export function createDeviceState() {
         addresses: [] as string[],
         peers: [] as Record<string, unknown>[],
       },
+      getNetbirdStatus: {
+        enabled: false,
+        state: "stopped",
+        managementURL: "https://api.netbird.io",
+      },
       getTailscaleStatus: {
         installed: true,
         builtin: true,

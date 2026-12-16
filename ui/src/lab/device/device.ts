@@ -4,7 +4,7 @@ import { HID_RPC_MESSAGE_TYPES } from "@hooks/hidRpc";
 import { hidKeyBufferSize } from "@hooks/stores";
 
 import { keyboardLayout } from "./layouts";
-import { scenarios } from "./scenarios";
+import { netbirdConnected, scenarios } from "./scenarios";
 import { createScreen } from "./screen";
 import { createDeviceState, deviceId } from "./state";
 import { createWireguard } from "./wireguard";
@@ -62,6 +62,7 @@ export function createLabDevice(scenario: string) {
   let rebootTimer = 0;
   let loginTimer = 0;
   let tlsTimer = 0;
+  let netbirdTimer = 0;
   let tokenCount = 0;
 
   const isDown = () => Date.now() < downUntil;
@@ -110,6 +111,13 @@ export function createLabDevice(scenario: string) {
     return null;
   };
 
+  const setNetbird = (patch: Params) => {
+    window.clearTimeout(netbirdTimer);
+    const { enabled, managementURL } = values.getNetbirdStatus as Params;
+    values.getNetbirdStatus = { enabled, managementURL, state: "needs-login", ...patch };
+    emit("netbirdStatus", values.getNetbirdStatus);
+  };
+
   const actions: Record<string, Handler> = {
     ...createWireguard(values, state),
     reboot,
@@ -141,6 +149,24 @@ export function createLabDevice(scenario: string) {
         values.getTailscaleStatus = after;
         emit("tailscaleStatus", after);
       }, 5000);
+    },
+    setNetbirdEnabled: ({ enabled }) =>
+      setNetbird({ enabled, state: enabled ? "needs-login" : "stopped" }),
+    loginNetbird: ({ setupKey }) => {
+      if (setupKey) {
+        setNetbird({ ...netbirdConnected(), loginEndsAt: undefined });
+        return;
+      }
+      setNetbird({ loginURL: "https://login.netbird.io/activate?user_code=WDJB-MJHT" });
+      netbirdTimer = window.setTimeout(() => setNetbird(netbirdConnected()), 5000);
+    },
+    logoutNetbird: () => setNetbird({ enabled: true, state: "needs-login" }),
+    setNetbirdManagementURL: ({ managementURL }) => {
+      const { enabled, managementURL: previous } = values.getNetbirdStatus as Params;
+      const next = managementURL || "https://api.netbird.io";
+      if (next === previous) return;
+      merge("getNetbirdStatus", { managementURL: next });
+      setNetbird({ state: enabled ? "needs-login" : "stopped" });
     },
     setApiAccessEnabled: ({ enabled }) => merge("getApiAccess", { enabled }),
     setExtraHostnames: ({ hostnames }) => {
@@ -336,6 +362,7 @@ export function createLabDevice(scenario: string) {
     window.clearTimeout(rebootTimer);
     window.clearTimeout(loginTimer);
     window.clearTimeout(tlsTimer);
+    window.clearTimeout(netbirdTimer);
     for (const send of rpcChannels) {
       for (const [method, params] of connectEvents()) {
         send(JSON.stringify({ jsonrpc: "2.0", method, params }));
