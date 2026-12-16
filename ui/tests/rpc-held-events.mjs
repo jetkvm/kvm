@@ -113,6 +113,27 @@ try {
     return [afterRefresh, document.getElementById("root").textContent];
   });
   assert.deepEqual(states, ["Stopped", "NeedsLogin"]);
+
+  await page.clock.install();
+  await page.evaluate(() => {
+    window.queries = [];
+    window.testStore.rpcDataChannel.send = data => window.queries.push(JSON.parse(data));
+    window.deliver({
+      method: "tailscaleStatus",
+      params: { installed: true, builtin: false, backendState: "Stopped" },
+    });
+  });
+  await page.clock.fastForward(10_000);
+  assert.deepEqual(await page.evaluate(() => window.queries.map(q => q.method)), [
+    "getTailscaleStatus",
+  ]);
+  await page.evaluate(() => {
+    window.render([]);
+    window.deliver({ id: window.queries[0].id, result: { installed: true, builtin: false } });
+    window.refresh();
+  });
+  await page.clock.fastForward(20_000);
+  assert.equal(await page.evaluate(() => window.queries.length), 1);
 } finally {
   await browser.close();
 }

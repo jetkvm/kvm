@@ -6,48 +6,52 @@ import { type JsonRpcRequest, useJsonRpc } from "@hooks/useJsonRpc";
 export function useTailscaleStatus() {
   const [status, setStatus] = useState<TailscaleStatus | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const revision = useRef(0);
-  const timer = useRef<number | undefined>(undefined);
 
-  const cancelRefresh = useCallback(() => {
+  const onEvent = useCallback((payload: JsonRpcRequest) => {
+    if (payload.method !== "tailscaleStatus") return;
     revision.current++;
-    window.clearTimeout(timer.current);
+    setRefreshing(false);
+    setUnavailable(false);
+    setStatus(payload.params as TailscaleStatus);
   }, []);
-
-  const onEvent = useCallback(
-    (payload: JsonRpcRequest) => {
-      if (payload.method !== "tailscaleStatus") return;
-      cancelRefresh();
-      setUnavailable(false);
-      setStatus(payload.params as TailscaleStatus);
-    },
-    [cancelRefresh],
-  );
   const { send } = useJsonRpc(onEvent);
+  const activeSend = useRef<typeof send | null>(null);
 
-  const refresh = useCallback(
-    function refresh() {
-      cancelRefresh();
-      const request = revision.current;
-      void send("getTailscaleStatus", {}, resp => {
-        // A newer refresh or a pushed status supersedes this request.
-        if (revision.current !== request) return;
-        setUnavailable("error" in resp);
-        if ("error" in resp) return;
-        const next = resp.result as TailscaleStatus;
-        setStatus(next);
-        // Only the built-in client pushes changes. Wait for the previous CLI
-        // query to finish before scheduling another one.
-        if (next.installed && !next.builtin) timer.current = window.setTimeout(refresh, 10_000);
-      });
-    },
-    [send, cancelRefresh],
-  );
+  const refresh = useCallback(() => {
+    // An action can finish after the page closes or its channel changes.
+    if (activeSend.current !== send) return;
+    const request = ++revision.current;
+    const isCurrent = () => revision.current === request && activeSend.current === send;
+    setRefreshing(true);
+    void send("getTailscaleStatus", {}, resp => {
+      // A newer refresh or a pushed status supersedes this request.
+      if (!isCurrent()) return;
+      setRefreshing(false);
+      setUnavailable("error" in resp);
+      if ("error" in resp) return;
+      setStatus(resp.result as TailscaleStatus);
+    }).then(sent => {
+      if (!sent && isCurrent()) setRefreshing(false);
+    });
+  }, [send]);
 
   useEffect(() => {
+    activeSend.current = send;
     refresh();
-    return cancelRefresh;
-  }, [refresh, cancelRefresh]);
+    return () => {
+      activeSend.current = null;
+    };
+  }, [send, refresh]);
+
+  // Script installations do not push regular changes. Re-arm the timer
+  // after either a reply or an event, only while the page is open.
+  useEffect(() => {
+    if (refreshing || !status?.installed || status.builtin) return;
+    const timer = window.setTimeout(refresh, 10_000);
+    return () => window.clearTimeout(timer);
+  }, [status, refreshing, refresh]);
 
   return { status, unavailable, refresh, send };
 }
