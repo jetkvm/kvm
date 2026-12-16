@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -31,8 +32,12 @@ func TestStoppedClientsReportStoredState(t *testing.T) {
 	require.NoError(t, err)
 	nb, err := rpcGetNetbirdStatus()
 	require.NoError(t, err)
-	assert.False(t, ts.HasStoredState)
-	assert.False(t, nb.HasStoredState)
+	// Missing means the firmware cannot tell the UI whether to offer setup.
+	for _, status := range []any{ts, nb} {
+		data, err := json.Marshal(status)
+		require.NoError(t, err)
+		assert.Contains(t, string(data), `"hasStoredState":false`)
+	}
 
 	require.NoError(t, os.WriteFile(filepath.Join(tailscaleStatePath, "tailscaled.state"), []byte(`{}`), 0o600))
 	require.NoError(t, os.WriteFile(nbConfig, []byte(`{"PrivateKey":"saved"}`), 0o600))

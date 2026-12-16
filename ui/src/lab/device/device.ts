@@ -114,7 +114,13 @@ export function createLabDevice(scenario: string) {
   const setNetbird = (patch: Params) => {
     window.clearTimeout(netbirdTimer);
     const { enabled, managementURL } = values.getNetbirdStatus as Params;
-    values.getNetbirdStatus = { enabled, managementURL, state: "needs-login", ...patch };
+    values.getNetbirdStatus = {
+      enabled,
+      managementURL,
+      hasStoredState: false,
+      state: "needs-login",
+      ...patch,
+    };
     emit("netbirdStatus", values.getNetbirdStatus);
   };
 
@@ -153,7 +159,7 @@ export function createLabDevice(scenario: string) {
     },
     setNetbirdEnabled: ({ enabled }) => {
       const current = values.getNetbirdStatus as Params;
-      const hasStoredState = current.state === "connected" || current.hasStoredState;
+      const hasStoredState = current.state === "connected" || Boolean(current.hasStoredState);
       if (enabled && hasStoredState) setNetbird({ enabled, ...netbirdConnected() });
       else setNetbird({ enabled, hasStoredState, state: enabled ? "needs-login" : "stopped" });
     },

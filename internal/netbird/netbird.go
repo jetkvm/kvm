@@ -24,7 +24,7 @@ const (
 )
 
 type Status struct {
-	HasStoredState bool       `json:"hasStoredState,omitempty"`
+	HasStoredState bool       `json:"hasStoredState"`
 	Enabled        bool       `json:"enabled"`
 	State          State      `json:"state"`
 	ManagementURL  string     `json:"managementURL"`

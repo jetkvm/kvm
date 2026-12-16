@@ -16,7 +16,7 @@ const commandTimeout = 10 * time.Second
 const DefaultControlURL = "https://controlplane.tailscale.com"
 
 type Status struct {
-	HasStoredState bool     `json:"hasStoredState,omitempty"`
+	HasStoredState bool     `json:"hasStoredState"`
 	Installed      bool     `json:"installed"`
 	Builtin        bool     `json:"builtin"`
 	Enabled        bool     `json:"enabled"`

@@ -476,6 +476,7 @@ export function createDeviceState() {
         peers: [] as Record<string, unknown>[],
       },
       getNetbirdStatus: {
+        hasStoredState: false,
         enabled: false,
         state: "stopped",
         managementURL: "https://api.netbird.io",

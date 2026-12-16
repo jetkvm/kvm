@@ -73,6 +73,7 @@ const firstRun = (state: DeviceState) => {
     enabled: false,
     running: false,
     backendState: "Stopped",
+    hasStoredState: false,
     tailnet: "",
     self: null,
     certDomains: [],

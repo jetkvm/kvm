@@ -62,11 +62,17 @@ function cloudConnection(cloud: CloudState): Connection {
   };
 }
 
+function stoppedConnection(summary: string, hasStoredState?: boolean): Connection {
+  // Older firmware only reports that the client is off. Offer setup only
+  // when the device confirms there is no saved state.
+  return { summary, status: hasStoredState === false ? undefined : m.wireguard_status_off() };
+}
+
 function tailscaleConnection(ts: TailscaleStatus): Connection {
   const ip = ts.self?.tailscaleIPs?.find(ip => !ip.includes(":")) ?? ts.self?.tailscaleIPs?.[0];
   const summary = [ts.tailnet, ip].filter(Boolean).join(" · ") || m.tailscale_description();
   if (ts.builtin && !ts.enabled) {
-    return { summary, status: ts.hasStoredState ? m.wireguard_status_off() : undefined };
+    return stoppedConnection(summary, ts.hasStoredState);
   }
   if (ts.backendState === "NeedsLogin")
     return { summary, status: m.tailscale_needs_login(), tone: "attention" };
@@ -81,8 +87,7 @@ function tailscaleConnection(ts: TailscaleStatus): Connection {
 function netbirdConnection(nb: NetbirdStatus): Connection {
   const summary =
     [nb.dnsName, nb.ipv4 || nb.ipv6].filter(Boolean).join(" · ") || m.netbird_description();
-  if (!nb.enabled)
-    return { summary, status: nb.hasStoredState ? m.wireguard_status_off() : undefined };
+  if (!nb.enabled) return stoppedConnection(summary, nb.hasStoredState);
   if (nb.state === "needs-login")
     return { summary, status: m.netbird_needs_login(), tone: "attention" };
   if (nb.state === "connected") return { summary, status: m.netbird_connected(), tone: "ok" };
