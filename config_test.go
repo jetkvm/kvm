@@ -139,6 +139,24 @@ func TestUSBMediaDefaultsApplyOnce(t *testing.T) {
 	}
 }
 
+func TestUSBMediaMigrationRespectsEndpointLimits(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	const old = `{"usb_devices":{"serial_console":true},"os_services":{"enabled":true}}`
+	if err := os.WriteFile(configPath, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for boot := 1; boot <= 2; boot++ {
+		config = nil
+		LoadConfig()
+		d := config.UsbDevices
+		if d.Camera || !d.Microphone || !d.SerialConsole || !d.MassStorage || !config.OSServices.Enabled {
+			t.Fatalf("boot %d: expected only the microphone to fit alongside serial and OS Services, got %+v", boot, d)
+		}
+	}
+}
+
 func TestUSBMediaMigrationPersistsAtStartup(t *testing.T) {
 	previousConfig, previousPath := config, configPath
 	t.Cleanup(func() { config, configPath = previousConfig, previousPath })

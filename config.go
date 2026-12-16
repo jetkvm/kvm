@@ -302,6 +302,10 @@ func LoadConfig() {
 	loadedConfig := defaultConfig
 	// New and reset configs already use the media defaults. Older files lack the marker.
 	loadedConfig.USBMediaMigrated = false
+	// Pre-0.5.12 layouts have no media flags. Only add devices that fit.
+	savedUSB := defaultUsbDevices
+	savedUSB.Camera, savedUSB.Microphone = false, false
+	loadedConfig.UsbDevices = &savedUSB
 	if err := json.Unmarshal(rawConfig, &loadedConfig); err != nil {
 		logger.Warn().Err(err).Msg("config file JSON parsing failed")
 		configSuccess.Set(0.0)
@@ -318,10 +322,13 @@ func LoadConfig() {
 	}
 	if !loadedConfig.USBMediaMigrated {
 		// 0.5.12 saved both devices as off even when the user never changed them.
-		loadedConfig.UsbDevices.Camera = true
-		loadedConfig.UsbDevices.Microphone = true
+		var external *usbgadget.ExternalFunction
+		if loadedConfig.OSServices != nil && loadedConfig.OSServices.Enabled {
+			external = &osServicesUSBFunction
+		}
+		*loadedConfig.UsbDevices = usbgadget.WithMediaDefaults(*loadedConfig.UsbDevices, external)
 		loadedConfig.USBMediaMigrated = true
-		if err := persistUSBMediaDefaults(rawConfig); err != nil {
+		if err := persistUSBMediaDefaults(rawConfig, *loadedConfig.UsbDevices); err != nil {
 			logger.Warn().Err(err).Msg("could not save USB media defaults")
 		}
 	}
@@ -398,7 +405,7 @@ func LoadConfig() {
 
 // Update only the USB media flags and marker. A full config save here would
 // also persist unrelated defaults and discard fields this version doesn't know.
-func persistUSBMediaDefaults(rawConfig []byte) error {
+func persistUSBMediaDefaults(rawConfig []byte, usb usbgadget.Devices) error {
 	var saved map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(rawConfig))
 	decoder.UseNumber()
@@ -413,8 +420,8 @@ func persistUSBMediaDefaults(rawConfig []byte) error {
 		devices = make(map[string]any)
 		saved["usb_devices"] = devices
 	}
-	devices["camera"] = true
-	devices["microphone"] = true
+	devices["camera"] = usb.Camera
+	devices["microphone"] = usb.Microphone
 	saved["usb_media_migrated"] = true
 	data, err := json.MarshalIndent(saved, "", "  ")
 	if err != nil {

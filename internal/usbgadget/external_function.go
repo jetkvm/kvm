@@ -66,6 +66,8 @@ func (f *ExternalFunction) configItem() gadgetConfigItem {
 	name := "ffs." + f.Instance
 	return gadgetConfigItem{
 		order:      f.Order,
+		external:   true,
+		in:         []endpointUse{endpointData},
 		device:     f.Key,
 		path:       []string{"functions", name},
 		configPath: []string{name},
