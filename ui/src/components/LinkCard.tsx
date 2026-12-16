@@ -22,7 +22,7 @@ export const cardDescription =
   "block text-[13px] leading-5 text-ink-subtle md:text-[12.5px] md:leading-[18px]";
 
 export function LinkCards({ children }: { children: ReactNode }) {
-  return <div className="grid gap-2 sm:grid-cols-2 sm:*:only:col-span-2">{children}</div>;
+  return <div className="grid gap-2 sm:grid-cols-2 sm:*:last:odd:col-span-2">{children}</div>;
 }
 
 const main =

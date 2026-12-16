@@ -121,6 +121,25 @@ test("enabling NetBird asks for a login and gives a login link", async ({ page }
   await expect(loginLink).toBeHidden();
 });
 
+test("welcome enables NetBird and shows the device login link and code", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/welcome/remote");
+  await page.getByTestId("welcome-netbird").click();
+  const startLogin = page.getByRole("button", { name: /^Log in to NetBird/ });
+  await expect(startLogin).toBeEnabled({ timeout: 30_000 });
+  expect((await netbirdStatus(page)).loginURL).toBeFalsy();
+  await startLogin.click();
+
+  const login = page.getByRole("link", { name: /^Log in to NetBird/ });
+  await expect(login).toBeVisible({ timeout: 60_000 });
+  const { enabled, loginURL, loginCode } = await netbirdStatus(page);
+  expect(enabled).toBe(true);
+  expect(loginURL).toMatch(/^https?:\/\//);
+  expect(loginCode).toBeTruthy();
+  await expect(login).toHaveAttribute("href", loginURL!);
+  await expect(login).toContainText(loginCode!);
+});
+
 test("a setup key joins the network, and the UI and WebRTC work over the NetBird address", async ({
   page,
   browser,
