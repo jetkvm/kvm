@@ -208,8 +208,9 @@ Other names for this JetKVM**. It also accepts the hostname from the active
 DHCPv4 lease. If the lease supplies a short hostname and a domain, it accepts
 the combined name too, for example `jetkvm1.wl.lan`.
 If a legacy udhcpc lease file omits the acquisition time, JetKVM counts the
-lease duration from boot. To keep using the name after that point, add it
-to **Other names for this JetKVM**.
+lease duration from boot. After a disconnect, JetKVM requires a lease with
+an acquisition time after the disconnect. To keep using a name from a file
+without that timestamp, add it to **Other names for this JetKVM**.
 
 A request with another name in its `Host` header gets HTTP status 421 and
 `{"error":"Unknown host","hint":"..."}`. Add the name to the list, or set a

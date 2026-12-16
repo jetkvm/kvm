@@ -4,6 +4,7 @@ package nmlite
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jetkvm/kvm/internal/network/types"
 	"github.com/jetkvm/kvm/internal/sync"
@@ -22,8 +23,9 @@ type DHCPClient struct {
 	clientType string
 
 	// Configuration
-	ipv4Enabled bool
-	ipv6Enabled bool
+	ipv4Enabled         bool
+	ipv6Enabled         bool
+	lease4InvalidatedAt time.Time
 
 	// Callbacks
 	onLeaseChange func(lease *types.DHCPLease)
@@ -52,6 +54,9 @@ func (dc *DHCPClient) SetIPv4(enabled bool) {
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
 
+	if dc.ipv4Enabled && !enabled {
+		dc.lease4InvalidatedAt = time.Now()
+	}
 	dc.ipv4Enabled = enabled
 	if dc.client != nil {
 		dc.client.SetIPv4(enabled)
@@ -166,7 +171,15 @@ func (dc *DHCPClient) Lease4() *types.DHCPLease {
 	if !dc.ipv4Enabled || dc.client == nil {
 		return nil
 	}
-	return dc.client.Lease4()
+	lease := dc.client.Lease4()
+	// A udhcpc lease file can survive a link change. Its deadline and
+	// duration give the acquisition time on the same monotonic clock.
+	if lease != nil && !dc.lease4InvalidatedAt.IsZero() {
+		if lease.LeaseExpiry == nil || !lease.LeaseExpiry.Add(-lease.LeaseTime).After(dc.lease4InvalidatedAt) {
+			return nil
+		}
+	}
+	return lease
 }
 
 func (dc *DHCPClient) Lease6() *types.DHCPLease {
@@ -184,6 +197,7 @@ func (dc *DHCPClient) Stop() error {
 	dc.mu.Lock()
 	defer dc.mu.Unlock()
 
+	dc.lease4InvalidatedAt = time.Now()
 	if dc.client == nil {
 		return nil
 	}
