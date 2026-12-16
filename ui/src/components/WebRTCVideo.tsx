@@ -8,6 +8,7 @@ import type { CardAction, Diagnosis } from "@/diagnosis/diagnose";
 import { useDiagnosisStore } from "@/diagnosis/store";
 import { useEdidSweep } from "@/diagnosis/useEdidSweep";
 import { eventKeyCode, isEditableTarget, keys } from "@/keyboardMappings";
+import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
 import { isMac, isWindows } from "@/utils";
 import Actionbar from "@components/ActionBar";
@@ -27,6 +28,7 @@ import {
 } from "@components/VideoOverlay";
 import VideoTouch from "@components/VideoTouch";
 import VirtualKeyboard from "@components/VirtualKeyboard";
+import { listenForMouseMotion } from "@hooks/mouseMotion";
 import {
   RpcVideoState,
   agentWatching,
@@ -50,7 +52,7 @@ import { useHostMediaStore } from "@hooks/useHostMedia";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import useKeyboard from "@hooks/useKeyboard";
 import useKeyboardLayout from "@hooks/useKeyboardLayout";
-import useMouse from "@hooks/useMouse";
+import useMouse, { type MouseMotion } from "@hooks/useMouse";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import useTypeByCharacter from "@hooks/useTypeByCharacter";
 import { m } from "@localizations/messages.js";
@@ -819,12 +821,12 @@ export default function WebRTCVideo({
       if (!videoElmRefValue) return;
 
       const isRelativeMouseMode = mouseMode === "relative";
-      const sendMouse = (e: MouseEvent) =>
+      const sendMouse = (e: MouseMotion) =>
         isRelativeMouseMode || document.pointerLockElement
           ? relMouseMoveHandler(e)
           : absMouseMoveHandler(e);
 
-      const mouseHandler = (e: MouseEvent) => {
+      const mouseHandler = (e: MouseEvent, sample: MouseMotion = e) => {
         const agent = useAgentStore.getState();
         if (agentWatching(agent) && !dragInProgressRef.current) {
           if (e.type === "pointerdown") agent.noteBlockedInput();
@@ -832,7 +834,7 @@ export default function WebRTCVideo({
         }
         if (!isRelativeMouseMode && "pointerType" in e && e.pointerType === "touch") return;
         dragInProgressRef.current = e.buttons !== 0;
-        sendMouse(e);
+        sendMouse(sample);
       };
 
       const wheelHandler = (e: WheelEvent) => {
@@ -844,7 +846,12 @@ export default function WebRTCVideo({
       const abortController = new AbortController();
       const signal = abortController.signal;
 
-      videoElmRefValue.addEventListener("mousemove", mouseHandler, { signal });
+      const rawMotion =
+        isOnDevice &&
+        videoSource === "guest" &&
+        !watching &&
+        (!isRelativeMouseMode || isPointerLockActive);
+      listenForMouseMotion(videoElmRefValue, mouseHandler, signal, rawMotion);
       videoElmRefValue.addEventListener("pointerdown", mouseHandler, { signal });
       videoElmRefValue.addEventListener("pointerup", mouseHandler, { signal });
       videoElmRefValue.addEventListener("wheel", wheelHandler, {
@@ -917,6 +924,8 @@ export default function WebRTCVideo({
       mouseWheelHandler,
       resetMousePosition,
       mouseMode,
+      videoSource,
+      watching,
     ],
   );
 

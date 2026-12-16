@@ -5,6 +5,8 @@ import { useHidRpc } from "./useHidRpc";
 
 export type PointerSample = Pick<MouseEvent, "offsetX" | "offsetY" | "buttons">;
 
+export type MouseMotion = PointerSample & Pick<MouseEvent, "movementX" | "movementY">;
+
 export interface AbsMouseMoveHandlerProps {
   videoClientWidth: number;
   videoClientHeight: number;
@@ -53,7 +55,7 @@ export default function useMouse() {
   );
 
   const getRelMouseMoveHandler = useCallback(
-    () => (e: MouseEvent) => {
+    () => (e: MouseMotion) => {
       // Send mouse movement
       const { buttons } = e;
       sendRelMouseMovement(e.movementX, e.movementY, buttons);
