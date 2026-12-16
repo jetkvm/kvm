@@ -1,6 +1,15 @@
 import { KeyboardOffIcon } from "@solar-icons/react/linear/keyboard-off";
 import { AnimatePresence, motion } from "framer-motion";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useResizeObserver } from "usehooks-ts";
 
 import { cx } from "@/cva.config";
@@ -462,7 +471,10 @@ export default function WebRTCVideo({
 
   const relMouseMoveHandler = useMemo(() => getRelMouseMoveHandler(), [getRelMouseMoveHandler]);
 
-  const mouseWheelHandler = useMemo(() => getMouseWheelHandler(), [getMouseWheelHandler]);
+  // Resizing the video or changing wheel settings must not drop queued
+  // pointer lock movement. Read the latest handlers without resubscribing.
+  const absoluteMotion = useEffectEvent(absMouseMoveHandler);
+  const mouseWheelHandler = useEffectEvent(getMouseWheelHandler());
 
   // A click or key on the video is a user gesture: use it to start audio when
   // the autoplay policy blocked it, instead of asking for a second click.
@@ -816,8 +828,9 @@ export default function WebRTCVideo({
 
   const cancelPendingPosition = useRef<(() => void) | undefined>(undefined);
 
-  // Setup Mouse Events
-  useEffect(
+  // Cancel pending movement during the commit that changes the channel,
+  // mode or input authority, before timers can run with the new handlers.
+  useLayoutEffect(
     function setMouseModeEventListeners() {
       const videoElmRefValue = videoElm.current;
       if (!videoElmRefValue) return;
@@ -836,7 +849,7 @@ export default function WebRTCVideo({
         if (!isRelativeMouseMode && "pointerType" in e && e.pointerType === "touch") return;
         dragInProgressRef.current = e.buttons !== 0;
         if (isRelativeMouseMode || locked) relMouseMoveHandler(sample);
-        else absMouseMoveHandler(sample);
+        else absoluteMotion(sample);
       };
 
       const wheelHandler = (e: WheelEvent) => {
@@ -919,9 +932,7 @@ export default function WebRTCVideo({
     [
       hdmiError,
       requestPointerLock,
-      absMouseMoveHandler,
       relMouseMoveHandler,
-      mouseWheelHandler,
       resetMousePosition,
       mouseMode,
       videoSource,
