@@ -96,6 +96,17 @@ func TestLeaseWatcherResync(t *testing.T) {
 	}
 }
 
+func TestLeaseExpiryAfterClockRollback(t *testing.T) {
+	// The write was 70 minutes ago but the clock moved back an hour.
+	now := time.Now()
+	lease := Lease{observed: true, modified: now.Add(-10 * time.Minute).Round(0)}
+	lease.LeaseTime = time.Hour
+	expiry, err := lease.setLeaseExpiry(now, now.Add(time.Hour).Round(0))
+	if err != nil || !expiry.Before(now) {
+		t.Fatalf("clock rollback revived an expired lease: %v, %v", expiry, err)
+	}
+}
+
 func TestLeaseExpiryUsesAcquisitionUptime(t *testing.T) {
 	lease := Lease{observed: true, modified: time.Now()}
 	lease.LeaseTime = time.Second

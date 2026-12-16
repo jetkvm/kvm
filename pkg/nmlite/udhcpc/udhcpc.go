@@ -29,6 +29,7 @@ type DHCPClient struct {
 	pidFile       string
 	lease         atomic.Pointer[Lease]
 	preEnableFile atomic.Pointer[time.Time]
+	lastLeaseRead time.Time // owned by the lease watcher
 	logger        *zerolog.Logger
 	processMu     sync.Mutex
 	process       *os.Process
@@ -55,6 +56,7 @@ func NewDHCPClient(options *DHCPClientOptions) *DHCPClient {
 		InterfaceName: options.InterfaceName,
 		logger:        &l,
 		leaseFile:     fmt.Sprintf(DHCPLeaseFile, options.InterfaceName),
+		lastLeaseRead: time.Now(),
 		pidFile:       options.PidFile,
 		onLeaseChange: options.OnLeaseChange,
 	}
@@ -132,6 +134,7 @@ func (c *DHCPClient) watchLeaseFile(events <-chan fsnotify.Event, errs <-chan er
 }
 
 func (c *DHCPClient) loadLeaseFile(observed bool) error {
+	started := time.Now()
 	file, err := os.Open(c.leaseFile)
 	if err != nil {
 		c.lease.Store(nil)
@@ -180,7 +183,12 @@ func (c *DHCPClient) loadLeaseFile(observed bool) error {
 		}
 	}
 
-	if _, err := lease.SetLeaseExpiry(); err != nil {
+	// Advance the previous wall clock by the monotonic time since that read.
+	// Sample before opening the file so a write during the read is covered too.
+	now := time.Now()
+	projected := c.lastLeaseRead.Add(now.Sub(c.lastLeaseRead)).Round(0)
+	c.lastLeaseRead = started
+	if _, err := lease.setLeaseExpiry(now, projected); err != nil {
 		c.logger.Debug().Err(err).Msg("could not calculate dhcp lease expiry")
 	}
 	c.lease.Store(lease)

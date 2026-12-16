@@ -49,6 +49,10 @@ func (l *Lease) ToDHCPLease() *types.DHCPLease {
 // SetLeaseExpiry sets the lease expiry time.
 func (l *Lease) SetLeaseExpiry() (time.Time, error) {
 	now := time.Now()
+	return l.setLeaseExpiry(now, now)
+}
+
+func (l *Lease) setLeaseExpiry(now, projected time.Time) (time.Time, error) {
 	if l.LeaseTime <= 0 || l.Uptime < 0 {
 		return time.Time{}, fmt.Errorf("invalid DHCP lease duration or uptime")
 	}
@@ -70,6 +74,11 @@ func (l *Lease) SetLeaseExpiry() (time.Time, error) {
 	} else if l.observed {
 		// The system script writes the file on bind and renewal without uptime.
 		age = now.Sub(l.modified)
+		// If the wall clock moved back, the write may predate the change.
+		// Use the older age until the next distinct lease update.
+		if age >= 0 {
+			age = max(age, projected.Sub(l.modified))
+		}
 	} else {
 		return time.Time{}, fmt.Errorf("missing DHCP lease acquisition time")
 	}
