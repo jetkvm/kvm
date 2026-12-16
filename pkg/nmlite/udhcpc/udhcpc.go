@@ -3,7 +3,6 @@ package udhcpc
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -138,12 +137,17 @@ func (c *DHCPClient) run() error {
 }
 
 func (c *DHCPClient) loadLeaseFile() error {
-	lease, err := c.readLeaseFile()
+	data, err := os.ReadFile(c.leaseFile)
 	if err != nil {
 		c.lease.Store(nil)
 		return err
 	}
 
+	lease := &Lease{}
+	if err := UnmarshalDHCPCLease(lease, string(data)); err != nil {
+		c.lease.Store(nil)
+		return err
+	}
 	if lease.IPAddress == nil {
 		c.lease.Store(nil)
 		c.logger.Info().
@@ -178,26 +182,6 @@ func (c *DHCPClient) loadLeaseFile() error {
 		Msg(msg)
 
 	return nil
-}
-
-func (c *DHCPClient) readLeaseFile() (*Lease, error) {
-	file, err := os.Open(c.leaseFile)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	data, err := io.ReadAll(file)
-	if err != nil {
-		return nil, err
-	}
-	lease := &Lease{}
-	if err := UnmarshalDHCPCLease(lease, string(data)); err != nil {
-		return nil, err
-	}
-	if info, err := file.Stat(); err == nil {
-		lease.modified = info.ModTime()
-	}
-	return lease, nil
 }
 
 func (c *DHCPClient) GetLease() *Lease {

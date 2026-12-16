@@ -16,8 +16,7 @@ import (
 type Lease struct {
 	types.DHCPLease
 	// from https://udhcp.busybox.net/README.udhcpc
-	isEmpty  map[string]bool
-	modified time.Time
+	isEmpty map[string]bool
 }
 
 func (l *Lease) setIsEmpty(m map[string]bool) {
@@ -63,17 +62,10 @@ func (l *Lease) setLeaseExpiry(now time.Time, uptime time.Duration) (time.Time, 
 	if l.LeaseTime <= 0 || l.Uptime < 0 || l.Uptime > uptime {
 		return time.Time{}, fmt.Errorf("invalid DHCP lease duration or uptime")
 	}
+	// Files in /run cannot predate boot. If the file omits acquisition
+	// uptime, use boot as the earliest possible start. Wall clock corrections
+	// can make a file's modification time appear newer than the actual lease.
 	age := uptime - l.Uptime
-	if l.Uptime == 0 {
-		if l.modified.IsZero() {
-			return time.Time{}, fmt.Errorf("missing DHCP lease timestamp")
-		}
-		// Older files lack uptime. A clock sync can put their timestamp before
-		// boot or in the future. Files in /run cannot predate this boot.
-		if elapsed := now.Sub(l.modified); elapsed >= 0 && elapsed < uptime {
-			age = elapsed
-		}
-	}
 	expiry := now.Add(l.LeaseTime - age)
 	l.LeaseExpiry = &expiry
 	return expiry, nil

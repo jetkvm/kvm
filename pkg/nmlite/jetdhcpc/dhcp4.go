@@ -1,6 +1,7 @@
 package jetdhcpc
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/insomniacslk/dhcp/dhcpv4"
@@ -63,9 +64,15 @@ func (c *Client) requestLease4(ifname string) (*Lease, error) {
 		lease  *nclient4.Lease
 		reqErr error
 	)
-	if c.currentLease4 != nil {
+	c.lease4Mu.Lock()
+	current := c.currentLease4
+	c.lease4Mu.Unlock()
+	if current != nil {
 		l.Info().Msg("current lease is not nil, renewing")
-		lease, reqErr = client.Renew(c.ctx, c.currentLease4.p4, reqmods...)
+		lease, reqErr = client.Renew(c.ctx, current.p4, reqmods...)
+		if reqErr != nil {
+			c.handleRenewalError(current, reqErr)
+		}
 	} else {
 		l.Info().Msg("current lease is nil, requesting new lease")
 		lease, reqErr = client.Request(c.ctx, reqmods...)
@@ -83,4 +90,17 @@ func (c *Client) requestLease4(ifname string) (*Lease, error) {
 	l.Trace().Interface("options", lease.ACK.Options.String()).Msg("DHCPv4 lease options")
 
 	return fromNclient4Lease(lease, ifname), nil
+}
+
+// A NAK revokes the lease. A timeout still leaves it valid until expiry.
+func (c *Client) handleRenewalError(current *Lease, err error) {
+	var nak *nclient4.ErrNak
+	if !errors.As(err, &nak) {
+		return
+	}
+	c.lease4Mu.Lock()
+	defer c.lease4Mu.Unlock()
+	if c.currentLease4 == current {
+		c.currentLease4 = nil
+	}
 }

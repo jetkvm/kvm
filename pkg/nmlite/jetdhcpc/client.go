@@ -378,18 +378,13 @@ func (c *Client) apply() {
 		domain      string
 	)
 
-	if c.currentLease4 != nil {
-		iface = c.currentLease4.InterfaceName
-		nameservers = c.currentLease4.DNS
-		searchList = c.currentLease4.SearchList
-		domain = c.currentLease4.Domain
-	}
-
-	if c.currentLease6 != nil {
-		iface = c.currentLease6.InterfaceName
-		nameservers = append(nameservers, c.currentLease6.DNS...)
-		searchList = append(searchList, c.currentLease6.SearchList...)
-		domain = c.currentLease6.Domain
+	for _, lease := range []*types.DHCPLease{c.Lease4(), c.Lease6()} {
+		if lease != nil {
+			iface = lease.InterfaceName
+			nameservers = append(nameservers, lease.DNS...)
+			searchList = append(searchList, lease.SearchList...)
+			domain = lease.Domain
+		}
 	}
 
 	// deduplicate searchList
