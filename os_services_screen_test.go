@@ -124,8 +124,19 @@ func screenshotToken(t *testing.T) *APIToken {
 	return &config.APIAccess.Tokens[0]
 }
 
+type screenshotNative struct {
+	native.EmptyNativeInterface
+	image *native.Snapshot
+}
+
+func (n *screenshotNative) VideoSnapshot(opts native.SnapshotOptions) (*native.Snapshot, error) {
+	if n.image == nil {
+		return nil, errors.New("no HDMI capture")
+	}
+	return n.image, nil
+}
+
 func TestSnapshotRetriesAfterIdleFallback(t *testing.T) {
-	token := screenshotToken(t)
 	synctest.Test(t, func(t *testing.T) {
 		s := pausingScreenshotService(t)
 		time.Sleep(15 * time.Second)
@@ -140,6 +151,15 @@ func TestSnapshotRetriesAfterIdleFallback(t *testing.T) {
 		if s.session.Source() != osservices.SourcePhysical {
 			t.Fatal("expected HDMI fallback")
 		}
+		previous := nativeInstance
+		defer func() { nativeInstance = previous }()
+		hdmi := &screenshotNative{image: &native.Snapshot{SourceWidth: 1280, SourceHeight: 720}}
+		nativeInstance = hdmi
+		if view, err := currentScreenView(); err != nil || view.sourceW != 1280 || s.VideoWanted() {
+			t.Fatalf("working HDMI was displaced: view %+v, error %v", view, err)
+		}
+
+		hdmi.image = nil
 		go func() {
 			time.Sleep(time.Second)
 			s.do(func(session *osservices.Session) {
@@ -149,7 +169,7 @@ func TestSnapshotRetriesAfterIdleFallback(t *testing.T) {
 			})
 			s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
 		}()
-		view, err := currentScreenView(token)
+		view, err := currentScreenView()
 		if err != nil || view.sourceW != 1920 || view.sourceH != 1080 {
 			t.Fatalf("snapshot did not wake guest capture after fallback: view %+v, error %v", view, err)
 		}
@@ -192,6 +212,20 @@ func TestMCPInputWaitsForIdleGuestVideo(t *testing.T) {
 			t.Fatal("an abandoned action kept the stream running")
 		}
 	})
+}
+
+func TestScreenshotRevokedDuringHDMIHandoff(t *testing.T) {
+	token := screenshotToken(t)
+	previous := nativeInstance
+	defer func() { nativeInstance = previous }()
+	hdmi := &screenshotNative{image: &native.Snapshot{SourceWidth: 1920, SourceHeight: 1080}}
+	nativeInstance = hdmi
+	config.APIAccess.Tokens = nil
+	// The requested region still fits, even though its guest stream has
+	// been replaced by HDMI and the caller no longer has access.
+	if image, err := captureScreenshot(token, native.SnapshotOptions{CropWidth: 640, CropHeight: 480}); err == nil || image != nil {
+		t.Fatalf("revoked caller received an HDMI crop: image %+v, error %v", image, err)
+	}
 }
 
 func TestScreenshotRechecksAccessAfterWake(t *testing.T) {

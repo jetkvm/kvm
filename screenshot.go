@@ -26,8 +26,9 @@ const (
 )
 
 var (
-	screenshotMu    sync.Mutex
-	screenshotUntil time.Time
+	errScreenshotPaused = errors.New("a screenshot is not available while a person uploads a file or has the virtual media dialog open in the web UI. Try again when that is done")
+	screenshotMu        sync.Mutex
+	screenshotUntil     time.Time
 )
 
 func startScreenshotVideo() bool {
@@ -86,10 +87,29 @@ func stopVideoUnlessBrowserWatches() bool {
 }
 
 func captureScreenshot(token *APIToken, opts native.SnapshotOptions) (*native.Snapshot, error) {
-	if osServicesSnapshotSource() {
+	// A region lookup may have waited for guest capture and the display
+	// may have switched sources in the meantime.
+	if apiErr := apiAccessError(token); apiErr != nil {
+		return nil, apiErr
+	}
+	if osServicesOwnsVideo() {
 		return osServicesScreenshot(token, opts, 0)
 	}
 
+	// After an idle timeout use HDMI if it works. Recover guest capture
+	// only if the physical source cannot supply a frame.
+	snapshot, err := captureNativeScreenshot(opts)
+	if err != nil && retryGuestSnapshot(err) {
+		return osServicesScreenshot(token, opts, 0)
+	}
+	return snapshot, err
+}
+
+func retryGuestSnapshot(err error) bool {
+	return !errors.Is(err, errScreenshotPaused) && osServicesSnapshotSource()
+}
+
+func captureNativeScreenshot(opts native.SnapshotOptions) (*native.Snapshot, error) {
 	extendScreenshotVideo()
 	opts.Timeout = screenshotFrameTimeout
 	snapshot, err := nativeInstance.VideoSnapshot(opts)
@@ -98,7 +118,7 @@ func captureScreenshot(token *APIToken, opts native.SnapshotOptions) (*native.Sn
 	}
 
 	if !startScreenshotVideo() {
-		return nil, errors.New("a screenshot is not available while a person uploads a file or has the virtual media dialog open in the web UI. Try again when that is done")
+		return nil, errScreenshotPaused
 	}
 	opts.Timeout = screenshotStartTimeout
 	snapshot, err = nativeInstance.VideoSnapshot(opts)
@@ -116,12 +136,15 @@ type screenView struct {
 	viewW, viewH     int
 }
 
-func currentScreenView(token *APIToken) (*screenView, error) {
-	if osServicesSnapshotSource() {
+func currentScreenView() (*screenView, error) {
+	if osServicesOwnsVideo() {
 		return osServicesScreenView()
 	}
-	snapshot, err := captureScreenshot(token, native.SnapshotOptions{FingerprintOnly: true})
+	snapshot, err := captureNativeScreenshot(native.SnapshotOptions{FingerprintOnly: true})
 	if err != nil {
+		if retryGuestSnapshot(err) {
+			return osServicesScreenView()
+		}
 		return nil, err
 	}
 	return &screenView{sourceW: snapshot.SourceWidth, sourceH: snapshot.SourceHeight, viewW: snapshot.Width, viewH: snapshot.Height}, nil
@@ -200,7 +223,7 @@ func handleAPIScreenshot(c *gin.Context) {
 			badRequest(err)
 			return
 		}
-		if view, err = currentScreenView(token); err != nil {
+		if view, err = currentScreenView(); err != nil {
 			unavailable(err)
 			return
 		}
@@ -215,6 +238,10 @@ func handleAPIScreenshot(c *gin.Context) {
 	}
 	if err != nil {
 		unavailable(err)
+		return
+	}
+	if apiErr := apiAccessError(token); apiErr != nil {
+		writeAPIError(c, nil, apiErr)
 		return
 	}
 	reportAPIActivity(token, "Took a screenshot", nil, false)
