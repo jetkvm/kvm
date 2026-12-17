@@ -56,6 +56,8 @@ type guestVideo struct {
 	// Guarded by link.Mu. Cover the gap between a closing viewer and its
 	// replacement, or between a screenshot size lookup and the request.
 	captureUntil time.Time
+	// Keep the stream up through long MCP input sequences and their screenshot.
+	screenActions atomic.Int32
 
 	frames   chan guestFrame
 	reserved atomic.Int32
@@ -203,7 +205,7 @@ func (s *osServicesService) VideoWanted() bool {
 	activeSessionsMutex.Lock()
 	viewing := videoViewers > 0
 	activeSessionsMutex.Unlock()
-	if viewing {
+	if viewing || s.video.screenActions.Load() > 0 {
 		s.video.holdCapture()
 		return true
 	}

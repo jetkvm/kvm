@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/jpeg"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jetkvm/kvm/internal/native"
@@ -99,7 +100,8 @@ func testJPEG(t *testing.T, width, height int) []byte {
 	return out.Bytes()
 }
 
-func TestScreenshotWakesIdleGuestVideo(t *testing.T) {
+func idleScreenshotService(t *testing.T) *osServicesService {
+	t.Helper()
 	s := testOSServices(t, osservices.Settings{VideoEnabled: true, Width: 1920, Height: 1080})
 	// Leave display operations queued. Simulate the HDMI hotplug completing.
 	s.video.ops = make(chan func(), 2)
@@ -107,7 +109,30 @@ func TestScreenshotWakesIdleGuestVideo(t *testing.T) {
 	s.video.presented.Store(true)
 	s.video.tick(s.session)
 	s.receive(t, 1, 4, make([]byte, 32))
+	return s
+}
 
+func TestMCPInputWaitsForIdleGuestVideo(t *testing.T) {
+	at := setupAPIAccessTest(t)
+	control := at.token("control", 0)
+	synctest.Test(t, func(t *testing.T) {
+		s := idleScreenshotService(t)
+		releaseHeldInput = func() { t.Fatal("input started before the first video status") }
+		// The sender never starts the stream. The caller must be able to
+		// retry without pressing Enter twice.
+		got := at.mcpTool(control, "press_key", `{"keys":"enter"}`)
+		if !got.Result.IsError || got.text() != errScreenshotSwitching.Error() {
+			t.Fatalf("press_key: %+v", got.Result)
+		}
+		time.Sleep(2 * time.Second)
+		if s.VideoWanted() {
+			t.Fatal("an abandoned action kept the stream running")
+		}
+	})
+}
+
+func TestScreenshotWakesIdleGuestVideo(t *testing.T) {
+	s := idleScreenshotService(t)
 	done := make(chan error, 1)
 	go func() {
 		_, err := osServicesScreenshot(native.SnapshotOptions{}, 0)

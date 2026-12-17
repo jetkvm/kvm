@@ -164,7 +164,7 @@ func mcpSettledScreenshot() (*native.Snapshot, error) {
 func mcpAfterAction(done string) (*mcpResult, error) {
 	snapshot, err := mcpSettledScreenshot()
 	if err != nil {
-		return mcpText(fmt.Sprintf("%s No screenshot: %s.", done, err)), nil
+		return mcpText(fmt.Sprintf("%s No screenshot: %s. Call screenshot to check the result without repeating the action.", done, err)), nil
 	}
 	return mcpImage(snapshot, done, osServicesElements(snapshot.Width, snapshot.Height, [4]int{}, !snapshot.OSServices)), nil
 }
@@ -877,6 +877,21 @@ func mcpCallTool(token *APIToken, params json.RawMessage) (*mcpResult, *apiError
 	}
 	if apiErr := refused(token); apiErr != nil {
 		return mcpToolError(apiErr), nil
+	}
+	if tool.Input && osServicesOwnsVideo() {
+		// Wake an idle stream before sending input. Older senders without
+		// snapshots still support keyboard input and text-only replies.
+		s := osServices
+		if st, err := s.snapshotStream(); err == nil {
+			s.video.screenActions.Add(1)
+			defer s.video.screenActions.Add(-1)
+		} else if !st.VideoRegistered || !errors.Is(err, errScreenshotServiceVideo) {
+			return mcpToolError(err), nil
+		}
+		// A person may have taken control during the wait.
+		if apiErr := apiInputError(token); apiErr != nil {
+			return mcpToolError(apiErr), nil
+		}
 	}
 	if tool.Input {
 		releaseHeldInput()
