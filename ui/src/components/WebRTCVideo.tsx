@@ -780,12 +780,17 @@ export default function WebRTCVideo({
       document.addEventListener("keydown", keyDownHandler, { signal });
       document.addEventListener("keyup", keyUpHandler, { signal });
 
-      // the paste panel and other local UI stop the keyup before it bubbles up to the document
-      const releaseLeftMeta = (e: KeyboardEvent) => {
-        if (e.code === "MetaLeft") releaseHeldKey(keys.MetaLeft);
+      // the paste panel and other local UI stop the keyup before it bubbles up to the document.
+      // macOS can swallow it for a system shortcut such as Cmd+Shift+4, without a window blur,
+      // so a later event without Command releases the key too.
+      const releaseLeftMeta = (e: KeyboardEvent | PointerEvent) => {
+        const isKeyUp = e.type === "keyup" && "code" in e && e.code === "MetaLeft";
+        if (isKeyUp || !e.metaKey) releaseHeldKey(keys.MetaLeft);
       };
       if (isMacClient) {
-        document.addEventListener("keyup", releaseLeftMeta, { capture: true, signal });
+        for (const type of ["keydown", "keyup", "pointerdown", "pointermove"] as const) {
+          document.addEventListener(type, releaseLeftMeta, { capture: true, signal });
+        }
       }
 
       if (osServices || typingField) document.addEventListener("paste", pasteHandler, { signal });
