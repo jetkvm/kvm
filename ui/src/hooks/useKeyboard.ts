@@ -5,6 +5,7 @@ import {
   KeyboardMacroStateMessage,
   KeyboardMacroStep,
   KeysDownStateMessage,
+  type RpcMessage,
   TYPE_TEXT_FIRST,
   TYPE_TEXT_LAST,
   TYPE_TEXT_PASTE,
@@ -40,10 +41,29 @@ export interface MacroStep {
 
 export type MacroSteps = MacroStep[];
 
+// The device page receives keyboard replies once per channel. The toolbar,
+// video and virtual keyboard can all send input on that same channel.
+export function handleKeyboardMessage(message: RpcMessage) {
+  const hid = useHidStore.getState();
+  if (message instanceof KeysDownStateMessage) {
+    hid.setKeysDownState(message.keysDownState);
+  } else if (message instanceof KeyboardLedStateMessage) {
+    hid.setKeyboardLedState(message.keyboardLedState);
+  } else if (message instanceof KeyboardMacroStateMessage) {
+    const { state, run } = message;
+    if (state) {
+      activeRun = run;
+      startedRuns.add(run);
+      hid.setPasteModeEnabled(pasteRuns.has(run));
+    } else {
+      if (run === activeRun) hid.setPasteModeEnabled(false);
+      runs.get(run)?.(startedRuns.delete(run));
+    }
+  }
+}
+
 export default function useKeyboard() {
   const rpcHidChannel = useRTCStore(state => state.rpcHidChannel);
-  const setKeysDownState = useHidStore(state => state.setKeysDownState);
-  const setKeyboardLedState = useHidStore(state => state.setKeyboardLedState);
   const setPasteModeEnabled = useHidStore(state => state.setPasteModeEnabled);
 
   // Keepalive timer management
@@ -59,30 +79,7 @@ export default function useKeyboard() {
     cancelOngoingKeyboardMacro: cancelOngoingKeyboardMacroHidRpc,
     reportKeypressKeepAlive: sendKeypressKeepAliveHidRpc,
     rpcHidReady,
-  } = useHidRpc(message => {
-    switch (message.constructor) {
-      case KeysDownStateMessage:
-        setKeysDownState((message as KeysDownStateMessage).keysDownState);
-        break;
-      case KeyboardLedStateMessage:
-        setKeyboardLedState((message as KeyboardLedStateMessage).keyboardLedState);
-        break;
-      case KeyboardMacroStateMessage: {
-        const { state, run } = message as KeyboardMacroStateMessage;
-        if (state) {
-          activeRun = run;
-          startedRuns.add(run);
-          setPasteModeEnabled(pasteRuns.has(run));
-        } else {
-          if (run === activeRun) setPasteModeEnabled(false);
-          runs.get(run)?.(startedRuns.delete(run));
-        }
-        break;
-      }
-      default:
-        break;
-    }
-  });
+  } = useHidRpc();
 
   // Ref ensures the setInterval closure always calls the latest send function,
   // even after WebRTC reconnection produces a new rpcHidChannel.

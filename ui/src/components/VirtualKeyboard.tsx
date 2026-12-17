@@ -428,8 +428,12 @@ export function KeyboardThemeArt({ themeId }: { themeId: string }) {
 function KeyboardWrapper() {
   const keyboardRef = useRef<HTMLDivElement>(null);
   const { isAttachedVirtualKeyboardVisible, setAttachedVirtualKeyboardVisibility } = useUiStore();
-  const { keyboardLedState, keysDownState, isVirtualKeyboardEnabled, setVirtualKeyboardEnabled } =
-    useHidStore();
+  const isVirtualKeyboardEnabled = useHidStore(state => state.isVirtualKeyboardEnabled);
+  const setVirtualKeyboardEnabled = useHidStore(state => state.setVirtualKeyboardEnabled);
+  const keyboardLedState = useHidStore(state => state.keyboardLedState);
+  const keysDownState = useHidStore(state =>
+    state.isVirtualKeyboardEnabled ? state.keysDownState : null,
+  );
   const { handleKeyPress, executeMacro, typeText } = useKeyboard();
   const themeId = useSettingsStore(state => state.keyboardTheme);
   const power = useTargetPower(isVirtualKeyboardEnabled);
@@ -444,12 +448,15 @@ function KeyboardWrapper() {
   const [newPosition, setNewPosition] = useState({ x: 0, y: 0 });
 
   const layer = useMemo(() => {
-    const { isShiftActive, isAltGrActive } = decodeModifiers(keysDownState.modifier);
+    const { isShiftActive, isAltGrActive } = decodeModifiers(keysDownState?.modifier ?? 0);
     const altGr = isAltGrActive && !!layout && hasAltGr(layout);
     return (isShiftActive ? 1 : 0) + (altGr ? 2 : 0);
   }, [keysDownState, layout]);
 
-  const downKeys = useMemo(() => new Set(downKeyNames(keysDownState)), [keysDownState]);
+  const downKeys = useMemo(
+    () => (keysDownState ? new Set(downKeyNames(keysDownState)) : noKeys),
+    [keysDownState],
+  );
 
   const startDrag = useCallback((e: MouseEvent | TouchEvent) => {
     if (!keyboardRef.current) return;

@@ -14,7 +14,8 @@ export interface AbsMouseMoveHandlerProps {
 
 export default function useMouse() {
   // states
-  const { setMousePosition, setMouseMove } = useMouseStore();
+  const setMousePosition = useMouseStore(state => state.setMousePosition);
+  const setMouseMove = useMouseStore(state => state.setMouseMove);
   const mouseMode = useMouseMode();
   const [blockWheelEvent, setBlockWheelEvent] = useState(false);
 

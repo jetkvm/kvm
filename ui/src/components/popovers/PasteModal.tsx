@@ -24,7 +24,7 @@ const defaultDelay = 20;
 
 export default function PasteModal() {
   const TextAreaRef = useRef<HTMLTextAreaElement>(null);
-  const { isPasteInProgress } = useHidStore();
+  const isPasteInProgress = useHidStore(state => state.isPasteInProgress);
   const [textValue, setTextValue] = useState("");
   const [hideText, setHideText] = useState(false);
   const { pendingPasteText, setPendingPasteText } = useUiStore();
