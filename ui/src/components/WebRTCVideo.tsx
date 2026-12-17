@@ -834,8 +834,8 @@ export default function WebRTCVideo({
     cancelPendingPosition.current?.();
   }, [absMouseMoveHandler]);
 
-  // Cancel pending movement during the commit that changes the channel,
-  // mode or input authority, before timers can run with the new handlers.
+  // Discard queued movement when the channel, video source, mode or
+  // input authority changes, before a timer can use the new handlers.
   useLayoutEffect(
     function setMouseModeEventListeners() {
       const videoElmRefValue = videoElm.current;
@@ -867,13 +867,11 @@ export default function WebRTCVideo({
       const abortController = new AbortController();
       const signal = abortController.signal;
 
-      const rawMode = isOnDevice && videoSource === "guest" && !watching ? mouseMode : null;
-      cancelPendingPosition.current = listenForMouseMotion(
-        videoElmRefValue,
-        mouseHandler,
+      cancelPendingPosition.current = listenForMouseMotion(videoElmRefValue, mouseHandler, {
         signal,
-        rawMode,
-      );
+        mode: mouseMode,
+        localControl: isOnDevice && !watching,
+      });
       videoElmRefValue.addEventListener("pointerdown", mouseHandler, { signal });
       videoElmRefValue.addEventListener("pointerup", mouseHandler, { signal });
       videoElmRefValue.addEventListener("wheel", wheelHandler, {

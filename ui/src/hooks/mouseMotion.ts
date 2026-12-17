@@ -5,20 +5,25 @@ import type { MouseMotion } from "./useMouse";
 // movement reports so a high-polling-rate mouse cannot fill the HID queue.
 const reportIntervalMs = 5;
 
+interface MotionOptions {
+  signal: AbortSignal;
+  mode: MouseMode;
+  localControl: boolean;
+}
+
 export function listenForMouseMotion(
   video: HTMLVideoElement,
   send: (event: MouseEvent, sample?: MouseMotion, locked?: boolean) => void,
-  signal: AbortSignal,
-  rawMode: MouseMode | null,
+  { signal, mode, localControl }: MotionOptions,
 ) {
-  if (!rawMode || !("onpointerrawupdate" in video)) {
+  if (!localControl || !("onpointerrawupdate" in video)) {
     video.addEventListener("mousemove", send, { signal });
     return;
   }
 
   let locked = document.pointerLockElement === video;
-  let raw: PointerEvent | undefined;
-  let rawDeltas = false;
+  let lastRawPosition: PointerEvent | undefined;
+  let hasRawDeltas = false;
   let pending: { event: MouseEvent; sample: MouseMotion } | undefined;
   let lastTime = -Infinity;
   let buttons = 0;
@@ -39,8 +44,8 @@ export function listenForMouseMotion(
 
   function reset() {
     clearPending();
-    raw = undefined;
-    rawDeltas = false;
+    lastRawPosition = undefined;
+    hasRawDeltas = false;
     lastTime = -Infinity;
   }
 
@@ -91,25 +96,27 @@ export function listenForMouseMotion(
     else if (!timer) timer = window.setTimeout(flush, Math.ceil(remaining));
   }
 
-  function motion(e: Event) {
-    if (!(e instanceof MouseEvent)) return;
+  // Before pointer lock, relative mode needs every mousemove delta.
+  // Under lock, some browsers expose raw events with zero movement.
+  function mouseMove(e: MouseEvent) {
     syncLock();
-    if (e.type === "mousemove") {
-      if (!locked && rawMode === "relative") send(e);
-      else if (locked && !rawDeltas) move(e);
-      return;
-    }
-    if (!(e instanceof PointerEvent) || (!locked && rawMode === "relative")) return;
+    if (locked) {
+      if (!hasRawDeltas) move(e);
+    } else if (mode === "relative") send(e);
+  }
+
+  function pointerMotion(e: Event) {
+    if (!(e instanceof PointerEvent)) return;
+    syncLock();
+    if (!locked && mode === "relative") return;
     if (e.pointerType !== "mouse") {
       cancelPosition();
       if (!locked && e.type === "pointermove" && e.pointerType === "pen" && e.isPrimary) send(e);
       return;
     }
     if (e.type === "pointerrawupdate") {
-      // Some browsers report zero raw movement. Only suppress mousemove
-      // after receiving a usable delta in this lock.
-      if (!locked) raw = e;
-      else if (e.movementX || e.movementY) rawDeltas = true;
+      if (!locked) lastRawPosition = e;
+      else if (e.movementX || e.movementY) hasRawDeltas = true;
       move(e);
       return;
     }
@@ -120,8 +127,9 @@ export function listenForMouseMotion(
       if (e.buttons !== buttons) move(e, 0, 0);
       return;
     }
-    const previous = raw;
-    raw = undefined;
+    // A pointermove can repeat the position just sent by pointerrawupdate.
+    const previous = lastRawPosition;
+    lastRawPosition = undefined;
     if (
       previous &&
       previous.clientX === e.clientX &&
@@ -143,9 +151,9 @@ export function listenForMouseMotion(
     buttons = e.buttons;
   };
   const options = { signal, passive: true };
-  video.addEventListener("pointerrawupdate", motion, options);
-  video.addEventListener("pointermove", motion, options);
-  video.addEventListener("mousemove", motion, options);
+  video.addEventListener("pointerrawupdate", pointerMotion, options);
+  video.addEventListener("pointermove", pointerMotion, options);
+  video.addEventListener("mousemove", mouseMove, options);
   video.addEventListener("pointerdown", button, options);
   video.addEventListener("pointerup", button, options);
   video.addEventListener("pointercancel", button, options);
