@@ -571,10 +571,8 @@ export default function WebRTCVideo({
       console.debug(`Key down: ${hidKey}`);
       handleKeyPress(hidKey, true);
 
-      if (!isKeyboardLockActive && hidKey === keys.MetaLeft) {
-        // If the left meta key was just pressed and we're not keyboard locked
-        // we'll never see the keyup event because the browser is going to lose
-        // focus so set a deferred keyup after a short delay
+      if (!isKeyboardLockActive && !isMacClient && hidKey === keys.MetaLeft) {
+        // outside macOS a system menu can take the focus and swallow this keyup
         setTimeout(() => {
           console.debug(`Forcing the left meta key release`);
           handleKeyPress(hidKey, false);
@@ -584,6 +582,7 @@ export default function WebRTCVideo({
     [
       handleKeyPress,
       isKeyboardLockActive,
+      isMacClient,
       isOcrMode,
       isWindowsClient,
       retryBlockedAudio,
@@ -942,6 +941,13 @@ export default function WebRTCVideo({
       videoSource,
       watching,
     ],
+  );
+
+  useEffect(
+    function enterOcrMode() {
+      if (isOcrMode) releaseHeldKeys();
+    },
+    [isOcrMode, releaseHeldKeys],
   );
 
   useEffect(
