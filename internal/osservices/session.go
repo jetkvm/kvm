@@ -267,10 +267,12 @@ type VideoPlatform interface {
 	DisplayPresent(width, height, serial uint32) bool
 	// DisplayRestore removes the KVM display and restarts hardware capture.
 	DisplayRestore()
+	// VideoWanted reports whether a viewer or screenshot needs capture.
+	VideoWanted() bool
 	// VideoStream: a coded sequence starts. It returns the bytes one access
 	// unit of the stream may take, or 0 when the KVM cannot show it.
 	VideoStream(width, height, fps uint32, codec Codec) int
-	// VideoStopped: service video stopped for a switch to hardware capture.
+	// VideoStopped: the stream stopped for idle or a switch to hardware capture.
 	VideoStopped()
 	// FrameReserve is a slot for one access unit of length bytes. nil with
 	// busy: every slot is taken, try again; nil without: no viewer takes
@@ -535,7 +537,7 @@ type Session struct {
 	// The sender was told to enable video and has not reported it disabled
 	// since.
 	videoSenderEnabled  bool
-	videoDisablePending bool
+	videoDisablePending bool // awaiting disabled status, including a pause on SourceGuest
 	videoStreamStarted  bool
 	// The codec changed while video showed; enabled statuses of the old
 	// codec are stale until one of the new codec arrives.

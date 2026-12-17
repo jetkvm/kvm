@@ -51,20 +51,40 @@ func (s *osServicesService) AccessibilityDone(id uint32, tree osservices.Accessi
 	}
 }
 
+// A screenshot needs an enabled stream, including its current size for a
+// crop. Hold capture between the size lookup and the request. The session
+// keeps it running while the image arrives.
+func (s *osServicesService) snapshotStream() (osservices.State, error) {
+	deadline := time.Now().Add(screenshotStartTimeout)
+	for {
+		var st osservices.State
+		var offered bool
+		s.do(func(session *osservices.Session) {
+			st = session.State()
+			offered = session.SnapshotAvailable()
+			if offered && s.video.owned.Load() {
+				s.video.snapshotUntil = time.Now().Add(time.Second)
+			}
+		})
+		if !offered {
+			return st, errScreenshotServiceVideo
+		}
+		if st.Source == osservices.SourceGuest && st.StreamStarted {
+			return st, nil
+		}
+		if !s.video.owned.Load() || time.Now().After(deadline) {
+			return st, errScreenshotSwitching
+		}
+		time.Sleep(osServicesTick)
+	}
+}
+
 // osServicesScreenView is the screen while OS Services sends the video: the
 // stream's size, and the size of a screenshot of it.
 func osServicesScreenView() (*screenView, error) {
-	var st osservices.State
-	offered := false
-	osServices.do(func(session *osservices.Session) {
-		st = session.State()
-		offered = session.SnapshotAvailable()
-	})
-	if !offered {
-		return nil, errScreenshotServiceVideo
-	}
-	if st.Source != osservices.SourceGuest || !st.StreamStarted {
-		return nil, errScreenshotSwitching
+	st, err := osServices.snapshotStream()
+	if err != nil {
+		return nil, err
 	}
 	width, height := osservices.SnapshotImageSize(int(st.StreamWidth), int(st.StreamHeight), screenshotMaxWidth, screenshotMaxHeight)
 	return &screenView{sourceW: int(st.StreamWidth), sourceH: int(st.StreamHeight), viewW: width, viewH: height}, nil
@@ -77,6 +97,11 @@ func osServicesScreenshot(opts native.SnapshotOptions, settle time.Duration) (*n
 	s := osServices
 	s.snapshotMu.Lock()
 	defer s.snapshotMu.Unlock()
+	if s.video.owned.Load() {
+		if _, err := s.snapshotStream(); err != nil {
+			return nil, err
+		}
+	}
 	params := osservices.SnapshotParams{
 		X:         uint16(opts.CropX),
 		Y:         uint16(opts.CropY),

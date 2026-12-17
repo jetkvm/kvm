@@ -99,6 +99,11 @@ func (s *Session) videoRestore() {
 // videoDisable: the KVM stops service video with video.config enabled 0,
 // and its display stays until the sender reports video disabled.
 func (s *Session) videoDisable() {
+	if s.videoDisablePending {
+		// The user turned video off while the sender was stopping for idle.
+		s.setSource(SourceSwitchingToPhysical)
+		return
+	}
 	if !s.videoSenderEnabled {
 		s.videoRestore()
 		return
@@ -220,10 +225,34 @@ func (s *Session) DisplayStatus(presented, owned bool) {
 	case SourceSwitchingToGuest, SourceGuest:
 		if !owned {
 			s.faultService(ServiceVideo, videoNotPresented)
-		} else if presented && !s.videoConfigEnabled {
-			s.sendVideoConfig(true)
+		} else if presented && !s.videoDisablePending {
+			s.updateCapture()
 		}
 	}
+}
+
+// Keep the display presented between viewers. Wait for the disabled status
+// before restarting, so a late acknowledgement cannot tear down a new stream.
+func (s *Session) updateCapture() {
+	if s.video.VideoWanted() || s.snapshot.id != 0 {
+		if !s.videoConfigEnabled {
+			if s.videoSource == SourceGuest && !s.videoSenderEnabled {
+				// Resume with the usual startup timeout, without a hotplug.
+				s.setSource(SourceSwitchingToGuest)
+			}
+			s.sendVideoConfig(true)
+		}
+		return
+	}
+	if !s.videoSenderEnabled && !s.videoAnswerPending && s.videoSource == SourceGuest {
+		return
+	}
+	if s.videoSenderEnabled {
+		s.videoStopStream()
+	}
+	s.videoDisablePending = true
+	s.setSource(SourceGuest)
+	s.sendVideoConfig(false)
 }
 
 // A change of the capture display restarts the sender's stream, so +5 V from
@@ -366,6 +395,9 @@ func (s *Session) videoStartStream(width, height, fps uint32, codec Codec, reset
 }
 
 func (s *Session) handleEnabledStatus(payload []byte) {
+	if s.videoDisablePending {
+		return // Sent before the sender saw the stop request.
+	}
 	if s.videoCodecChanging {
 		if Codec(payload[2]) != s.settings.Codec {
 			// Sent before the sender had the new codec.
@@ -401,6 +433,11 @@ func (s *Session) handleEnabledStatus(payload []byte) {
 
 func (s *Session) handleDisabledStatus(payload []byte) {
 	s.videoSenderEnabled = false
+	if s.videoDisablePending && s.videoSource == SourceGuest {
+		s.videoDisablePending = false
+		s.videoCodecChanging = false
+		return // Idle. The display still belongs to OS Services.
+	}
 	if !s.videoDisablePending && s.videoSource != SourceGuest &&
 		(s.videoSource != SourceSwitchingToGuest || !s.videoConfigEnabled) {
 		return

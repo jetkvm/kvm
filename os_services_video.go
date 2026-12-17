@@ -53,6 +53,9 @@ type guestVideo struct {
 	ops               chan func()
 	restartGeneration uint64
 
+	// A screenshot can wake an idle stream without a WebRTC viewer.
+	snapshotUntil time.Time // guarded by link.Mu
+
 	frames   chan guestFrame
 	reserved atomic.Int32
 	slot     *[]byte
@@ -189,6 +192,12 @@ func (s *osServicesService) VideoStream(width, height, fps uint32, codec osservi
 	osServicesLogger.Info().Uint32("width", width).Uint32("height", height).Uint32("fps", fps).
 		Str("codec", codec.String()).Msg("service video stream")
 	return guestFrameCapacity
+}
+
+func (s *osServicesService) VideoWanted() bool {
+	activeSessionsMutex.Lock()
+	defer activeSessionsMutex.Unlock()
+	return videoViewers > 0 || time.Now().Before(s.video.snapshotUntil)
 }
 
 func (s *osServicesService) VideoStopped() {

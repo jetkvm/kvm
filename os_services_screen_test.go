@@ -99,6 +99,51 @@ func testJPEG(t *testing.T, width, height int) []byte {
 	return out.Bytes()
 }
 
+func TestScreenshotWakesIdleGuestVideo(t *testing.T) {
+	s := testOSServices(t, osservices.Settings{VideoEnabled: true, Width: 1920, Height: 1080})
+	// Leave display operations queued. Simulate the HDMI hotplug completing.
+	s.video.ops = make(chan func(), 2)
+	s.receive(t, 1, 1, le16s(1|8, 0, 3840, 0, 2160, 0, 60, 0))
+	s.video.presented.Store(true)
+	s.video.tick(s.session)
+	s.receive(t, 1, 4, make([]byte, 32))
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := osServicesScreenshot(native.SnapshotOptions{}, 0)
+		done <- err
+	}()
+	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
+		var starting bool
+		s.do(func(session *osservices.Session) {
+			s.video.tick(session)
+			starting = session.Source() == osservices.SourceSwitchingToGuest
+		})
+		if starting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("snapshot did not wake the stream")
+		}
+	}
+	s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
+	s.waitForRequest(t, 1, true)
+	// A slow image keeps capture alive even after the initial hold expires.
+	s.do(func(session *osservices.Session) {
+		s.video.snapshotUntil = time.Time{}
+		s.video.tick(session)
+	})
+	frame := le16s(1920, 1080, 0, 0, 1920, 1080, 1280, 720)
+	s.receive(t, 1, 8, []byte{1, 0, 0, 0, 0, 0, 0, 0}, frame, testJPEG(t, 1280, 720))
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	s.video.tick(s.session)
+	if s.session.State().StreamStarted || len(s.video.ops) != 1 {
+		t.Fatal("snapshot left capture running or changed the display")
+	}
+}
+
 func TestOSServicesScreenshotTakesTheSnapshotAnswer(t *testing.T) {
 	s := testOSServices(t, osservices.Settings{})
 	if _, err := osServicesScreenshot(native.SnapshotOptions{}, 0); !errors.Is(err, errScreenshotServiceVideo) {

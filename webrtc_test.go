@@ -25,6 +25,27 @@ func (n *recordingNative) VideoStart() error {
 	return nil
 }
 
+func TestGuestVideoOnlyCountsVideoSessions(t *testing.T) {
+	s := &osServicesService{}
+	first, second := &Session{VideoTrack: &webrtc.TrackLocalStaticSample{}}, &Session{VideoTrack: &webrtc.TrackLocalStaticSample{}}
+	data := &Session{}
+	changeActiveSessions(data, 1)
+	defer changeActiveSessions(data, -1)
+	if s.VideoWanted() {
+		t.Fatal("a data-only connection started capture")
+	}
+	changeActiveSessions(first, 1)
+	changeActiveSessions(second, 1)
+	changeActiveSessions(first, -1)
+	if !s.VideoWanted() {
+		t.Error("teardown of an old session stopped its replacement")
+	}
+	changeActiveSessions(second, -1)
+	if s.VideoWanted() {
+		t.Error("a data-only connection kept capture running")
+	}
+}
+
 func TestStartNativeVideoForSessionSetsCodecBeforeStart(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -105,11 +126,11 @@ func TestLastSessionDisconnectedPreservesReplacementAudio(t *testing.T) {
 
 	// Reproduce the interleaving without scheduler timing: old teardown has
 	// already performed its owner-specific stop and decided it was last.
-	if remaining := decrActiveSessions(); remaining != 0 {
+	if remaining := changeActiveSessions(&Session{}, -1); remaining != 0 {
 		t.Fatalf("old session left %d sessions, want 0", remaining)
 	}
 	// Before that teardown resumes, a replacement connects and owns capture.
-	if active := incrActiveSessions(); active != 1 {
+	if active := changeActiveSessions(&Session{}, 1); active != 1 {
 		t.Fatalf("replacement has %d sessions, want 1", active)
 	}
 	canceled := false

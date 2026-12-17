@@ -769,6 +769,84 @@ func TestVideoBackpressureAndGap(t *testing.T) {
 	}
 }
 
+func TestVideoIdleKeepsDisplayAcrossViewers(t *testing.T) {
+	h := videoOpen(t, settings1080p())
+	h.v.noViewer = true
+	h.registerVideo(3840, 2160, 60)
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(false, 1920, 1080, videoKbps1080p, 60)
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.videoWait(videoSwitchTimeoutMS + 100)
+	h.s.DisplayStatus(true, true)
+	h.expectNone()
+
+	// More reconnects than the handover budget. None should change the EDID.
+	for i := 0; i <= videoRetrySwitches; i++ {
+		h.v.noViewer = false
+		h.s.DisplayStatus(true, true)
+		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+		h.videoStatus(true, true, 1920, 1080, 60, 0)
+		h.sendFrame(1000000, flagKey|flagSets, true, true, 100)
+		if len(h.v.frames) != i+1 || !h.v.frames[i].frame.Keyframe {
+			t.Fatalf("viewer %d did not receive a keyframe", i)
+		}
+		h.v.noViewer = true
+		h.s.DisplayStatus(true, true)
+		h.expectVideoConfig(false, 1920, 1080, videoKbps1080p, 60)
+		h.videoStatus(false, false, 0, 0, 0, 0)
+		h.s.DisplayStatus(true, true)
+		h.expectNone()
+		if h.v.presents != 1 || h.v.restores != 0 || h.s.State().StreamStarted || h.source() != SourceGuest {
+			t.Fatalf("idle after viewer %d: presents %d restores %d state %+v", i, h.v.presents, h.v.restores, h.s.State())
+		}
+	}
+}
+
+func TestVideoReconnectDuringIdleStop(t *testing.T) {
+	h := hevcShow(t)
+	h.v.noViewer = true
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(false, 1920, 1080, videoKbps1080p, 60)
+
+	// A browser with another codec arrives before the stop acknowledgement.
+	old := h.videoStatusPayload(true, true, 1920, 1080, 30, 0)
+	h.v.noViewer = false
+	h.s.ApplySettings(settings1080p())
+	h.s.DisplayStatus(true, true)
+	h.send(svcVideo, kVideoStatus, old)
+	h.sendFrame(1100000, 0, false, false, 20)
+	h.expectNone()
+	if len(h.v.frames) != 1 || h.s.State().StreamStarted {
+		t.Fatal("the previous stream restarted while stopping")
+	}
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+	h.videoStatus(true, true, 1920, 1080, 60, 0)
+	h.sendFrame(1200000, flagKey|flagSets, true, true, 100)
+	if len(h.v.frames) != 2 || h.v.streamCodec != CodecH264 || h.v.restores != 0 {
+		t.Fatalf("resume: %d frames, codec %v, %d restores", len(h.v.frames), h.v.streamCodec, h.v.restores)
+	}
+}
+
+func TestVideoTurnedOffDuringIdleStop(t *testing.T) {
+	h := videoShow(t)
+	h.v.noViewer = true
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(false, 1920, 1080, videoKbps1080p, 60)
+	off := h.s.Settings()
+	off.VideoEnabled = false
+	h.s.ApplySettings(off)
+	h.expectNone()
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.v.noViewer = false
+	h.s.DisplayStatus(false, false)
+	h.expectNone()
+	if h.v.restores != 1 || h.source() != SourcePhysical {
+		t.Fatalf("user turned video off: restores %d, source %v", h.v.restores, h.source())
+	}
+}
+
 // 45 s for the first enabled status; 15 s for the disabled status.
 func TestVideoTimers(t *testing.T) {
 	h := videoOpen(t, settings1080p())
