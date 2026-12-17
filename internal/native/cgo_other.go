@@ -116,8 +116,13 @@ func videoGetStreamQualityFactor() (float64, error) {
 	return 0, errNotSupported
 }
 
-func videoSetStreamQualityFactor(factor float64) error {
+// videoSetStreamQualityFactorStub stands in for the C bridge in host tests.
+var videoSetStreamQualityFactorStub = func(factor float64) error {
 	return errNotSupported
+}
+
+func videoSetStreamQualityFactor(factor float64) error {
+	return videoSetStreamQualityFactorStub(factor)
 }
 
 func videoSetCodecType(codecType int) error {

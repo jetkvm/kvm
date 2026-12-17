@@ -129,17 +129,23 @@ func (n *Native) VideoSleepModeSupported() bool {
 //
 // it's used to ensure that only one change is made to the video stream at a time.
 // as the change usually requires to restart video streaming
-// TODO: check video streaming status instead of using a hardcoded timeout
+//
+// After fn succeeds, the extra lock stays held for extraLockTimeout so the
+// capture chip can settle, but the caller returns at once: a timer releases
+// the lock, so neither the caller nor n.videoLock waits out the window.
+// The window is not ended early on videoGetStreamingStatus(): the restart in
+// fn is synchronous, so the status is already active when fn returns, and an
+// EDID change restarts streaming later from the format detection thread.
 func (n *Native) useExtraLock(fn func() error) error {
 	if !n.extraLock.TryLock() {
 		return fmt.Errorf("the previous change hasn't been completed yet")
 	}
-	err := fn()
-	if err == nil {
-		time.Sleep(extraLockTimeout)
+	if err := fn(); err != nil {
+		n.extraLock.Unlock()
+		return err
 	}
-	n.extraLock.Unlock()
-	return err
+	time.AfterFunc(extraLockTimeout, n.extraLock.Unlock)
+	return nil
 }
 
 // VideoSetQualityFactor sets the quality factor for the video stream.
