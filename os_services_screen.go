@@ -69,6 +69,7 @@ func osServicesSnapshotSource() bool {
 // keeps it running while the image arrives.
 func (s *osServicesService) snapshotStream() (osservices.State, error) {
 	var timeout <-chan time.Time
+	var timedOut bool
 	for {
 		s.link.Mu.Lock()
 		session := s.session
@@ -82,7 +83,7 @@ func (s *osServicesService) snapshotStream() (osservices.State, error) {
 			err = errScreenshotServiceVideo
 		case st.Source == osservices.SourceGuest && st.StreamStarted:
 			s.video.holdCapture()
-		case !s.video.owned.Load() && !session.SnapshotRetry():
+		case timedOut || (!s.video.owned.Load() && !session.SnapshotRetry()):
 			err = errScreenshotSwitching
 		default:
 			if timeout == nil {
@@ -103,7 +104,9 @@ func (s *osServicesService) snapshotStream() (osservices.State, error) {
 		select {
 		case <-changed:
 		case <-timeout:
-			return st, errScreenshotSwitching
+			// A ready status may have arrived at the deadline. Check it
+			// under the lock once more without starting another wait.
+			timedOut = true
 		}
 	}
 }

@@ -252,6 +252,33 @@ func TestSnapshotWakesAllWaitersOnStatus(t *testing.T) {
 	})
 }
 
+func TestSnapshotReadyAtDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := idleScreenshotService(t)
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.snapshotStream()
+			done <- err
+		}()
+		synctest.Wait()
+		// The sender holds the session lock while the deadline expires.
+		// Its ready status must be visible when the waiter gets the lock.
+		s.do(func(session *osservices.Session) {
+			time.Sleep(screenshotStartTimeout)
+			status := le16s(1, 4, 32, 0) // video.status with a 32-byte payload
+			status = append(status, 1, 0, 0, 1)
+			status = append(status, le16s(1920, 0, 1080, 0, 60, 0)...)
+			status = append(status, make([]byte, 16)...)
+			if session.Receive(status) != len(status) {
+				t.Fatal("incomplete video status")
+			}
+		})
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestSnapshotWaitsForSlowIdleStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := pausingScreenshotService(t)
