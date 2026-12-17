@@ -100,8 +100,13 @@ func videoStop() {}
 
 func videoRequestKeyframe() {}
 
-func videoGetStreamingStatus() VideoStreamingStatus {
+// videoGetStreamingStatusStub stands in for the C bridge in host tests.
+var videoGetStreamingStatusStub = func() VideoStreamingStatus {
 	return VideoStreamingStatusInactive
+}
+
+func videoGetStreamingStatus() VideoStreamingStatus {
+	return videoGetStreamingStatusStub()
 }
 
 func videoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
@@ -137,6 +142,11 @@ func videoGetEDID() (string, error) {
 	return "", errNotSupported
 }
 
-func videoSetEDID(edid string) error {
+// videoSetEDIDStub stands in for the C bridge in host tests.
+var videoSetEDIDStub = func(edid string) error {
 	return errNotSupported
+}
+
+func videoSetEDID(edid string) error {
+	return videoSetEDIDStub(edid)
 }

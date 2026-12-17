@@ -140,6 +140,12 @@ func (n *Native) useExtraLock(fn func() error) error {
 	if !n.extraLock.TryLock() {
 		return fmt.Errorf("the previous change hasn't been completed yet")
 	}
+	return n.runWithExtraLock(fn)
+}
+
+// runWithExtraLock runs fn while the caller holds n.extraLock and releases
+// the lock at once if fn fails, else extraLockTimeout later.
+func (n *Native) runWithExtraLock(fn func() error) error {
 	if err := fn(); err != nil {
 		n.extraLock.Unlock()
 		return err
@@ -182,25 +188,33 @@ func (n *Native) VideoGetCodecType() (int, error) {
 }
 
 // VideoSetEDID sets the EDID for the video stream.
+//
+// Unlike VideoSetQualityFactor, it waits out the settle window of a previous
+// change instead of failing: the host display code sets the EDID right after
+// pulling HPD low, and a rejection would leave the target without a display.
+// It waits before taking n.videoLock, so other video calls are not blocked.
 func (n *Native) VideoSetEDID(edid string) error {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
-
-	disableEDID := edid == DisabledEDID
-	if disableEDID {
-		edid = ""
-	} else if edid == "" {
+	if edid == DisabledEDID {
+		n.videoLock.Lock()
+		defer n.videoLock.Unlock()
+		return videoSetEDID("")
+	}
+	if edid == "" {
 		edid = DefaultEDID
 	}
 
-	setEDID := func() error {
+	n.extraLock.Lock()
+	n.videoLock.Lock()
+	defer n.videoLock.Unlock()
+
+	if videoGetStreamingStatus() == VideoStreamingStatusInactive {
+		n.extraLock.Unlock()
 		return videoSetEDID(edid)
 	}
-	if disableEDID || videoGetStreamingStatus() == VideoStreamingStatusInactive {
-		return setEDID()
-	}
 
-	return n.useExtraLock(setEDID)
+	return n.runWithExtraLock(func() error {
+		return videoSetEDID(edid)
+	})
 }
 
 // VideoGetEDID gets the EDID for the video stream.

@@ -50,6 +50,7 @@ func TestVideoGettersNotBlockedBySettleWindow(t *testing.T) {
 		"VideoGetQualityFactor":   func() { _, _ = n.VideoGetQualityFactor() },
 		"VideoGetStreamingStatus": func() { _ = n.VideoGetStreamingStatus() },
 		"VideoGetEDID":            func() { _, _ = n.VideoGetEDID() },
+		"VideoSetEDID(disabled)":  func() { _ = n.VideoSetEDID(DisabledEDID) },
 		"VideoLogStatus":          func() { _, _ = n.VideoLogStatus() },
 	}
 	for name, get := range getters {
@@ -86,6 +87,33 @@ func TestVideoSetQualityFactorAcceptedAfterSettleWindow(t *testing.T) {
 
 	require.NoError(t, n.VideoSetQualityFactor(0.8))
 	<-entered
+}
+
+func TestVideoSetEDIDWaitsOutSettleWindow(t *testing.T) {
+	const window = 200 * time.Millisecond
+	n, _ := newSettleTestNative(t, window)
+
+	var edids []string
+	prevStatus, prevSetEDID := videoGetStreamingStatusStub, videoSetEDIDStub
+	videoGetStreamingStatusStub = func() VideoStreamingStatus { return VideoStreamingStatusActive }
+	videoSetEDIDStub = func(edid string) error {
+		edids = append(edids, edid)
+		return nil
+	}
+	t.Cleanup(func() {
+		videoGetStreamingStatusStub, videoSetEDIDStub = prevStatus, prevSetEDID
+	})
+
+	start := time.Now()
+	require.NoError(t, n.VideoSetQualityFactor(0.5))
+
+	// An EDID change inside the window waits for it instead of failing.
+	require.NoError(t, n.VideoSetEDID(""))
+	require.GreaterOrEqual(t, time.Since(start), window)
+	require.Equal(t, []string{DefaultEDID}, edids)
+
+	// The EDID change opens its own window.
+	require.EqualError(t, n.VideoSetQualityFactor(0.8), "the previous change hasn't been completed yet")
 }
 
 // TestVideoSetQualityFactorLatency reports how long a quality factor change
