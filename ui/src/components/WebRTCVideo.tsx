@@ -828,6 +828,12 @@ export default function WebRTCVideo({
 
   const cancelPendingPosition = useRef<(() => void) | undefined>(undefined);
 
+  // Pixel offsets from the old video size no longer map to the same point.
+  // Pointer lock deltas are independent of the video size.
+  useLayoutEffect(() => {
+    cancelPendingPosition.current?.();
+  }, [absMouseMoveHandler]);
+
   // Cancel pending movement during the commit that changes the channel,
   // mode or input authority, before timers can run with the new handlers.
   useLayoutEffect(
