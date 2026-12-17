@@ -51,6 +51,19 @@ func (s *osServicesService) AccessibilityDone(id uint32, tree osservices.Accessi
 	}
 }
 
+func osServicesSnapshotSource() bool {
+	s := osServices
+	if s == nil {
+		return false
+	}
+	if s.video.owned.Load() {
+		return true
+	}
+	var retry bool
+	s.do(func(session *osservices.Session) { retry = session.SnapshotRetry() })
+	return retry
+}
+
 // A screenshot needs an enabled stream, including its current size for a
 // crop. Hold capture between the size lookup and the request. The session
 // keeps it running while the image arrives.
@@ -58,7 +71,7 @@ func (s *osServicesService) snapshotStream() (osservices.State, error) {
 	var deadline time.Time
 	for {
 		var st osservices.State
-		var offered bool
+		var offered, guest bool
 		s.do(func(session *osservices.Session) {
 			// A pending stop has its own deadline. Set the combined limit
 			// once, so polling cannot keep extending the wait.
@@ -67,7 +80,8 @@ func (s *osServicesService) snapshotStream() (osservices.State, error) {
 			}
 			st = session.State()
 			offered = session.SnapshotAvailable()
-			if offered && s.video.owned.Load() {
+			guest = s.video.owned.Load() || session.SnapshotRetry()
+			if offered && guest {
 				s.video.holdCapture()
 			}
 		})
@@ -77,7 +91,7 @@ func (s *osServicesService) snapshotStream() (osservices.State, error) {
 		if st.Source == osservices.SourceGuest && st.StreamStarted {
 			return st, nil
 		}
-		if !s.video.owned.Load() || time.Now().After(deadline) {
+		if !guest || time.Now().After(deadline) {
 			return st, errScreenshotSwitching
 		}
 		time.Sleep(osServicesTick)
@@ -98,14 +112,19 @@ func osServicesScreenView() (*screenView, error) {
 // osServicesScreenshot takes a screenshot with video.snapshot: the crop of
 // opts, at most the size of a hardware screenshot, once the picture is still
 // or settle has passed.
-func osServicesScreenshot(opts native.SnapshotOptions, settle time.Duration) (*native.Snapshot, error) {
+func osServicesScreenshot(token *APIToken, opts native.SnapshotOptions, settle time.Duration) (*native.Snapshot, error) {
 	s := osServices
 	s.snapshotMu.Lock()
 	defer s.snapshotMu.Unlock()
-	if s.video.owned.Load() {
+	if osServicesSnapshotSource() {
 		if _, err := s.snapshotStream(); err != nil {
 			return nil, err
 		}
+	}
+	// A token can expire or be revoked while capture starts or another
+	// screenshot holds the request slot.
+	if apiErr := apiAccessError(token); apiErr != nil {
+		return nil, apiErr
 	}
 	params := osservices.SnapshotParams{
 		X:         uint16(opts.CropX),
@@ -142,6 +161,9 @@ func osServicesScreenshot(opts native.SnapshotOptions, settle time.Duration) (*n
 			session.SnapshotCancel(id)
 		})
 		return nil, errScreenshotNoAnswer
+	}
+	if apiErr := apiAccessError(token); apiErr != nil {
+		return nil, apiErr
 	}
 	switch {
 	case !image.Answered:

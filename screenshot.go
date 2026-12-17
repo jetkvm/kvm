@@ -85,9 +85,9 @@ func stopVideoUnlessBrowserWatches() bool {
 	return true
 }
 
-func captureScreenshot(opts native.SnapshotOptions) (*native.Snapshot, error) {
-	if osServicesOwnsVideo() {
-		return osServicesScreenshot(opts, 0)
+func captureScreenshot(token *APIToken, opts native.SnapshotOptions) (*native.Snapshot, error) {
+	if osServicesSnapshotSource() {
+		return osServicesScreenshot(token, opts, 0)
 	}
 
 	extendScreenshotVideo()
@@ -116,11 +116,11 @@ type screenView struct {
 	viewW, viewH     int
 }
 
-func currentScreenView() (*screenView, error) {
-	if osServicesOwnsVideo() {
+func currentScreenView(token *APIToken) (*screenView, error) {
+	if osServicesSnapshotSource() {
 		return osServicesScreenView()
 	}
-	snapshot, err := captureScreenshot(native.SnapshotOptions{FingerprintOnly: true})
+	snapshot, err := captureScreenshot(token, native.SnapshotOptions{FingerprintOnly: true})
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +183,11 @@ func handleAPIScreenshot(c *gin.Context) {
 		writeAPIError(c, nil, &apiError{Status: http.StatusBadRequest, Code: -32602, Message: err.Error()})
 	}
 	unavailable := func(err error) {
+		var denied *apiError
+		if errors.As(err, &denied) {
+			writeAPIError(c, nil, denied)
+			return
+		}
 		apiLogger.Warn().Err(err).Str("token", token.Name).Msg("screenshot failed")
 		writeAPIError(c, nil, &apiError{Status: http.StatusServiceUnavailable, Code: -32603, Message: err.Error()})
 	}
@@ -195,7 +200,7 @@ func handleAPIScreenshot(c *gin.Context) {
 			badRequest(err)
 			return
 		}
-		if view, err = currentScreenView(); err != nil {
+		if view, err = currentScreenView(token); err != nil {
 			unavailable(err)
 			return
 		}
@@ -204,7 +209,7 @@ func handleAPIScreenshot(c *gin.Context) {
 			return
 		}
 	}
-	snapshot, err := captureScreenshot(opts)
+	snapshot, err := captureScreenshot(token, opts)
 	if err == nil && view != nil {
 		err = view.shows(snapshot)
 	}
