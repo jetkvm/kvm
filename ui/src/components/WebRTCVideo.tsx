@@ -1,6 +1,15 @@
 import { KeyboardOffIcon } from "@solar-icons/react/linear/keyboard-off";
 import { AnimatePresence, motion } from "framer-motion";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useResizeObserver } from "usehooks-ts";
 
 import { cx } from "@/cva.config";
@@ -8,6 +17,7 @@ import type { CardAction, Diagnosis } from "@/diagnosis/diagnose";
 import { useDiagnosisStore } from "@/diagnosis/store";
 import { useEdidSweep } from "@/diagnosis/useEdidSweep";
 import { eventKeyCode, isEditableTarget, keys } from "@/keyboardMappings";
+import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
 import { isMac, isWindows } from "@/utils";
 import Actionbar from "@components/ActionBar";
@@ -27,6 +37,7 @@ import {
 } from "@components/VideoOverlay";
 import VideoTouch from "@components/VideoTouch";
 import VirtualKeyboard from "@components/VirtualKeyboard";
+import { listenForMouseMotion } from "@hooks/mouseMotion";
 import {
   RpcVideoState,
   agentWatching,
@@ -50,7 +61,7 @@ import { useHostMediaStore } from "@hooks/useHostMedia";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import useKeyboard from "@hooks/useKeyboard";
 import useKeyboardLayout from "@hooks/useKeyboardLayout";
-import useMouse from "@hooks/useMouse";
+import useMouse, { type MouseMotion } from "@hooks/useMouse";
 import usePhoneLayout from "@hooks/usePhoneLayout";
 import useTypeByCharacter from "@hooks/useTypeByCharacter";
 import { m } from "@localizations/messages.js";
@@ -460,7 +471,10 @@ export default function WebRTCVideo({
 
   const relMouseMoveHandler = useMemo(() => getRelMouseMoveHandler(), [getRelMouseMoveHandler]);
 
-  const mouseWheelHandler = useMemo(() => getMouseWheelHandler(), [getMouseWheelHandler]);
+  // Resizing the video or changing wheel settings must not drop queued
+  // pointer lock movement. Read the latest handlers without resubscribing.
+  const absoluteMotion = useEffectEvent(absMouseMoveHandler);
+  const mouseWheelHandler = useEffectEvent(getMouseWheelHandler());
 
   // A click or key on the video is a user gesture: use it to start audio when
   // the autoplay policy blocked it, instead of asking for a second click.
@@ -812,19 +826,27 @@ export default function WebRTCVideo({
     ],
   );
 
-  // Setup Mouse Events
-  useEffect(
+  const cancelPendingPosition = useRef<(() => void) | undefined>(undefined);
+
+  // Pixel offsets from the old video size no longer map to the same point.
+  // Pointer lock deltas are independent of the video size.
+  useLayoutEffect(() => {
+    cancelPendingPosition.current?.();
+  }, [absMouseMoveHandler]);
+
+  // Cancel pending movement during the commit that changes the channel,
+  // mode or input authority, before timers can run with the new handlers.
+  useLayoutEffect(
     function setMouseModeEventListeners() {
       const videoElmRefValue = videoElm.current;
       if (!videoElmRefValue) return;
 
       const isRelativeMouseMode = mouseMode === "relative";
-      const sendMouse = (e: MouseEvent) =>
-        isRelativeMouseMode || document.pointerLockElement
-          ? relMouseMoveHandler(e)
-          : absMouseMoveHandler(e);
-
-      const mouseHandler = (e: MouseEvent) => {
+      const mouseHandler = (
+        e: MouseEvent,
+        sample: MouseMotion = e,
+        locked = !!document.pointerLockElement,
+      ) => {
         const agent = useAgentStore.getState();
         if (agentWatching(agent) && !dragInProgressRef.current) {
           if (e.type === "pointerdown") agent.noteBlockedInput();
@@ -832,7 +854,8 @@ export default function WebRTCVideo({
         }
         if (!isRelativeMouseMode && "pointerType" in e && e.pointerType === "touch") return;
         dragInProgressRef.current = e.buttons !== 0;
-        sendMouse(e);
+        if (isRelativeMouseMode || locked) relMouseMoveHandler(sample);
+        else absoluteMotion(sample);
       };
 
       const wheelHandler = (e: WheelEvent) => {
@@ -844,7 +867,13 @@ export default function WebRTCVideo({
       const abortController = new AbortController();
       const signal = abortController.signal;
 
-      videoElmRefValue.addEventListener("mousemove", mouseHandler, { signal });
+      const rawMode = isOnDevice && videoSource === "guest" && !watching ? mouseMode : null;
+      cancelPendingPosition.current = listenForMouseMotion(
+        videoElmRefValue,
+        mouseHandler,
+        signal,
+        rawMode,
+      );
       videoElmRefValue.addEventListener("pointerdown", mouseHandler, { signal });
       videoElmRefValue.addEventListener("pointerup", mouseHandler, { signal });
       videoElmRefValue.addEventListener("wheel", wheelHandler, {
@@ -876,9 +905,7 @@ export default function WebRTCVideo({
             }
 
             if (agentWatching(useAgentStore.getState())) return;
-            if (isPointerLockPossible && !isPointerLockActive && !document.pointerLockElement) {
-              requestPointerLock();
-            }
+            void requestPointerLock();
           },
           { signal },
         );
@@ -904,19 +931,18 @@ export default function WebRTCVideo({
       videoElmRefValue.addEventListener("auxclick", preventXButtonNav, { signal });
 
       return () => {
+        cancelPendingPosition.current = undefined;
         abortController.abort();
       };
     },
     [
       hdmiError,
-      isPointerLockActive,
-      isPointerLockPossible,
       requestPointerLock,
-      absMouseMoveHandler,
       relMouseMoveHandler,
-      mouseWheelHandler,
       resetMousePosition,
       mouseMode,
+      videoSource,
+      watching,
     ],
   );
 
@@ -1125,7 +1151,10 @@ export default function WebRTCVideo({
                       <VideoTouch
                         video={videoElm}
                         enabled={mouseMode === "absolute" && !isOcrMode && !watching}
-                        send={absMouseMoveHandler}
+                        send={sample => {
+                          cancelPendingPosition.current?.();
+                          absMouseMoveHandler(sample);
+                        }}
                         scroll={scrollBy}
                       />
                       {peerConnection?.connectionState == "connected" && !screen && (

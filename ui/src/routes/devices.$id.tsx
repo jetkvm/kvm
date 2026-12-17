@@ -69,7 +69,7 @@ import type { UsbDeviceConfig } from "@components/UsbDeviceSetting";
 import { RebootingOverlay } from "@components/VideoOverlay";
 import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
 import { useHostMediaStore } from "@hooks/useHostMedia";
-import useKeyboard from "@hooks/useKeyboard";
+import useKeyboard, { handleKeyboardMessage } from "@hooks/useKeyboard";
 import { m } from "@localizations/messages.js";
 
 export type AuthMode = "password" | "noPassword" | null;
@@ -386,8 +386,7 @@ export default function KvmIdRoute() {
   // Keyboard handler for E2E tests
   const { handleKeyPress, pauseKeepAlive } = useKeyboard();
 
-  // Mouse handler for E2E tests
-  const { reportAbsMouseEvent, reportWheelEvent } = useHidRpc();
+  const { reportAbsMouseEvent, reportWheelEvent } = useHidRpc(handleKeyboardMessage);
 
   const [hasUpdated, setHasUpdated] = useState(false);
   const { navigateTo } = useDeviceUiNavigation();

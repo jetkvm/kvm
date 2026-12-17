@@ -166,7 +166,6 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
     rpcHidChannel,
     rpcHidUnreliableChannel,
     rpcHidUnreliableNonOrderedChannel,
-    setRpcHidProtocolVersion,
     rpcHidProtocolVersion,
   } = useRTCStore();
 
@@ -304,7 +303,7 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
   }, [sendMessage]);
 
   useEffect(() => {
-    if (!rpcHidChannel) return;
+    if (!rpcHidChannel || !onHidRpcMessage) return;
 
     const messageHandler = (e: MessageEvent) => {
       if (typeof e.data === "string") {
@@ -324,21 +323,12 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
       // setting `esbuild.pure` doesn't work
       /* @__PURE__ */ logger.debug("Received message", message);
 
-      onHidRpcMessage?.(message);
-    };
-
-    const errorHandler = (e: Event) => {
-      console.error(`Error on rpcHidChannel '${rpcHidChannel.label}': ${e.type}`);
+      onHidRpcMessage(message);
     };
 
     rpcHidChannel.addEventListener("message", messageHandler);
-    rpcHidChannel.addEventListener("error", errorHandler);
-
-    return () => {
-      rpcHidChannel.removeEventListener("message", messageHandler);
-      rpcHidChannel.removeEventListener("error", errorHandler);
-    };
-  }, [rpcHidChannel, onHidRpcMessage, setRpcHidProtocolVersion]);
+    return () => rpcHidChannel.removeEventListener("message", messageHandler);
+  }, [rpcHidChannel, onHidRpcMessage]);
 
   return {
     reportKeyboardEvent,

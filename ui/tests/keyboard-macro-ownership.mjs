@@ -13,8 +13,9 @@ const bundle = await rolldown({
       name: "keyboard-test-transport",
       resolveId(source) {
         if (source === entry) return entry;
-        if (source === "@/hooks/useHidRpc") return "\0hid-transport";
-        if (source === "@/hooks/stores" || source === "./stores") return "\0stores";
+        if (source === "@/hooks/useHidRpc")
+          return fileURLToPath(new URL("../src/hooks/useHidRpc.ts", import.meta.url));
+        if (["@hooks/stores", "@/hooks/stores", "./stores"].includes(source)) return "\0stores";
         if (source === "@/hooks/useJsonRpc") return "\0jsonrpc";
         if (source === "@/keyboardMappings") return "\0mappings";
         if (source === "@/utils") return "\0utils";
@@ -27,9 +28,14 @@ const bundle = await rolldown({
         if (id === "\0stores")
           return `
         const pick = (state, selector) => (selector ? selector(state) : state);
-        const hid = { setPasteModeEnabled(enabled) { window.pasteModes.push(enabled); }, setKeysDownState() {}, setKeyboardLedState() {} };
+        const hid = {
+          setPasteModeEnabled(enabled) { window.pasteModes.push(enabled); },
+          setKeysDownState({keys}) { window.replies.push(keys[0]); },
+          setKeyboardLedState({caps_lock}) { window.replies.push(caps_lock); },
+        };
         export const useRTCStore = selector => pick(window.store, selector);
         export const useHidStore = selector => pick(hid, selector);
+        useHidStore.getState = () => hid;
         export const hidKeyBufferSize = 6;
         export const hidErrorRollOver = 1;
       `;
@@ -42,37 +48,26 @@ const bundle = await rolldown({
           return "export const m = { macro_step_too_many_keys: ({ max }) => `more than ${max} keys` };";
         if (id === "\0utils")
           return "export const sleep = ms => new Promise(r => setTimeout(r, ms));";
-        if (id === "\0hid-transport")
-          return `
-        import {useEffect} from 'react';
-        export function useHidRpc(listener) {
-          useEffect(() => { window.listeners.add(listener); return () => window.listeners.delete(listener); }, [listener]);
-          return { rpcHidReady: true,
-            reportKeyboardMacroEvent: (run, steps) => window.sent.push(["macro", run, steps.length]) > 0,
-            reportTypeText: (text, delay, flags, run) => window.sent.push(["text", run, flags, text.length]) > 0,
-            cancelOngoingKeyboardMacro: () => window.cancels++,
-          };
-        }
-      `;
         if (id === entry)
           return `
         import {createElement} from 'react';
         import {createRoot} from 'react-dom/client';
         import {flushSync} from 'react-dom';
-        import useKeyboard from '../src/hooks/useKeyboard';
-        import {KeyboardMacroStateMessage} from '../src/hooks/hidRpc';
+        import useKeyboard, {handleKeyboardMessage} from '../src/hooks/useKeyboard';
+        import {useHidRpc} from '@/hooks/useHidRpc';
+        import {HID_RPC_MESSAGE_TYPES} from '../src/hooks/hidRpc';
+        window.types = HID_RPC_MESSAGE_TYPES;
         const root = createRoot(document.getElementById('root'));
+        function Device() { useHidRpc(handleKeyboardMessage); return null; }
         function Hook({id}) { window.apis[id] = useKeyboard(); return null; }
         window.renderHooks = generation => flushSync(() => root.render([
+          createElement(Device, {key:'device'}),
           createElement(Hook, {id:0, key:'popover'+generation}),
           createElement(Hook, {id:1, key:'toolbar'}),
         ]));
-        window.emitState = async (state, run) => {
-          for (const listener of [...window.listeners]) {
-            listener(new KeyboardMacroStateMessage(state, run));
-            await Promise.resolve();
-          }
-        };
+        window.emitState = (state, run) => window.store.rpcHidChannel.receive(
+          HID_RPC_MESSAGE_TYPES.KeyboardMacroState, Number(state), run,
+        );
       `;
       },
     },
@@ -88,19 +83,33 @@ try {
   const result = await page.evaluate(async () => {
     class Channel extends EventTarget {
       readyState = "open";
+      receive(...bytes) {
+        this.dispatchEvent(new MessageEvent("message", { data: new Uint8Array(bytes).buffer }));
+      }
+      send(bytes) {
+        const [type, first, second] = bytes;
+        if (type === window.types.KeyboardMacroReport) {
+          window.sent.push(["macro", first, new DataView(bytes.buffer).getUint32(2)]);
+        } else if (type === window.types.TypeText) {
+          window.sent.push(["text", second, first, bytes.length - 5]);
+        } else if (type === window.types.CancelKeyboardMacroReport) {
+          window.cancels++;
+        }
+      }
       close() {
         this.readyState = "closed";
         this.dispatchEvent(new Event("close"));
       }
     }
-    window.listeners = new Set();
+    window.replies = [];
     window.apis = [];
     window.sent = [];
     window.cancels = 0;
     window.pasteModes = [];
     window.errors = [];
-    window.store = { rpcHidChannel: new Channel() };
+    window.store = { rpcHidChannel: new Channel(), rpcHidProtocolVersion: 1 };
     window.renderHooks(0);
+    window.store.rpcHidChannel.receive(window.types.KeysDownState, 0, 4, 0, 0, 0, 0, 0);
     const tick = () => new Promise(r => setTimeout(r, 0));
     const watch = promise => {
       let outcome = "pending";
@@ -144,6 +153,7 @@ try {
     const remounted = watch(window.apis[0].pasteText("abc", 1));
     const cancelsAfterIdleStart = window.cancels;
     window.renderHooks(1);
+    window.store.rpcHidChannel.receive(window.types.KeyboardLedState, 2);
     await window.apis[1].cancelExecuteMacro();
     await window.emitState(false, 3);
     await tick();
@@ -155,13 +165,20 @@ try {
     const afterDroppedStop = dropped();
 
     const closed = watch(window.apis[1].executeMacro(keyB));
-    window.store.rpcHidChannel.close();
+    const previous = window.store.rpcHidChannel;
+    previous.close();
     await tick();
+
+    window.store.rpcHidChannel = new Channel();
+    window.renderHooks(2);
+    previous.receive(window.types.KeysDownState, 0, 5, 0, 0, 0, 0, 0);
+    window.store.rpcHidChannel.receive(window.types.KeysDownState, 0, 6, 0, 0, 0, 0, 0);
     return {
       sevenKeys,
       sixKeysAndAnUnknownName,
       errorsAfterSevenKeys,
       sent: window.sent,
+      replies: window.replies,
       afterPasteStop,
       afterMacroStop,
       afterRemountedStop,
@@ -178,6 +195,7 @@ try {
     sevenKeys: false,
     sixKeysAndAnUnknownName: false,
     errorsAfterSevenKeys: ["more than 6 keys", "more than 6 keys"],
+    replies: [4, true, 6],
     sent: [
       ["text", 1, 3, 512],
       ["text", 1, 1, 512],
@@ -196,7 +214,7 @@ try {
     cancelsAfterIdleStart: 1,
     cancels: 2,
     afterClose: false,
-    pasteModes: [true, true, false, false, false, false, false, false],
+    pasteModes: [true, false, false, false],
   });
   console.log(
     "Keyboard runs: a step with more key names than one report holds fails with a message and sends nothing, all pieces at once, each run waits for its own stop, a stop without a start fails, only a paste sets paste mode, a start cancels only while a run is active, remount, cancel, close: OK",
