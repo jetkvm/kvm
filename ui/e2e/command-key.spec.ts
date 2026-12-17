@@ -7,6 +7,7 @@ import {
   waitForWebRTCReady,
 } from "./helpers";
 
+const SHIFT_LEFT = 0x02;
 const META_LEFT = 0x08;
 
 const heldModifiers = async (page: Page) => (await getKeysDownState(page))?.modifier;
@@ -34,16 +35,29 @@ test("left Command stays held on macOS until it is released", async ({ page }) =
 });
 
 // the OCR overlay ignores keyups, so the keys of its own shortcut stayed held
-test("the OCR shortcut leaves no modifier held", async ({ page }) => {
-  const overlay = page.getByText("Drag to select text");
+test("opening the OCR overlay releases held keys", async ({ page }) => {
   await page.keyboard.down("MetaLeft");
   await page.keyboard.down("ShiftLeft");
+  await expect.poll(() => heldModifiers(page)).toBe(META_LEFT | SHIFT_LEFT);
   await page.keyboard.press("KeyO");
-  await expect(overlay).toBeVisible();
-  await page.keyboard.up("ShiftLeft");
-  await page.keyboard.up("MetaLeft");
-  await page.keyboard.press("Escape");
-  await expect(overlay).toBeHidden();
+  await expect(page.getByText("Drag to select text")).toBeVisible();
 
   await expect.poll(() => heldModifiers(page), { message: "modifiers should be released" }).toBe(0);
 });
+
+// local UI that takes the focus keeps the keyup from the video
+for (const { name, button, width } of [
+  { name: "paste panel", button: "Paste text", width: 1280 },
+  { name: "stats sheet", button: "Connection", width: 800 },
+]) {
+  test(`left Command is released inside the ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await page.keyboard.down("MetaLeft");
+    await expect.poll(() => heldModifiers(page)).toBe(META_LEFT);
+    await page.getByRole("button", { name: button, exact: true }).first().click();
+    await expect(page.locator("[role=dialog]:focus-within")).toBeVisible();
+    await page.keyboard.up("MetaLeft");
+
+    await expect.poll(() => heldModifiers(page), { message: "Command should be released" }).toBe(0);
+  });
+}

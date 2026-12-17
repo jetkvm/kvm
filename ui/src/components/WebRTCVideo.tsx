@@ -127,7 +127,8 @@ export default function WebRTCVideo({
   // Store hooks
   const settings = useSettingsStore();
   const mouseMode = useMouseMode();
-  const { handleKeyPress, resetKeyboardState, releaseHeldKeys, typeText } = useKeyboard();
+  const { handleKeyPress, resetKeyboardState, releaseHeldKey, releaseHeldKeys, typeText } =
+    useKeyboard();
   const watching = useAgentStore(agentWatching);
   const dragInProgressRef = useRef(false);
   const {
@@ -637,10 +638,12 @@ export default function WebRTCVideo({
         }
       }
 
+      if (isMacClient && hidKey === keys.MetaLeft) return; // released by releaseLeftMeta
+
       console.debug(`Key up: ${hidKey}`);
       handleKeyPress(hidKey, false);
     },
-    [handleKeyPress, isOcrMode, isWindowsClient, typing],
+    [handleKeyPress, isMacClient, isOcrMode, isWindowsClient, typing],
   );
 
   const videoKeyUpHandler = useCallback((e: KeyboardEvent) => {
@@ -776,6 +779,15 @@ export default function WebRTCVideo({
 
       document.addEventListener("keydown", keyDownHandler, { signal });
       document.addEventListener("keyup", keyUpHandler, { signal });
+
+      // the paste panel and other local UI stop the keyup before it bubbles up to the document
+      const releaseLeftMeta = (e: KeyboardEvent) => {
+        if (e.code === "MetaLeft") releaseHeldKey(keys.MetaLeft);
+      };
+      if (isMacClient) {
+        document.addEventListener("keyup", releaseLeftMeta, { capture: true, signal });
+      }
+
       if (osServices || typingField) document.addEventListener("paste", pasteHandler, { signal });
 
       const resetKeyboard = () => {
@@ -788,7 +800,16 @@ export default function WebRTCVideo({
         abortController.abort();
       };
     },
-    [keyDownHandler, keyUpHandler, osServices, pasteHandler, resetKeyboardState, typingField],
+    [
+      isMacClient,
+      keyDownHandler,
+      keyUpHandler,
+      osServices,
+      pasteHandler,
+      releaseHeldKey,
+      resetKeyboardState,
+      typingField,
+    ],
   );
 
   // Setup Video Event Listeners
