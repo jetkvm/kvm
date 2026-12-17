@@ -7,6 +7,16 @@ import (
 
 // --- Service video ----------------------------------------------------------
 
+// A timed-out idle stop gets one retry on demand. A late stop reply can
+// arrive before the viewer returns, while restoring HDMI, or during startup.
+type idleRetryState uint8
+
+const (
+	idleNoRetry idleRetryState = iota
+	idleReplyOutstanding
+	idleReplyReceived
+)
+
 func (s *Session) videoPlatform() bool { return s.video != nil }
 
 func (s *Session) videoSettingsFit() bool {
@@ -91,7 +101,7 @@ func (s *Session) videoRestore() {
 	}
 	s.videoStopStream()
 	s.videoDisablePending = false
-	s.videoIdleRetry = false
+	s.videoIdleRetry = idleNoRetry
 	s.videoRestoring = true
 	s.video.DisplayRestore()
 	s.setSource(SourceSwitchingToPhysical)
@@ -169,7 +179,7 @@ func (s *Session) videoStartSwitch() {
 		s.VideoCounters.SwitchFailures++
 		refusal = videoNotPresented
 	}
-	s.videoIdleRetry = false
+	s.videoIdleRetry = idleNoRetry
 	s.videoError = refusal
 	if s.videoAnswerPending {
 		s.sendVideoConfig(false)
@@ -221,7 +231,7 @@ func (s *Session) DisplayStatus(presented, owned bool) {
 	case SourcePhysical:
 		// An idle timeout restored HDMI. Retry only on demand so a silent
 		// sender cannot put an unattended desktop in a hotplug loop.
-		if s.videoIdleRetry && s.video.VideoWanted() {
+		if s.videoIdleRetry != idleNoRetry && s.video.VideoWanted() {
 			s.videoSwitchWanted = true
 			s.videoUpdate()
 		}
@@ -238,6 +248,15 @@ func (s *Session) DisplayStatus(presented, owned bool) {
 			s.updateCapture()
 		}
 	}
+}
+
+// IdleStopRemainingMS is how long a new capture request may have to
+// wait before the sender can start again.
+func (s *Session) IdleStopRemainingMS() int64 {
+	if !s.videoDisablePending || s.videoSource != SourceGuest {
+		return 0
+	}
+	return max(0, videoDisableTimeoutMS-(s.nowMS()-s.videoSourceMS))
 }
 
 // Keep the display presented between viewers. Wait for the disabled status
@@ -259,7 +278,7 @@ func (s *Session) updateCapture() {
 	if s.videoSenderEnabled {
 		s.videoStopStream()
 	}
-	s.videoIdleRetry = false
+	s.videoIdleRetry = idleNoRetry
 	s.videoDisablePending = true
 	s.setSource(SourceGuest)
 	s.sendVideoConfig(false)
@@ -327,7 +346,7 @@ func (s *Session) handleVideoCapabilities(payload []byte) {
 	}
 	s.serviceFaulted[ServiceVideo] = false
 	s.videoError = ""
-	s.videoIdleRetry = false
+	s.videoIdleRetry = idleNoRetry
 	s.videoRegistered = !withdrawal
 	s.videoCodecFlags = flags
 	s.videoMaxWidth = width
@@ -421,7 +440,7 @@ func (s *Session) handleEnabledStatus(payload []byte) {
 		return
 	}
 	if s.videoSource == SourceSwitchingToGuest && s.videoConfigEnabled {
-		s.videoIdleRetry = false
+		s.videoIdleRetry = idleNoRetry
 		s.setSource(SourceGuest)
 	} else if s.videoSource != SourceGuest {
 		// Stale: the KVM has asked the sender to stop.
@@ -444,11 +463,11 @@ func (s *Session) handleEnabledStatus(payload []byte) {
 }
 
 func (s *Session) handleDisabledStatus(payload []byte) {
-	if s.videoIdleRetry && s.videoSource == SourceSwitchingToGuest {
-		s.videoIdleRetry = false
+	if s.videoIdleRetry == idleReplyOutstanding {
+		s.videoIdleRetry = idleReplyReceived
 		// The USB queue can still contain the previous stop reply. Ignore
 		// one such reply during startup, but always handle display errors.
-		if s.videoConfigEnabled && le.Uint32(payload[28:]) == 0 {
+		if s.videoSource == SourceSwitchingToGuest && s.videoConfigEnabled && le.Uint32(payload[28:]) == 0 {
 			return
 		}
 	}
@@ -519,7 +538,7 @@ func (s *Session) videoApplySettings(previous *Settings) {
 	switch {
 	case !showing:
 		if !now.VideoEnabled || !s.videoCodecOffered() {
-			s.videoIdleRetry = false
+			s.videoIdleRetry = idleNoRetry
 		}
 		s.videoSwitchWanted = now.VideoEnabled
 		if !now.VideoEnabled {
@@ -1053,7 +1072,9 @@ func (s *Session) videoTick(now int64) {
 	case s.videoDisablePending && elapsed >= videoDisableTimeoutMS:
 		idle := s.videoSource == SourceGuest
 		s.videoRestore()
-		s.videoIdleRetry = idle
+		if idle {
+			s.videoIdleRetry = idleReplyOutstanding
+		}
 	case s.videoAccepting():
 		// A request not answered in time is given back, then taken and
 		// asked again.

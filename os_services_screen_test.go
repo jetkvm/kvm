@@ -100,7 +100,7 @@ func testJPEG(t *testing.T, width, height int) []byte {
 	return out.Bytes()
 }
 
-func idleScreenshotService(t *testing.T) *osServicesService {
+func pausingScreenshotService(t *testing.T) *osServicesService {
 	t.Helper()
 	s := testOSServices(t, osservices.Settings{VideoEnabled: true, Width: 1920, Height: 1080})
 	// Leave display operations queued. Simulate the HDMI hotplug completing.
@@ -108,8 +108,33 @@ func idleScreenshotService(t *testing.T) *osServicesService {
 	s.receive(t, 1, 1, le16s(1|8, 0, 3840, 0, 2160, 0, 60, 0))
 	s.video.presented.Store(true)
 	s.video.tick(s.session)
+	return s
+}
+
+func idleScreenshotService(t *testing.T) *osServicesService {
+	t.Helper()
+	s := pausingScreenshotService(t)
 	s.receive(t, 1, 4, make([]byte, 32))
 	return s
+}
+
+func TestSnapshotWaitsForSlowIdleStop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := pausingScreenshotService(t)
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.snapshotStream()
+			done <- err
+		}()
+		time.Sleep(12 * time.Second)
+		s.receive(t, 1, 4, make([]byte, 32))
+		s.do(func(session *osservices.Session) { s.video.tick(session) })
+		time.Sleep(5 * time.Second)
+		s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
 }
 
 func TestMCPInputWaitsForIdleGuestVideo(t *testing.T) {

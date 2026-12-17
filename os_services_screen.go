@@ -55,11 +55,16 @@ func (s *osServicesService) AccessibilityDone(id uint32, tree osservices.Accessi
 // crop. Hold capture between the size lookup and the request. The session
 // keeps it running while the image arrives.
 func (s *osServicesService) snapshotStream() (osservices.State, error) {
-	deadline := time.Now().Add(screenshotStartTimeout)
+	var deadline time.Time
 	for {
 		var st osservices.State
 		var offered bool
 		s.do(func(session *osservices.Session) {
+			// A pending stop has its own deadline. Set the combined limit
+			// once, so polling cannot keep extending the wait.
+			if deadline.IsZero() {
+				deadline = time.Now().Add(time.Duration(session.IdleStopRemainingMS())*time.Millisecond + screenshotStartTimeout)
+			}
 			st = session.State()
 			offered = session.SnapshotAvailable()
 			if offered && s.video.owned.Load() {

@@ -864,6 +864,30 @@ func TestVideoViewerAfterIdleStopTimeout(t *testing.T) {
 	}
 }
 
+func TestVideoLateStopDoesNotHideFailedRestart(t *testing.T) {
+	for _, restoring := range []bool{true, false} {
+		h := videoShow(t)
+		h.v.noViewer = true
+		h.s.DisplayStatus(true, true)
+		h.expectVideoConfig(false, 1920, 1080, videoKbps1080p, 60)
+		h.videoWait(videoDisableTimeoutMS)
+		if !restoring {
+			h.s.DisplayStatus(false, false)
+		}
+		h.videoStatus(false, false, 0, 0, 0, 0)
+		h.s.DisplayStatus(false, false)
+		h.v.noViewer = false
+		h.s.DisplayStatus(false, false)
+		h.s.DisplayStatus(true, true)
+		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+		// The previous stop was acknowledged. This one is a real failure.
+		h.videoStatus(false, false, 0, 0, 0, 0)
+		if h.source() != SourceSwitchingToPhysical || h.v.restores != 2 {
+			t.Fatalf("restart failure while restoring=%t: source %v restores %d", restoring, h.source(), h.v.restores)
+		}
+	}
+}
+
 func TestVideoTurnedOffDuringIdleStop(t *testing.T) {
 	h := videoShow(t)
 	h.v.noViewer = true
