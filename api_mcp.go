@@ -169,7 +169,12 @@ func mcpAfterAction(token *APIToken, done string) (*mcpResult, error) {
 	if err != nil {
 		return mcpText(fmt.Sprintf("%s No screenshot: %s. Call screenshot to check the result without repeating the action.", done, err)), nil
 	}
-	return mcpImage(token, snapshot, done, osServicesElements(snapshot.Width, snapshot.Height, [4]int{}, !snapshot.OSServices)), nil
+	result := mcpImage(token, snapshot, done, osServicesElements(snapshot.Width, snapshot.Height, [4]int{}, !snapshot.OSServices))
+	if result.IsError {
+		// Access ended while reading the screen. The input already ran.
+		return mcpText("The action completed. Access ended before the screenshot could be returned. Check the result without repeating the action."), nil
+	}
+	return result, nil
 }
 
 var mcpButtons = map[string]uint8{"left": 1, "right": 2, "middle": 4}
@@ -881,7 +886,7 @@ func mcpCallTool(token *APIToken, params json.RawMessage) (*mcpResult, *apiError
 	if apiErr := refused(token); apiErr != nil {
 		return mcpToolError(apiErr), nil
 	}
-	if tool.Input && osServicesSnapshotSource() {
+	if tool.Input && osServicesInputNeedsPicture() {
 		// Check HDMI first after a fallback. Older senders and manual
 		// video pauses still allow keyboard input with a text-only reply.
 		_, err := currentScreenView()

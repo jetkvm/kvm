@@ -262,7 +262,10 @@ func (s *Session) IdleStopRemainingMS() int64 {
 // Keep the display presented between viewers. Wait for the disabled status
 // before restarting, so a late acknowledgement cannot tear down a new stream.
 func (s *Session) updateCapture() {
-	if s.video.VideoWanted() || s.snapshot.id != 0 {
+	// A caller can time out before the sender starts. Let an accepted
+	// restart reach its status or switch timeout before pausing again.
+	starting := s.videoSource == SourceSwitchingToGuest && (s.videoConfigEnabled || s.videoIdleRetry != idleNoRetry)
+	if s.video.VideoWanted() || s.snapshot.id != 0 || starting {
 		if !s.videoConfigEnabled {
 			if s.videoSource == SourceGuest && !s.videoSenderEnabled {
 				// Resume with the usual startup timeout, without a hotplug.

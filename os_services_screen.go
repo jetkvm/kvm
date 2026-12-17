@@ -51,6 +51,20 @@ func (s *osServicesService) AccessibilityDone(id uint32, tree osservices.Accessi
 	}
 }
 
+// An enabled sender that offers snapshots requires a picture before MCP
+// input, even after the last guest retry leaves HDMI as the only source.
+func osServicesInputNeedsPicture() bool {
+	s := osServices
+	if s == nil {
+		return false
+	}
+	var needed bool
+	s.do(func(session *osservices.Session) {
+		needed = session.Settings().VideoEnabled && session.SnapshotAvailable()
+	})
+	return needed
+}
+
 func osServicesSnapshotSource() bool {
 	s := osServices
 	if s == nil {

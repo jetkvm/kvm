@@ -202,6 +202,91 @@ func TestMCPInputWaitsForIdleFallback(t *testing.T) {
 	})
 }
 
+func TestSnapshotTimeoutLeavesRecoveryRunning(t *testing.T) {
+	token := screenshotToken(t)
+	synctest.Test(t, func(t *testing.T) {
+		s, hdmi := fallbackScreenshotService(t)
+		hdmi.image, hdmi.err = nil, native.ErrSnapshotNoFrame
+		go func() {
+			time.Sleep(time.Second)
+			s.do(func(session *osservices.Session) {
+				s.video.presented.Store(true)
+				s.video.tick(session)
+			})
+		}()
+		if _, err := captureScreenshot(token, native.SnapshotOptions{}); !errors.Is(err, errScreenshotSwitching) {
+			t.Fatalf("snapshot: %v", err)
+		}
+		time.Sleep(2 * time.Second) // The caller and its capture hold are gone.
+		s.video.tick(s.session)
+		s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
+		if !s.session.State().StreamStarted {
+			t.Fatal("late readiness was discarded after the screenshot timed out")
+		}
+		s.video.tick(s.session)
+		if s.session.State().StreamStarted {
+			t.Fatal("an abandoned request kept the recovered stream running")
+		}
+	})
+}
+
+func TestMCPInputAfterGuestRetryTimeout(t *testing.T) {
+	at := setupAPIAccessTest(t)
+	control := at.token("control", 0)
+	synctest.Test(t, func(t *testing.T) {
+		s, hdmi := fallbackScreenshotService(t)
+		hdmi.image, hdmi.err = nil, native.ErrSnapshotNoFrame
+		s.video.holdCapture()
+		s.video.tick(s.session)
+		s.video.presented.Store(true)
+		s.video.tick(s.session)
+		// The sender keeps the link alive without starting the stream.
+		for range 9 {
+			time.Sleep(5 * time.Second)
+			s.receive(t, 0, 3)
+			s.session.Tick()
+		}
+		s.video.owned.Store(false)
+		s.video.presented.Store(false)
+		s.video.tick(s.session)
+		if s.session.Source() != osservices.SourcePhysical || s.session.SnapshotRetry() {
+			t.Fatal("expected HDMI with no guest retries left")
+		}
+		releaseHeldInput = func() { t.Fatal("input started after both sources failed") }
+		got := at.mcpTool(control, "press_key", `{"keys":"enter"}`)
+		if !got.Result.IsError || !strings.Contains(got.text(), errScreenshotNoSignal.Error()) {
+			t.Fatalf("press_key: %+v", got.Result)
+		}
+	})
+}
+
+func TestMCPActionRevokedDuringElements(t *testing.T) {
+	useUsbDevices(t, usbgadget.Devices{Keyboard: true})
+	at := setupAPIAccessTest(t)
+	control := at.token("control", 0)
+	synctest.Test(t, func(t *testing.T) {
+		s := testOSServices(t, osservices.Settings{AccessibilityEnabled: true})
+		s.receive(t, 6, 1, binary.LittleEndian.AppendUint32(nil, 1))
+		previous := nativeInstance
+		defer func() { nativeInstance = previous }()
+		nativeInstance = &screenshotNative{image: &native.Snapshot{Width: 1280, Height: 720, JPEG: []byte("private image")}}
+		done := make(chan mcpTestResponse, 1)
+		go func() { done <- at.mcpTool(control, "press_key", `{"keys":"enter"}`) }()
+		s.waitForRequest(t, 1, false)
+		apiAccessMu.Lock()
+		config.APIAccess.Tokens = nil
+		apiAccessMu.Unlock()
+		window := append([]byte{1, 0}, le16s(1, 0, 25, 1280, 695)...)
+		window = append(window, 1, 'A', 1, 0, 'T')
+		s.receive(t, 6, 3, binary.LittleEndian.AppendUint32(nil, 1), []byte{0, 0, 0, 0}, window)
+		got := <-done
+		if got.Result.IsError || len(got.Result.Content) != 1 || got.Result.Content[0].Type != "text" ||
+			!strings.Contains(got.text(), "without repeating the action") {
+			t.Fatalf("missing completion or disclosed screen data: %+v", got.Result)
+		}
+	})
+}
+
 func TestMCPInputDuringHDMIPause(t *testing.T) {
 	useUsbDevices(t, usbgadget.Devices{Keyboard: true})
 	at := setupAPIAccessTest(t)
