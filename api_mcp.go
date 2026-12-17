@@ -881,15 +881,16 @@ func mcpCallTool(token *APIToken, params json.RawMessage) (*mcpResult, *apiError
 	if apiErr := refused(token); apiErr != nil {
 		return mcpToolError(apiErr), nil
 	}
-	if tool.Input && osServicesOwnsVideo() {
-		// Wake an idle stream before sending input. Older senders without
-		// snapshots still support keyboard input and text-only replies.
-		s := osServices
-		if st, err := s.snapshotStream(); err == nil {
-			s.video.screenActions.Add(1)
-			defer s.video.screenActions.Add(-1)
-		} else if !st.VideoRegistered || !errors.Is(err, errScreenshotServiceVideo) {
+	if tool.Input && osServicesSnapshotSource() {
+		// Check HDMI first after a fallback. Only hold guest capture if
+		// it supplies the view. Older senders still allow text-only replies.
+		_, err := currentScreenView()
+		if err != nil && !errors.Is(err, errScreenshotServiceVideo) {
 			return mcpToolError(err), nil
+		}
+		if err == nil && osServicesOwnsVideo() {
+			osServices.video.screenActions.Add(1)
+			defer osServices.video.screenActions.Add(-1)
 		}
 		// A person may have taken control during the wait.
 		if apiErr := apiInputError(token); apiErr != nil {

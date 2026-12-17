@@ -26,9 +26,9 @@ const (
 )
 
 var (
-	errScreenshotPaused = errors.New("a screenshot is not available while a person uploads a file or has the virtual media dialog open in the web UI. Try again when that is done")
-	screenshotMu        sync.Mutex
-	screenshotUntil     time.Time
+	errScreenshotNoSignal = errors.New("the connected computer sends no picture")
+	screenshotMu          sync.Mutex
+	screenshotUntil       time.Time
 )
 
 func startScreenshotVideo() bool {
@@ -106,7 +106,7 @@ func captureScreenshot(token *APIToken, opts native.SnapshotOptions) (*native.Sn
 }
 
 func retryGuestSnapshot(err error) bool {
-	return !errors.Is(err, errScreenshotPaused) && osServicesSnapshotSource()
+	return errors.Is(err, errScreenshotNoSignal) && osServicesSnapshotSource()
 }
 
 func captureNativeScreenshot(opts native.SnapshotOptions) (*native.Snapshot, error) {
@@ -118,15 +118,15 @@ func captureNativeScreenshot(opts native.SnapshotOptions) (*native.Snapshot, err
 	}
 
 	if !startScreenshotVideo() {
-		return nil, errScreenshotPaused
+		return nil, errors.New("a screenshot is not available while a person uploads a file or has the virtual media dialog open in the web UI. Try again when that is done")
 	}
 	opts.Timeout = screenshotStartTimeout
 	snapshot, err = nativeInstance.VideoSnapshot(opts)
 	if errors.Is(err, native.ErrSnapshotNoFrame) {
 		if state := lastVideoState; state.Error != "" {
-			return nil, fmt.Errorf("the connected computer sends no picture: %s", state.Error)
+			return nil, fmt.Errorf("%w: %s", errScreenshotNoSignal, state.Error)
 		}
-		return nil, errors.New("the connected computer sends no picture")
+		return nil, errScreenshotNoSignal
 	}
 	return snapshot, err
 }

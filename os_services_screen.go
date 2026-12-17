@@ -85,6 +85,9 @@ func (s *osServicesService) snapshotStream() (osservices.State, error) {
 				s.video.holdCapture()
 			}
 		})
+		if !st.VideoRegistered {
+			return st, errScreenshotSwitching
+		}
 		if !offered {
 			return st, errScreenshotServiceVideo
 		}
