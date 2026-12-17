@@ -144,13 +144,19 @@ func (n *Native) useExtraLock(fn func() error) error {
 }
 
 // runWithExtraLock runs fn while the caller holds n.extraLock and releases
-// the lock at once if fn fails, else extraLockTimeout later.
+// the lock at once if fn fails or panics, else extraLockTimeout later.
 func (n *Native) runWithExtraLock(fn func() error) error {
+	armed := false
+	defer func() {
+		if !armed {
+			n.extraLock.Unlock()
+		}
+	}()
 	if err := fn(); err != nil {
-		n.extraLock.Unlock()
 		return err
 	}
 	time.AfterFunc(extraLockTimeout, n.extraLock.Unlock)
+	armed = true
 	return nil
 }
 
@@ -193,13 +199,13 @@ func (n *Native) VideoGetCodecType() (int, error) {
 // change instead of failing: the host display code sets the EDID right after
 // pulling HPD low, and a rejection would leave the target without a display.
 // It waits before taking n.videoLock, so other video calls are not blocked.
+// Disabling the EDID, or setting it while streaming is inactive, also waits
+// but starts no new window.
 func (n *Native) VideoSetEDID(edid string) error {
-	if edid == DisabledEDID {
-		n.videoLock.Lock()
-		defer n.videoLock.Unlock()
-		return videoSetEDID("")
-	}
-	if edid == "" {
+	disableEDID := edid == DisabledEDID
+	if disableEDID {
+		edid = ""
+	} else if edid == "" {
 		edid = DefaultEDID
 	}
 
@@ -207,8 +213,8 @@ func (n *Native) VideoSetEDID(edid string) error {
 	n.videoLock.Lock()
 	defer n.videoLock.Unlock()
 
-	if videoGetStreamingStatus() == VideoStreamingStatusInactive {
-		n.extraLock.Unlock()
+	if disableEDID || videoGetStreamingStatus() == VideoStreamingStatusInactive {
+		defer n.extraLock.Unlock()
 		return videoSetEDID(edid)
 	}
 
