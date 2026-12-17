@@ -222,6 +222,36 @@ func TestMCPInputDuringHDMIPause(t *testing.T) {
 	})
 }
 
+func TestSnapshotWakesAllWaitersOnStatus(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := idleScreenshotService(t)
+		start := time.Now()
+		results := make(chan error, 2)
+		for range 2 {
+			go func() {
+				_, err := s.snapshotStream()
+				results <- err
+			}()
+		}
+		synctest.Wait()
+		if s.session.Source() != osservices.SourceSwitchingToGuest {
+			t.Fatal("request did not start capture before the first tick")
+		}
+		if len(results) != 0 {
+			t.Fatal("a request returned before the stream was ready")
+		}
+		s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
+		for range 2 {
+			if err := <-results; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if delay := time.Since(start); delay != 0 {
+			t.Fatalf("waited %v despite immediate status", delay)
+		}
+	})
+}
+
 func TestSnapshotWaitsForSlowIdleStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := pausingScreenshotService(t)
@@ -232,8 +262,15 @@ func TestSnapshotWaitsForSlowIdleStop(t *testing.T) {
 		}()
 		time.Sleep(12 * time.Second)
 		s.receive(t, 1, 4, make([]byte, 32))
-		s.do(func(session *osservices.Session) { s.video.tick(session) })
+		synctest.Wait()
+		if s.session.Source() != osservices.SourceSwitchingToGuest {
+			t.Fatal("stop acknowledgment did not immediately start capture")
+		}
 		time.Sleep(5 * time.Second)
+		s.video.tick(s.session)
+		if s.session.Source() != osservices.SourceSwitchingToGuest {
+			t.Fatal("capture stopped before the sender could reply")
+		}
 		s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
 		if err := <-done; err != nil {
 			t.Fatal(err)
@@ -305,7 +342,6 @@ func TestScreenshotWakesIdleGuestVideo(t *testing.T) {
 	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
 		var starting bool
 		s.do(func(session *osservices.Session) {
-			s.video.tick(session)
 			starting = session.Source() == osservices.SourceSwitchingToGuest
 		})
 		if starting {

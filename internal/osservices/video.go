@@ -475,7 +475,8 @@ func (s *Session) handleDisabledStatus(payload []byte) {
 	if s.videoDisablePending && s.videoSource == SourceGuest {
 		s.videoDisablePending = false
 		s.videoCodecChanging = false
-		return // Idle. The display still belongs to OS Services.
+		s.notifyState() // A screenshot waiting for the stop can now resume capture.
+		return          // Idle. The display still belongs to OS Services.
 	}
 	if !s.videoDisablePending && s.videoSource != SourceGuest &&
 		(s.videoSource != SourceSwitchingToGuest || !s.videoConfigEnabled) {

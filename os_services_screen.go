@@ -68,36 +68,43 @@ func osServicesSnapshotSource() bool {
 // crop. Hold capture between the size lookup and the request. The session
 // keeps it running while the image arrives.
 func (s *osServicesService) snapshotStream() (osservices.State, error) {
-	var deadline time.Time
+	var timeout <-chan time.Time
 	for {
-		var st osservices.State
-		var offered, guest bool
-		s.do(func(session *osservices.Session) {
-			// A pending stop has its own deadline. Set the combined limit
-			// once, so polling cannot keep extending the wait.
-			if deadline.IsZero() {
-				deadline = time.Now().Add(time.Duration(session.IdleStopRemainingMS())*time.Millisecond + screenshotStartTimeout)
+		s.link.Mu.Lock()
+		session := s.session
+		st := session.State()
+		var changed <-chan struct{}
+		var err error
+		switch {
+		case !st.VideoRegistered:
+			err = errScreenshotSwitching
+		case !session.SnapshotAvailable():
+			err = errScreenshotServiceVideo
+		case st.Source == osservices.SourceGuest && st.StreamStarted:
+			s.video.holdCapture()
+		case !s.video.owned.Load() && !session.SnapshotRetry():
+			err = errScreenshotSwitching
+		default:
+			if timeout == nil {
+				// Keep demand active through a pending stop and a slow start.
+				timeout = time.After(time.Duration(session.IdleStopRemainingMS())*time.Millisecond + screenshotStartTimeout)
+				s.video.screenActions.Add(1)
+				defer s.video.screenActions.Add(-1)
 			}
-			st = session.State()
-			offered = session.SnapshotAvailable()
-			guest = s.video.owned.Load() || session.SnapshotRetry()
-			if offered && guest {
-				s.video.holdCapture()
-			}
-		})
-		if !st.VideoRegistered {
+			// Start capture now. Subscribe first in case the switch itself
+			// changes state or fails synchronously.
+			changed = session.StateChange()
+			s.video.tick(session)
+		}
+		s.link.Mu.Unlock()
+		if changed == nil {
+			return st, err
+		}
+		select {
+		case <-changed:
+		case <-timeout:
 			return st, errScreenshotSwitching
 		}
-		if !offered {
-			return st, errScreenshotServiceVideo
-		}
-		if st.Source == osservices.SourceGuest && st.StreamStarted {
-			return st, nil
-		}
-		if !guest || time.Now().After(deadline) {
-			return st, errScreenshotSwitching
-		}
-		time.Sleep(osServicesTick)
 	}
 }
 

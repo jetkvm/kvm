@@ -480,6 +480,7 @@ type Session struct {
 	searchTail  []byte
 
 	// Open session.
+	stateChanged    chan struct{}
 	protocolMinor   uint16
 	approvalPending bool
 	senderInfoValid bool
@@ -637,7 +638,22 @@ func New(p Platform, settings Settings) *Session {
 
 func (s *Session) nowMS() int64 { return s.p.NowMS() }
 
-func (s *Session) notifyState() { s.p.StateChanged() }
+// StateChange closes on the next state notification. Subscribe under the
+// session lock when checking State so a transition cannot be missed.
+func (s *Session) StateChange() <-chan struct{} {
+	if s.stateChanged == nil {
+		s.stateChanged = make(chan struct{})
+	}
+	return s.stateChanged
+}
+
+func (s *Session) notifyState() {
+	if s.stateChanged != nil {
+		close(s.stateChanged)
+		s.stateChanged = nil
+	}
+	s.p.StateChanged()
+}
 
 func (s *Session) failClipboardRequests(status ClipboardStatus) {
 	for i := range s.clipboardRequests {

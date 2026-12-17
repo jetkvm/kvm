@@ -56,7 +56,7 @@ type guestVideo struct {
 	// Guarded by link.Mu. Cover the gap between a closing viewer and its
 	// replacement, or between a screenshot size lookup and the request.
 	captureUntil time.Time
-	// Keep the stream up through long MCP input sequences and their screenshot.
+	// Keep capture active through screenshot startup and long MCP actions.
 	screenActions atomic.Int32
 
 	frames   chan guestFrame
