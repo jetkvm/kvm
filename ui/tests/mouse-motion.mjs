@@ -18,10 +18,11 @@ try {
   await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
   await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"));
 
-  async function setup(url, mode = "absolute") {
+  async function setup(url, options = {}) {
     await page.goto(url);
     await page.addScriptTag({ content: output[0].code });
-    await page.evaluate(mode => {
+    await page.evaluate(options => {
+      const { mode = "absolute", localControl = true } = options;
       const video = document.querySelector("video");
       const x = video.getBoundingClientRect().left;
       const controller = new AbortController();
@@ -42,7 +43,11 @@ try {
           sent.push([sample.movementX, sample.movementY, sample.buttons]);
         else sent.push([e.type, sample.offsetX, sample.buttons]);
       };
-      const cancelPosition = motion.listenForMouseMotion(video, send, controller.signal, mode);
+      const cancelPosition = motion.listenForMouseMotion(video, send, {
+        signal: controller.signal,
+        mode,
+        localControl,
+      });
       window.touchDrag = x => {
         cancelPosition?.();
         send({ type: "touch", offsetX: x, buttons: 1 });
@@ -72,7 +77,7 @@ try {
           emit(type, dx, buttons, dy);
         }
       };
-    }, mode);
+    }, options);
   }
 
   await setup("http://localhost");
@@ -152,6 +157,16 @@ try {
     ["pointerrawupdate", 34, 0],
   ]);
 
+  // A browser can expose raw events but only deliver pointermove for a
+  // particular move. Send its position once and ignore the matching mousemove.
+  await setup("http://localhost");
+  await page.evaluate(() => {
+    emit("pointermove", 12);
+    emit("mousemove", 12);
+  });
+  await page.clock.runFor(5);
+  assert.deepEqual(await take(), [["pointermove", 12, 0]]);
+
   // A queued absolute move must not release a newer touch drag.
   await setup("http://localhost");
   await page.evaluate(() => {
@@ -194,7 +209,7 @@ try {
 
   // Relative mode must forward every delta after unlock, even before React
   // has had a chance to replace the listeners.
-  await setup("http://localhost", "relative");
+  await setup("http://localhost", { mode: "relative" });
   await page.evaluate(() => {
     lock(true);
     move(7, 0, -2);
@@ -244,12 +259,13 @@ try {
   await page.clock.runFor(5);
   assert.deepEqual(await take(), ["release", [7, -4, 0], [-1, 2, 0]]);
 
-  // Other video sources and plain HTTP keep the original event stream.
-  for (const [url, mode] of [
-    ["http://localhost", null],
-    ["http://device.test", "absolute"],
+  // Cloud and watch sessions use mousemove even in a secure context.
+  // Plain LAN HTTP lacks raw events even when the viewer has control.
+  for (const [url, localControl] of [
+    ["http://localhost", false],
+    ["http://device.test", true],
   ]) {
-    await setup(url, mode);
+    await setup(url, { localControl });
     await page.evaluate(() => {
       move(12);
       move(15);
