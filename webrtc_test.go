@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strconv"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/usbgadget"
@@ -26,24 +28,32 @@ func (n *recordingNative) VideoStart() error {
 }
 
 func TestGuestVideoOnlyCountsVideoSessions(t *testing.T) {
-	s := &osServicesService{}
-	first, second := &Session{VideoTrack: &webrtc.TrackLocalStaticSample{}}, &Session{VideoTrack: &webrtc.TrackLocalStaticSample{}}
-	data := &Session{}
-	changeActiveSessions(data, 1)
-	defer changeActiveSessions(data, -1)
-	if s.VideoWanted() {
-		t.Fatal("a data-only connection started capture")
-	}
-	changeActiveSessions(first, 1)
-	changeActiveSessions(second, 1)
-	changeActiveSessions(first, -1)
-	if !s.VideoWanted() {
-		t.Error("teardown of an old session stopped its replacement")
-	}
-	changeActiveSessions(second, -1)
-	if s.VideoWanted() {
-		t.Error("a data-only connection kept capture running")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		s := &osServicesService{}
+		first := &Session{VideoTrack: &webrtc.TrackLocalStaticSample{}}
+		second := &Session{VideoTrack: &webrtc.TrackLocalStaticSample{}}
+		data := &Session{}
+		changeActiveSessions(data, 1)
+		defer changeActiveSessions(data, -1)
+		if s.VideoWanted() {
+			t.Fatal("a data-only connection started capture")
+		}
+		changeActiveSessions(first, 1)
+		changeActiveSessions(second, 1)
+		changeActiveSessions(first, -1)
+		if !s.VideoWanted() {
+			t.Error("teardown of an old session stopped its replacement")
+		}
+		changeActiveSessions(second, -1)
+		time.Sleep(500 * time.Millisecond)
+		if !s.VideoWanted() {
+			t.Error("capture stopped during a brief gap between viewers")
+		}
+		time.Sleep(time.Second)
+		if s.VideoWanted() {
+			t.Error("a data-only connection kept capture running")
+		}
+	})
 }
 
 func TestStartNativeVideoForSessionSetsCodecBeforeStart(t *testing.T) {

@@ -130,7 +130,7 @@ func TestScreenshotWakesIdleGuestVideo(t *testing.T) {
 	s.waitForRequest(t, 1, true)
 	// A slow image keeps capture alive even after the initial hold expires.
 	s.do(func(session *osservices.Session) {
-		s.video.snapshotUntil = time.Time{}
+		s.video.captureUntil = time.Time{}
 		s.video.tick(session)
 	})
 	frame := le16s(1920, 1080, 0, 0, 1920, 1080, 1280, 720)

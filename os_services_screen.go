@@ -63,7 +63,7 @@ func (s *osServicesService) snapshotStream() (osservices.State, error) {
 			st = session.State()
 			offered = session.SnapshotAvailable()
 			if offered && s.video.owned.Load() {
-				s.video.snapshotUntil = time.Now().Add(time.Second)
+				s.video.holdCapture()
 			}
 		})
 		if !offered {

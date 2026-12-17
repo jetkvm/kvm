@@ -391,9 +391,13 @@ func currentVideoState() rpcVideoState {
 	state.Source = st.Source.String()
 	switch st.Source {
 	case osservices.SourceGuest:
-		state.Ready = true
+		state.Ready = st.StreamStarted
 		state.Error = ""
-		if st.StreamStarted {
+		if !st.StreamStarted {
+			// The display stays connected between viewers. Do not report
+			// the last hardware capture as the idle guest stream.
+			state.Streaming, state.Width, state.Height, state.FramePerSecond = 0, 0, 0, 0
+		} else {
 			state.Width = int(st.StreamWidth)
 			state.Height = int(st.StreamHeight)
 			state.FramePerSecond = float64(st.StreamFPS)

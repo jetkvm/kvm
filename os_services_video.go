@@ -53,8 +53,9 @@ type guestVideo struct {
 	ops               chan func()
 	restartGeneration uint64
 
-	// A screenshot can wake an idle stream without a WebRTC viewer.
-	snapshotUntil time.Time // guarded by link.Mu
+	// Guarded by link.Mu. Cover the gap between a closing viewer and its
+	// replacement, or between a screenshot size lookup and the request.
+	captureUntil time.Time
 
 	frames   chan guestFrame
 	reserved atomic.Int32
@@ -194,10 +195,19 @@ func (s *osServicesService) VideoStream(width, height, fps uint32, codec osservi
 	return guestFrameCapacity
 }
 
+func (v *guestVideo) holdCapture() {
+	v.captureUntil = time.Now().Add(time.Second)
+}
+
 func (s *osServicesService) VideoWanted() bool {
 	activeSessionsMutex.Lock()
-	defer activeSessionsMutex.Unlock()
-	return videoViewers > 0 || time.Now().Before(s.video.snapshotUntil)
+	viewing := videoViewers > 0
+	activeSessionsMutex.Unlock()
+	if viewing {
+		s.video.holdCapture()
+		return true
+	}
+	return time.Now().Before(s.video.captureUntil)
 }
 
 func (s *osServicesService) VideoStopped() {
