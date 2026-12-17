@@ -447,6 +447,7 @@ func (u *UsbGadget) keyboardWriteHidFileLocked(modifier byte, keys []byte) error
 	// A write that timed out has no error and wrote no report.
 	if n == len(report) {
 		timinglog.Key(keys[0], time.Now())
+		u.keyboardReportWritten()
 	}
 	u.resetLogSuppressionCounter("keyboardWriteHidFile")
 	return nil
@@ -688,5 +689,6 @@ func (u *UsbGadget) VerifyKeyboardWritable() error {
 	}
 
 	u.resetHidWriteTimeoutStreak(file.Name())
+	u.keyboardReportWritten()
 	return nil
 }
