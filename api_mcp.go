@@ -882,10 +882,10 @@ func mcpCallTool(token *APIToken, params json.RawMessage) (*mcpResult, *apiError
 		return mcpToolError(apiErr), nil
 	}
 	if tool.Input && osServicesSnapshotSource() {
-		// Check HDMI first after a fallback. Only hold guest capture if
-		// it supplies the view. Older senders still allow text-only replies.
+		// Check HDMI first after a fallback. Older senders and manual
+		// video pauses still allow keyboard input with a text-only reply.
 		_, err := currentScreenView()
-		if err != nil && !errors.Is(err, errScreenshotServiceVideo) {
+		if err != nil && !errors.Is(err, errScreenshotServiceVideo) && !errors.Is(err, errScreenshotPaused) {
 			return mcpToolError(err), nil
 		}
 		if err == nil && osServicesOwnsVideo() {

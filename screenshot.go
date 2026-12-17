@@ -26,6 +26,7 @@ const (
 )
 
 var (
+	errScreenshotPaused   = errors.New("a screenshot is not available while a person uploads a file or has the virtual media dialog open in the web UI. Try again when that is done")
 	errScreenshotNoSignal = errors.New("the connected computer sends no picture")
 	screenshotMu          sync.Mutex
 	screenshotUntil       time.Time
@@ -118,7 +119,7 @@ func captureNativeScreenshot(opts native.SnapshotOptions) (*native.Snapshot, err
 	}
 
 	if !startScreenshotVideo() {
-		return nil, errors.New("a screenshot is not available while a person uploads a file or has the virtual media dialog open in the web UI. Try again when that is done")
+		return nil, errScreenshotPaused
 	}
 	opts.Timeout = screenshotStartTimeout
 	snapshot, err = nativeInstance.VideoSnapshot(opts)

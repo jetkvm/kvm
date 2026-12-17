@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"image/jpeg"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/osservices"
 	"github.com/jetkvm/kvm/internal/osservices/ffs"
+	"github.com/jetkvm/kvm/internal/usbgadget"
 )
 
 // testOSServices is the OS Services service with an open session and no USB
@@ -196,6 +198,26 @@ func TestMCPInputWaitsForIdleFallback(t *testing.T) {
 		got := at.mcpTool(control, "press_key", `{"keys":"enter"}`)
 		if !got.Result.IsError || got.text() != errScreenshotSwitching.Error() {
 			t.Fatalf("press_key: %+v", got.Result)
+		}
+	})
+}
+
+func TestMCPInputDuringHDMIPause(t *testing.T) {
+	useUsbDevices(t, usbgadget.Devices{Keyboard: true})
+	at := setupAPIAccessTest(t)
+	control := at.token("control", 0)
+	synctest.Test(t, func(t *testing.T) {
+		s, hdmi := fallbackScreenshotService(t)
+		hdmi.image, hdmi.err = nil, native.ErrSnapshotNoFrame
+		prev, hidden := videoPausedBy, videoPauseForHiddenTab
+		defer func() { videoPausedBy, videoPauseForHiddenTab = prev, hidden }()
+		videoPausedBy, videoPauseForHiddenTab = &Session{}, false
+		got := at.mcpTool(control, "press_key", `{"keys":"enter"}`)
+		if got.Result.IsError || !strings.Contains(got.text(), "Pressed enter") || !strings.Contains(got.text(), "No screenshot") {
+			t.Fatalf("press_key during an upload: %+v", got.Result)
+		}
+		if s.VideoWanted() || !screenshotUntil.IsZero() {
+			t.Fatal("keyboard input restarted capture during an upload")
 		}
 	})
 }
