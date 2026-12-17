@@ -538,6 +538,7 @@ type Session struct {
 	// since.
 	videoSenderEnabled  bool
 	videoDisablePending bool // awaiting disabled status, including a pause on SourceGuest
+	videoIdleRetry      bool // a timed-out idle stop needs one switch on the next viewer
 	videoStreamStarted  bool
 	// The codec changed while video showed; enabled statuses of the old
 	// codec are stale until one of the new codec arrives.
@@ -660,6 +661,7 @@ func (s *Session) clearVideo() {
 	s.videoConfigEnabled = false
 	s.videoSenderEnabled = false
 	s.videoDisablePending = false
+	s.videoIdleRetry = false
 	s.videoStreamStarted = false
 	s.videoResetPending = false
 	s.videoCodecChanging = false

@@ -91,6 +91,7 @@ func (s *Session) videoRestore() {
 	}
 	s.videoStopStream()
 	s.videoDisablePending = false
+	s.videoIdleRetry = false
 	s.videoRestoring = true
 	s.video.DisplayRestore()
 	s.setSource(SourceSwitchingToPhysical)
@@ -168,6 +169,7 @@ func (s *Session) videoStartSwitch() {
 		s.VideoCounters.SwitchFailures++
 		refusal = videoNotPresented
 	}
+	s.videoIdleRetry = false
 	s.videoError = refusal
 	if s.videoAnswerPending {
 		s.sendVideoConfig(false)
@@ -216,6 +218,13 @@ func (s *Session) videoUpdate() {
 // its own means the display was lost.
 func (s *Session) DisplayStatus(presented, owned bool) {
 	switch s.videoSource {
+	case SourcePhysical:
+		// An idle timeout restored HDMI. Retry only on demand so a silent
+		// sender cannot put an unattended desktop in a hotplug loop.
+		if s.videoIdleRetry && s.video.VideoWanted() {
+			s.videoSwitchWanted = true
+			s.videoUpdate()
+		}
 	case SourceSwitchingToPhysical:
 		if s.videoRestoring && !owned {
 			s.videoRestoring = false
@@ -250,6 +259,7 @@ func (s *Session) updateCapture() {
 	if s.videoSenderEnabled {
 		s.videoStopStream()
 	}
+	s.videoIdleRetry = false
 	s.videoDisablePending = true
 	s.setSource(SourceGuest)
 	s.sendVideoConfig(false)
@@ -317,6 +327,7 @@ func (s *Session) handleVideoCapabilities(payload []byte) {
 	}
 	s.serviceFaulted[ServiceVideo] = false
 	s.videoError = ""
+	s.videoIdleRetry = false
 	s.videoRegistered = !withdrawal
 	s.videoCodecFlags = flags
 	s.videoMaxWidth = width
@@ -410,6 +421,7 @@ func (s *Session) handleEnabledStatus(payload []byte) {
 		return
 	}
 	if s.videoSource == SourceSwitchingToGuest && s.videoConfigEnabled {
+		s.videoIdleRetry = false
 		s.setSource(SourceGuest)
 	} else if s.videoSource != SourceGuest {
 		// Stale: the KVM has asked the sender to stop.
@@ -432,6 +444,14 @@ func (s *Session) handleEnabledStatus(payload []byte) {
 }
 
 func (s *Session) handleDisabledStatus(payload []byte) {
+	if s.videoIdleRetry && s.videoSource == SourceSwitchingToGuest {
+		s.videoIdleRetry = false
+		// The USB queue can still contain the previous stop reply. Ignore
+		// one such reply during startup, but always handle display errors.
+		if s.videoConfigEnabled && le.Uint32(payload[28:]) == 0 {
+			return
+		}
+	}
 	s.videoSenderEnabled = false
 	if s.videoDisablePending && s.videoSource == SourceGuest {
 		s.videoDisablePending = false
@@ -498,6 +518,9 @@ func (s *Session) videoApplySettings(previous *Settings) {
 	showing := s.videoSource == SourceSwitchingToGuest || s.videoSource == SourceGuest
 	switch {
 	case !showing:
+		if !now.VideoEnabled || !s.videoCodecOffered() {
+			s.videoIdleRetry = false
+		}
 		s.videoSwitchWanted = now.VideoEnabled
 		if !now.VideoEnabled {
 			s.sendVideoConfig(false)
@@ -1028,7 +1051,9 @@ func (s *Session) videoTick(now int64) {
 			s.sendVideoConfig(false)
 		}
 	case s.videoDisablePending && elapsed >= videoDisableTimeoutMS:
+		idle := s.videoSource == SourceGuest
 		s.videoRestore()
+		s.videoIdleRetry = idle
 	case s.videoAccepting():
 		// A request not answered in time is given back, then taken and
 		// asked again.

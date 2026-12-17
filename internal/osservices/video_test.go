@@ -829,6 +829,41 @@ func TestVideoReconnectDuringIdleStop(t *testing.T) {
 	}
 }
 
+func TestVideoViewerAfterIdleStopTimeout(t *testing.T) {
+	for _, ack := range []string{"before viewer", "during restart", "missing"} {
+		t.Run(ack, func(t *testing.T) {
+			h := videoShow(t)
+			h.v.noViewer = true
+			h.s.DisplayStatus(true, true)
+			h.expectVideoConfig(false, 1920, 1080, videoKbps1080p, 60)
+			if ack != "before viewer" {
+				h.v.noViewer = false
+			}
+			h.videoWait(videoDisableTimeoutMS)
+			h.s.DisplayStatus(false, false)
+			if ack == "before viewer" {
+				h.videoStatus(false, false, 0, 0, 0, 0)
+				h.s.DisplayStatus(false, false)
+				if h.source() != SourcePhysical {
+					t.Fatal("retried without a viewer")
+				}
+				h.v.noViewer = false
+			}
+			h.s.DisplayStatus(false, false)
+			h.s.DisplayStatus(true, true)
+			h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+			if ack == "during restart" {
+				h.videoStatus(false, false, 0, 0, 0, 0)
+			}
+			h.videoStatus(true, true, 1920, 1080, 60, 0)
+			h.sendFrame(2000000, flagKey|flagSets, true, true, 100)
+			if len(h.v.frames) != 2 || h.v.restores != 1 || h.v.presents != 2 {
+				t.Fatalf("frames %d restores %d presents %d", len(h.v.frames), h.v.restores, h.v.presents)
+			}
+		})
+	}
+}
+
 func TestVideoTurnedOffDuringIdleStop(t *testing.T) {
 	h := videoShow(t)
 	h.v.noViewer = true
