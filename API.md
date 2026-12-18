@@ -308,8 +308,10 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `guestClipboardSet` | `text`: string | object |
 | `keyboardReport` | `modifier`: number, `keys`: number[] |  |
 | `keypressReport` | `key`: number, `press`: boolean |  |
+| `listNetworkMediaFolder` | `settings`: object | object[] |
 | `mountBuiltinInstaller` |  |  |
 | `mountWithHTTP` | `url`: string, `mode`: string |  |
+| `mountWithNetwork` | `settings`: object, `mode`: string |  |
 | `mountWithStorage` | `filename`: string, `mode`: string |  |
 | `relMouseReport` | `dx`: number, `dy`: number, `buttons`: number |  |
 | `runKeyboardMacro` | `macro`: string |  |
@@ -328,6 +330,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 |---|---|---|
 | `checkUpdateComponents` | `params`: object, `includePreRelease`: boolean | object |
 | `checkUsbDevices` | `devices`: object, `keep?`: string[] | object |
+| `deleteNetworkMediaSettings` | `location`: string |  |
 | `deleteSerialCommandHistory` |  |  |
 | `deleteStorageFile` | `filename`: string |  |
 | `deregisterDevice` |  |  |
@@ -354,6 +357,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getMqttSettings` |  | object |
 | `getMqttStatus` |  | object |
 | `getNetbirdStatus` |  | object |
+| `getNetworkMediaSettings` |  | object[] |
 | `getNetworkSettings` |  | object |
 | `getNetworkState` |  | object |
 | `getOsServicesSettings` |  | object |
@@ -407,6 +411,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setMqttSettings` | `settings`: object |  |
 | `setNetbirdEnabled` | `enabled`: boolean |  |
 | `setNetbirdManagementURL` | `managementURL`: string |  |
+| `setNetworkMediaSettings` | `settings`: object |  |
 | `setNetworkSettings` | `settings`: object | object |
 | `setOsServicesSettings` | `settings`: object | object |
 | `setSerialCommandHistory` | `commandHistory`: string[] |  |
