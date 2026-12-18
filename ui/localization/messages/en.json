@@ -834,6 +834,8 @@
     "macros_maximum_macros_reached": "You can have up to {maximum} macros.",
     "macros_no_macros_available": "No macros available",
     "macros_order_updated": "Macro order updated successfully",
+    "macros_presets_description": "Add a ready-made macro with one click.",
+    "macros_presets_title": "Common shortcuts",
     "macros_title": "Macros",
     "macros_updated_success": "Macro \"{name}\" updated successfully",
     "metric_waiting_for_data": "Waiting for data…",

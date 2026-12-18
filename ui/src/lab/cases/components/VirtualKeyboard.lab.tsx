@@ -21,6 +21,18 @@ const macros = [
   { id: "terminal", name: "Open terminal", steps: [], sortOrder: 2 },
 ];
 
+const manyMacros = [
+  "Ctrl+Alt+Del",
+  "Alt+Tab",
+  "Alt+F4",
+  "Win+L",
+  "Lock screen",
+  "Open terminal",
+  "Task manager",
+  "Switch to console 1",
+  "Restart the display manager",
+].map((name, index) => ({ id: `macro-${index}`, name, steps: [], sortOrder: index + 1 }));
+
 const SHIFT = 0x02;
 const KEY_A = 0x04;
 
@@ -46,6 +58,7 @@ function Setup({
   theme = "default",
   worn = false,
   targetOff = false,
+  macroList = macros,
   children,
 }: {
   open: boolean;
@@ -56,6 +69,7 @@ function Setup({
   theme?: string;
   worn?: boolean;
   targetOff?: boolean;
+  macroList?: typeof macros;
   children: ReactNode;
 }) {
   const [ready, setReady] = useState(false);
@@ -67,7 +81,7 @@ function Setup({
     }));
     useUiStore.setState({ isAttachedVirtualKeyboardVisible: attached });
     useSettingsStore.setState({ keyboardTheme: theme });
-    useMacrosStore.setState({ macros });
+    useMacrosStore.setState({ macros: macroList });
     useVideoStore.setState({ hdmiState: targetOff ? "no_signal" : "ready" });
     const presses = useKeyWearStore.getState().presses;
     if (worn) useKeyWearStore.setState({ presses: wornKeys });
@@ -75,7 +89,7 @@ function Setup({
     return () => {
       if (worn) useKeyWearStore.setState({ presses });
     };
-  }, [open, attached, modifier, held, capsLock, theme, worn, targetOff]);
+  }, [open, attached, modifier, held, capsLock, theme, worn, targetOff, macroList]);
   return ready ? children : null;
 }
 
@@ -114,6 +128,8 @@ function Phone() {
 
 const key = (code: string) => `[data-code="${code}"]`;
 const openFunctions: Play = root => click(root, "Fn", key("Fn"));
+const openMacros: Play = root => click(root, "Macros", key("Macros"));
+const noMacros: typeof macros = [];
 const holdModifiers: Play = async root => {
   await click(root, "Ctrl", key("ControlLeft"));
   await click(root, "Shift", key("ShiftLeft"));
@@ -135,6 +151,20 @@ export default function VirtualKeyboardLab() {
       </Case>
       <Case title="Attached, Shift held" {...desktop}>
         <Setup open modifier={SHIFT}>
+          <Screen>
+            <VirtualKeyboard />
+          </Screen>
+        </Setup>
+      </Case>
+      <Case title="Attached, many macros" {...desktop}>
+        <Setup open macroList={manyMacros}>
+          <Screen>
+            <VirtualKeyboard />
+          </Screen>
+        </Setup>
+      </Case>
+      <Case title="Attached, no macros" {...desktop}>
+        <Setup open macroList={noMacros}>
           <Screen>
             <VirtualKeyboard />
           </Screen>
@@ -215,6 +245,27 @@ export default function VirtualKeyboardLab() {
       </Case>
       <Case title="Phone: modifiers held" {...phone} play={holdModifiers}>
         <Setup open>
+          <Screen phone>
+            <Phone />
+          </Screen>
+        </Setup>
+      </Case>
+      <Case title="Phone: macros" {...phone} play={openMacros}>
+        <Setup open>
+          <Screen phone>
+            <Phone />
+          </Screen>
+        </Setup>
+      </Case>
+      <Case title="Phone: many macros" {...phone} play={openMacros}>
+        <Setup open macroList={manyMacros}>
+          <Screen phone>
+            <Phone />
+          </Screen>
+        </Setup>
+      </Case>
+      <Case title="Phone: no macros" {...phone} play={openMacros}>
+        <Setup open macroList={noMacros}>
           <Screen phone>
             <Phone />
           </Screen>

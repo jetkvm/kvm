@@ -834,6 +834,8 @@
     "macros_maximum_macros_reached": "Môžete mať najviac {maximum} makier.",
     "macros_no_macros_available": "Nie sú dostupné žiadne makrá",
     "macros_order_updated": "Poradie makier úspešne aktualizované",
+    "macros_presets_description": "Pridajte hotové makro jedným kliknutím.",
+    "macros_presets_title": "Bežné skratky",
     "macros_title": "Makrá",
     "macros_updated_success": "Makro \"{name}\" úspešne aktualizované",
     "metric_waiting_for_data": "Čaká sa na dáta…",

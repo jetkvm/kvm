@@ -834,6 +834,8 @@
     "macros_maximum_macros_reached": "最多可以有 {maximum} 個巨集。",
     "macros_no_macros_available": "無可用巨集",
     "macros_order_updated": "巨集順序更新成功",
+    "macros_presets_description": "一鍵新增現成的巨集。",
+    "macros_presets_title": "常用快速鍵",
     "macros_title": "巨集",
     "macros_updated_success": "巨集「{name}」更新成功",
     "metric_waiting_for_data": "等待資料中…",

@@ -834,6 +834,8 @@
     "macros_maximum_macros_reached": "Du kan have op til {maximum} makroer.",
     "macros_no_macros_available": "Ingen makroer tilgængelige",
     "macros_order_updated": "Makroordren er blevet opdateret",
+    "macros_presets_description": "Tilføj en færdig makro med ét klik.",
+    "macros_presets_title": "Almindelige genveje",
     "macros_title": "Makroer",
     "macros_updated_success": "Makro \" {name} \" opdateret",
     "metric_waiting_for_data": "Venter på data…",

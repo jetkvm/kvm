@@ -4,11 +4,12 @@ import { ArrowRightIcon } from "@phosphor-icons/react/ArrowRight";
 import { ArrowUpIcon } from "@phosphor-icons/react/ArrowUp";
 import { CopyIcon } from "@phosphor-icons/react/Copy";
 import { PencilSimpleLineIcon } from "@phosphor-icons/react/PencilSimpleLine";
+import { PlusIcon } from "@phosphor-icons/react/Plus";
 import { TrashIcon } from "@phosphor-icons/react/Trash";
 import { useEffect, Fragment, useMemo, useState, useCallback } from "react";
 import { useNavigate } from "react-router";
 
-import { MAX_TOTAL_MACROS, COPY_SUFFIX, DEFAULT_DELAY } from "@/constants/macros";
+import { MAX_TOTAL_MACROS, COPY_SUFFIX, DEFAULT_DELAY, MACRO_PRESETS } from "@/constants/macros";
 import { keyLabel, modifierLabels } from "@/keyboardLayouts";
 import notifications from "@/notifications";
 import { normalizeSortOrders } from "@/utils";
@@ -75,6 +76,48 @@ export default function SettingsMacrosRoute() {
       }
     },
     [isMaxMacrosReached, macros, saveMacros, setActionLoadingId],
+  );
+
+  const presets = useMemo(
+    () =>
+      MACRO_PRESETS.filter(
+        preset =>
+          !macros.some(
+            ({ steps }) =>
+              steps.length === 1 &&
+              steps[0].keys.join() === preset.keys.join() &&
+              [...steps[0].modifiers].sort().join() === [...preset.modifiers].sort().join(),
+          ),
+      ),
+    [macros],
+  );
+
+  const handleAddPreset = useCallback(
+    async (preset: (typeof MACRO_PRESETS)[number]) => {
+      setActionLoadingId(preset.name);
+      const macro: KeySequence = {
+        id: generateMacroId(),
+        name: preset.name,
+        steps: [{ keys: preset.keys, modifiers: preset.modifiers, delay: DEFAULT_DELAY }],
+        sortOrder: macros.length + 1,
+      };
+
+      try {
+        await saveMacros(normalizeSortOrders([...macros, macro]));
+        notifications.success(m.macros_created_success({ name: macro.name }));
+      } catch (error: unknown) {
+        if (error instanceof Error) {
+          notifications.error(
+            m.macros_failed_create_error({ error: error.message || m.unknown_error() }),
+          );
+        } else {
+          notifications.error(m.macros_failed_create());
+        }
+      } finally {
+        setActionLoadingId(null);
+      }
+    },
+    [macros, saveMacros],
   );
 
   const handleMoveMacro = useCallback(
@@ -315,6 +358,27 @@ export default function SettingsMacrosRoute() {
             </LinkCards>
           )
         : MacroList}
+
+      {!loading && presets.length > 0 && (
+        <SettingsSection
+          title={m.macros_presets_title()}
+          description={m.macros_presets_description()}
+        >
+          <div className="flex flex-wrap gap-2">
+            {presets.map(preset => (
+              <Button
+                key={preset.name}
+                size="SM"
+                theme="light"
+                LeadingIcon={PlusIcon}
+                text={preset.name}
+                disabled={isMaxMacrosReached || actionLoadingId !== null}
+                onClick={() => handleAddPreset(preset)}
+              />
+            ))}
+          </div>
+        </SettingsSection>
+      )}
     </>
   );
 }

@@ -834,6 +834,8 @@
     "macros_maximum_macros_reached": "En fazla {maximum} makronuz olabilir.",
     "macros_no_macros_available": "Kullanılabilir makro yok",
     "macros_order_updated": "Makro sırası başarıyla güncellendi",
+    "macros_presets_description": "Tek tıklamayla hazır bir makro ekleyin.",
+    "macros_presets_title": "Sık kullanılan kısayollar",
     "macros_title": "Makrolar",
     "macros_updated_success": "\"{name}\" makrosu başarıyla güncellendi",
     "metric_waiting_for_data": "Veri bekleniyor…",

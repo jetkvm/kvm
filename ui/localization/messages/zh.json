@@ -834,6 +834,8 @@
     "macros_maximum_macros_reached": "最多可以有 {maximum} 个宏。",
     "macros_no_macros_available": "没有可用的宏",
     "macros_order_updated": "宏顺序更新成功。",
+    "macros_presets_description": "一键添加现成的宏。",
+    "macros_presets_title": "常用快捷键",
     "macros_title": "宏",
     "macros_updated_success": "宏 “{name}” 更新成功。",
     "metric_waiting_for_data": "等待数据中...",

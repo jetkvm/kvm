@@ -834,6 +834,8 @@
     "macros_maximum_macros_reached": "Gallwch gael hyd at {maximum} macro.",
     "macros_no_macros_available": "Dim macros ar gael",
     "macros_order_updated": "Trefn macros wedi'i diweddaru'n llwyddiannus",
+    "macros_presets_description": "Ychwanegwch facro parod gydag un clic.",
+    "macros_presets_title": "Llwybrau byr cyffredin",
     "macros_title": "Macros",
     "macros_updated_success": "Macro \"{name}\" wedi'i ddiweddaru yn llwyddiannus",
     "metric_waiting_for_data": "Yn aros am ddata…",
