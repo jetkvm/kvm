@@ -347,7 +347,8 @@ export default function SettingsMacrosRoute() {
       />
 
       {macros.length === 0
-        ? !loading && (
+        ? initialized &&
+          !loading && (
             <LinkCards>
               <LinkCard
                 to="add"
@@ -359,7 +360,7 @@ export default function SettingsMacrosRoute() {
           )
         : MacroList}
 
-      {!loading && presets.length > 0 && (
+      {initialized && !loading && presets.length > 0 && (
         <SettingsSection
           title={m.macros_presets_title()}
           description={m.macros_presets_description()}

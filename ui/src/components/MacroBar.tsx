@@ -64,6 +64,7 @@ export function MacroStrip({
             theme="blank"
             className="shrink-0"
             text={macro.name}
+            onMouseDown={event => event.preventDefault()}
             onClick={() => executeMacro(macro.steps)}
           />
         ))}
