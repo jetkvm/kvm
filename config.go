@@ -105,6 +105,7 @@ type Config struct {
 	NetbirdEnabled       bool                 `json:"netbird_enabled,omitempty"`
 	NetbirdManagementURL string               `json:"netbird_management_url,omitempty"`
 	GoogleIdentity       string               `json:"google_identity"`
+	CloudOIDCIssuer      string               `json:"cloud_oidc_issuer"` // empty means Google
 	JigglerEnabled       bool                 `json:"jiggler_enabled"`
 	JigglerConfig        *JigglerConfig       `json:"jiggler_config"`
 	AutoUpdateEnabled    bool                 `json:"auto_update_enabled"`
