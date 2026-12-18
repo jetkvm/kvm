@@ -359,7 +359,7 @@ export default function SettingsMacrosRoute() {
           )
         : MacroList}
 
-      {!loading && presets.length > 0 && (
+      {initialized && !loading && presets.length > 0 && (
         <SettingsSection
           title={m.macros_presets_title()}
           description={m.macros_presets_description()}

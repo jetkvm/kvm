@@ -118,9 +118,9 @@ try {
   await page.setContent('<div id="root"></div>');
   await page.addScriptTag({ content: output[0].code });
 
-  async function mount(view, { macros, keyboardOpen = true }) {
+  async function mount(view, { macros, keyboardOpen = true, initialized = true }) {
     await page.evaluate(
-      ({ view, macros, keyboardOpen }) => {
+      ({ view, macros, keyboardOpen, initialized }) => {
         window.ran = [];
         window.pressed = [];
         window.navigated = [];
@@ -132,7 +132,7 @@ try {
         };
         window.macroStore = {
           macros,
-          initialized: true,
+          initialized,
           loading: false,
           loadMacros() {},
           setSendFn() {},
@@ -140,7 +140,7 @@ try {
         };
         window.mount(view);
       },
-      { view, macros, keyboardOpen },
+      { view, macros, keyboardOpen, initialized },
     );
   }
   const unmount = () => page.evaluate(() => window.unmount());
@@ -223,6 +223,17 @@ try {
   );
   await unmount();
 
+  await mount("bar", { macros: [lock], keyboardOpen: false });
+  await page.evaluate(() => (window.forwarded = []));
+  await page.getByRole("button", { name: "Lock" }).click();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(
+    await page.evaluate(() => ({ forwarded: window.forwarded, ran: window.ran.length })),
+    { forwarded: ["Enter"], ran: 1 },
+    "bar: Enter after a mouse click on a macro reaches the document key handler and runs nothing",
+  );
+  await unmount();
+
   await mount("settings", { macros: [lock, cad] });
   const presets = page.getByRole("button", { name: /^(Ctrl|Alt|Win)\+/ });
   assert.deepEqual(
@@ -255,6 +266,14 @@ try {
     await presets.count(),
     5,
     "settings: a stored step without keys keeps the page and all presets",
+  );
+  await unmount();
+
+  await mount("settings", { macros: [], initialized: false });
+  assert.equal(
+    await presets.count(),
+    0,
+    "settings: no presets while the macros of the device are not loaded",
   );
   await unmount();
 
