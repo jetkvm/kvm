@@ -834,6 +834,8 @@
     "macros_maximum_macros_reached": "Du kan ha upp till {maximum} makron.",
     "macros_no_macros_available": "Inga makron tillgängliga",
     "macros_order_updated": "Makroordningen har uppdaterats",
+    "macros_presets_description": "Lägg till ett färdigt makro med ett klick.",
+    "macros_presets_title": "Vanliga kortkommandon",
     "macros_title": "Makron",
     "macros_updated_success": "Makrot \" {name} \" uppdaterades",
     "metric_waiting_for_data": "Väntar på data…",

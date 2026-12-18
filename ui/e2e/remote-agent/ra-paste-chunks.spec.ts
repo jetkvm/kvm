@@ -217,7 +217,11 @@ test("a macro that starts while phone keyboard text is typed lets the text finis
     await expect.poll(typedText, { timeout: 10_000, intervals: [100] }).toMatch(/^a{5,99}$/);
     await page
       .getByTestId("virtual-keyboard-phone")
-      .getByRole("button", { name: replacement.name, exact: true })
+      .getByRole("button", { name: "Macros", exact: true })
+      .click();
+    await page
+      .getByTestId("virtual-keyboard-phone-macros")
+      .getByRole("menuitem", { name: replacement.name, exact: true })
       .click();
     await expect.poll(typedText, { timeout: 20_000 }).toBe(text + "b".repeat(10));
   } finally {

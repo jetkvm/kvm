@@ -834,6 +834,8 @@
     "macros_maximum_macros_reached": "Sie können bis zu {maximum} Makros haben.",
     "macros_no_macros_available": "Keine Makros verfügbar",
     "macros_order_updated": "Makroreihenfolge erfolgreich aktualisiert",
+    "macros_presets_description": "Füge ein fertiges Makro mit einem Klick hinzu.",
+    "macros_presets_title": "Gängige Tastenkürzel",
     "macros_title": "Makros",
     "macros_updated_success": "Makro \" {name} \" erfolgreich aktualisiert",
     "metric_waiting_for_data": "Warten auf Daten…",

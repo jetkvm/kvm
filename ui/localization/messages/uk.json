@@ -834,6 +834,8 @@
     "macros_maximum_macros_reached": "Можна мати до {maximum} макросів.",
     "macros_no_macros_available": "Немає доступних макросів",
     "macros_order_updated": "Порядок макросів успішно оновлено",
+    "macros_presets_description": "Додайте готовий макрос одним клацанням.",
+    "macros_presets_title": "Поширені комбінації клавіш",
     "macros_title": "Макроси",
     "macros_updated_success": "Макрос «{name}» успішно оновлено",
     "metric_waiting_for_data": "Очікування даних…",

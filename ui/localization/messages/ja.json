@@ -834,6 +834,8 @@
     "macros_maximum_macros_reached": "マクロは最大 {maximum} 個まで作成できます。",
     "macros_no_macros_available": "利用可能なマクロがありません",
     "macros_order_updated": "マクロの順序が更新されました",
+    "macros_presets_description": "ワンクリックで既製のマクロを追加します。",
+    "macros_presets_title": "よく使うショートカット",
     "macros_title": "マクロ",
     "macros_updated_success": "マクロ「{name}」が正常に更新されました",
     "metric_waiting_for_data": "データを待機中…",

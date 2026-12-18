@@ -834,6 +834,8 @@
     "macros_maximum_macros_reached": "매크로는 최대 {maximum}개까지 만들 수 있습니다.",
     "macros_no_macros_available": "사용 가능한 매크로가 없습니다",
     "macros_order_updated": "매크로 순서가 업데이트되었습니다",
+    "macros_presets_description": "클릭 한 번으로 미리 만든 매크로를 추가합니다.",
+    "macros_presets_title": "자주 쓰는 단축키",
     "macros_title": "매크로",
     "macros_updated_success": "매크로 \"{name}\"이(가) 업데이트되었습니다",
     "metric_waiting_for_data": "데이터를 기다리는 중…",

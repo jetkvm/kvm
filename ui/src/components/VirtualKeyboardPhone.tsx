@@ -4,8 +4,18 @@ import { ArrowLineDownIcon } from "@phosphor-icons/react/ArrowLineDown";
 import { ArrowRightIcon } from "@phosphor-icons/react/ArrowRight";
 import { ArrowsOutCardinalIcon } from "@phosphor-icons/react/ArrowsOutCardinal";
 import { ArrowUpIcon } from "@phosphor-icons/react/ArrowUp";
+import { PlusIcon } from "@phosphor-icons/react/Plus";
+import { CommandIcon } from "@solar-icons/react/linear/command";
 import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
-import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { cx } from "@/cva.config";
 import { type KeyboardLayout } from "@/keyboardLayouts";
@@ -14,6 +24,7 @@ import { sleep } from "@/utils";
 import ScrollFade from "@components/ScrollFade";
 import { keyFace, phoneFunctionKeys } from "@components/virtualKeyboardTemplates";
 import { useHidStore, useMacrosStore } from "@hooks/stores";
+import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import type useKeyboard from "@hooks/useKeyboard";
 import useTextCapture, { sentinel } from "@hooks/useTextCapture";
 import { m } from "@localizations/messages.js";
@@ -104,6 +115,8 @@ interface PhoneKeyProps {
   icon?: React.ReactNode;
   className?: string;
   native?: boolean;
+  row?: boolean;
+  expanded?: boolean;
   onPress: () => void;
 }
 
@@ -115,6 +128,8 @@ export function PhoneKey({
   icon,
   className,
   native,
+  row,
+  expanded,
   onPress,
 }: PhoneKeyProps) {
   const start = useRef<{ x: number; y: number } | null>(null);
@@ -125,12 +140,15 @@ export function PhoneKey({
   const touchTap = useTouchTap(Boolean(native), press);
   return (
     <div
-      role="button"
+      role={row ? "menuitem" : "button"}
       aria-label={label || code}
-      aria-pressed={down}
+      aria-pressed={row ? undefined : down}
+      aria-haspopup={expanded === undefined ? undefined : "menu"}
+      aria-expanded={expanded}
       data-code={code}
       className={cx(
-        "h-full touch-manipulation p-[2.5px] select-none [&_*]:pointer-events-none",
+        "h-full touch-manipulation select-none [&_*]:pointer-events-none",
+        !row && "p-[2.5px]",
         className,
       )}
       onPointerDown={e => {
@@ -151,17 +169,24 @@ export function PhoneKey({
       onMouseDown={touchTap.onMouseDown}
       onClick={touchTap.onClick}
     >
-      <div
-        className={cx(
-          "flex h-full w-full items-center justify-center rounded-lg px-2 font-display leading-none",
-          "transition-colors duration-75 active:brightness-90",
-          "text-[13px]",
-          keyTone(down),
-          { "ring-2 ring-white/60 ring-inset": locked },
-        )}
-      >
-        {icon ?? <span className="text-center whitespace-nowrap">{label}</span>}
-      </div>
+      {row ? (
+        <div className="flex h-full w-full items-center gap-x-2 rounded-md px-2.5 text-[13px] leading-none font-medium text-ink transition-colors duration-75 active:bg-surface-strong">
+          {icon}
+          <span className="truncate">{label}</span>
+        </div>
+      ) : (
+        <div
+          className={cx(
+            "flex h-full w-full items-center justify-center rounded-lg px-2 font-display leading-none",
+            "transition-colors duration-75 active:brightness-90",
+            "text-[13px]",
+            keyTone(down),
+            { "ring-2 ring-white/60 ring-inset": locked },
+          )}
+        >
+          {icon ?? <span className="text-center whitespace-nowrap">{label}</span>}
+        </div>
+      )}
     </div>
   );
 }
@@ -249,17 +274,20 @@ function useDPad(onArrow: (code: string) => void, onTap?: () => void) {
 export function KeyBar({
   className,
   onArrow,
+  leading,
   trailing,
   children,
 }: {
   className?: string;
   onArrow: (code: string) => void;
+  leading?: ReactNode;
   trailing?: ReactNode;
   children: ReactNode;
 }) {
   const scroll = useRef<HTMLDivElement>(null);
   return (
     <div className={cx("flex", className)}>
+      {leading}
       <div className="relative flex min-w-0 flex-1">
         <div ref={scroll} className="flex min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]">
           {children}
@@ -361,6 +389,10 @@ export default function PhoneKeyboard({
   const visible = useHidStore(state => state.isVirtualKeyboardEnabled);
   const setVirtualKeyboardEnabled = useHidStore(state => state.setVirtualKeyboardEnabled);
   const [panel, setPanel] = useState<"none" | "functions">("none");
+  const [macroMenu, setMacroMenu] = useState(false);
+  const [macroMenuHeight, setMacroMenuHeight] = useState(212);
+  const root = useRef<HTMLDivElement>(null);
+  const { navigateTo } = useDeviceUiNavigation();
   const [typing, setTyping] = useState(false);
   const [oneShot, setOneShot] = useState<Set<string>>(new Set());
   const [locked, setLocked] = useState<Set<string>>(new Set());
@@ -476,7 +508,46 @@ export default function PhoneKeyboard({
     if (visible) return;
     input.current?.blur();
     releaseModifiers();
+    setMacroMenu(false);
   }, [releaseModifiers, visible]);
+
+  useEffect(() => {
+    if (!macroMenu) return;
+    const close = (event: PointerEvent) => {
+      if ((event.target as Element).closest("[data-macro-menu]")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setMacroMenu(false);
+    };
+    document.addEventListener("pointerdown", close, true);
+    return () => document.removeEventListener("pointerdown", close, true);
+  }, [macroMenu]);
+
+  useLayoutEffect(() => {
+    if (!macroMenu) return;
+    const fit = () => {
+      const bar = root.current;
+      if (!bar) return;
+      let visibleTop = window.visualViewport?.offsetTop ?? 0;
+      for (let node = bar.parentElement; node; node = node.parentElement) {
+        if (getComputedStyle(node).overflowY !== "visible")
+          visibleTop = Math.max(visibleTop, node.getBoundingClientRect().top);
+      }
+      setMacroMenuHeight(
+        Math.max(40, Math.min(212, bar.getBoundingClientRect().top - visibleTop - 8)),
+      );
+    };
+    fit();
+    const viewport = window.visualViewport;
+    window.addEventListener("resize", fit);
+    viewport?.addEventListener("resize", fit);
+    viewport?.addEventListener("scroll", fit);
+    return () => {
+      window.removeEventListener("resize", fit);
+      viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("scroll", fit);
+    };
+  }, [macroMenu]);
 
   const wasShown = useRef(false);
   useEffect(() => {
@@ -548,10 +619,11 @@ export default function PhoneKeyboard({
 
   return (
     <div
+      ref={root}
       className="relative border-t border-line bg-column px-1 pt-1 pb-[max(4px,env(safe-area-inset-bottom))]"
       data-testid="virtual-keyboard-phone"
       onTouchEnd={e => {
-        if (!(e.target as Element).closest("[role=button]")) e.preventDefault();
+        if (!(e.target as Element).closest("[role=button], [role=menuitem]")) e.preventDefault();
       }}
     >
       {textField}
@@ -567,9 +639,58 @@ export default function PhoneKeyboard({
         </div>
       )}
 
+      {macroMenu && (
+        <div
+          role="menu"
+          aria-label={m.macros_title()}
+          data-macro-menu
+          data-testid="virtual-keyboard-phone-macros"
+          className="absolute bottom-full left-1 z-20 mb-1 max-w-[calc(100%-8px)] min-w-44 animate-appear overflow-y-auto rounded-xl bg-column p-1 shadow-panel motion-reduce:animate-none"
+          style={{ maxHeight: macroMenuHeight }}
+        >
+          {macros.map(macro => (
+            <PhoneKey
+              key={macro.id}
+              row
+              label={macro.name}
+              className="h-10"
+              onPress={() => {
+                setMacroMenu(false);
+                void executeMacro(macro.steps);
+              }}
+            />
+          ))}
+          {macros.length === 0 && (
+            <PhoneKey
+              row
+              label={m.macros_add_new_macro()}
+              icon={<PlusIcon className="size-4 shrink-0 text-ink-subtle" />}
+              className="h-10"
+              onPress={() => {
+                setVirtualKeyboardEnabled(false);
+                navigateTo("/settings/macros");
+              }}
+            />
+          )}
+        </div>
+      )}
+
       <KeyBar
         className={keyHeight}
         onArrow={pressKey}
+        leading={
+          <div data-macro-menu className="h-full shrink-0">
+            <PhoneKey
+              code="Macros"
+              label={m.macros_title()}
+              className="w-12"
+              down={macroMenu}
+              expanded={macroMenu}
+              icon={<CommandIcon className="size-4" />}
+              onPress={() => setMacroMenu(open => !open)}
+            />
+          </div>
+        }
         trailing={
           <PhoneKey
             code="Keyboard"
@@ -604,14 +725,6 @@ export default function PhoneKeyboard({
             input.current?.blur();
           }}
         />
-        {macros.map(macro => (
-          <PhoneKey
-            key={macro.id}
-            label={macro.name}
-            className="shrink-0"
-            onPress={() => void executeMacro(macro.steps)}
-          />
-        ))}
       </KeyBar>
 
       {panel === "functions" && (
