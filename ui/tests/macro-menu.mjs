@@ -109,6 +109,8 @@ const cad = {
   sortOrder: 2,
 };
 
+const manyMacros = Array.from({ length: 9 }, (_, index) => ({ ...lock, id: `m${index}` }));
+
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 700 }, hasTouch: true });
@@ -167,6 +169,18 @@ try {
     [],
     "phone: the tap that closes the menu presses no key",
   );
+  await unmount();
+
+  await mount("phone", { macros: manyMacros });
+  await page.evaluate(() => (document.getElementById("root").style.paddingTop = "100px"));
+  await keyboard.getByRole("button", { name: "macros_title" }).click();
+  const barTop = await keyboard.evaluate(element => element.getBoundingClientRect().top);
+  assert.equal(
+    await menu.evaluate(element => element.style.maxHeight),
+    `${barTop - 8}px`,
+    "phone: the menu is no taller than the space above the key bar",
+  );
+  await page.evaluate(() => (document.getElementById("root").style.paddingTop = ""));
   await unmount();
 
   await mount("phone", { macros: [] });

@@ -382,6 +382,8 @@ export default function PhoneKeyboard({
   const setVirtualKeyboardEnabled = useHidStore(state => state.setVirtualKeyboardEnabled);
   const [panel, setPanel] = useState<"none" | "functions">("none");
   const [macroMenu, setMacroMenu] = useState(false);
+  const [macroMenuHeight, setMacroMenuHeight] = useState(212);
+  const root = useRef<HTMLDivElement>(null);
   const { navigateTo } = useDeviceUiNavigation();
   const [typing, setTyping] = useState(false);
   const [oneShot, setOneShot] = useState<Set<string>>(new Set());
@@ -583,6 +585,7 @@ export default function PhoneKeyboard({
 
   return (
     <div
+      ref={root}
       className="relative border-t border-line bg-column px-1 pt-1 pb-[max(4px,env(safe-area-inset-bottom))]"
       data-testid="virtual-keyboard-phone"
       onTouchEnd={e => {
@@ -608,7 +611,8 @@ export default function PhoneKeyboard({
           aria-label={m.macros_title()}
           data-macro-menu
           data-testid="virtual-keyboard-phone-macros"
-          className="absolute bottom-full left-1 z-20 mb-1 max-h-[212px] max-w-[calc(100%-8px)] min-w-44 animate-appear overflow-y-auto rounded-xl bg-column p-1 shadow-panel motion-reduce:animate-none [@media(max-height:500px)]:max-h-[132px]"
+          className="absolute bottom-full left-1 z-20 mb-1 max-w-[calc(100%-8px)] min-w-44 animate-appear overflow-y-auto rounded-xl bg-column p-1 shadow-panel motion-reduce:animate-none"
+          style={{ maxHeight: macroMenuHeight }}
         >
           {macros.map(macro => (
             <PhoneKey
@@ -649,7 +653,12 @@ export default function PhoneKeyboard({
               down={macroMenu}
               expanded={macroMenu}
               icon={<CommandIcon className="size-4" />}
-              onPress={() => setMacroMenu(open => !open)}
+              onPress={() => {
+                const top = root.current?.getBoundingClientRect().top ?? 0;
+                const visibleTop = window.visualViewport?.offsetTop ?? 0;
+                setMacroMenuHeight(Math.max(40, Math.min(212, top - visibleTop - 8)));
+                setMacroMenu(!macroMenu);
+              }}
             />
           </div>
         }
