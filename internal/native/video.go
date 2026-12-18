@@ -124,31 +124,47 @@ func (n *Native) VideoSleepModeSupported() bool {
 	return n.sleepModeSupported
 }
 
-// useExtraLock uses the extra lock to execute a function.
-// if the lock is currently held by another goroutine, returns an error.
+// changeVideo makes one change to the video stream at a time. A change
+// usually restarts streaming, so the capture chip needs extraLockTimeout to
+// settle before the next one.
 //
-// it's used to ensure that only one change is made to the video stream at a time.
-// as the change usually requires to restart video streaming
-// TODO: check video streaming status instead of using a hardcoded timeout
-func (n *Native) useExtraLock(fn func() error) error {
-	if !n.extraLock.TryLock() {
-		return fmt.Errorf("the previous change hasn't been completed yet")
-	}
-	err := fn()
-	if err == nil {
-		time.Sleep(extraLockTimeout)
-	}
-	n.extraLock.Unlock()
-	return err
-}
-
-// VideoSetQualityFactor sets the quality factor for the video stream.
-func (n *Native) VideoSetQualityFactor(factor float64) error {
+// It waits for the settle window of the previous change on n.extraLock, then
+// takes n.videoLock and runs fn. The wait does not hold n.videoLock, so other
+// video calls are not blocked by it. If fn succeeds and reports settle, a
+// timer releases n.extraLock extraLockTimeout later and the caller returns at
+// once. Otherwise both locks are released on return, also when fn panics.
+//
+// This is the only place n.extraLock is taken or released, always before
+// n.videoLock. The window is not ended early on videoGetStreamingStatus():
+// the restart in fn is synchronous, so the status is already active when fn
+// returns, and an EDID change restarts streaming later from the format
+// detection thread.
+func (n *Native) changeVideo(fn func() (settle bool, err error)) error {
+	n.extraLock.Lock()
+	armed := false
+	defer func() {
+		if !armed {
+			n.extraLock.Unlock()
+		}
+	}()
 	n.videoLock.Lock()
 	defer n.videoLock.Unlock()
 
-	return n.useExtraLock(func() error {
-		return videoSetStreamQualityFactor(factor)
+	settle, err := fn()
+	if err != nil || !settle {
+		return err
+	}
+	time.AfterFunc(extraLockTimeout, n.extraLock.Unlock)
+	armed = true
+	return nil
+}
+
+// VideoSetQualityFactor sets the quality factor for the video stream.
+// Inside the settle window of a previous change, it waits for the window to
+// end.
+func (n *Native) VideoSetQualityFactor(factor float64) error {
+	return n.changeVideo(func() (bool, error) {
+		return true, videoSetStreamQualityFactor(factor)
 	})
 }
 
@@ -176,10 +192,10 @@ func (n *Native) VideoGetCodecType() (int, error) {
 }
 
 // VideoSetEDID sets the EDID for the video stream.
+// Inside the settle window of a previous change, it waits for the window to
+// end. Disabling the EDID, or setting it while streaming is inactive, starts
+// no new window.
 func (n *Native) VideoSetEDID(edid string) error {
-	n.videoLock.Lock()
-	defer n.videoLock.Unlock()
-
 	disableEDID := edid == DisabledEDID
 	if disableEDID {
 		edid = ""
@@ -187,14 +203,10 @@ func (n *Native) VideoSetEDID(edid string) error {
 		edid = DefaultEDID
 	}
 
-	setEDID := func() error {
-		return videoSetEDID(edid)
-	}
-	if disableEDID || videoGetStreamingStatus() == VideoStreamingStatusInactive {
-		return setEDID()
-	}
-
-	return n.useExtraLock(setEDID)
+	return n.changeVideo(func() (bool, error) {
+		settle := !disableEDID && videoGetStreamingStatus() != VideoStreamingStatusInactive
+		return settle, videoSetEDID(edid)
+	})
 }
 
 // VideoGetEDID gets the EDID for the video stream.
@@ -249,7 +261,7 @@ func (n *Native) VideoStart() error {
 	_ = n.setSleepMode(false)
 
 	// when waking from sleep, the capture chip needs time to re-lock the HDMI
-	// signal before we can start streaming (similar to the delay in useExtraLock)
+	// signal before we can start streaming (similar to the settle window in changeVideo)
 	if wasSleeping {
 		n.l.Info().Msg("capture chip was sleeping, waiting for signal re-lock")
 		time.Sleep(extraLockTimeout)
