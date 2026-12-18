@@ -96,6 +96,8 @@ func (c *GRPCClient) VideoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
 		CropY:           int32(opts.CropY),
 		CropWidth:       int32(opts.CropWidth),
 		CropHeight:      int32(opts.CropHeight),
+		MaxWidth:        int32(opts.MaxWidth),
+		MaxHeight:       int32(opts.MaxHeight),
 		TimeoutMs:       int32(opts.Timeout.Milliseconds()),
 		FingerprintOnly: opts.FingerprintOnly,
 	})
