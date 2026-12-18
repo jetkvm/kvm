@@ -7,7 +7,15 @@ import { ArrowUpIcon } from "@phosphor-icons/react/ArrowUp";
 import { PlusIcon } from "@phosphor-icons/react/Plus";
 import { CommandIcon } from "@solar-icons/react/linear/command";
 import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
-import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { cx } from "@/cva.config";
 import { type KeyboardLayout } from "@/keyboardLayouts";
@@ -515,6 +523,32 @@ export default function PhoneKeyboard({
     return () => document.removeEventListener("pointerdown", close, true);
   }, [macroMenu]);
 
+  useLayoutEffect(() => {
+    if (!macroMenu) return;
+    const fit = () => {
+      const bar = root.current;
+      if (!bar) return;
+      let visibleTop = window.visualViewport?.offsetTop ?? 0;
+      for (let node = bar.parentElement; node; node = node.parentElement) {
+        if (getComputedStyle(node).overflowY !== "visible")
+          visibleTop = Math.max(visibleTop, node.getBoundingClientRect().top);
+      }
+      setMacroMenuHeight(
+        Math.max(40, Math.min(212, bar.getBoundingClientRect().top - visibleTop - 8)),
+      );
+    };
+    fit();
+    const viewport = window.visualViewport;
+    window.addEventListener("resize", fit);
+    viewport?.addEventListener("resize", fit);
+    viewport?.addEventListener("scroll", fit);
+    return () => {
+      window.removeEventListener("resize", fit);
+      viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("scroll", fit);
+    };
+  }, [macroMenu]);
+
   const wasShown = useRef(false);
   useEffect(() => {
     if (wasShown.current && !keyboardShown && panel === "none") setVirtualKeyboardEnabled(false);
@@ -653,12 +687,7 @@ export default function PhoneKeyboard({
               down={macroMenu}
               expanded={macroMenu}
               icon={<CommandIcon className="size-4" />}
-              onPress={() => {
-                const top = root.current?.getBoundingClientRect().top ?? 0;
-                const visibleTop = window.visualViewport?.offsetTop ?? 0;
-                setMacroMenuHeight(Math.max(40, Math.min(212, top - visibleTop - 8)));
-                setMacroMenu(!macroMenu);
-              }}
+              onPress={() => setMacroMenu(open => !open)}
             />
           </div>
         }
