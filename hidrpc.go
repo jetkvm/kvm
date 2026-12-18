@@ -11,7 +11,10 @@ import (
 	"github.com/rs/zerolog"
 )
 
-var hidWheelReport = rpcWheelReport
+var (
+	hidAbsMouseReport = rpcAbsMouseReport
+	hidWheelReport    = rpcWheelReport
+)
 
 func handleHidRPCMessage(message hidrpc.Message, session *Session, admission uint64) {
 	var rpcErr error
@@ -77,7 +80,7 @@ func handleHidRPCInput(message hidrpc.Message, session *Session) error {
 			return fmt.Errorf("failed to get pointer report: %w", err)
 		}
 		recordHumanMouseReport(pointerReport.Button)
-		return rpcAbsMouseReport(pointerReport.X, pointerReport.Y, pointerReport.Button)
+		return hidAbsMouseReport(pointerReport.X, pointerReport.Y, pointerReport.Button)
 	case hidrpc.TypeMouseReport:
 		mouseReport, err := message.MouseReport()
 		if err != nil {

@@ -731,7 +731,12 @@ func newSession(config SessionConfig) (*Session, error) {
 		}
 	}()
 
-	for _, queue := range session.hidQueue {
+	pointerQueue := hidrpc.GetQueueIndex(hidrpc.TypePointerReport)
+	for i, queue := range session.hidQueue {
+		if i == pointerQueue {
+			go session.handlePointerQueue(queue, onHidMessage)
+			continue
+		}
 		go session.handleHidQueue(queue)
 	}
 
