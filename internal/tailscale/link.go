@@ -33,6 +33,9 @@ func OpenTUN(logf func(format string, args ...any)) (*Link, error) {
 		SetAddrs: func(addrs []netip.Addr) error {
 			return syncLink(nl, addrs)
 		},
+		SetForwarding: func(on bool) error {
+			return setForwarding(name, on)
+		},
 	}, nil
 }
 

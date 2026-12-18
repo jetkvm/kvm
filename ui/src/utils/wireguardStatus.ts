@@ -3,10 +3,10 @@ import {
   peerState,
   peerTone,
   type PeerState,
-  type Tone,
   type WireguardStatus,
   type WireguardSettings,
 } from "@/utils/wireguard";
+import type { Tone } from "@components/StateLine";
 import { m } from "@localizations/messages.js";
 
 export function stateText(state: PeerState | undefined): { label: string; hint?: string } {

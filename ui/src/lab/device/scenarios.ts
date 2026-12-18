@@ -67,6 +67,14 @@ export const netbirdConnected = () => ({
   loginEndsAt: new Date(Date.now() + 86400000).toISOString(),
 });
 
+const tailscaleLoggedOut = (backendState: string) => ({
+  running: false,
+  backendState,
+  tailnet: "",
+  self: null,
+  certDomains: [],
+});
+
 const firstRun = (state: DeviceState) => {
   state.tailscaleAfterLogin = state.values.getTailscaleStatus as Record<string, unknown>;
   merge(state, "getTailscaleStatus", {
@@ -200,13 +208,51 @@ export const scenarios: Record<string, (state: DeviceState) => void> = {
     }),
   "netbird-connected": state =>
     merge(state, "getNetbirdStatus", { enabled: true, ...netbirdConnected() }),
-  "tailscale-login": state =>
+  "tailscale-login": state => merge(state, "getTailscaleStatus", tailscaleLoggedOut("NeedsLogin")),
+  "tailscale-off": state =>
     merge(state, "getTailscaleStatus", {
+      enabled: false,
       running: false,
-      backendState: "NeedsLogin",
-      tailnet: "",
-      self: null,
-      certDomains: [],
+      backendState: "Stopped",
+      hasStoredState: true,
+    }),
+  "tailscale-needs-approval": state =>
+    merge(state, "getTailscaleStatus", tailscaleLoggedOut("NeedsMachineAuth")),
+  "tailscale-start-error": state =>
+    merge(state, "getTailscaleStatus", {
+      ...tailscaleLoggedOut("NoState"),
+      error: "open /dev/net/tun: no such device",
+    }),
+  "tailscale-custom-server": state =>
+    merge(state, "getTailscaleStatus", {
+      ...tailscaleLoggedOut("NeedsLogin"),
+      controlURL: "https://headscale.example.com",
+    }),
+  "tailscale-exit-node": state =>
+    merge(state, "getTailscaleStatus", { exitNode: { enabled: true, approved: true } }),
+  "tailscale-exit-node-approval": state =>
+    merge(state, "getTailscaleStatus", { exitNode: { enabled: true, approved: false } }),
+  "tailscale-exit-node-approval-custom": state =>
+    merge(state, "getTailscaleStatus", {
+      controlURL: "https://headscale.example.com",
+      exitNode: { enabled: true, approved: false },
+    }),
+  "tailscale-exit-node-error": state =>
+    merge(state, "getTailscaleStatus", {
+      exitNode: {
+        enabled: false,
+        approved: false,
+        error: "modprobe nft_masq: exit status 1",
+      },
+    }),
+  "tailscale-script": state =>
+    merge(state, "getTailscaleStatus", { builtin: false, enabled: undefined, exitNode: undefined }),
+  "tailscale-script-login": state =>
+    merge(state, "getTailscaleStatus", {
+      ...tailscaleLoggedOut("NeedsLogin"),
+      builtin: false,
+      enabled: undefined,
+      exitNode: undefined,
     }),
   "display-schedule": state =>
     merge(state, "getDisplaySchedule", {

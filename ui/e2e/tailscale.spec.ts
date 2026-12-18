@@ -74,10 +74,7 @@ async function openTailscaleSettings(page: Page) {
 }
 
 function tailscaleBadge(page: Page, text: string) {
-  return page
-    .getByRole("heading", { name: "Tailscale", exact: true, level: 1 })
-    .locator("xpath=ancestor::header")
-    .getByText(text, { exact: true });
+  return page.getByTestId("tailscale-status").getByText(text, { exact: true });
 }
 
 async function tailscaleStatus(page: Page) {
@@ -381,6 +378,51 @@ test("an auth key joins the tailnet, and the UI and WebRTC work over the tailnet
     });
     expect((await tailscaleStatus(lanPage)).self?.tailscaleIPs ?? []).toEqual([]);
   });
+});
+
+test("the exit node switch offers the default routes and forwards only tunnel traffic", async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  test.skip(!AUTH_KEY, "set TAILSCALE_AUTHKEY (and TAILSCALE_CONTROL_URL for a custom server)");
+  await skipWithoutBuiltinTailscale(page);
+  await skipWithoutDeviceShell();
+  const forwarding = async () =>
+    (
+      await sshExec("cat /proc/sys/net/ipv4/ip_forward /proc/sys/net/ipv6/conf/all/forwarding")
+    ).trim();
+  const exitNodeState = async () => (await tailscaleStatus(page)).exitNode;
+
+  await joinTailnet(page);
+  await openTailscaleSettings(page);
+  const exitNode = page.getByRole("switch", { name: "Exit node" });
+  await expect(exitNode).not.toBeChecked();
+  expect(await forwarding()).toBe("0\n0");
+
+  await exitNode.click();
+  await expect(exitNode).toBeChecked({ timeout: 30_000 });
+  await expect(
+    page
+      .getByText("Exit node needs approval", { exact: true })
+      .or(page.getByTestId("tailscale-exit-node-status")),
+  ).toBeVisible({ timeout: 30_000 });
+  expect(await forwarding()).toBe("1\n1");
+  const rules = await sshExec("nft list table inet jetkvm-exit-node");
+  expect(rules).toContain("hook forward priority filter; policy drop;");
+  expect(rules).toContain('iifname "tailscale0" oifname != "tailscale0" masquerade');
+
+  await rebootDeviceViaSSH();
+  await ensureRpcReady(page, { navigateFirst: true, timeoutMs: 90_000 });
+  await expect.poll(async () => (await exitNodeState())?.enabled, { timeout: 60_000 }).toBe(true);
+  expect(await forwarding()).toBe("1\n1");
+
+  await openTailscaleSettings(page);
+  await expect(exitNode).toBeChecked({ timeout: 30_000 });
+  await exitNode.click();
+  await expect(exitNode).not.toBeChecked({ timeout: 30_000 });
+  expect((await exitNodeState())?.enabled).toBe(false);
+  expect(await forwarding()).toBe("0\n0");
+  expect(await sshExec("nft list tables")).not.toContain("jetkvm-exit-node");
 });
 
 test("local network access turns off only through a remote way and then refuses the local network", async ({

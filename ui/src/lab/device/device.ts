@@ -147,6 +147,20 @@ export function createLabDevice(scenario: string) {
         backendState: !enabled ? "Stopped" : loggedIn ? "Running" : "NeedsLogin",
       });
     },
+    setTailscaleExitNode: ({ enabled }) =>
+      merge("getTailscaleStatus", { exitNode: { enabled, approved: false } }),
+    setTailscaleControlURL: ({ controlURL }) =>
+      merge("getTailscaleStatus", {
+        controlURL: controlURL || "https://controlplane.tailscale.com",
+      }),
+    logoutTailscale: () =>
+      merge("getTailscaleStatus", {
+        running: false,
+        backendState: "NeedsLogin",
+        tailnet: "",
+        self: null,
+        certDomains: [],
+      }),
     loginTailscale: () => {
       merge("getTailscaleStatus", { authURL: "https://login.tailscale.com/a/1a2b3c4d5e6f" });
       const after = state.tailscaleAfterLogin;

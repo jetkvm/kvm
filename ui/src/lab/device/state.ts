@@ -498,6 +498,7 @@ export function createDeviceState() {
         },
         health: [],
         certDomains: ["jetkvm.tail4f2a9c.ts.net"],
+        exitNode: { enabled: false, approved: false },
       },
       getTimezones: [
         "UTC",

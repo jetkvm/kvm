@@ -16,19 +16,26 @@ const commandTimeout = 10 * time.Second
 const DefaultControlURL = "https://controlplane.tailscale.com"
 
 type Status struct {
-	HasStoredState bool     `json:"hasStoredState"`
-	Installed      bool     `json:"installed"`
-	Builtin        bool     `json:"builtin"`
-	Enabled        bool     `json:"enabled"`
-	Running        bool     `json:"running"`
-	BackendState   string   `json:"backendState,omitempty"`
-	AuthURL        string   `json:"authURL,omitempty"`
-	ControlURL     string   `json:"controlURL,omitempty"`
-	Tailnet        string   `json:"tailnet,omitempty"`
-	Self           *Peer    `json:"self,omitempty"`
-	Health         []string `json:"health,omitempty"`
-	CertDomains    []string `json:"certDomains,omitempty"`
-	Error          string   `json:"error,omitempty"`
+	HasStoredState bool      `json:"hasStoredState"`
+	Installed      bool      `json:"installed"`
+	Builtin        bool      `json:"builtin"`
+	Enabled        bool      `json:"enabled"`
+	Running        bool      `json:"running"`
+	BackendState   string    `json:"backendState,omitempty"`
+	AuthURL        string    `json:"authURL,omitempty"`
+	ControlURL     string    `json:"controlURL,omitempty"`
+	Tailnet        string    `json:"tailnet,omitempty"`
+	Self           *Peer     `json:"self,omitempty"`
+	Health         []string  `json:"health,omitempty"`
+	CertDomains    []string  `json:"certDomains,omitempty"`
+	ExitNode       *ExitNode `json:"exitNode,omitempty"`
+	Error          string    `json:"error,omitempty"`
+}
+
+type ExitNode struct {
+	Enabled  bool   `json:"enabled"`
+	Approved bool   `json:"approved"`
+	Error    string `json:"error,omitempty"`
 }
 
 type Peer struct {

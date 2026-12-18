@@ -264,6 +264,7 @@ JSON-RPC methods:
 - `loginTailscale` joins with an auth key; an empty key requests a new login URL
 - `logoutTailscale` removes the device from the tailnet
 - `setTailscaleControlURL` updates and persists the URL (empty value resets to default)
+- `setTailscaleExitNode` offers or withdraws the JetKVM as an exit node and persists the choice
 
 The device sends a `tailscaleStatus` event on each state change.
 
@@ -273,6 +274,15 @@ Notes:
 - A control server change logs the built-in client out of the previous server.
 - A Tailscale installed with the install script (`/userdata/tailscale`) keeps working. The built-in client cannot be enabled while that installation exists; its control server changes are applied with `tailscale set --login-server=...`.
 - Log upload to Tailscale is off (`TS_NO_LOGS_NO_SUPPORT`).
+
+Exit node:
+
+- `tsnet` resets its preferences at each start, so the app sets the two default routes (`0.0.0.0/0` and `::/0`) after each start when `tailscale_exit_node` is set in the config.
+- With a kernel TUN device, `tsnet` gives exit node traffic to the kernel. `internal/tailscale/forward.go` loads the nftables modules, adds the table `inet jetkvm-exit-node` and turns on IPv4 and IPv6 forwarding. The forward chain drops all traffic that does not enter through `tailscale0` or answer it, and the postrouting chain masquerades traffic from `tailscale0`. The table and the forwarding setting are removed when the exit node or the client is turned off.
+- `getTailscaleStatus` has `exitNode` (`enabled`, `approved`, `error`) only for the built-in client while the tunnel interface exists. `approved` is true when the control server allows the routes. A tailnet admin approves the exit node in the admin console; on Headscale, use `headscale nodes approve-routes`.
+- Tailscale does not let exit node clients reach the local network of the JetKVM.
+- The traffic is encrypted and forwarded on the CPU of the JetKVM. A test on a JetKVM measured about 16 Mbit/s with the CPU at 100%. Heavy traffic takes CPU time from the video stream.
+- `TestForwardingServesOnlyTheTunnel` needs root. It runs in its own network namespace: `go test -c -o tailscale.test ./internal/tailscale/ && sudo ./tailscale.test -test.v -test.run TestForwarding`.
 
 To test the join flow on a device, give the Playwright runner an auth key. The runner must be a member of the same tailnet:
 

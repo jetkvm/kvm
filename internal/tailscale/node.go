@@ -19,6 +19,7 @@ import (
 	"tailscale.com/envknob"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/net/tsaddr"
 	"tailscale.com/tsnet"
 )
 
@@ -27,11 +28,13 @@ const wireGuardPort = 41641
 var (
 	logoutTimeout      = 10 * time.Second
 	statusPollInterval = 15 * time.Second
+	prefsTimeout       = 10 * time.Second
 )
 
 type Link struct {
-	Device   tun.Device
-	SetAddrs func(addrs []netip.Addr) error
+	Device        tun.Device
+	SetAddrs      func(addrs []netip.Addr) error
+	SetForwarding func(on bool) error
 }
 
 type NodeOptions struct {
@@ -39,6 +42,7 @@ type NodeOptions struct {
 	Hostname   string
 	ControlURL string
 	AuthKey    string
+	ExitNode   bool
 	OpenLink   func() (*Link, error)
 	Logf       func(format string, args ...any)
 	Debugf     func(format string, args ...any)
@@ -53,10 +57,15 @@ type Node struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 
-	refreshMu sync.Mutex
-	mu        sync.Mutex
-	status    *Status
-	addrs     []netip.Addr
+	exitNodeMu sync.Mutex
+	forwarding bool
+
+	refreshMu   sync.Mutex
+	mu          sync.Mutex
+	status      *Status
+	addrs       []netip.Addr
+	exitNode    bool
+	exitNodeErr error
 }
 
 func StartNode(opts NodeOptions) (*Node, error) {
@@ -111,10 +120,62 @@ func StartNode(opts NodeOptions) (*Node, error) {
 			ControlURL: EffectiveControlURL(opts.ControlURL),
 		},
 	}
+	if opts.ExitNode {
+		if err := n.setExitNode(true); err != nil {
+			opts.Logf("failed to turn the exit node on: %v", err)
+			n.exitNodeErr = err
+		}
+	}
 	n.refresh(ctx)
 	go n.watch(ctx)
 
 	return n, nil
+}
+
+func (n *Node) SetExitNode(on bool) error {
+	err := n.setExitNode(on)
+	ctx, cancel := context.WithTimeout(context.Background(), prefsTimeout)
+	defer cancel()
+	n.refresh(ctx)
+	return err
+}
+
+func (n *Node) setExitNode(on bool) error {
+	n.exitNodeMu.Lock()
+	defer n.exitNodeMu.Unlock()
+
+	err := n.applyExitNode(on)
+	n.mu.Lock()
+	n.exitNode = on && err == nil
+	n.exitNodeErr = nil
+	n.mu.Unlock()
+	return err
+}
+
+func (n *Node) applyExitNode(on bool) error {
+	if n.link == nil {
+		return errors.New("the exit node needs the tunnel interface")
+	}
+	if on {
+		if err := n.link.SetForwarding(true); err != nil {
+			return errors.Join(err, n.link.SetForwarding(false))
+		}
+		n.forwarding = true
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), prefsTimeout)
+	defer cancel()
+	prefs := &ipn.MaskedPrefs{AdvertiseRoutesSet: true}
+	if on {
+		prefs.AdvertiseRoutes = tsaddr.ExitRoutes()
+	}
+	_, err := n.lc.EditPrefs(ctx, prefs)
+
+	if n.forwarding && (!on || err != nil) {
+		err = errors.Join(err, n.link.SetForwarding(false))
+		n.forwarding = false
+	}
+	return err
 }
 
 func (n *Node) Status() *Status {
@@ -143,6 +204,13 @@ func (n *Node) Close() error {
 	n.cancel()
 	err := n.srv.Close()
 	<-n.done
+
+	n.exitNodeMu.Lock()
+	defer n.exitNodeMu.Unlock()
+	if n.forwarding {
+		err = errors.Join(err, n.link.SetForwarding(false))
+		n.forwarding = false
+	}
 	return err
 }
 
@@ -254,6 +322,15 @@ func (n *Node) refresh(ctx context.Context) {
 	status := statusFromIPN(st, n.opts.ControlURL)
 
 	n.mu.Lock()
+	if n.link != nil {
+		status.ExitNode = &ExitNode{
+			Enabled:  n.exitNode,
+			Approved: n.exitNode && st.Self != nil && st.Self.ExitNodeOption,
+		}
+		if n.exitNodeErr != nil {
+			status.ExitNode.Error = n.exitNodeErr.Error()
+		}
+	}
 	changed := !reflect.DeepEqual(n.status, status)
 	n.status = status
 	addrsChanged := !slices.Equal(n.addrs, st.TailscaleIPs)

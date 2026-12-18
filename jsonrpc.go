@@ -1737,6 +1737,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"getPublicIPAddresses":       {Func: rpcGetPublicIPAddresses, Params: []string{"refresh"}},
 	"getTailscaleStatus":         {Func: rpcGetTailscaleStatus},
 	"setTailscaleEnabled":        {Func: rpcSetTailscaleEnabled, Params: []string{"enabled"}},
+	"setTailscaleExitNode":       {Func: rpcSetTailscaleExitNode, Params: []string{"enabled"}},
 	"loginTailscale":             {Func: rpcLoginTailscale, Params: []string{"authKey"}},
 	"logoutTailscale":            {Func: rpcLogoutTailscale},
 	"switchTailscaleToBuiltin":   {Func: rpcSwitchTailscaleToBuiltin},

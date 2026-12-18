@@ -17,7 +17,6 @@ import {
   peerTone,
   plainError,
   vpnAddress,
-  type Tone,
   type WireguardPeer,
   type WireguardPeerStatus,
   type WireguardSettings,
@@ -31,10 +30,10 @@ import { InfoRow } from "@components/InfoRow";
 import { InlineError } from "@components/InlineError";
 import { LinkCard, LinkCards } from "@components/LinkCard";
 import { WireguardArt } from "@components/LinkCardArt";
-import LoadingSpinner from "@components/LoadingSpinner";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
+import { StateLine } from "@components/StateLine";
 import Switch from "@components/Switch";
 import { TextAreaWithLabel } from "@components/TextArea";
 import { useCapability, useRTCStore } from "@hooks/stores";
@@ -57,30 +56,6 @@ const CONFIG_EXAMPLE = [
 
 function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
-}
-
-const tones: Record<Tone, { dot: string; text: string }> = {
-  ok: { dot: "bg-green-500", text: "text-green-700 dark:text-green-400" },
-  attention: { dot: "bg-amber-500", text: "text-amber-700 dark:text-amber-400" },
-  error: { dot: "bg-red-500", text: "text-danger-ink" },
-  idle: { dot: "bg-ink-faint", text: "text-ink-subtle" },
-  busy: { dot: "", text: "text-ink-subtle" },
-};
-
-function StateLine({ tone, label, hint }: { tone: Tone; label: string; hint?: string }) {
-  return (
-    <span className="flex flex-wrap items-center gap-x-1.5">
-      {tone === "busy" ? (
-        <LoadingSpinner className="size-3 text-ink-subtle" />
-      ) : (
-        <span aria-hidden className={cx("size-1.5 shrink-0 rounded-full", tones[tone].dot)} />
-      )}
-      <span data-testid="wireguard-peer-status" className={cx("font-medium", tones[tone].text)}>
-        {label}
-      </span>
-      {hint && <span data-testid="wireguard-peer-detail">{hint}</span>}
-    </span>
-  );
 }
 
 export default function SettingsAccessWireguardRoute() {
@@ -407,7 +382,10 @@ export default function SettingsAccessWireguardRoute() {
                 : m.wireguard_title()
             }
             description={
-              <StateLine {...wireguardSummary(settings, status, { states, connected })} />
+              <StateLine
+                testId="wireguard-peer"
+                {...wireguardSummary(settings, status, { states, connected })}
+              />
             }
             loading={busy}
           >
@@ -503,7 +481,11 @@ export default function SettingsAccessWireguardRoute() {
                     title={peerTitle(peer) ?? m.wireguard_peer_title({ number: index + 1 })}
                     description={
                       live ? (
-                        <StateLine tone={peerTone(states[index])} {...stateText(states[index])} />
+                        <StateLine
+                          testId="wireguard-peer"
+                          tone={peerTone(states[index])}
+                          {...stateText(states[index])}
+                        />
                       ) : undefined
                     }
                     action={

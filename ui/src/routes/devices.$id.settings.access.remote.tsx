@@ -4,17 +4,13 @@ import { Link } from "react-router";
 
 import { cx } from "@/cva.config";
 import { isOnDevice } from "@/main";
-import {
-  vpnAddress,
-  type WireguardSettings,
-  type WireguardStatus,
-  type Tone,
-} from "@/utils/wireguard";
+import { vpnAddress, type WireguardSettings, type WireguardStatus } from "@/utils/wireguard";
 import { wireguardSummary } from "@/utils/wireguardStatus";
 import { remoteAccessProviders } from "@components/RemoteAccessProviders";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import type { SettingsDestination } from "@components/SettingsSidebar";
+import type { Tone } from "@components/StateLine";
 import type { NetbirdStatus, TailscaleStatus } from "@hooks/stores";
 import { useJsonRpc } from "@hooks/useJsonRpc";
 import { useNetbirdStatus } from "@hooks/useNetbirdStatus";
