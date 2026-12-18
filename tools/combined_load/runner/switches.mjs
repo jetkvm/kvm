@@ -891,7 +891,7 @@ export async function createSwitches({
   });
   switches.tailscale = ts;
 
-  const DEFAULT_EXIT_NODE_URL = 'https://speed.cloudflare.com/__down?bytes=50000000';
+  const DEFAULT_EXIT_NODE_URL = 'https://fsn1-speed.hetzner.com/100MB.bin';
   switches.tailscaleExitNode = tailscaleExitNodeSwitch({
     rpc,
     getAddress: () => ts.address(),

@@ -33,6 +33,7 @@ var (
 
 type Link struct {
 	Device        tun.Device
+	KernelWG      *KernelWGLink
 	SetAddrs      func(addrs []netip.Addr) error
 	SetForwarding func(on bool) error
 }
@@ -50,12 +51,12 @@ type NodeOptions struct {
 }
 
 type Node struct {
-	opts   NodeOptions
-	srv    *tsnet.Server
-	lc     *local.Client
-	link   *Link
-	cancel context.CancelFunc
-	done   chan struct{}
+	opts    NodeOptions
+	closeFn func() error
+	lc      *local.Client
+	link    *Link
+	cancel  context.CancelFunc
+	done    chan struct{}
 
 	exitNodeMu sync.Mutex
 	forwarding bool
@@ -71,16 +72,6 @@ type Node struct {
 func StartNode(opts NodeOptions) (*Node, error) {
 	envknob.SetNoLogsNoSupport()
 
-	srv := &tsnet.Server{
-		Dir:        opts.StateDir,
-		Hostname:   opts.Hostname,
-		ControlURL: opts.ControlURL,
-		AuthKey:    opts.AuthKey,
-		Port:       wireGuardPort,
-		UserLogf:   opts.Logf,
-		Logf:       opts.Debugf,
-	}
-
 	var link *Link
 	if opts.OpenLink != nil {
 		var err error
@@ -88,31 +79,55 @@ func StartNode(opts NodeOptions) (*Node, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to open the tunnel interface: %w", err)
 		}
-		srv.Tun = link.Device
 	}
 
-	if err := srv.Start(); err != nil {
-		_ = srv.Close()
-		if link != nil {
-			_ = link.Device.Close()
+	var (
+		lc      *local.Client
+		closeFn func() error
+		err     error
+	)
+	if link != nil && link.KernelWG != nil {
+		lc, closeFn, err = startKernelNode(opts, link.KernelWG)
+		if err != nil {
+			_ = link.KernelWG.close()
+			return nil, err
 		}
-		return nil, err
-	}
-
-	lc, err := srv.LocalClient()
-	if err != nil {
-		_ = srv.Close()
-		return nil, err
+	} else {
+		srv := &tsnet.Server{
+			Dir:        opts.StateDir,
+			Hostname:   opts.Hostname,
+			ControlURL: opts.ControlURL,
+			AuthKey:    opts.AuthKey,
+			Port:       wireGuardPort,
+			UserLogf:   opts.Logf,
+			Logf:       opts.Debugf,
+		}
+		if link != nil {
+			srv.Tun = link.Device
+		}
+		if err := srv.Start(); err != nil {
+			_ = srv.Close()
+			if link != nil && link.Device != nil {
+				_ = link.Device.Close()
+			}
+			return nil, err
+		}
+		lc, err = srv.LocalClient()
+		if err != nil {
+			_ = srv.Close()
+			return nil, err
+		}
+		closeFn = srv.Close
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	n := &Node{
-		opts:   opts,
-		srv:    srv,
-		lc:     lc,
-		link:   link,
-		cancel: cancel,
-		done:   make(chan struct{}),
+		opts:    opts,
+		closeFn: closeFn,
+		lc:      lc,
+		link:    link,
+		cancel:  cancel,
+		done:    make(chan struct{}),
 		status: &Status{
 			Installed:  true,
 			Builtin:    true,
@@ -202,7 +217,7 @@ func CertificateRetryAfter(err error) (time.Duration, bool) {
 
 func (n *Node) Close() error {
 	n.cancel()
-	err := n.srv.Close()
+	err := n.closeFn()
 	<-n.done
 
 	n.exitNodeMu.Lock()
