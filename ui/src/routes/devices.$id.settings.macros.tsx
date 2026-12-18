@@ -85,8 +85,8 @@ export default function SettingsMacrosRoute() {
           !macros.some(
             ({ steps }) =>
               steps.length === 1 &&
-              steps[0].keys.join() === preset.keys.join() &&
-              [...steps[0].modifiers].sort().join() === [...preset.modifiers].sort().join(),
+              (steps[0].keys ?? []).join() === preset.keys.join() &&
+              [...(steps[0].modifiers ?? [])].sort().join() === [...preset.modifiers].sort().join(),
           ),
       ),
     [macros],
@@ -188,7 +188,7 @@ export default function SettingsMacrosRoute() {
                   size="XS"
                   theme="light"
                   onClick={() => handleMoveMacro(index, "up", macro.id)}
-                  disabled={index === 0 || actionLoadingId === macro.id}
+                  disabled={index === 0 || actionLoadingId !== null}
                   LeadingIcon={ArrowUpIcon}
                   aria-label={m.macros_aria_move_up({ name: macro.name })}
                 />
@@ -196,7 +196,7 @@ export default function SettingsMacrosRoute() {
                   size="XS"
                   theme="light"
                   onClick={() => handleMoveMacro(index, "down", macro.id)}
-                  disabled={index === macros.length - 1 || actionLoadingId === macro.id}
+                  disabled={index === macros.length - 1 || actionLoadingId !== null}
                   LeadingIcon={ArrowDownIcon}
                   aria-label={m.macros_aria_move_down({ name: macro.name })}
                 />
@@ -273,7 +273,7 @@ export default function SettingsMacrosRoute() {
                     setMacroToDelete(macro);
                     setShowDeleteConfirm(true);
                   }}
-                  disabled={actionLoadingId === macro.id}
+                  disabled={actionLoadingId !== null}
                   aria-label={m.macros_aria_delete({ name: macro.name })}
                 />
                 <Button
@@ -281,7 +281,7 @@ export default function SettingsMacrosRoute() {
                   theme="light"
                   LeadingIcon={CopyIcon}
                   onClick={() => handleDuplicateMacro(macro)}
-                  disabled={actionLoadingId === macro.id}
+                  disabled={actionLoadingId !== null}
                   aria-label={m.macros_aria_duplicate({ name: macro.name })}
                 />
                 <Button
@@ -290,7 +290,7 @@ export default function SettingsMacrosRoute() {
                   LeadingIcon={PencilSimpleLineIcon}
                   text={m.macros_edit_button()}
                   onClick={() => navigate(`${macro.id}/edit`)}
-                  disabled={actionLoadingId === macro.id}
+                  disabled={actionLoadingId !== null}
                   aria-label={m.macros_aria_edit({ name: macro.name })}
                 />
               </div>

@@ -78,7 +78,7 @@ const bundle = await rolldown({
           phone: () => createElement(PhoneKeyboard, {
             layout: null,
             downKeys: new Set(),
-            handleKeyPress() {},
+            handleKeyPress: (key, press) => window.pressed.push([key, press]),
             executeMacro: steps => window.ran.push(steps),
             typeText() {},
           }),
@@ -111,7 +111,7 @@ const cad = {
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true });
 try {
-  const page = await browser.newPage({ viewport: { width: 390, height: 700 } });
+  const page = await browser.newPage({ viewport: { width: 390, height: 700 }, hasTouch: true });
   page.on("pageerror", error => console.error(error));
   await page.setContent('<div id="root"></div>');
   await page.addScriptTag({ content: output[0].code });
@@ -120,6 +120,7 @@ try {
     await page.evaluate(
       ({ view, macros, keyboardOpen }) => {
         window.ran = [];
+        window.pressed = [];
         window.navigated = [];
         window.saved = [];
         window.keyboardToggles = [];
@@ -158,8 +159,14 @@ try {
   assert.equal(await menu.count(), 0, "phone: menu closes after a macro runs");
 
   await keyboard.getByRole("button", { name: "macros_title" }).click();
-  await page.mouse.click(200, 20);
+  await keyboard.getByRole("button", { name: "Esc" }).tap();
+  await page.waitForTimeout(200);
   assert.equal(await menu.count(), 0, "phone: a tap outside closes the menu");
+  assert.deepEqual(
+    await page.evaluate(() => window.pressed),
+    [],
+    "phone: the tap that closes the menu presses no key",
+  );
   await unmount();
 
   await mount("phone", { macros: [] });
@@ -189,6 +196,19 @@ try {
     await unmount();
   }
 
+  await mount("bar", { macros: [lock], keyboardOpen: false });
+  await page.evaluate(() => {
+    window.forwarded = [];
+    document.addEventListener("keydown", event => window.forwarded.push(event.key));
+  });
+  await page.getByRole("button", { name: "Lock" }).press("Enter");
+  assert.deepEqual(
+    await page.evaluate(() => ({ forwarded: window.forwarded, ran: window.ran.length })),
+    { forwarded: [], ran: 1 },
+    "bar: Enter on a macro runs it and does not reach the document key handler",
+  );
+  await unmount();
+
   await mount("settings", { macros: [lock, cad] });
   const presets = page.getByRole("button", { name: /^(Ctrl|Alt|Win)\+/ });
   assert.deepEqual(
@@ -207,6 +227,20 @@ try {
       { name: "Alt+Tab", steps: [step(["Tab"], ["AltLeft"])] },
     ],
     "settings: a preset adds one macro at the end",
+  );
+  await unmount();
+
+  const modifierOnly = {
+    id: "shift",
+    name: "Shift",
+    steps: [step(null, ["ShiftLeft"])],
+    sortOrder: 1,
+  };
+  await mount("settings", { macros: [modifierOnly] });
+  assert.equal(
+    await presets.count(),
+    5,
+    "settings: a stored step without keys keeps the page and all presets",
   );
   await unmount();
 

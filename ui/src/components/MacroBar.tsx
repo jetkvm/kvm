@@ -13,6 +13,10 @@ import usePhoneLayout from "@hooks/usePhoneLayout";
 
 type ExecuteMacro = ReturnType<typeof useKeyboard>["executeMacro"];
 
+const stopActivationKeys = (event: React.KeyboardEvent) => {
+  if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+};
+
 export function MacroStrip({
   executeMacro,
   wrap,
@@ -31,6 +35,8 @@ export function MacroStrip({
     <div
       className={cx("relative flex min-w-0 rounded-lg bg-surface p-0.5", className)}
       data-testid="macro-strip"
+      onKeyDown={stopActivationKeys}
+      onKeyUp={stopActivationKeys}
     >
       <div
         ref={scroll}
@@ -38,6 +44,13 @@ export function MacroStrip({
           "flex min-w-0 flex-1 items-center",
           wrap ? "flex-wrap" : "overflow-x-auto [scrollbar-width:none]",
         )}
+        onWheel={
+          wrap
+            ? undefined
+            : event => {
+                if (event.deltaX === 0) event.currentTarget.scrollLeft += event.deltaY;
+              }
+        }
       >
         <span className="flex h-7 shrink-0 items-center pr-1.5 pl-2 text-ink-subtle">
           <CommandIcon className="size-[15px]" />

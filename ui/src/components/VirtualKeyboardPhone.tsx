@@ -505,6 +505,8 @@ export default function PhoneKeyboard({
     if (!macroMenu) return;
     const close = (event: PointerEvent) => {
       if ((event.target as Element).closest("[data-macro-menu]")) return;
+      event.preventDefault();
+      event.stopPropagation();
       setMacroMenu(false);
     };
     document.addEventListener("pointerdown", close, true);
@@ -606,7 +608,7 @@ export default function PhoneKeyboard({
           aria-label={m.macros_title()}
           data-macro-menu
           data-testid="virtual-keyboard-phone-macros"
-          className="absolute bottom-full left-1 z-20 mb-1 max-h-[212px] max-w-[calc(100%-8px)] min-w-44 animate-appear overflow-y-auto rounded-xl bg-column p-1 shadow-panel motion-reduce:animate-none"
+          className="absolute bottom-full left-1 z-20 mb-1 max-h-[212px] max-w-[calc(100%-8px)] min-w-44 animate-appear overflow-y-auto rounded-xl bg-column p-1 shadow-panel motion-reduce:animate-none [@media(max-height:500px)]:max-h-[132px]"
         >
           {macros.map(macro => (
             <PhoneKey
