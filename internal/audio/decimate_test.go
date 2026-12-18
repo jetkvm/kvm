@@ -83,42 +83,66 @@ func TestCaptureEncoderFrameSizes(t *testing.T) {
 	}
 }
 
-// Tones above the codec's Nyquist frequency must not fold back into the band.
+// Tones at or above the codec's Nyquist frequency must not fold back into the
+// band, including tones just above it that alias to the top of the band.
 func TestCaptureAliasRejection(t *testing.T) {
 	const maxAliasDB = -50
-	tones := map[string][]float64{
-		"G722": {9000, 10000, 12000, 14000},
-		"PCMU": {5000, 6000, 7000, 10000},
+	tones := map[string]struct {
+		named []float64
+		// Every step Hz from the codec Nyquist up to sweepTo, covering the
+		// filter's transition band.
+		step, sweepTo float64
+	}{
+		"G722": {[]float64{8050, 8500, 8750, 9000, 10000, 12000, 14000}, 50, 10000},
+		"PCMU": {[]float64{4025, 4250, 4475, 5000, 6000, 7000, 10000}, 25, 5000},
 	}
 	for _, codec := range captureCodecs {
-		for _, hz := range tones[codec.name] {
-			alias := math.Abs(math.Remainder(hz, codec.sampleRate))
-			got := levelDB(codec, hz, alias, 12000)
+		aliasDB := func(hz float64) (alias, got float64) {
+			alias = math.Abs(math.Remainder(hz, codec.sampleRate))
+			return alias, levelDB(codec, hz, alias, 12000)
+		}
+		tc := tones[codec.name]
+		for _, hz := range tc.named {
+			alias, got := aliasDB(hz)
 			t.Logf("%s %5.0f Hz -> alias at %4.0f Hz: %7.1f dB", codec.name, hz, alias, got)
 			if got > maxAliasDB {
 				t.Errorf("%s: %.0f Hz aliases to %.0f Hz at %.1f dB, want <= %d dB", codec.name, hz, alias, got, maxAliasDB)
 			}
 		}
+
+		worst, worstHz, failed := math.Inf(-1), 0.0, 0
+		for hz := codec.sampleRate / 2; hz <= tc.sweepTo; hz += tc.step {
+			_, got := aliasDB(hz)
+			if got > maxAliasDB {
+				failed++
+			}
+			if got > worst {
+				worst, worstHz = got, hz
+			}
+		}
+		t.Logf("%s: worst alias %.1f dB (tone %.0f Hz), tones %.0f-%.0f Hz every %.0f Hz", codec.name, worst, worstHz, codec.sampleRate/2, tc.sweepTo, tc.step)
+		if failed > 0 {
+			t.Errorf("%s: %d swept tones alias above %d dB, worst %.1f dB at %.0f Hz", codec.name, failed, maxAliasDB, worst, worstHz)
+		}
 	}
 }
 
 // Ahead of the codec (whose quantizer hides small aliases, e.g. PCMU rounds
-// them to zero), every tone above the band edge must land at least 50 dB down.
+// them to zero), every tone from the output Nyquist up must land at least
+// 50 dB down.
 func TestDecimatorStopband(t *testing.T) {
 	const maxAliasDB = -50
 	cases := []struct {
 		name string
 		d    func(*captureEncoder) *decimator
 		fs   float64
-		// Tones from firstHz up alias to at most the band edge the codec carries.
-		firstHz float64
 	}{
-		{"G722", func(e *captureEncoder) *decimator { return e.to16k }, G722InputSampleRate, 9000},
-		{"PCMU", func(e *captureEncoder) *decimator { return e.to8k }, 8000, 4600},
+		{"G722", func(e *captureEncoder) *decimator { return e.to16k }, G722InputSampleRate},
+		{"PCMU", func(e *captureEncoder) *decimator { return e.to8k }, 8000},
 	}
 	for _, tc := range cases {
 		worst, worstHz := math.Inf(-1), 0.0
-		for hz := tc.firstHz; hz < CaptureSampleRate/2; hz += 100 {
+		for hz := tc.fs / 2; hz < CaptureSampleRate/2; hz += 25 {
 			d := tc.d(newCaptureEncoder())
 			var out []int16
 			dst := make([]int16, CaptureFrameSize/d.factor)
@@ -133,7 +157,7 @@ func TestDecimatorStopband(t *testing.T) {
 				worst, worstHz = got, hz
 			}
 		}
-		t.Logf("%s: worst alias %.1f dB (tone %.0f Hz), tones %.0f-%d Hz", tc.name, worst, worstHz, tc.firstHz, CaptureSampleRate/2)
+		t.Logf("%s: worst alias %.1f dB (tone %.0f Hz), tones %.0f-%d Hz every 25 Hz", tc.name, worst, worstHz, tc.fs/2, CaptureSampleRate/2)
 		if worst > maxAliasDB {
 			t.Errorf("%s: %.0f Hz aliases at %.1f dB, want <= %d dB", tc.name, worstHz, worst, maxAliasDB)
 		}
@@ -148,9 +172,12 @@ func TestCapturePassband(t *testing.T) {
 		minDB, maxDB float64
 	}{
 		{captureCodecs[0], 1000, -0.5, 0.5},
-		{captureCodecs[0], 6000, -3, 0.5},
+		{captureCodecs[0], 6000, -1, 0.5},
+		{captureCodecs[0], 6500, -1, 0.5},
+		{captureCodecs[0], 7000, -3, 0.5},
 		{captureCodecs[1], 1000, -0.5, 0.5},
-		{captureCodecs[1], 3000, -3, 0.5},
+		{captureCodecs[1], 3000, -1, 0.5},
+		{captureCodecs[1], 3400, -1, 0.5},
 	}
 	for _, tc := range cases {
 		got := levelDB(tc.codec, tc.hz, tc.hz, 12000)
@@ -175,8 +202,8 @@ func TestDecimatorTaps(t *testing.T) {
 				t.Errorf("%s: tap %d = %d, mirror = %d; filter is not linear-phase", name, k, tap, mirror)
 			}
 		}
-		if sum != 1<<15 {
-			t.Errorf("%s: taps sum to %d, want %d (unity DC gain)", name, sum, 1<<15)
+		if sum != 1<<decimateTapBits {
+			t.Errorf("%s: taps sum to %d, want %d (unity DC gain)", name, sum, 1<<decimateTapBits)
 		}
 		// The int32 accumulator holds sum(|tap|) * 2^15 at full scale.
 		if abs >= 1<<16 {
@@ -196,7 +223,8 @@ func TestDecimatorFrameContinuity(t *testing.T) {
 		case i < len(pcm)/4:
 			pcm[i] = int16(rng.IntN(1 << 16))
 		case i < len(pcm)/2:
-			// Full-scale square wave at the decimated Nyquist.
+			// Full-scale 1 kHz square wave. The filter's overshoot on each
+			// edge exceeds int16, so the output must clip.
 			if (i/2/24)%2 == 0 {
 				pcm[i] = math.MaxInt16
 			} else {
@@ -216,12 +244,20 @@ func TestDecimatorFrameContinuity(t *testing.T) {
 			mono = append(mono, (int64(pcm[i])+int64(pcm[i+1]))/2)
 		}
 		var want []int16
+		clipped := 0
 		for o := 0; o+len(d.taps) <= len(mono); o += factor {
 			var acc int64
 			for k, tap := range d.taps {
 				acc += int64(tap) * mono[o+k]
 			}
-			want = append(want, int16(min(max((acc+1<<14)>>15, math.MinInt16), math.MaxInt16)))
+			v := (acc + 1<<(decimateTapBits-1)) >> decimateTapBits
+			if v < math.MinInt16 || v > math.MaxInt16 {
+				clipped++
+			}
+			want = append(want, int16(min(max(v, math.MinInt16), math.MaxInt16)))
+		}
+		if clipped == 0 {
+			t.Errorf("%s: no reference sample clipped; the saturation path is untested", name)
 		}
 
 		var got []int16
