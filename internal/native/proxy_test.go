@@ -3,6 +3,7 @@ package native
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"testing"
@@ -103,6 +104,9 @@ func TestHandleVideoFrameCap(t *testing.T) {
 	if maxFrameSize != 3110400 {
 		t.Errorf("maxFrameSize = %d, want 3110400 (1920*1080*3/2)", maxFrameSize)
 	}
+	if maxDiscardSize != 6220800 {
+		t.Errorf("maxDiscardSize = %d, want 6220800 (2*maxFrameSize)", maxDiscardSize)
+	}
 
 	oversized := make([]byte, 3110401)
 	exact := oversized[:3110400]
@@ -114,48 +118,125 @@ func TestHandleVideoFrameCap(t *testing.T) {
 		calls++
 		switch calls {
 		case 1:
-			if len(payload) != 3110400 || pts != 123*time.Microsecond {
-				t.Errorf("first frame: got %d bytes at %v, want 3110400 bytes at 123us", len(payload), pts)
-			}
-			if !bytes.HasPrefix(payload, []byte("head")) || !bytes.HasSuffix(payload, []byte("tail")) {
-				t.Error("first frame: missing head or tail pattern")
+			if string(payload) != "first" {
+				t.Errorf("first frame: got %d bytes at %v, want first", len(payload), pts)
 			}
 		case 2:
+			if len(payload) != 3110400 || pts != 123*time.Microsecond {
+				t.Errorf("capped frame: got %d bytes at %v, want 3110400 bytes at 123us", len(payload), pts)
+			}
+			if !bytes.HasPrefix(payload, []byte("head")) || !bytes.HasSuffix(payload, []byte("tail")) {
+				t.Error("capped frame: missing head or tail pattern")
+			}
+		case 3:
 			if string(payload) != "last" {
-				t.Errorf("second frame: got %d bytes at %v, want last", len(payload), pts)
+				t.Errorf("last frame: got %d bytes at %v, want last", len(payload), pts)
 			}
 		default:
 			t.Errorf("unexpected callback %d: %d bytes at %v", calls, len(payload), pts)
 		}
 	})
+	// A small frame first, so the buffer has to grow to the cap.
+	writeTestVideoFrame(t, writer, []byte("first"), 1)
 	writeTestVideoFrame(t, writer, exact, 123)
 	writeTestVideoFrame(t, writer, oversized, 456)
 	writeTestVideoFrame(t, writer, []byte("last"), 5_000_000_789)
 	writer.Close()
 	wait()
-	if calls != 2 {
-		t.Fatalf("got %d callbacks, want 2", calls)
+	if calls != 3 {
+		t.Fatalf("got %d callbacks, want 3", calls)
 	}
 }
 
 func TestHandleVideoFrameCorruptLength(t *testing.T) {
+	// Long enough that draining instead of closing would hang past wait().
+	setDiscardTimeout(t, time.Minute)
+	for _, size := range []uint32{maxDiscardSize + 1, 0xffffffff} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			writer, wait := startFirstFrame(t)
+			writeTestVideoHeader(t, writer, size, 456)
+			// Keep the writer open: the header alone must cause the reader to close.
+			wait()
+			expectClosed(t, writer)
+		})
+	}
+}
+
+func TestHandleVideoFrameDiscardInterrupted(t *testing.T) {
+	setDiscardTimeout(t, 50*time.Millisecond)
+	for _, tc := range []struct {
+		name  string
+		close bool
+	}{
+		{"stalled", false},
+		{"eof", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writer, wait := startFirstFrame(t)
+			writeTestVideoHeader(t, writer, maxFrameSize+1, 456)
+			if _, err := writer.Write(make([]byte, 1024)); err != nil {
+				t.Fatal(err)
+			}
+			if tc.close {
+				writer.Close()
+				wait()
+				return
+			}
+			wait()
+			expectClosed(t, writer)
+		})
+	}
+}
+
+func TestHandleVideoFrameDiscardClearsDeadline(t *testing.T) {
+	timeout := 100 * time.Millisecond
+	setDiscardTimeout(t, timeout)
+	var got []string
+	writer, wait := startVideoFrames(t, func(payload []byte, pts time.Duration, _ int) {
+		got = append(got, string(payload))
+	})
+	writeTestVideoFrame(t, writer, make([]byte, maxFrameSize+1), 456)
+	// Idle past the discard timeout: the next header read must not inherit it.
+	time.Sleep(2 * timeout)
+	writeTestVideoFrame(t, writer, []byte("last"), 789)
+	writer.Close()
+	wait()
+	if len(got) != 1 || got[0] != "last" {
+		t.Fatalf("got %q, want [last]", got)
+	}
+}
+
+func setDiscardTimeout(t *testing.T, d time.Duration) {
+	old := videoFrameDiscardTimeout
+	videoFrameDiscardTimeout = d
+	t.Cleanup(func() { videoFrameDiscardTimeout = old })
+}
+
+// startFirstFrame delivers one frame and fails the test on any further callback.
+func startFirstFrame(t *testing.T) (net.Conn, func()) {
+	t.Helper()
 	calls := 0
 	writer, wait := startVideoFrames(t, func(payload []byte, pts time.Duration, _ int) {
 		calls++
-		if string(payload) != "first" || pts != 123*time.Microsecond {
-			t.Errorf("got %q at %v, want first at 123us", payload, pts)
+		if calls != 1 || string(payload) != "first" || pts != 123*time.Microsecond {
+			t.Errorf("callback %d: got %q at %v, want first at 123us once", calls, payload, pts)
 		}
 	})
 	writeTestVideoFrame(t, writer, []byte("first"), 123)
-	writeTestVideoHeader(t, writer, 0xffffffff, 456)
-	// Keep the writer open: the header alone must cause the reader to close.
-	wait()
-	if calls != 1 {
-		t.Fatalf("got %d callbacks, want 1", calls)
+	return writer, func() {
+		t.Helper()
+		wait()
+		if calls != 1 {
+			t.Fatalf("got %d callbacks, want 1", calls)
+		}
 	}
+}
+
+func expectClosed(t *testing.T, writer net.Conn) {
+	t.Helper()
 	var b [1]byte
 	if _, err := writer.Read(b[:]); err != io.EOF {
-		t.Errorf("read after corrupt header: got %v, want EOF", err)
+		t.Errorf("read after close: got %v, want EOF", err)
 	}
 }
 
