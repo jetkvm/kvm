@@ -53,6 +53,16 @@ func runPointerBacklogModel(t *testing.T, consume func(*Session, <-chan hidQueue
 		consume(session, queue)
 		close(exited)
 	}()
+	// Stop the consumer before the cleanup above restores the hook, also when
+	// the test fails early.
+	var stopOnce sync.Once
+	stop := func() {
+		stopOnce.Do(func() {
+			close(session.done)
+			<-exited
+		})
+	}
+	t.Cleanup(stop)
 
 	log := zerolog.Nop()
 	handle := getOnHidMessageHandler(session, &log, "hidrpc")
@@ -79,8 +89,7 @@ func runPointerBacklogModel(t *testing.T, consume func(*Session, <-chan hidQueue
 	case <-time.After(10 * time.Second):
 		t.Fatal("final position was never written")
 	}
-	close(session.done)
-	<-exited
+	stop()
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -90,7 +99,8 @@ func runPointerBacklogModel(t *testing.T, consume func(*Session, <-chan hidQueue
 // TestPointerBacklogModel measures how long the final cursor position takes
 // to reach a host that reads 10 ms per report while the browser sends 125 Hz
 // moves for one second, with a drag in the middle. FIFO is the shared
-// handleHidQueue worker; coalesce is the pointer queue worker.
+// handleHidQueue worker; coalesce is the pointer queue worker, which must
+// write fewer reports and bring the final position in well ahead of FIFO.
 func TestPointerBacklogModel(t *testing.T) {
 	const (
 		moves     = 125
@@ -104,8 +114,9 @@ func TestPointerBacklogModel(t *testing.T) {
 		consume func(*Session, <-chan hidQueueMessage)
 	}{
 		{"fifo", (*Session).handleHidQueue},
-		{"coalesce", (*Session).handlePointerQueue},
+		{"coalesce", func(s *Session, queue <-chan hidQueueMessage) { s.handlePointerQueue(queue, onHidMessage) }},
 	}
+	lags := make(map[string]time.Duration, len(consumers))
 	for _, c := range consumers {
 		t.Run(c.name, func(t *testing.T) {
 			writes, lastSent := runPointerBacklogModel(t, c.consume, moves, interval, writeTime, dragFrom, dragTo)
@@ -126,8 +137,21 @@ func TestPointerBacklogModel(t *testing.T) {
 			if final.x != moves-1 {
 				t.Fatalf("last write at x=%d, want x=%d", final.x, moves-1)
 			}
+			// A 10 ms writer behind 8 ms moves always builds a backlog, so
+			// coalescing must drop some stale moves.
+			if c.name == "coalesce" && len(writes) >= moves {
+				t.Fatalf("wrote %d reports for %d moves, want fewer", len(writes), moves)
+			}
+			lag := final.at.Sub(lastSent)
+			lags[c.name] = lag
 			t.Logf("RESULT consumer=%s moves=%d writes=%d final_cursor_lag=%s",
-				c.name, moves, len(writes), final.at.Sub(lastSent).Round(time.Millisecond))
+				c.name, moves, len(writes), lag.Round(time.Millisecond))
 		})
+	}
+
+	fifo, ranFIFO := lags["fifo"]
+	coalesce, ranCoalesce := lags["coalesce"]
+	if ranFIFO && ranCoalesce && coalesce*2 > fifo {
+		t.Fatalf("coalesce final-cursor lag %s, want under half of fifo's %s", coalesce, fifo)
 	}
 }

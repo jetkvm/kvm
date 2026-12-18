@@ -4,10 +4,14 @@ import (
 	"encoding/binary"
 	"fmt"
 	"reflect"
+	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jetkvm/kvm/internal/hidrpc"
 	"github.com/pion/webrtc/v4"
+	"github.com/rs/zerolog"
 )
 
 func absFrame(x, y int, buttons byte) []byte {
@@ -38,29 +42,44 @@ func describeHidMsg(msg hidQueueMessage) string {
 	return fmt.Sprintf("%x", msg.Data)
 }
 
-// runPointerQueue queues msgs and handles them the way handlePointerQueue
-// does, returning what would reach onHidMessage. Messages in prior are
-// handled first with nothing queued behind them, to set up the reader state.
-func runPointerQueue(prior []hidQueueMessage, msgs ...hidQueueMessage) []string {
-	queue := make(chan hidQueueMessage, len(msgs))
-	r := pointerQueueReader{queue: queue}
-	for _, msg := range prior {
-		r.coalesce(msg)
+// runPointerQueue runs handlePointerQueue on s and queue until it returns and
+// returns what it passed on, in order. stop, if set, runs once the worker is
+// started. A worker that has not returned after 5 s fails the test.
+func runPointerQueue(t *testing.T, s *Session, queue <-chan hidQueueMessage, stop func()) []string {
+	t.Helper()
+	var handled []string
+	exited := make(chan struct{})
+	go func() {
+		s.handlePointerQueue(queue, func(msg hidQueueMessage, _ *Session) {
+			handled = append(handled, describeHidMsg(msg))
+		})
+		close(exited)
+	}()
+	if stop != nil {
+		stop()
 	}
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
+		s.close()
+		<-exited
+		t.Fatal("pointer queue worker did not return")
+	}
+	return handled
+}
+
+// coalescePointerQueue queues msgs, closes the queue and runs
+// handlePointerQueue over it, so the result does not depend on scheduling and
+// the worker must return on its own once the closed queue is drained. The
+// first message has no handled report before it, so it is passed on as is.
+func coalescePointerQueue(t *testing.T, msgs ...hidQueueMessage) []string {
+	t.Helper()
+	queue := make(chan hidQueueMessage, len(msgs))
 	for _, msg := range msgs {
 		queue <- msg
 	}
-	var handled []string
-	for {
-		msg, ok := r.held()
-		if !ok {
-			if len(queue) == 0 {
-				return handled
-			}
-			msg = <-queue
-		}
-		handled = append(handled, describeHidMsg(r.coalesce(msg)))
-	}
+	close(queue)
+	return runPointerQueue(t, &Session{done: make(chan struct{})}, queue, nil)
 }
 
 func describeAll(msgs ...hidQueueMessage) []string {
@@ -78,6 +97,8 @@ func TestPointerQueueCoalescing(t *testing.T) {
 	keyboard := hidMsg([]byte{byte(hidrpc.TypeKeypressReport), 4, 1})
 	paste := hidQueueMessage{DataChannelMessage: absMsg(2, 0).DataChannelMessage, paste: &pasteRun{}}
 
+	// prior is queued ahead of in. With nothing handled before it, it is
+	// passed on as is and sets the reader state for in.
 	tests := []struct {
 		name  string
 		prior []hidQueueMessage
@@ -150,6 +171,8 @@ func TestPointerQueueCoalescing(t *testing.T) {
 			want:  []hidQueueMessage{absMsg(2, 0), malformed, absMsg(3, 0), absMsg(4, 0)},
 		},
 		{
+			// Paste runs are queued on the keyboard queue and never reach the
+			// pointer queue; this only covers the defensive guard.
 			name:  "paste message is never coalesced",
 			prior: moving,
 			in:    []hidQueueMessage{absMsg(1, 0), paste, absMsg(3, 0)},
@@ -158,8 +181,8 @@ func TestPointerQueueCoalescing(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := runPointerQueue(tt.prior, tt.in...)
-			want := describeAll(tt.want...)
+			got := coalescePointerQueue(t, slices.Concat(tt.prior, tt.in)...)
+			want := describeAll(slices.Concat(tt.prior, tt.want)...)
 			if len(got) == 0 && len(want) == 0 {
 				return
 			}
@@ -167,5 +190,83 @@ func TestPointerQueueCoalescing(t *testing.T) {
 				t.Fatalf("handled %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// TestPointerQueueStopsOnDone checks that the pointer queue worker returns once
+// the session is done, both while it waits for a message and before it
+// handles one that is already queued.
+func TestPointerQueueStopsOnDone(t *testing.T) {
+	t.Run("waiting", func(t *testing.T) {
+		s := &Session{done: make(chan struct{})}
+		if got := runPointerQueue(t, s, make(chan hidQueueMessage), s.close); len(got) != 0 {
+			t.Fatalf("handled %v, want nothing", got)
+		}
+	})
+	t.Run("queued", func(t *testing.T) {
+		s := &Session{done: make(chan struct{})}
+		s.close()
+		queue := make(chan hidQueueMessage, 2)
+		queue <- absMsg(1, 0)
+		queue <- absMsg(2, 0)
+		if got := runPointerQueue(t, s, queue, nil); len(got) != 0 {
+			t.Fatalf("handled %v, want nothing", got)
+		}
+	})
+}
+
+// TestPointerQueueWiredInNewSession checks that a session runs the
+// coalescing worker on its pointer queue: moves queued while one is being
+// written collapse to the newest.
+func TestPointerQueueWiredInNewSession(t *testing.T) {
+	writes := make(chan int, 8)
+	release := make(chan struct{})
+	original := hidAbsMouseReport
+	hidAbsMouseReport = func(x, _ int, _ uint8) error {
+		writes <- x
+		if x == 0 {
+			<-release
+		}
+		return nil
+	}
+	t.Cleanup(func() { hidAbsMouseReport = original })
+
+	session, err := newSession(SessionConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(func() {
+		unblock()
+		session.close()
+		_ = session.peerConnection.Close()
+	})
+
+	log := zerolog.Nop()
+	handle := getOnHidMessageHandler(session, &log, "hidrpc")
+	next := func() int {
+		t.Helper()
+		select {
+		case x := <-writes:
+			return x
+		case <-time.After(5 * time.Second):
+			t.Fatal("pointer report was never written")
+			return 0
+		}
+	}
+
+	handle(webrtc.DataChannelMessage{Data: absFrame(0, 0, 0)})
+	got := []int{next()}
+	// The worker is now writing x=0; queue three moves behind it.
+	for x := 1; x <= 3; x++ {
+		handle(webrtc.DataChannelMessage{Data: absFrame(x, x, 0)})
+	}
+	unblock()
+	for got[len(got)-1] != 3 {
+		got = append(got, next())
+	}
+	if want := []int{0, 3}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("wrote x=%v, want %v", got, want)
 	}
 }

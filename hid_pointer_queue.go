@@ -60,7 +60,10 @@ func (r *pointerQueueReader) coalesce(msg hidQueueMessage) hidQueueMessage {
 	drain:
 		for {
 			select {
-			case queued := <-r.queue:
+			case queued, open := <-r.queue:
+				if !open {
+					break drain
+				}
 				if b, ok := absPointerButtons(queued); !ok || b != buttons {
 					r.next, r.hasNext = queued, true
 					break drain
@@ -75,10 +78,11 @@ func (r *pointerQueueReader) coalesce(msg hidQueueMessage) hidQueueMessage {
 	return msg
 }
 
-// handlePointerQueue is handleHidQueue for the pointer queue. When the host
-// reads reports slower than the browser sends them, it writes the newest
-// queued position instead of replaying every stale one in order.
-func (s *Session) handlePointerQueue(queue <-chan hidQueueMessage) {
+// handlePointerQueue is handleHidQueue for the pointer queue: it passes each
+// message to handle, but when the host reads reports slower than the browser
+// sends them, it passes on the newest queued position instead of replaying
+// every stale one in order. It returns once s.done or the queue is closed.
+func (s *Session) handlePointerQueue(queue <-chan hidQueueMessage, handle func(hidQueueMessage, *Session)) {
 	r := pointerQueueReader{queue: queue}
 	for {
 		select {
@@ -92,9 +96,12 @@ func (s *Session) handlePointerQueue(queue <-chan hidQueueMessage) {
 			select {
 			case <-s.done:
 				return
-			case msg = <-queue:
+			case msg, ok = <-queue:
+				if !ok {
+					return
+				}
 			}
 		}
-		onHidMessage(r.coalesce(msg), s)
+		handle(r.coalesce(msg), s)
 	}
 }
