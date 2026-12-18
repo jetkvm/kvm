@@ -269,11 +269,16 @@ try {
   );
   await unmount();
 
+  const addCard = page.getByRole("link", { name: /macros_add_new_macro/ });
+  await mount("settings", { macros: [] });
+  assert.equal(await addCard.count(), 1, "settings: an empty list offers a new macro");
+  await unmount();
+
   await mount("settings", { macros: [], initialized: false });
-  assert.equal(
-    await presets.count(),
-    0,
-    "settings: no presets while the macros of the device are not loaded",
+  assert.deepEqual(
+    { presets: await presets.count(), addCard: await addCard.count() },
+    { presets: 0, addCard: 0 },
+    "settings: no presets and no new macro while the macros of the device are not loaded",
   );
   await unmount();
 

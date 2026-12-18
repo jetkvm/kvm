@@ -347,7 +347,8 @@ export default function SettingsMacrosRoute() {
       />
 
       {macros.length === 0
-        ? !loading && (
+        ? initialized &&
+          !loading && (
             <LinkCards>
               <LinkCard
                 to="add"
