@@ -178,6 +178,7 @@ func (s *Server) Serve(listener net.Listener) error {
 		if err != nil {
 			return err
 		}
+		tuneVNCConn(conn)
 		ip, _, err := net.SplitHostPort(conn.RemoteAddr().String())
 		if err != nil {
 			ip = conn.RemoteAddr().String()
