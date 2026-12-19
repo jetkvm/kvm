@@ -102,6 +102,7 @@ type Config struct {
 	CloudToken           string               `json:"cloud_token"`
 	TailscaleEnabled     bool                 `json:"tailscale_enabled,omitempty"`
 	TailscaleControlURL  string               `json:"tailscale_control_url,omitempty"`
+	TailscaleExitNode    bool                 `json:"tailscale_exit_node,omitempty"`
 	NetbirdEnabled       bool                 `json:"netbird_enabled,omitempty"`
 	NetbirdManagementURL string               `json:"netbird_management_url,omitempty"`
 	GoogleIdentity       string               `json:"google_identity"`

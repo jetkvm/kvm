@@ -19,8 +19,10 @@ import (
 )
 
 type testLink struct {
-	mu    sync.Mutex
-	addrs []netip.Addr
+	mu            sync.Mutex
+	addrs         []netip.Addr
+	forwarding    bool
+	forwardingErr error
 }
 
 func (l *testLink) open() (*Link, error) {
@@ -32,7 +34,22 @@ func (l *testLink) open() (*Link, error) {
 			l.addrs = addrs
 			return nil
 		},
+		SetForwarding: func(on bool) error {
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			if on && l.forwardingErr != nil {
+				return l.forwardingErr
+			}
+			l.forwarding = on
+			return nil
+		},
 	}, nil
+}
+
+func (l *testLink) forwards() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.forwarding
 }
 
 func (l *testLink) current() []string {

@@ -75,6 +75,7 @@ func startTailscaleLocked(authKey string) error {
 		Hostname:   tailscaleHostname(),
 		ControlURL: config.TailscaleControlURL,
 		AuthKey:    authKey,
+		ExitNode:   config.TailscaleExitNode,
 		OpenLink:   tailscaleOpenLink,
 		Logf:       tailscaleLogf,
 		Debugf:     tailscaleDebugf,
@@ -226,6 +227,28 @@ func rpcSetTailscaleEnabled(enabled bool) error {
 
 	broadcastTailscaleStatus(tailscaleStatusLocked())
 	return err
+}
+
+func rpcSetTailscaleExitNode(enabled bool) error {
+	ensureConfigLoaded()
+	tailscaleMu.Lock()
+	defer tailscaleMu.Unlock()
+
+	if tailscaleNode == nil {
+		return errTailscaleNotRunning
+	}
+	if err := tailscaleNode.SetExitNode(enabled); err != nil {
+		broadcastTailscaleStatus(tailscaleStatusLocked())
+		return fmt.Errorf("failed to set the exit node: %w", err)
+	}
+
+	config.TailscaleExitNode = enabled
+	err := SaveConfig()
+	broadcastTailscaleStatus(tailscaleStatusLocked())
+	if err != nil {
+		return fmt.Errorf("failed to save tailscale state: %w", err)
+	}
+	return nil
 }
 
 func rpcLoginTailscale(authKey string) error {

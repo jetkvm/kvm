@@ -14,6 +14,20 @@ import (
 const TunName = "tailscale0"
 
 func OpenTUN(logf func(format string, args ...any)) (*Link, error) {
+	if kwg, err := openKernelWG(logf, TunName); err == nil {
+		return &Link{
+			KernelWG: kwg,
+			SetAddrs: func(addrs []netip.Addr) error {
+				return syncLink(kwg.nl, addrs)
+			},
+			SetForwarding: func(on bool) error {
+				return setForwarding(kwg.name, on)
+			},
+		}, nil
+	} else if logf != nil {
+		logf("kernel wireguard unavailable (%v), falling back to userspace TUN", err)
+	}
+
 	dev, name, err := tstun.New(logf, TunName)
 	if err != nil {
 		return nil, err
@@ -32,6 +46,9 @@ func OpenTUN(logf func(format string, args ...any)) (*Link, error) {
 		Device: dev,
 		SetAddrs: func(addrs []netip.Addr) error {
 			return syncLink(nl, addrs)
+		},
+		SetForwarding: func(on bool) error {
+			return setForwarding(name, on)
 		},
 	}, nil
 }

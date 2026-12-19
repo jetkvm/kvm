@@ -925,6 +925,7 @@ export interface TailscaleStatus {
   self?: TailscalePeer;
   health?: string[];
   certDomains?: string[];
+  exitNode?: { enabled: boolean; approved: boolean; error?: string };
   error?: string;
 }
 

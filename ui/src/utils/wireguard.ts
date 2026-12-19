@@ -1,3 +1,5 @@
+import type { Tone } from "@components/StateLine";
+
 export interface WireguardPeer {
   name?: string;
   public_key: string;
@@ -115,8 +117,6 @@ export function peerState(
   if (seconds !== undefined) return { kind: "last-seen", seconds };
   return dials ? { kind: "connecting" } : { kind: "waiting" };
 }
-
-export type Tone = "ok" | "attention" | "error" | "idle" | "busy";
 
 export function peerTone(state: PeerState | undefined): Tone {
   switch (state?.kind) {

@@ -1,11 +1,13 @@
-import { ArrowsCounterClockwiseIcon } from "@phosphor-icons/react/ArrowsCounterClockwise";
+import { ArrowSquareOutIcon } from "@phosphor-icons/react/ArrowSquareOut";
 import { KeyIcon } from "@phosphor-icons/react/Key";
 import { useCallback, useEffect, useState } from "react";
 
 import notifications from "@/notifications";
-import { Button } from "@components/Button";
+import { Button, LinkButton } from "@components/Button";
 import { ConfirmDialog, DialogList } from "@components/ConfirmDialog";
+import { CopyField } from "@components/CopyField";
 import { InfoRow } from "@components/InfoRow";
+import { InlineError } from "@components/InlineError";
 import { InputFieldWithLabel } from "@components/InputField";
 import { LinkCard, LinkCards } from "@components/LinkCard";
 import { TailnetArt } from "@components/LinkCardArt";
@@ -13,97 +15,77 @@ import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
+import { StateLine, type Tone } from "@components/StateLine";
 import Switch from "@components/Switch";
 import { defaultControlURL } from "@components/TailscaleHttps";
 import { TailscaleStatus } from "@hooks/stores";
-import { JsonRpcResponse } from "@hooks/useJsonRpc";
 import { useTailscaleStatus } from "@hooks/useTailscaleStatus";
 import { m } from "@localizations/messages.js";
 
-const controlServerModeDefault = "default";
-const controlServerModeCustom = "custom";
-type ControlServerMode = typeof controlServerModeDefault | typeof controlServerModeCustom;
+const serverDefault = "default";
+const serverCustom = "custom";
+const tailnetAdminMachines = "https://login.tailscale.com/admin/machines";
 
-function rpcErrorMessage(resp: JsonRpcResponse) {
-  if (!("error" in resp)) return null;
-  return typeof resp.error.data === "string" ? resp.error.data : resp.error.message;
+function connectionState(status: TailscaleStatus): { tone: Tone; label: string; hint?: string } {
+  if (status.running) return { tone: "ok", label: m.tailscale_connected() };
+  if (status.builtin && !status.enabled) return { tone: "idle", label: m.tailscale_off() };
+  if (status.backendState === "NeedsLogin")
+    return { tone: "attention", label: m.tailscale_needs_login() };
+  if (status.backendState === "NeedsMachineAuth")
+    return { tone: "attention", label: m.tailscale_needs_approval() };
+  if (status.error) return { tone: "error", label: m.tailscale_stopped() };
+  if (status.builtin) return { tone: "busy", label: m.tailscale_connecting() };
+  return { tone: "idle", label: m.tailscale_stopped(), hint: status.backendState };
 }
 
 export default function SettingsAccessTailscaleRoute() {
-  const [controlURLInput, setControlURLInput] = useState("");
-  const [controlServerMode, setControlServerMode] =
-    useState<ControlServerMode>(controlServerModeDefault);
-  const [isSavingControlURL, setIsSavingControlURL] = useState(false);
+  const { status, refresh, send } = useTailscaleStatus();
+  const [server, setServer] = useState(serverDefault);
+  const [serverURL, setServerURL] = useState("");
   const [authKey, setAuthKey] = useState("");
   const [authKeyOpen, setAuthKeyOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const isBusy = busy !== null;
+  const [error, setError] = useState("");
   const [confirmSwitch, setConfirmSwitch] = useState(false);
+  const isBusy = busy !== null;
 
-  const { status, refresh: refreshStatus, send } = useTailscaleStatus();
-
-  const activeControlURL = status?.controlURL ?? defaultControlURL;
+  const activeServerURL = status?.controlURL ?? defaultControlURL;
+  const customServerActive = activeServerURL !== defaultControlURL;
   useEffect(() => {
-    if (activeControlURL === defaultControlURL) {
-      setControlServerMode(controlServerModeDefault);
-      setControlURLInput("");
-    } else {
-      setControlServerMode(controlServerModeCustom);
-      setControlURLInput(activeControlURL);
-    }
-  }, [activeControlURL]);
+    setServer(customServerActive ? serverCustom : serverDefault);
+    setServerURL(customServerActive ? activeServerURL : "");
+  }, [activeServerURL, customServerActive]);
 
-  const saveControlURL = useCallback(async () => {
-    setIsSavingControlURL(true);
-    const nextControlURL =
-      controlServerMode === controlServerModeDefault ? "" : controlURLInput.trim();
-
-    const sent = await send("setTailscaleControlURL", { controlURL: nextControlURL }, resp => {
-      setIsSavingControlURL(false);
-      const error = rpcErrorMessage(resp);
-      if (error) {
-        notifications.error(m.tailscale_control_server_update_failed({ error }));
-        return;
-      }
-
-      notifications.success(m.tailscale_control_server_update_success());
-      refreshStatus();
-    });
-    if (!sent) setIsSavingControlURL(false);
-  }, [controlServerMode, controlURLInput, refreshStatus, send]);
-
-  const runAction = useCallback(
+  const run = useCallback(
     async (method: string, params: object, onSuccess?: () => void) => {
       setBusy(method);
+      setError("");
       const sent = await send(method, params, resp => {
         setBusy(null);
-        const error = rpcErrorMessage(resp);
-        if (error) notifications.error(m.tailscale_update_failed({ error }));
-        else onSuccess?.();
-        refreshStatus();
+        if ("error" in resp) {
+          const { data, message } = resp.error;
+          setError(m.tailscale_update_failed({ error: typeof data === "string" ? data : message }));
+        } else {
+          onSuccess?.();
+        }
+        refresh();
       });
       if (!sent) setBusy(null);
     },
-    [refreshStatus, send],
+    [refresh, send],
   );
 
-  const switchToBuiltin = useCallback(async () => {
-    setConfirmSwitch(false);
-    setBusy("switchTailscaleToBuiltin");
-    const sent = await send("switchTailscaleToBuiltin", {}, resp => {
-      setBusy(null);
-      const error = rpcErrorMessage(resp);
-      if (error) notifications.error(m.tailscale_update_failed({ error }));
-      else notifications.success(m.tailscale_switch_builtin_success());
-      refreshStatus();
-    });
-    if (!sent) setBusy(null);
-  }, [refreshStatus, send]);
+  useEffect(() => setBusy(null), [send]);
 
-  useEffect(() => {
-    setBusy(null);
-    setIsSavingControlURL(false);
-  }, [send]);
+  const closeAuthKey = () => {
+    setAuthKey("");
+    setAuthKeyOpen(false);
+  };
+
+  const saveServer = (controlURL: string) =>
+    run("setTailscaleControlURL", { controlURL }, () =>
+      notifications.success(m.tailscale_control_server_update_success()),
+    );
 
   if (status === null || !status.installed) {
     return (
@@ -111,13 +93,23 @@ export default function SettingsAccessTailscaleRoute() {
     );
   }
 
-  const ipv4 = status.self?.tailscaleIPs?.find(ip => !ip.includes(":"));
-  const ipv6 = status.self?.tailscaleIPs?.find(ip => ip.includes(":"));
+  const builtin = Boolean(status.builtin);
   const needsLogin = status.backendState === "NeedsLogin";
   const needsApproval = status.backendState === "NeedsMachineAuth";
-  const active = !status.builtin || status.enabled;
+  const ipv4 = status.self?.tailscaleIPs?.find(ip => !ip.includes(":"));
+  const ipv6 = status.self?.tailscaleIPs?.find(ip => ip.includes(":"));
+  const address = ipv4 ?? ipv6;
+  const dnsName = status.self?.dnsName?.replace(/\.$/, "");
+  const exitNode = status.running ? status.exitNode : undefined;
 
-  const useAuthKey = status.builtin && (
+  const logOut = {
+    text: m.log_out(),
+    loading: busy === "logoutTailscale",
+    disabled: isBusy,
+    onClick: () => void run("logoutTailscale", {}),
+  };
+
+  const useAuthKey = builtin && (
     <Button
       size="XS"
       theme="blank"
@@ -128,164 +120,182 @@ export default function SettingsAccessTailscaleRoute() {
     />
   );
 
-  const logOut = status.builtin
-    ? {
-        text: m.log_out(),
-        loading: busy === "logoutTailscale",
-        disabled: isBusy,
-        onClick: () => void runAction("logoutTailscale", {}),
-      }
-    : undefined;
-  const logOutButton = logOut && <Button size="SM" theme="light" type="button" {...logOut} />;
-
   return (
     <>
-      <SettingsPageHeader
-        title={m.tailscale_title()}
-        description={m.tailscale_description()}
-        action={
-          <div className="flex items-center gap-x-2">
-            {active && <StatusBadge status={status} />}
-            {!status.builtin && (
-              <Button
-                size="XS"
-                theme="light"
-                type="button"
-                text={m.tailscale_refresh()}
-                LeadingIcon={ArrowsCounterClockwiseIcon}
-                onClick={refreshStatus}
-              />
-            )}
-          </div>
-        }
-      />
+      <SettingsPageHeader title={m.tailscale_title()} description={m.tailscale_description()} />
 
       <SettingsSection>
-        {status.builtin ? (
-          <SettingsItem
-            title={m.tailscale_enable_title()}
-            description={m.tailscale_enable_description()}
-          >
+        <SettingsItem
+          title={(status.running && status.tailnet) || m.tailscale_title()}
+          description={<StateLine testId="tailscale" {...connectionState(status)} />}
+        >
+          {builtin && (
             <Switch
               aria-label={m.tailscale_enable_title()}
-              checked={status.enabled}
+              checked={Boolean(status.enabled)}
               disabled={isBusy}
-              onChange={e =>
-                runAction("setTailscaleEnabled", {
-                  enabled: e.target.checked,
-                })
-              }
+              onChange={e => run("setTailscaleEnabled", { enabled: e.target.checked })}
             />
-          </SettingsItem>
-        ) : (
-          status.builtin === false && (
-            <SettingsItem
-              title={m.tailscale_switch_builtin_button()}
-              description={m.tailscale_external_description()}
-              action={
-                <Button
-                  size="SM"
-                  theme="light"
-                  type="button"
-                  text={m.tailscale_switch_builtin_confirm()}
-                  loading={busy === "switchTailscaleToBuiltin"}
-                  disabled={isBusy}
-                  onClick={() => setConfirmSwitch(true)}
-                />
-              }
-            />
-          )
-        )}
-
-        <SettingsItem
-          title={m.tailscale_control_server_title()}
-          description={m.tailscale_control_server_description()}
-        >
-          <Select
-            size="SM"
-            value={controlServerMode}
-            onChange={next => setControlServerMode(next as ControlServerMode)}
-            options={[
-              {
-                value: controlServerModeDefault,
-                label: m.tailscale_control_server_default(),
-              },
-              {
-                value: controlServerModeCustom,
-                label: m.tailscale_control_server_custom(),
-              },
-            ]}
-          />
+          )}
         </SettingsItem>
 
-        {(controlServerMode === controlServerModeCustom ||
-          activeControlURL !== defaultControlURL) && (
-          <div className="flex items-end gap-x-2">
-            {controlServerMode === controlServerModeCustom && (
-              <InputFieldWithLabel
+        {status.error && <InlineError text={m.tailscale_start_failed({ error: status.error })} />}
+
+        {needsApproval && (
+          <SettingsItem
+            title={m.tailscale_needs_approval_description()}
+            action={builtin && <Button size="SM" theme="light" type="button" {...logOut} />}
+          />
+        )}
+
+        {status.running && address && (
+          <SettingsItem
+            title={m.tailscale_address_title()}
+            description={m.tailscale_address_description()}
+            action={
+              <div className="w-48 max-w-full">
+                <CopyField value={address} testId="tailscale-copy-address" />
+              </div>
+            }
+          />
+        )}
+
+        {exitNode && (
+          <SettingsItem
+            title={m.tailscale_exit_node_title()}
+            description={
+              exitNode.enabled && exitNode.approved ? (
+                <StateLine
+                  testId="tailscale-exit-node"
+                  tone="ok"
+                  label={m.tailscale_exit_node_ready()}
+                  hint={m.tailscale_exit_node_ready_hint()}
+                />
+              ) : (
+                m.tailscale_exit_node_description()
+              )
+            }
+          >
+            <Switch
+              aria-label={m.tailscale_exit_node_title()}
+              checked={exitNode.enabled}
+              disabled={isBusy}
+              onChange={e => run("setTailscaleExitNode", { enabled: e.target.checked })}
+            />
+          </SettingsItem>
+        )}
+
+        {exitNode?.error && (
+          <InlineError text={m.tailscale_exit_node_failed({ error: exitNode.error })} />
+        )}
+
+        {exitNode?.enabled && !exitNode.approved && (
+          <SettingsItem
+            status="attention"
+            title={m.tailscale_exit_node_needs_approval()}
+            description={customServerActive ? m.tailscale_exit_node_approve_on_server() : undefined}
+            action={
+              !customServerActive && (
+                <LinkButton
+                  size="SM"
+                  theme="light"
+                  text={m.tailscale_exit_node_approve()}
+                  TrailingIcon={ArrowSquareOutIcon}
+                  to={tailnetAdminMachines}
+                  target="_blank"
+                />
+              )
+            }
+          />
+        )}
+
+        {!builtin && (
+          <SettingsItem
+            title={m.tailscale_switch_builtin_button()}
+            description={
+              needsLogin ? m.tailscale_external_needs_login() : m.tailscale_external_description()
+            }
+            action={
+              <Button
                 size="SM"
-                label={m.tailscale_control_server_custom_url_label()}
-                placeholder={m.tailscale_control_server_custom_url_placeholder()}
-                value={controlURLInput}
-                onChange={e => setControlURLInput(e.target.value)}
+                theme="light"
+                type="button"
+                text={m.tailscale_switch_builtin_confirm()}
+                loading={busy === "switchTailscaleToBuiltin"}
+                disabled={isBusy}
+                onClick={() => setConfirmSwitch(true)}
               />
-            )}
+            }
+          />
+        )}
+
+        {!status.running && (
+          <SettingsItem
+            title={m.tailscale_control_server_title()}
+            description={m.tailscale_control_server_description()}
+          >
+            <Select
+              size="SM"
+              value={server}
+              disabled={isBusy}
+              onChange={next => {
+                setServer(next);
+                if (next === serverDefault && customServerActive) void saveServer("");
+              }}
+              options={[
+                { value: serverDefault, label: m.tailscale_control_server_default() },
+                { value: serverCustom, label: m.tailscale_control_server_custom() },
+              ]}
+            />
+          </SettingsItem>
+        )}
+
+        {!status.running && server === serverCustom && (
+          <div className="flex items-end gap-x-2">
+            <InputFieldWithLabel
+              size="SM"
+              label={m.tailscale_control_server_custom_url_label()}
+              placeholder={m.tailscale_control_server_custom_url_placeholder()}
+              value={serverURL}
+              onChange={e => setServerURL(e.target.value)}
+            />
             <Button
               size="SM"
               theme="primary"
               type="button"
               text={m.tailscale_save()}
-              loading={isSavingControlURL}
-              disabled={
-                controlServerMode === controlServerModeCustom && controlURLInput.trim() === ""
-              }
-              onClick={saveControlURL}
+              loading={busy === "setTailscaleControlURL"}
+              disabled={isBusy || serverURL.trim() === "" || serverURL.trim() === activeServerURL}
+              onClick={() => saveServer(serverURL.trim())}
             />
           </div>
         )}
       </SettingsSection>
 
-      {status.error && (
-        <p role="alert" className="px-1 text-[13px] leading-5 text-danger-ink">
-          {m.tailscale_start_failed({ error: status.error })}
-        </p>
+      {error && (
+        <div data-testid="tailscale-error" className="px-1">
+          <InlineError text={error} />
+        </div>
       )}
 
-      {needsLogin && !authKeyOpen && status.authURL && (
+      {needsLogin && builtin && !authKeyOpen && (
         <LinkCards>
           <LinkCard
-            href={status.authURL}
+            {...(status.authURL
+              ? { href: status.authURL, description: m.tailscale_login_open() }
+              : {
+                  onClick: () => run("loginTailscale", { authKey: "" }),
+                  loading: isBusy,
+                  description: m.tailscale_login_description(),
+                })}
             title={m.tailscale_login_title()}
-            description={m.tailscale_login_open()}
             art={<TailnetArt />}
             secondary={useAuthKey}
           />
         </LinkCards>
       )}
 
-      {needsLogin && !authKeyOpen && !status.authURL && status.builtin && (
-        <LinkCards>
-          <LinkCard
-            onClick={() => runAction("loginTailscale", { authKey: "" })}
-            loading={isBusy}
-            title={m.tailscale_login_title()}
-            description={m.tailscale_login_description()}
-            art={<TailnetArt />}
-            secondary={useAuthKey}
-          />
-        </LinkCards>
-      )}
-
-      {needsLogin && !status.authURL && !status.builtin && (
-        <SettingsSection>
-          <SettingsItem
-            title={m.tailscale_needs_login()}
-            description={m.tailscale_external_needs_login()}
-          />
-        </SettingsSection>
-      )}
-
-      {needsLogin && authKeyOpen && status.builtin && (
+      {needsLogin && builtin && authKeyOpen && (
         <SettingsSection>
           <div className="flex items-end gap-x-2">
             <InputFieldWithLabel
@@ -306,66 +316,35 @@ export default function SettingsAccessTailscaleRoute() {
               text={m.tailscale_connect()}
               loading={busy === "loginTailscale"}
               disabled={isBusy || authKey.trim() === ""}
-              onClick={() =>
-                runAction("loginTailscale", { authKey: authKey.trim() }, () => {
-                  setAuthKey("");
-                  setAuthKeyOpen(false);
-                })
-              }
+              onClick={() => run("loginTailscale", { authKey: authKey.trim() }, closeAuthKey)}
             />
             <Button
               size="SM"
               theme="blank"
               type="button"
               text={m.cancel()}
-              onClick={() => {
-                setAuthKeyOpen(false);
-                setAuthKey("");
-              }}
+              onClick={closeAuthKey}
             />
           </div>
         </SettingsSection>
       )}
 
-      {needsApproval && (
-        <SettingsSection>
-          <SettingsItem
-            title={m.tailscale_needs_approval()}
-            description={m.tailscale_needs_approval_description()}
-            action={logOutButton}
-          />
-        </SettingsSection>
-      )}
-
-      {!status.builtin && !status.running && !needsLogin && (
-        <SettingsSection>
-          <p className="text-[13px] leading-5 text-ink-muted">
-            {m.tailscale_installed_not_running()}
-            {status.backendState &&
-              m.tailscale_installed_not_running_state({
-                state: status.backendState,
-              })}
-          </p>
-        </SettingsSection>
-      )}
-
-      {status.running && status.self && (
-        <SettingsSection title={m.tailscale_information()} action={logOut}>
-          {status.self.hostName && (
-            <InfoRow label={m.tailscale_hostname()}>{status.self.hostName}</InfoRow>
-          )}
-          {status.tailnet && <InfoRow label={m.tailscale_tailnet()}>{status.tailnet}</InfoRow>}
-          {ipv4 && <InfoRow label={m.tailscale_ipv4()}>{ipv4}</InfoRow>}
-          {ipv6 && <InfoRow label={m.tailscale_ipv6()}>{ipv6}</InfoRow>}
-          {status.self.dnsName && (
-            <InfoRow label={m.tailscale_dns_name()}>
-              {status.self.dnsName.replace(/\.$/, "")}
-            </InfoRow>
+      {status.running && (
+        <SettingsSection title={m.tailscale_information()} action={builtin ? logOut : undefined}>
+          {status.self && (
+            <div className="space-y-2.5">
+              {status.self.hostName && (
+                <InfoRow label={m.tailscale_hostname()}>{status.self.hostName}</InfoRow>
+              )}
+              {dnsName && <InfoRow label={m.tailscale_dns_name()}>{dnsName}</InfoRow>}
+              {ipv4 && ipv6 && <InfoRow label={m.tailscale_ipv6()}>{ipv6}</InfoRow>}
+              {customServerActive && (
+                <InfoRow label={m.tailscale_control_server_title()}>{activeServerURL}</InfoRow>
+              )}
+            </div>
           )}
         </SettingsSection>
       )}
-
-      {status.running && !status.self && logOutButton && <div>{logOutButton}</div>}
 
       <ConfirmDialog
         open={confirmSwitch}
@@ -374,7 +353,12 @@ export default function SettingsAccessTailscaleRoute() {
         title={m.tailscale_switch_builtin_title()}
         description={m.tailscale_switch_builtin_description()}
         confirmText={m.tailscale_switch_builtin_confirm()}
-        onConfirm={switchToBuiltin}
+        onConfirm={() => {
+          setConfirmSwitch(false);
+          void run("switchTailscaleToBuiltin", {}, () =>
+            notifications.success(m.tailscale_switch_builtin_success()),
+          );
+        }}
       >
         <DialogList
           title={m.tailscale_switch_builtin_not_kept()}
@@ -386,29 +370,5 @@ export default function SettingsAccessTailscaleRoute() {
         />
       </ConfirmDialog>
     </>
-  );
-}
-
-function StatusBadge({ status }: { status: TailscaleStatus }) {
-  if (status.running) {
-    return (
-      <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">
-        {m.tailscale_connected()}
-      </span>
-    );
-  }
-  if (status.backendState === "NeedsLogin" || status.backendState === "NeedsMachineAuth") {
-    return (
-      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
-        {status.backendState === "NeedsLogin"
-          ? m.tailscale_needs_login()
-          : m.tailscale_needs_approval()}
-      </span>
-    );
-  }
-  return (
-    <span className="rounded-full bg-surface-strong px-2 py-0.5 text-xs font-medium text-ink-muted">
-      {status.builtin && !status.error ? m.tailscale_connecting() : m.tailscale_stopped()}
-    </span>
   );
 }

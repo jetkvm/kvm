@@ -1,0 +1,82 @@
+// JetKVM (Linux) combined-load criteria.
+// "breakage": a breach fails the walk. Something stops, is lost, or crashes.
+// "usability": a breach is a glitch that a person notices. The report counts glitches.
+// "changes": the measures that a change pauses while switching state.
+{
+  "breakage": [
+    { "measure": "statsResponsesPerSecond", "min": 1, "failAfterSeconds": 3 },
+    { "measure": "deviceRestarts", "max": 0 },
+    { "measure": ["uploadsCorrupt", "mountReadsCorrupt", "fileTransfersCorrupt", "clipboardCorrupt"], "max": 0 },
+    { "while": { "mqtt": true }, "measure": ["mqttFirstStatusSeconds", "mqttSilentSeconds"], "max": 60 },
+    { "while": { "tailscale": true }, "measure": "tailscaleRunning", "min": 1 },
+    { "while": { "tailscaleExitNode": true }, "measure": "exitNodeApproved", "min": 1 },
+    { "while": { "tailscaleExitNode": true }, "measure": "exitNodeBytesPerSecond", "min": 1, "failAfterSeconds": 5 },
+    { "while": { "takeover": true }, "measure": "takeoverNewConnections", "max": 0 },
+    { "while": { "video": true }, "measure": "framesPerSecond", "min": 1, "failAfterSeconds": 5 },
+    { "while": { "video": true }, "measure": "videoStreamReplaced", "max": 0 },
+    { "while": { "video": true }, "measure": "videoHeight", "min": 1080 },
+    { "while": { "audio": true }, "measure": "audioLevel", "min": 0.02, "failAfterSeconds": 5 },
+    { "while": { "microphone": true }, "measure": "microphoneLevel", "min": 0.02, "failAfterSeconds": 5 },
+    { "while": { "camera": true }, "measure": "cameraFramesPerSecond", "min": 2, "failAfterSeconds": 5 },
+    { "while": { "hid": true }, "measure": "keysLost", "max": 0 },
+    { "while": { "hid": true }, "measure": "mouseMovesLost", "max": 14 },
+    { "while": { "osTerminal": true }, "measure": "terminalLinesLost", "max": 0 },
+    { "while": { "osTerminal": true }, "measure": "terminalBytesPerSecond", "min": 1, "failAfterSeconds": 5 },
+    { "while": { "osFiles": true }, "measure": "fileBytesPerSecond", "min": 1, "failAfterSeconds": 5 },
+    { "andOneOf": ["osFiles", "osFilesSmall"], "measure": "filesFailed", "max": 0 },
+    { "while": { "osClipboard": true }, "measure": "clipboardWrong", "max": 0 },
+    { "andOneOf": ["httpMountCdrom", "httpMountDisk", "httpsMountDisk"], "measure": "mountReadBytesPerSecond", "min": 1, "failAfterSeconds": 5 },
+    { "while": { "upload": true }, "measure": "uploadEnded", "max": 0 },
+    { "while": { "upload": true }, "measure": "uploadBytesPerSecond", "min": 1, "failAfterSeconds": 5 }
+  ],
+
+  "usability": [
+    { "while": { "video": true }, "measure": "framesPerSecond", "min": 20 },
+    { "while": { "video": true }, "measure": "freezeMs", "max": 500 },
+    { "while": { "video": true }, "measure": "videoQuantizer", "max": 35, "failAfterSeconds": 1 },
+    { "andOneOf": ["hid", "slowKeys"], "measure": "keyLatencyP95Ms", "windowSeconds": 5, "max": 150 },
+    { "andOneOf": ["hid", "slowKeys"], "measure": "keyLatencyMaxMs", "max": 500 },
+    { "while": { "hid": true }, "measure": "mouseGapMs", "max": 500 },
+    { "while": { "osTerminalLight": true }, "measure": "terminalLineP95Ms", "windowSeconds": 5, "max": 150 },
+    { "while": { "osTerminalLight": true }, "measure": "terminalLineMaxMs", "max": 500 },
+    { "while": { "osClipboard": true }, "measure": "clipboardMs", "max": 1000 },
+    { "while": { "audio": true }, "measure": "audioLevel", "min": 0.08, "max": 0.22, "failAfterSeconds": 1 },
+    { "while": { "audio": true }, "measure": "audioToneHz", "min": 190, "max": 250, "failAfterSeconds": 1 },
+    { "while": { "audio": true }, "measure": "audioConcealedMs", "max": 20 },
+    { "while": { "takeover": true }, "measure": "takeoverMs", "max": 3500 },
+    { "while": { "takeover": true }, "measure": "useHereMs", "max": 1000 },
+    { "while": { "mqtt": true }, "measure": "mqttFirstStatusSeconds", "max": 30 },
+    { "while": { "mqtt": true }, "measure": "mqttSilentSeconds", "max": 20 }
+  ],
+
+  "changes": [
+    { "change": { "https": true }, "pauses": ["framesPerSecond", "freezeMs", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
+    { "change": { "https": false }, "pauses": ["framesPerSecond", "freezeMs", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
+    { "change": { "video": true }, "pauses": ["framesPerSecond", "freezeMs"] },
+    { "change": { "osVideo": true }, "pauses": ["framesPerSecond", "freezeMs"] },
+    { "change": { "osVideo": false }, "pauses": ["framesPerSecond", "freezeMs"] },
+    { "change": { "osTerminal": true }, "pauses": ["terminalBytesPerSecond", "terminalLinesLost"] },
+    { "change": { "osTerminalLight": true }, "pauses": ["terminalLineP95Ms", "terminalLineMaxMs"] },
+    { "change": { "osFiles": true }, "pauses": ["fileBytesPerSecond", "filesFailed"] },
+    { "change": { "osFilesSmall": true }, "pauses": ["filesFailed"] },
+    { "change": { "osClipboard": true }, "pauses": ["clipboardWrong", "clipboardMs"] },
+    { "change": { "hid": true }, "pauses": ["keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
+    { "change": { "slowKeys": true }, "pauses": ["keyLatencyP95Ms", "keyLatencyMaxMs"] },
+    { "change": { "audio": true }, "pauses": ["audioLevel", "audioToneHz", "audioConcealedMs"] },
+    { "change": { "microphone": true }, "pauses": ["microphoneLevel"] },
+    { "change": { "camera": true }, "pauses": ["cameraFramesPerSecond"] },
+    { "change": { "httpMountCdrom": true }, "pauses": ["mountReadBytesPerSecond", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
+    { "change": { "httpMountDisk": true }, "pauses": ["mountReadBytesPerSecond", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
+    { "change": { "httpsMountDisk": true }, "pauses": ["mountReadBytesPerSecond", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
+    { "change": { "upload": true }, "pauses": ["uploadBytesPerSecond"] },
+    { "change": { "usbEmulation": true }, "pauses": ["keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs", "mountReadBytesPerSecond"] },
+    { "change": { "noisePicture": true }, "pauses": ["framesPerSecond", "freezeMs", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
+    { "change": { "noisePicture": false }, "pauses": ["framesPerSecond", "freezeMs", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
+    { "change": { "packetLoss": true }, "pauses": ["framesPerSecond", "freezeMs", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
+    { "change": { "takeover": true }, "pauses": ["framesPerSecond", "freezeMs", "audioLevel", "audioToneHz", "audioConcealedMs"] },
+    { "change": { "tailscale": true }, "pauses": ["tailscaleRunning", "framesPerSecond", "freezeMs", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
+    { "change": { "tailscale": false }, "pauses": ["framesPerSecond", "freezeMs", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
+    { "change": { "tailscaleExitNode": true }, "pauses": ["exitNodeApproved", "exitNodeBytesPerSecond", "framesPerSecond", "freezeMs", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
+    { "change": { "tailscaleExitNode": false }, "pauses": ["framesPerSecond", "freezeMs", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] }
+  ]
+}

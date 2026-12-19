@@ -48,6 +48,10 @@ jobs:
         run: |
           go test -race -c -o wireguard.test ./internal/wireguard/
           sudo ./wireguard.test -test.v
+      - name: Run Tailscale exit node forwarding test
+        run: |
+          go test -race -c -o tailscale.test ./internal/tailscale/
+          sudo ./tailscale.test -test.v -test.run TestForwarding
       - uses: becheran/go-testreport@v0.3.2
         if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         with:

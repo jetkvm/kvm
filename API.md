@@ -415,6 +415,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setTLSState` | `state`: object |  |
 | `setTailscaleControlURL` | `controlURL`: string |  |
 | `setTailscaleEnabled` | `enabled`: boolean |  |
+| `setTailscaleExitNode` | `enabled`: boolean |  |
 | `setTerminalPaused` | `terminalPaused`: boolean |  |
 | `setUsbConfig` | `usbConfig`: object |  |
 | `setUsbDevices` | `devices`: object |  |
