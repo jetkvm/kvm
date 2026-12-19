@@ -231,3 +231,19 @@ func TestWriteRawMatchesColorYCbCrToRGB(t *testing.T) {
 		}
 	}
 }
+
+func TestJPEGStreamRateForATLSViewer(t *testing.T) {
+	b := startBench(t, &fakeAuth{password: testPassword})
+	v := b.dial(t)
+	v.securityTypes()
+	v.vencrypt(vencryptX509Plain)
+	v.send(uint32(0), uint32(len(testPassword)))
+	v.write([]byte(testPassword))
+	if result := v.u32(); result != 0 {
+		t.Fatalf("security result %d", result)
+	}
+	v.init()
+	v.setEncodings(encodingTight, encodingQualityLow+6)
+	v.request(false)
+	wantStreamRate(t, b, "a JPEG viewer on TLS gets 35 fps", 1, 35)
+}
