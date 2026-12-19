@@ -66,7 +66,7 @@ func isHostDisplayAdvertised() bool {
 }
 
 func shouldAdvertiseHostDisplayLocked() bool {
-	return !config.HideDisplayWhenIdle || getActiveSessions() > 0 || osServicesDisplayEDID() != ""
+	return !config.HideDisplayWhenIdle || getActiveSessions() > 0 || captureHoldsVideo() || osServicesDisplayEDID() != ""
 }
 
 func setHostDisplayAdvertised(enabled bool, reason string, force bool) error {
@@ -228,13 +228,18 @@ func doVideoSleepModeTicker(ctx context.Context, duration time.Duration) {
 	for {
 		select {
 		case <-timer.C:
-			if getActiveSessions() > 0 {
-				nativeLogger.Warn().Msg("not going to enter HDMI sleep mode because there are active sessions")
+			// The check and the sleep call share videoPauseMu, the lock a
+			// recording takes its lease under, so one cannot start in between.
+			videoPauseMu.Lock()
+			if getActiveSessions() > 0 || captureHoldsVideo() {
+				videoPauseMu.Unlock()
+				nativeLogger.Warn().Msg("not going to enter HDMI sleep mode because there are active sessions or a recording")
 				continue
 			}
 
 			nativeLogger.Trace().Msg("entering HDMI sleep mode")
 			_ = nativeInstance.VideoSetSleepMode(true)
+			videoPauseMu.Unlock()
 		case <-ctx.Done():
 			nativeLogger.Trace().Msg("HDMI sleep mode ticker stopped")
 			return
