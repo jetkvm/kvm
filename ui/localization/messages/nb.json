@@ -1491,7 +1491,7 @@
     "vnc_enable_description": "Lytter på port {port}.",
     "vnc_enable_title": "Aktiver VNC",
     "vnc_needs_password": "Krever passord",
-    "vnc_password_description": "For klienter uten TLS, som RealVNC, Guacamole og macOS Screen Sharing. Ikke kryptert.",
+    "vnc_password_description": "For klienter uten TLS, som RealVNC og macOS Screen Sharing. Ikke kryptert.",
     "vnc_password_label": "VNC-passord (opptil {max} tegn)",
     "vnc_password_removed": "VNC-passordet er fjernet",
     "vnc_password_saved": "VNC-passordet er lagret",

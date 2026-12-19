@@ -1491,7 +1491,7 @@
     "vnc_enable_description": "포트 {port}에서 수신합니다.",
     "vnc_enable_title": "VNC 활성화",
     "vnc_needs_password": "비밀번호 필요",
-    "vnc_password_description": "RealVNC, Guacamole, macOS Screen Sharing 등 TLS를 지원하지 않는 뷰어용입니다. 연결이 암호화되지 않습니다.",
+    "vnc_password_description": "RealVNC, macOS Screen Sharing 등 TLS를 지원하지 않는 뷰어용입니다. 연결이 암호화되지 않습니다.",
     "vnc_password_label": "VNC 비밀번호(최대 {max}자)",
     "vnc_password_removed": "VNC 비밀번호 제거됨",
     "vnc_password_saved": "VNC 비밀번호 저장됨",

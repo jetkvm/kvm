@@ -1491,7 +1491,7 @@
     "vnc_enable_description": "Počúva na porte {port}.",
     "vnc_enable_title": "Povoliť VNC",
     "vnc_needs_password": "Vyžaduje heslo",
-    "vnc_password_description": "Pre klientov bez TLS, napríklad RealVNC, Guacamole a macOS Screen Sharing. Bez šifrovania.",
+    "vnc_password_description": "Pre klientov bez TLS, napríklad RealVNC a macOS Screen Sharing. Bez šifrovania.",
     "vnc_password_label": "Heslo VNC (najviac {max} znakov)",
     "vnc_password_removed": "Heslo VNC odstránené",
     "vnc_password_saved": "Heslo VNC uložené",

@@ -1491,7 +1491,7 @@
     "vnc_enable_description": "Escucha en el puerto {port}.",
     "vnc_enable_title": "Activar VNC",
     "vnc_needs_password": "Requiere contraseña",
-    "vnc_password_description": "Para visores sin TLS, como RealVNC, Guacamole y macOS Screen Sharing. Sin cifrar.",
+    "vnc_password_description": "Para visores sin TLS, como RealVNC y macOS Screen Sharing. Sin cifrar.",
     "vnc_password_label": "Contraseña VNC (hasta {max} caracteres)",
     "vnc_password_removed": "Contraseña VNC quitada",
     "vnc_password_saved": "Contraseña VNC guardada",

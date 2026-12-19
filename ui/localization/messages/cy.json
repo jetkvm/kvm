@@ -1491,7 +1491,7 @@
     "vnc_enable_description": "Yn gwrando ar borth {port}.",
     "vnc_enable_title": "Galluogi VNC",
     "vnc_needs_password": "Angen cyfrinair",
-    "vnc_password_description": "Ar gyfer gwylwyr heb TLS, fel RealVNC, Guacamole a macOS Screen Sharing. Heb ei amgryptio.",
+    "vnc_password_description": "Ar gyfer gwylwyr heb TLS, fel RealVNC a macOS Screen Sharing. Heb ei amgryptio.",
     "vnc_password_label": "Cyfrinair VNC (hyd at {max} nod)",
     "vnc_password_removed": "Cyfrinair VNC wedi'i dynnu",
     "vnc_password_saved": "Cyfrinair VNC wedi'i gadw",

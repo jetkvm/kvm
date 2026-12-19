@@ -1491,7 +1491,7 @@
     "vnc_enable_description": "{port} portunu dinler.",
     "vnc_enable_title": "VNC'yi Etkinleştir",
     "vnc_needs_password": "Şifre gerekli",
-    "vnc_password_description": "RealVNC, Guacamole ve macOS Screen Sharing gibi TLS desteği olmayan istemciler için. Bağlantı şifrelenmez.",
+    "vnc_password_description": "RealVNC ve macOS Screen Sharing gibi TLS desteği olmayan istemciler için. Bağlantı şifrelenmez.",
     "vnc_password_label": "VNC şifresi (en fazla {max} karakter)",
     "vnc_password_removed": "VNC şifresi kaldırıldı",
     "vnc_password_saved": "VNC şifresi kaydedildi",

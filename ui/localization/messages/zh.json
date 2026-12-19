@@ -1491,7 +1491,7 @@
     "vnc_enable_description": "监听端口 {port}。",
     "vnc_enable_title": "启用 VNC",
     "vnc_needs_password": "需要密码",
-    "vnc_password_description": "适用于不支持 TLS 的查看器，例如 RealVNC、Guacamole 和 macOS Screen Sharing。连接未加密。",
+    "vnc_password_description": "适用于不支持 TLS 的查看器，例如 RealVNC 和 macOS Screen Sharing。连接未加密。",
     "vnc_password_label": "VNC 密码 (最多 {max} 个字符)",
     "vnc_password_removed": "VNC 密码已移除",
     "vnc_password_saved": "VNC 密码已保存",

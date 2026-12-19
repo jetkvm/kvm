@@ -1491,7 +1491,7 @@
     "vnc_enable_description": "Слушает порт {port}.",
     "vnc_enable_title": "Включить VNC",
     "vnc_needs_password": "Нужен пароль",
-    "vnc_password_description": "Для клиентов без TLS, например RealVNC, Guacamole и macOS Screen Sharing. Без шифрования.",
+    "vnc_password_description": "Для клиентов без TLS, например RealVNC и macOS Screen Sharing. Без шифрования.",
     "vnc_password_label": "Пароль VNC (до {max} символов)",
     "vnc_password_removed": "Пароль VNC удалён",
     "vnc_password_saved": "Пароль VNC сохранён",
