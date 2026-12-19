@@ -24,10 +24,21 @@ import (
 )
 
 const (
-	maxFrameSize                   = 1920 * 1080 / 2
+	// maxFrameSize is the largest encoded H.264/H.265 frame we deliver: the VENC
+	// stream buffer size at 1080p (u32BufSize in cgo/video.c), which bounds one
+	// encoder packet. The w*h*3/2 is that buffer's sizing, not the wire format.
+	maxFrameSize = 1920 * 1080 * 3 / 2
+	// maxDiscardSize is the protocol safety ceiling for skipping a frame above
+	// maxFrameSize. Larger lengths mean a corrupt header and close the stream.
+	maxDiscardSize                 = 2 * maxFrameSize
 	videoFrameHeaderSize           = 4 + 8
+	minFrameBufferSize             = 64 << 10
 	defaultMaxRestartAttempts uint = 5
 )
+
+// videoFrameDiscardTimeout bounds how long skipping one oversized frame may take,
+// so a peer that stalls mid-frame cannot pin the reader.
+var videoFrameDiscardTimeout = 5 * time.Second
 
 type nativeProxyOptions struct {
 	Disable               bool            `env:"JETKVM_NATIVE_DISABLE"`
@@ -266,8 +277,10 @@ func (p *NativeProxy) toProcessCommand() (*cmdWrapper, error) {
 func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
 	defer conn.Close()
 
-	inboundPacket := make([]byte, maxFrameSize)
+	// Grown on demand: encoded frames are usually tens of KB.
+	var inboundPacket []byte
 	var header [videoFrameHeaderSize]byte
+	emptyLogger := p.logger.Sample(&zerolog.BurstSampler{Burst: 1, Period: 10 * time.Second})
 
 	for {
 		_, err := io.ReadFull(conn, header[:])
@@ -280,13 +293,28 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
 
 		frameSize := binary.LittleEndian.Uint32(header[:4])
 		pts := time.Duration(binary.LittleEndian.Uint64(header[4:])) * time.Microsecond
-		if frameSize == 0 || frameSize > maxFrameSize {
-			p.logger.Error().Uint32("frameSize", frameSize).Uint32("maxFrameSize", maxFrameSize).
-				Msg("received invalid frame size")
+		if frameSize == 0 {
+			// The header keeps framing intact and there is nothing to decode.
+			emptyLogger.Warn().Dur("pts", pts).Msg("skipping empty video frame")
+			continue
+		}
+		if frameSize > maxDiscardSize {
+			p.logger.Error().Uint32("frameSize", frameSize).Msg("video frame exceeds discard limit")
 			break
 		}
+		if frameSize > maxFrameSize {
+			p.logger.Warn().Uint32("frameSize", frameSize).Uint32("maxFrameSize", maxFrameSize).
+				Msg("discarding oversized video frame")
+			if err := discardVideoFrame(conn, frameSize); err != nil {
+				p.logger.Warn().Err(err).Msg("failed to discard oversized video frame")
+				break
+			}
+			continue
+		}
 
-		// Read the actual frame data
+		if int(frameSize) > cap(inboundPacket) {
+			inboundPacket = make([]byte, min(max(int(frameSize), 2*cap(inboundPacket), minFrameBufferSize), maxFrameSize))
+		}
 		_, err = io.ReadFull(conn, inboundPacket[:frameSize])
 		if err != nil {
 			p.logger.Warn().Err(err).Msg("failed to read video frame from socket")
@@ -295,6 +323,16 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
 
 		p.options.OnVideoFrameReceived(inboundPacket[:frameSize], pts)
 	}
+}
+
+func discardVideoFrame(conn net.Conn, frameSize uint32) error {
+	if err := conn.SetReadDeadline(time.Now().Add(videoFrameDiscardTimeout)); err != nil {
+		return err
+	}
+	if _, err := io.CopyN(io.Discard, conn, int64(frameSize)); err != nil {
+		return err
+	}
+	return conn.SetReadDeadline(time.Time{})
 }
 
 // it should be only called by start() method, as it isn't thread-safe
