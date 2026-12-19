@@ -800,7 +800,9 @@ int video_snapshot(const jetkvm_video_snapshot_request_t *request, jetkvm_video_
 }
 
 #define JPEG_STREAM_VENC_CHANNEL 2
-#define JPEG_STREAM_CHANGE_BYTES 256
+#define JPEG_STREAM_CHANGE_MARGIN 8
+#define JPEG_STREAM_REFRESH_US 1000000
+#define JPEG_STREAM_PACING_SLACK_US 4000
 #define JPEG_STREAM_STUCK_US 1000000
 #define JPEG_STREAM_RETRY_US 1000000
 #define JPEG_STREAM_MIN_FPS 1
@@ -1062,7 +1064,9 @@ static void jpeg_stream_serve(const VIDEO_FRAME_INFO_S *frame, uint32_t width, u
         else
             jpeg_stream_quality_retry_us = now + JPEG_STREAM_RETRY_US;
     }
-    if (!jpeg_stream_dirty || now - jpeg_stream_sent_us < 1000000 / fps)
+    if (now - jpeg_stream_sent_us >= JPEG_STREAM_REFRESH_US)
+        jpeg_stream_dirty = true;
+    if (!jpeg_stream_dirty || now - jpeg_stream_sent_us + JPEG_STREAM_PACING_SLACK_US < 1000000 / fps)
         return;
 
     jpeg_stream_dirty = false;
@@ -1181,6 +1185,7 @@ static void *venc_read_stream(void *arg)
 
     VENC_STREAM_S stFrame;
     stFrame.pstPack = malloc(sizeof(VENC_PACK_S));
+    RK_U32 still_bytes = UINT32_MAX;
     while (venc_running)
     {
         log_trace("RK_MPI_VENC_GetStream");
@@ -1193,7 +1198,10 @@ static void *venc_read_stream(void *arg)
                    stFrame.pstPack->u64PTS, nowUs - stFrame.pstPack->u64PTS);
             pData = RK_MPI_MB_Handle2VirAddr(stFrame.pstPack->pMbBlk);
             video_send_frame(pData, (ssize_t)stFrame.pstPack->u32Len, stFrame.pstPack->u64PTS);
-            if (stFrame.pstPack->u32Len > JPEG_STREAM_CHANGE_BYTES)
+            RK_U32 bytes = stFrame.pstPack->u32Len;
+            if (bytes < still_bytes)
+                still_bytes = bytes;
+            if (bytes > still_bytes + still_bytes / 8 + JPEG_STREAM_CHANGE_MARGIN)
                 jpeg_stream_dirty = true;
             s32Ret = RK_MPI_VENC_ReleaseStream(VENC_CHANNEL, &stFrame);
             if (s32Ret != RK_SUCCESS)

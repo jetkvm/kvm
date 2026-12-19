@@ -12,6 +12,7 @@
     { "while": { "tailscaleExitNode": true }, "measure": "exitNodeApproved", "min": 1 },
     { "while": { "tailscaleExitNode": true }, "measure": "exitNodeBytesPerSecond", "min": 1, "failAfterSeconds": 5 },
     { "andOneOf": ["vnc", "vncH264"], "measure": "vncConnected", "min": 1 },
+    { "while": { "vnc": true, "vncH264": true }, "measure": "vncConnected", "min": 1 },
     { "while": { "vnc": true }, "measure": "vncFramesPerSecond", "min": 1, "failAfterSeconds": 5 },
     { "while": { "vncH264": true }, "measure": "vncH264FramesPerSecond", "min": 1, "failAfterSeconds": 5 },
     { "while": { "takeover": true }, "measure": "takeoverNewConnections", "max": 0 },

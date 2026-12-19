@@ -905,7 +905,7 @@ export async function createSwitches({
   const vnc = vncServer({ rpc });
   const vncAddress = () => new URL(url).hostname;
   switches.vnc = vncSwitch({ server: vnc, address: vncAddress, encodings: JPEG_ENCODINGS, expects: ['jpeg'] });
-  switches.vncH264 = vncSwitch({ server: vnc, address: vncAddress, encodings: H264_ENCODINGS });
+  switches.vncH264 = vncSwitch({ server: vnc, address: vncAddress, encodings: H264_ENCODINGS, expects: ['h264'] });
 
   switches.https = httpsSwitch({
     withRpc: httpsCalls({
