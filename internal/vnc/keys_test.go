@@ -152,6 +152,17 @@ func TestReleaseWithAnotherKeysymDoesNotLeaveTheKeyDown(t *testing.T) {
 	expectReports(t, "release sent as 2", k.Keysym(false, '2', german, false), report(0))
 }
 
+func TestReleasesWithChangedKeysymsLeaveNoKeyDown(t *testing.T) {
+	german := layoutFor(t, "de-DE")
+	var k Keyboard
+	k.Keysym(true, '/', german, false)
+	k.Keysym(true, 'a', german, false)
+	if reports := k.Keysym(false, '?', german, false); len(reports) != 1 {
+		t.Fatalf("release sent as ?: %d reports, want one key released", len(reports))
+	}
+	expectReports(t, "a up", k.Keysym(false, 'a', german, false), report(0))
+}
+
 func TestReleaseOfATappedOrDroppedCharacterKeepsOtherKeysDown(t *testing.T) {
 	french := layoutFor(t, "fr-FR")
 	var k Keyboard

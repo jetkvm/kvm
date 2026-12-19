@@ -624,6 +624,50 @@ func TestDisconnectBySignInMethod(t *testing.T) {
 	}
 }
 
+func TestPasswordChangeEndsSignInsThatAreInProgress(t *testing.T) {
+	auth := &fakeAuth{vncPassword: testVNCKey}
+	b := startBench(t, auth)
+
+	signedIn := b.dial(t)
+	signedIn.securityTypes()
+	signedIn.write([]byte{securityVNCAuth})
+	signedIn.answerChallenge(testVNCKey)
+	if result := signedIn.u32(); result != 0 {
+		t.Fatalf("security result %d", result)
+	}
+	challenged := b.dial(t)
+	challenged.securityTypes()
+	challenged.write([]byte{securityVNCAuth})
+	challenge := challenged.read(16)
+
+	b.server.Disconnect(false)
+
+	signedIn.write([]byte{1})
+	if !signedIn.closedByServer() {
+		t.Error("a viewer that signed in before the password change got a session")
+	}
+	response, err := vncAuthResponse(testVNCKey, [16]byte(challenge))
+	if err != nil {
+		t.Fatal(err)
+	}
+	challenged.write(response[:])
+	challenged.read(4)
+	challenged.write([]byte{1})
+	if !challenged.closedByServer() {
+		t.Error("a viewer that got its challenge before the password change got a session")
+	}
+	if clients := b.server.Clients(); len(clients) != 0 {
+		t.Errorf("%d viewers are registered", len(clients))
+	}
+
+	after := b.connect(t)
+	after.request(false)
+	b.server.PushJPEG(picture(testWidth, testHeight, gray, image.Rectangle{}, gray))
+	if rectangles := after.update(); len(rectangles) != 1 {
+		t.Errorf("a viewer that signed in after the change got %d rectangles", len(rectangles))
+	}
+}
+
 func TestSlowH264ViewerFallsBackToJPEG(t *testing.T) {
 	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
 	b.server.SetScreen(Screen{Width: testWidth, Height: testHeight, Signal: true, H264: true})

@@ -841,6 +841,7 @@ static uint32_t jpeg_stream_width = 0;
 static uint32_t jpeg_stream_height = 0;
 static uint64_t jpeg_stream_sent_us = 0;
 static uint64_t jpeg_stream_retry_us = 0;
+static uint64_t jpeg_stream_quality_retry_us = 0;
 static pthread_t jpeg_stream_thread;
 static volatile bool jpeg_stream_running = false;
 static atomic_bool jpeg_stream_dirty = false;
@@ -944,7 +945,7 @@ static void jpeg_stream_close(void)
     log_info("jpeg stream: closed");
 }
 
-static void jpeg_stream_set_quality(uint32_t quality)
+static bool jpeg_stream_set_quality(uint32_t quality)
 {
     VENC_JPEG_PARAM_S jpeg;
     memset(&jpeg, 0, sizeof(jpeg));
@@ -958,8 +959,12 @@ static void jpeg_stream_set_quality(uint32_t quality)
         ret = RK_MPI_VENC_SetJpegParam(JPEG_STREAM_VENC_CHANNEL, &jpeg);
     }
     if (ret != RK_SUCCESS)
+    {
         log_warn("jpeg stream: setting the quantization tables failed: %#x", ret);
+        return false;
+    }
     jpeg_stream_quality = quality;
+    return true;
 }
 
 static bool jpeg_stream_start(uint32_t width, uint32_t height, uint32_t quality)
@@ -984,6 +989,8 @@ static bool jpeg_stream_start(uint32_t width, uint32_t height, uint32_t quality)
         return false;
     }
 
+    jpeg_stream_quality = 0;
+    jpeg_stream_quality_retry_us = 0;
     jpeg_stream_set_quality(quality);
 
     VENC_RECV_PIC_PARAM_S recv;
@@ -1048,10 +1055,12 @@ static void jpeg_stream_serve(const VIDEO_FRAME_INFO_S *frame, uint32_t width, u
         jpeg_stream_busy = false;
         jpeg_stream_dirty = true;
     }
-    if (quality != jpeg_stream_quality)
+    if (quality != jpeg_stream_quality && now >= jpeg_stream_quality_retry_us)
     {
-        jpeg_stream_set_quality(quality);
-        jpeg_stream_dirty = true;
+        if (jpeg_stream_set_quality(quality))
+            jpeg_stream_dirty = true;
+        else
+            jpeg_stream_quality_retry_us = now + JPEG_STREAM_RETRY_US;
     }
     if (!jpeg_stream_dirty || now - jpeg_stream_sent_us < 1000000 / fps)
         return;

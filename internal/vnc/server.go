@@ -35,7 +35,8 @@ const (
 )
 
 var (
-	errTooManyViewers = errors.New("too many viewers")
+	errTooManyViewers  = errors.New("too many viewers")
+	errPasswordChanged = errors.New("the password changed during sign-in")
 
 	greetingTimeout = 10 * time.Second
 )
@@ -98,6 +99,7 @@ type Server struct {
 	sequence uint64
 	leds     byte
 	closed   bool
+	revoked  [2]int
 
 	handlers sync.WaitGroup
 
@@ -167,8 +169,16 @@ func (s *Server) Close() {
 	s.handlers.Wait()
 }
 
+func credentialKind(devicePassword bool) int {
+	if devicePassword {
+		return 1
+	}
+	return 0
+}
+
 func (s *Server) Disconnect(devicePassword bool) {
 	s.mu.Lock()
+	s.revoked[credentialKind(devicePassword)]++
 	var conns []net.Conn
 	for c := range s.clients {
 		if c.devicePassword == devicePassword {
@@ -367,6 +377,7 @@ func (s *Server) handle(conn net.Conn, ip string) {
 
 	s.mu.Lock()
 	full := len(s.clients) >= MaxClients
+	revoked := s.revoked
 	s.mu.Unlock()
 
 	shake := &handshake{
@@ -388,6 +399,9 @@ func (s *Server) handle(conn net.Conn, ip string) {
 	delete(s.pending, conn)
 	if err == nil && (s.closed || len(s.clients) >= MaxClients) {
 		err = errTooManyViewers
+	}
+	if kind := credentialKind(shake.devicePassword); err == nil && s.revoked[kind] != revoked[kind] {
+		err = errPasswordChanged
 	}
 	if err != nil {
 		s.mu.Unlock()
