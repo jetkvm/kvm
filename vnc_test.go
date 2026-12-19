@@ -431,4 +431,28 @@ func TestFramesOfAnotherCodecDoNotReachH264Viewers(t *testing.T) {
 	vncPushVideo(keyframe)
 
 	require.Equal(t, []vncRectangle{{h264, keyframe}}, vncViewerUpdate(t, viewer))
+
+	lateFrame := []byte{0, 0, 0, 1, 0x02, 0x01, 0xbb}
+	nextKeyframe := []byte{0, 0, 0, 1, 0x67, 0x64, 0, 0, 0, 1, 0x65, 0x99}
+	keyframeRequested := make(chan struct{}, 1)
+	previousSend := hardwareKeyframes.send
+	hardwareKeyframes.send = func() error {
+		keyframeRequested <- struct{}{}
+		return nil
+	}
+	t.Cleanup(func() { hardwareKeyframes.send = previousSend })
+	videoPauseMu.Lock()
+	setNativeVideoCodecLocked(videoCodecH264 + 1)
+	setNativeVideoCodecLocked(videoCodecH264)
+	videoPauseMu.Unlock()
+	vncPushVideo(lateFrame)
+	vncPushVideo(nextKeyframe)
+	vncViewerRequest(t, viewer)
+	require.Equal(t, []vncRectangle{{h264, nextKeyframe}}, vncViewerUpdate(t, viewer),
+		"a frame from before two codec changes must not follow the last H.264 frame")
+	select {
+	case <-keyframeRequested:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the viewer that lost its place in the stream did not ask for a keyframe")
+	}
 }

@@ -150,8 +150,13 @@ func startVNCVideoLocked() {
 }
 
 func setNativeVideoCodecLocked(codec int) {
-	if int(nativeVideoCodec.Load()) != codec && vncVideoHeld.Load() {
-		_ = nativeInstance.VideoStop()
+	if int(nativeVideoCodec.Load()) != codec {
+		if vncVideoHeld.Load() {
+			_ = nativeInstance.VideoStop()
+		}
+		if server := vncServer.Load(); server != nil {
+			server.RestartVideo()
+		}
 	}
 	_ = nativeInstance.VideoSetCodecType(codec)
 	nativeVideoCodec.Store(int32(codec))
