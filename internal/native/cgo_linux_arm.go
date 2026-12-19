@@ -134,11 +134,11 @@ func uiInit(rotation uint16) {
 	C.jetkvm_ui_init(cRotation)
 }
 
-func uiTick() {
+func uiTick() uint32 {
 	cgoLock.Lock()
 	defer cgoLock.Unlock()
 
-	C.jetkvm_ui_tick()
+	return uint32(C.jetkvm_ui_tick())
 }
 
 func videoInit(factor float64) error {
