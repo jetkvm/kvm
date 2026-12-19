@@ -316,17 +316,33 @@ func (m *Microphone) update(f func(*MicStats)) {
 }
 
 func (m *Microphone) run(ctx context.Context, now func() time.Time) error {
-	ticker := time.NewTicker(micTick)
+	const idleTick = 50 * time.Millisecond
+	ticker := time.NewTicker(idleTick)
 	defer ticker.Stop()
 	if err := m.restart(now()); err != nil {
 		return err
 	}
 	m.idle = true
+	tickPeriod := idleTick
+	syncTicker := func() {
+		want := micTick
+		if m.idle {
+			want = idleTick
+		}
+		if want != tickPeriod {
+			ticker.Reset(want)
+			tickPeriod = want
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case p := <-m.packets:
+			if tickPeriod != micTick {
+				ticker.Reset(micTick)
+				tickPeriod = micTick
+			}
 			if err := m.handlePacket(p, now()); err != nil {
 				return err
 			}
@@ -334,6 +350,7 @@ func (m *Microphone) run(ctx context.Context, now func() time.Time) error {
 			if err := m.tick(now()); err != nil {
 				return err
 			}
+			syncTicker()
 		}
 	}
 }
