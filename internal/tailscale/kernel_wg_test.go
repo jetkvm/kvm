@@ -3,15 +3,18 @@
 package tailscale
 
 import (
+	"net"
 	"net/netip"
 	"os"
 	"os/exec"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/google/nftables"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 	"tailscale.com/types/ipproto"
 	"tailscale.com/types/views"
 	"tailscale.com/wgengine/filter"
@@ -123,4 +126,72 @@ func TestKernelTSFilterEnforcesPolicy(t *testing.T) {
 
 	require.NoError(t, removeTSFilterRules())
 	require.NoError(t, removeTSFilterRules(), "removing twice must not fail")
+}
+
+func TestUpdatePeerPathState(t *testing.T) {
+	t0 := time.Now()
+	loopback := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 50000}
+	ep1 := netip.MustParseAddrPort("192.168.1.50:41641")
+	ep2 := netip.MustParseAddrPort("192.168.1.60:41641")
+
+	st := &peerPathState{}
+
+	// 1. Peer on loopback DERP with discovered direct address: seed ep1, but
+	// do NOT mark directActive until wireguard.ko proves RX progress on ep1.
+	upd := updatePeerPathState(st, wgtypes.Peer{
+		Endpoint:          loopback,
+		LastHandshakeTime: t0,
+		ReceiveBytes:      1000,
+	}, ep1)
+	require.NotNil(t, upd)
+	assert.Equal(t, ep1, upd.AddrPort())
+	assert.False(t, st.directActive, "seeded endpoint must not suppress DERP before direct RX proof")
+
+	// 2. If ep1 never receives traffic, directActive remains false so DERP stays usable.
+	upd = updatePeerPathState(st, wgtypes.Peer{
+		Endpoint:          net.UDPAddrFromAddrPort(ep1),
+		LastHandshakeTime: t0,
+		ReceiveBytes:      1000,
+	}, ep1)
+	assert.Nil(t, upd)
+	assert.False(t, st.directActive)
+
+	// 3. Once direct RX advances on ep1, directActive becomes true.
+	upd = updatePeerPathState(st, wgtypes.Peer{
+		Endpoint:          net.UDPAddrFromAddrPort(ep1),
+		LastHandshakeTime: t0,
+		ReceiveBytes:      5000,
+	}, ep1)
+	assert.Nil(t, upd)
+	assert.True(t, st.directActive)
+
+	// 4. Even if CurAddr is transiently absent, ongoing direct RX keeps directActive true.
+	upd = updatePeerPathState(st, wgtypes.Peer{
+		Endpoint:          net.UDPAddrFromAddrPort(ep1),
+		LastHandshakeTime: t0,
+		ReceiveBytes:      9000,
+	}, netip.AddrPort{})
+	assert.Nil(t, upd)
+	assert.True(t, st.directActive)
+
+	// 5. When direct RX stalls and magicsock discovers a new address ep2, migrate
+	// to ep2 and clear directActive until ep2 proves itself.
+	upd = updatePeerPathState(st, wgtypes.Peer{
+		Endpoint:          net.UDPAddrFromAddrPort(ep1),
+		LastHandshakeTime: t0,
+		ReceiveBytes:      9000,
+	}, ep2)
+	require.NotNil(t, upd)
+	assert.Equal(t, ep2, upd.AddrPort())
+	assert.False(t, st.directActive)
+
+	// 6. When direct RX stalls with no CurAddr, directActive clears for DERP failover.
+	st.directActive = true
+	upd = updatePeerPathState(st, wgtypes.Peer{
+		Endpoint:          net.UDPAddrFromAddrPort(ep2),
+		LastHandshakeTime: t0,
+		ReceiveBytes:      9000,
+	}, netip.AddrPort{})
+	assert.Nil(t, upd)
+	assert.False(t, st.directActive)
 }

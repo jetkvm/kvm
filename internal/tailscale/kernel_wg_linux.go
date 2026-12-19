@@ -388,6 +388,47 @@ type derpPeerProxy struct {
 	regionID atomic.Int32
 }
 
+type peerPathState struct {
+	directActive  bool
+	lastRxBytes   int64
+	lastHandshake time.Time
+}
+
+// updatePeerPathState updates st from the latest kernel WireGuard peer snapshot
+// and magicsock's discovered direct address, returning an endpoint update when
+// the kernel peer should be seeded or migrated to directAP.
+//
+// directActive becomes true only after wireguard.ko proves direct RX progress
+// on a non-loopback endpoint, stays true while direct RX continues even if
+// directAP is transiently absent, and clears on the first refresh tick without
+// direct RX progress so DERP failover recovers within endpointSyncInterval.
+func updatePeerPathState(st *peerPathState, kp wgtypes.Peer, directAP netip.AddrPort) (endpointUpdate *net.UDPAddr) {
+	hasHandshake := !kp.LastHandshakeTime.IsZero()
+	isDirect := kp.Endpoint != nil && !kp.Endpoint.IP.IsLoopback() && hasHandshake
+	rxAdvanced := kp.ReceiveBytes > st.lastRxBytes || kp.LastHandshakeTime.After(st.lastHandshake)
+
+	st.lastRxBytes = kp.ReceiveBytes
+	st.lastHandshake = kp.LastHandshakeTime
+
+	if isDirect && rxAdvanced {
+		st.directActive = true
+	} else {
+		st.directActive = false
+	}
+
+	if directAP.IsValid() {
+		var currentAP netip.AddrPort
+		if kp.Endpoint != nil {
+			currentAP = kp.Endpoint.AddrPort()
+		}
+		if !isDirect || (currentAP != directAP && !rxAdvanced) {
+			st.directActive = false
+			return net.UDPAddrFromAddrPort(directAP)
+		}
+	}
+	return nil
+}
+
 // kernelWGEngine wraps Tailscale's userspace wgengine (keeping magicsock STUN,
 // Disco, and DERP intact) while offloading all WireGuard packet encryption,
 // decryption, and routing to Linux kernel wireguard.ko.
@@ -409,7 +450,7 @@ type kernelWGEngine struct {
 	peerConfigFn func(key.NodePublic) ([]netip.Prefix, bool)
 	derpProxies  map[key.NodePublic]*derpPeerProxy
 	knownPeers   map[key.NodePublic]bool
-	directActive map[key.NodePublic]bool
+	peerPaths    map[key.NodePublic]*peerPathState
 
 	filterSyncCh chan struct{}
 	stopCh       chan struct{}
@@ -714,20 +755,14 @@ func (e *kernelWGEngine) refreshDiscoveredEndpoints() {
 	}
 
 	var updates []wgtypes.PeerConfig
-	var promoted []key.NodePublic
 	for pk := range e.knownPeers {
 		wgPub := nodePublicToWGKey(pk)
 		kp, ok := kernelPeers[wgPub]
 		if !ok {
-			delete(e.directActive, pk)
+			delete(e.peerPaths, pk)
 			continue
 		}
 
-		// magicsock sets CurAddr only after Disco verifies a live direct UDP
-		// path and clears it when direct connectivity fails. Use that verified
-		// state alongside the kernel peer's handshake/endpoint so duplicate
-		// DERP packets cannot hijack a direct path or keep a reachable peer
-		// pinned to the relay.
 		var directAP netip.AddrPort
 		if ps := peerStatuses[pk]; ps != nil && ps.CurAddr != "" {
 			if ap, err := netip.ParseAddrPort(ps.CurAddr); err == nil && !ap.Addr().IsLoopback() {
@@ -735,38 +770,21 @@ func (e *kernelWGEngine) refreshDiscoveredEndpoints() {
 			}
 		}
 
-		hasHandshake := !kp.LastHandshakeTime.IsZero()
-		kernelDirect := kp.Endpoint != nil && !kp.Endpoint.IP.IsLoopback() && hasHandshake
-
-		if !directAP.IsValid() {
-			e.directActive[pk] = false
-			continue
+		st := e.peerPaths[pk]
+		if st == nil {
+			st = &peerPathState{}
+			e.peerPaths[pk] = st
 		}
-
-		if kernelDirect && time.Since(kp.LastHandshakeTime) < 3*time.Minute {
-			e.directActive[pk] = true
-			continue
-		}
-
-		// Promote a peer with no endpoint or a loopback DERP endpoint onto the
-		// verified direct address discovered by magicsock.
-		updates = append(updates, wgtypes.PeerConfig{
-			PublicKey:  wgPub,
-			UpdateOnly: true,
-			Endpoint:   net.UDPAddrFromAddrPort(directAP),
-		})
-		if hasHandshake {
-			promoted = append(promoted, pk)
-		} else {
-			e.directActive[pk] = false
+		if ep := updatePeerPathState(st, kp, directAP); ep != nil {
+			updates = append(updates, wgtypes.PeerConfig{
+				PublicKey:  wgPub,
+				UpdateOnly: true,
+				Endpoint:   ep,
+			})
 		}
 	}
 	if len(updates) > 0 {
-		if err := e.kwg.wg.ConfigureDevice(e.kwg.name, wgtypes.Config{Peers: updates}); err == nil {
-			for _, pk := range promoted {
-				e.directActive[pk] = true
-			}
-		}
+		_ = e.kwg.wg.ConfigureDevice(e.kwg.name, wgtypes.Config{Peers: updates})
 	}
 }
 
@@ -775,7 +793,7 @@ func (e *kernelWGEngine) removePeerLocked(pk key.NodePublic) {
 		_ = p.conn.Close()
 		delete(e.derpProxies, pk)
 	}
-	delete(e.directActive, pk)
+	delete(e.peerPaths, pk)
 	if !e.knownPeers[pk] {
 		return
 	}
@@ -811,7 +829,11 @@ func (e *kernelWGEngine) ensureDERPProxyLocked(src key.NodePublic, regionID int)
 // strict firewalls to establish sessions and seamlessly roam to direct UDP.
 func (e *kernelWGEngine) handleDERPRecv(regionID int, src key.NodePublic, pkt []byte) bool {
 	e.mu.Lock()
-	if e.closed || e.directActive[src] {
+	if e.closed {
+		e.mu.Unlock()
+		return true
+	}
+	if st := e.peerPaths[src]; st != nil && st.directActive {
 		e.mu.Unlock()
 		return true
 	}
@@ -851,7 +873,7 @@ func (e *kernelWGEngine) ResetAndStop() (*wgengine.Status, error) {
 		delete(e.derpProxies, pk)
 	}
 	e.knownPeers = make(map[key.NodePublic]bool)
-	e.directActive = make(map[key.NodePublic]bool)
+	e.peerPaths = make(map[key.NodePublic]*peerPathState)
 	e.shieldsUp = true
 	e.filterGen++
 	var zeroKey wgtypes.Key
@@ -882,7 +904,7 @@ func (e *kernelWGEngine) Close() {
 			delete(e.derpProxies, pk)
 		}
 		e.knownPeers = nil
-		e.directActive = nil
+		e.peerPaths = nil
 	}
 	e.mu.Unlock()
 	_ = removeWGMuxRules()
@@ -945,7 +967,7 @@ func startKernelNode(opts NodeOptions, kwg *KernelWGLink) (*local.Client, func()
 		shieldsUp:    true,
 		derpProxies:  make(map[key.NodePublic]*derpPeerProxy),
 		knownPeers:   make(map[key.NodePublic]bool),
-		directActive: make(map[key.NodePublic]bool),
+		peerPaths:    make(map[key.NodePublic]*peerPathState),
 		filterSyncCh: make(chan struct{}, 1),
 		stopCh:       make(chan struct{}),
 	}
