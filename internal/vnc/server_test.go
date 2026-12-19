@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/binary"
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
@@ -20,6 +21,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,19 +68,25 @@ type streamCall struct {
 }
 
 type fakeVideo struct {
-	mu        sync.Mutex
-	holds     int
-	releases  int
-	streams   []streamCall
-	keyframes int
+	mu          sync.Mutex
+	holds       int
+	releases    int
+	streams     []streamCall
+	streamFails int
+	keyframes   int
 }
 
 func (v *fakeVideo) Hold()    { v.mu.Lock(); v.holds++; v.mu.Unlock() }
 func (v *fakeVideo) Release() { v.mu.Lock(); v.releases++; v.mu.Unlock() }
-func (v *fakeVideo) SetJPEGStream(enabled bool, fps, quality int) {
+func (v *fakeVideo) SetJPEGStream(enabled bool, fps, quality int) error {
 	v.mu.Lock()
+	defer v.mu.Unlock()
 	v.streams = append(v.streams, streamCall{enabled, fps, quality})
-	v.mu.Unlock()
+	if v.streamFails > 0 {
+		v.streamFails--
+		return errors.New("the native process did not answer")
+	}
+	return nil
 }
 func (v *fakeVideo) RequestKeyframe() { v.mu.Lock(); v.keyframes++; v.mu.Unlock() }
 func (v *fakeVideo) state() (int, int, []streamCall, int) {
@@ -130,6 +138,7 @@ type bench struct {
 	video   *fakeVideo
 	input   *fakeInput
 	address string
+	changes atomic.Int32
 }
 
 func layoutFor(t *testing.T, id string) *keyboard.Layout {
@@ -174,12 +183,13 @@ func startBench(t *testing.T, auth *fakeAuth) *bench {
 		address: listener.Addr().String(),
 	}
 	b.server = New(Options{
-		Name:   func() string { return "JetKVM test" },
-		Auth:   auth,
-		TLS:    &tls.Config{Certificates: []tls.Certificate{testCertificate(t)}},
-		Video:  b.video,
-		Input:  b.input,
-		Logger: &logger,
+		Name:    func() string { return "JetKVM test" },
+		Auth:    auth,
+		TLS:     &tls.Config{Certificates: []tls.Certificate{testCertificate(t)}},
+		Video:   b.video,
+		Input:   b.input,
+		Changed: func() { b.changes.Add(1) },
+		Logger:  &logger,
 	})
 	b.server.SetScreen(Screen{Width: testWidth, Height: testHeight, Signal: true})
 	go func() { _ = b.server.Serve(listener) }()
@@ -432,6 +442,7 @@ var (
 
 	keyframeH264 = []byte{0, 0, 0, 1, 0x67, 0x64, 0, 0x28, 0, 0, 0, 1, 0x68, 0xee, 0, 0, 0, 1, 0x65, 0x88}
 	deltaH264    = []byte{0, 0, 0, 1, 0x41, 0x9a, 0x02}
+	nextH264     = []byte{0, 0, 0, 1, 0x41, 0x9a, 0x04, 0x11}
 )
 
 func TestVNCAuthResponseMatchesOpenSSL(t *testing.T) {
@@ -544,12 +555,8 @@ func TestLockoutAppliesToConnectionsThatWereAlreadyOpen(t *testing.T) {
 	}
 }
 
-func TestSilentConnectionsDoNotBlockOtherViewers(t *testing.T) {
-	previous := greetingTimeout
-	greetingTimeout = 300 * time.Millisecond
-	t.Cleanup(func() { greetingTimeout = previous })
-	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
-
+func silentConnections(t *testing.T, b *bench) []net.Conn {
+	t.Helper()
 	silent := make([]net.Conn, maxPendingPerAddress)
 	for i := range silent {
 		conn, err := net.Dial("tcp", b.address)
@@ -563,6 +570,12 @@ func TestSilentConnectionsDoNotBlockOtherViewers(t *testing.T) {
 		}
 		silent[i] = conn
 	}
+	return silent
+}
+
+func TestOneAddressCannotHoldMoreSignInsThanViewers(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	silentConnections(t, b)
 
 	extra, err := net.Dial("tcp", b.address)
 	if err != nil {
@@ -571,8 +584,16 @@ func TestSilentConnectionsDoNotBlockOtherViewers(t *testing.T) {
 	t.Cleanup(func() { _ = extra.Close() })
 	_ = extra.SetDeadline(time.Now().Add(5 * time.Second))
 	if n, err := extra.Read(make([]byte, 12)); err == nil {
-		t.Fatalf("a third pending connection from one address got %d bytes, want it closed", n)
+		t.Fatalf("one more pending connection from the same address got %d bytes, want it closed", n)
 	}
+}
+
+func TestSilentConnectionsDoNotBlockOtherViewers(t *testing.T) {
+	previous := greetingTimeout
+	greetingTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { greetingTimeout = previous })
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	silent := silentConnections(t, b)
 
 	started := time.Now()
 	if _, err := silent[0].Read(make([]byte, 1)); err == nil {
@@ -839,6 +860,88 @@ func TestJPEGStreamFollowsViewers(t *testing.T) {
 	})
 }
 
+func TestFailedJPEGStreamCallIsMadeAgain(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	b.video.mu.Lock()
+	b.video.streamFails = 1
+	b.video.mu.Unlock()
+
+	first := b.connect(t, encodingTight, encodingQualityLow+9)
+	first.request(false)
+	eventually(t, "the first call was made", func() bool {
+		_, _, streams, _ := b.video.state()
+		return len(streams) == 1
+	})
+
+	second := b.connect(t, encodingTight, encodingQualityLow+9)
+	second.request(false)
+	eventually(t, "the call is made again for the same demand", func() bool {
+		_, _, streams, _ := b.video.state()
+		return slices.Equal(streams, []streamCall{{true, jpegStreamFPS, qualityLevels[9]}, {true, jpegStreamFPS, qualityLevels[9]}})
+	})
+}
+
+func TestTightViewerWith8BitPixelsGetsRawPixels(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	v := b.connect(t, encodingTight, encodingQualityLow+6)
+	eventually(t, "viewer is in JPEG mode", func() bool {
+		clients := b.server.Clients()
+		return len(clients) == 1 && clients[0].Mode == ModeJPEG
+	})
+	v.setPixelFormat(pixelFormat{BitsPerPixel: 8, Depth: 8, TrueColor: 1, RedMax: 7, GreenMax: 7, BlueMax: 3, GreenShift: 3, BlueShift: 6})
+	eventually(t, "viewer is in raw mode", func() bool { return b.server.Clients()[0].Mode == ModeRaw })
+
+	v.request(false)
+	b.server.PushJPEG(picture(testWidth, testHeight, red, image.Rectangle{}, red))
+	rectangles := v.update()
+	if len(rectangles) != 1 || rectangles[0].Encoding != encodingRaw || rectangles[0].Width != testWidth || rectangles[0].Height != testHeight {
+		t.Fatalf("update %+v, want one full raw rectangle", rectangles)
+	}
+	if pixel := rectangles[0].data[100*testWidth+100]; pixel&7 < 5 || pixel>>3&7 > 1 || pixel>>6 > 0 {
+		t.Errorf("red pixel came as %#02x in an 8-bit format with red in the low 3 bits", pixel)
+	}
+}
+
+func TestRawViewerGetsTheWholePictureAfterH264(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	v := b.connect(t, encodingH264)
+	frame := picture(testWidth, testHeight, gray, image.Rectangle{}, gray)
+
+	v.request(false)
+	b.server.PushJPEG(frame)
+	if rectangles := v.update(); len(rectangles) != 1 || rectangles[0].Encoding != encodingRaw {
+		t.Fatalf("first update %+v, want one raw rectangle", rectangles)
+	}
+
+	b.server.SetScreen(Screen{Width: testWidth, Height: testHeight, Signal: true, H264: true})
+	v.request(true)
+	b.server.PushH264(keyframeH264)
+	if rectangles := v.update(); len(rectangles) != 1 || rectangles[0].Encoding != encodingH264 {
+		t.Fatalf("update on the H.264 screen %+v, want one H.264 rectangle", rectangles)
+	}
+
+	b.server.SetScreen(Screen{Width: testWidth, Height: testHeight, Signal: true})
+	v.request(true)
+	b.server.PushJPEG(frame)
+	rectangles := v.update()
+	if len(rectangles) != 1 || rectangles[0].Encoding != encodingRaw || rectangles[0].Width != testWidth || rectangles[0].Height != testHeight {
+		t.Fatalf("update after H.264 %+v, want the whole picture as one raw rectangle", rectangles)
+	}
+}
+
+func TestScreenChangeThatChangesTheViewerModeIsReported(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	b.server.SetScreen(Screen{Width: testWidth, Height: testHeight, Signal: true, H264: true})
+	b.connect(t, encodingH264, encodingTight, encodingQualityLow+6)
+	eventually(t, "the connection and the H.264 mode are reported", func() bool { return b.changes.Load() == 2 })
+
+	b.server.SetScreen(Screen{Width: testWidth, Height: testHeight, Signal: true})
+	eventually(t, "the change to JPEG is reported", func() bool { return b.changes.Load() == 3 })
+	if clients := b.server.Clients(); clients[0].Mode != ModeJPEG {
+		t.Errorf("viewer mode %q after the screen left H.264", clients[0].Mode)
+	}
+}
+
 func TestRawUpdatesForViewersWithoutTight(t *testing.T) {
 	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
 	v := b.connect(t, encodingRaw)
@@ -916,11 +1019,16 @@ func TestH264Passthrough(t *testing.T) {
 	}
 
 	b.server.PushH264(deltaH264)
-	b.server.PushH264(deltaH264)
+	b.server.PushH264(nextH264)
 	v.request(true)
 	rectangles = v.update()
-	if len(rectangles) != 2 || rectangles[0].reset || !bytes.Equal(rectangles[1].data, deltaH264) {
-		t.Fatalf("queued frames came as %d rectangles, want both in order with no reset", len(rectangles))
+	if len(rectangles) != 2 {
+		t.Fatalf("queued frames came as %d rectangles, want 2", len(rectangles))
+	}
+	for i, want := range [][]byte{deltaH264, nextH264} {
+		if got := rectangles[i]; got.Encoding != encodingH264 || got.reset || !bytes.Equal(got.data, want) {
+			t.Errorf("queued frame %d came as encoding %d, reset %v, data %x; want H.264 %x with no reset", i, got.Encoding, got.reset, got.data, want)
+		}
 	}
 
 	for range h264QueueFrames + 1 {

@@ -30,7 +30,7 @@ async function connectViewer(password: string): Promise<Viewer> {
     }) => Promise<Viewer>;
   } = await import("../../tools/combined_load/runner/vnc.mjs");
   return module.connectViewer({
-    host: new URL(process.env.JETKVM_URL!).hostname,
+    host: new URL(process.env.JETKVM_URL!).hostname.replace(/^\[|\]$/g, ""),
     port: 5900,
     password,
     encodings: TIGHT_JPEG_ENCODINGS,
@@ -95,10 +95,7 @@ test("VNC cannot be turned on before a password is set", async ({ page }) => {
   ).rejects.toThrow(/password/i);
   await expect(connectViewer(VNC_PASSWORD)).rejects.toThrow();
 
-  await page
-    .getByRole("button")
-    .filter({ hasText: /^Set password$/ })
-    .click();
+  await page.getByTestId("vnc-set-password").click();
   await page.getByLabel(/VNC password/).fill(VNC_PASSWORD);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(toggle).toBeEnabled();
@@ -106,6 +103,12 @@ test("VNC cannot be turned on before a password is set", async ({ page }) => {
   await expect(toggle).toBeChecked();
   expect((await vncState(page)).enabled).toBe(true);
   await expect(page.getByText(`${new URL(process.env.JETKVM_URL!).hostname}:5900`)).toBeVisible();
+});
+
+test("the device password button opens the form that sets a device password", async ({ page }) => {
+  await openVncSettings(page);
+  await page.getByTestId("vnc-set-device-password").click();
+  await expect(page.getByLabel("New password", { exact: true })).toBeVisible();
 });
 
 test("a viewer signs in with the VNC password, gets the picture, and shows in the list", async ({

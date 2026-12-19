@@ -86,6 +86,16 @@ func TestComposedCharacterIsTappedAndNotHeld(t *testing.T) {
 		report(0, usageLeftSq), report(0), report(0, usageE), report(0))
 }
 
+func TestCapsLockOfTheTargetDoesNotInvertComposedLetters(t *testing.T) {
+	french := layoutFor(t, "fr-FR")
+	var k Keyboard
+	expectReports(t, "ê with Caps Lock on", k.Keysym(true, 0xea, french, true),
+		report(0, usageLeftSq), report(0), report(leftShift, usageE), report(0))
+	k.Keysym(false, 0xea, french, true)
+	expectReports(t, "Ê with Caps Lock on", k.Keysym(true, 0xca, french, true),
+		report(0, usageLeftSq), report(0), report(0, usageE), report(0))
+}
+
 func TestDeadKeysymPressesTheDeadKeyOfTheLayout(t *testing.T) {
 	var k Keyboard
 	expectReports(t, "dead circumflex on fr-FR", k.Keysym(true, keysymDeadCircum, layoutFor(t, "fr-FR"), false), report(0, usageLeftSq))

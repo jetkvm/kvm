@@ -9,7 +9,6 @@ export const ENCODING_JPEG_QUALITY_8 = -24;
 
 const SECURITY_VNC_AUTH = 2;
 const TIGHT_JPEG = 0x90;
-const VIEWER_PASSWORD = 'cmbload1';
 const CONNECT_TIMEOUT_MS = 10_000;
 
 export const JPEG_ENCODINGS = [ENCODING_TIGHT, ENCODING_JPEG_QUALITY_8, ENCODING_DESKTOP_SIZE];
@@ -197,48 +196,63 @@ export async function connectViewer({ host, port, password, encodings }) {
 }
 
 export function vncServer({ rpc }) {
+  const password = crypto.randomBytes(6).toString('base64url');
   let users = 0;
   let before = null;
+  const restore = async () => {
+    if (!before) return;
+    await rpc('setVNCEnabled', { enabled: before.enabled }, 30_000);
+    await rpc('setVNCPassword', { password: '' }, 30_000);
+    before = null;
+  };
   return {
-    password: VIEWER_PASSWORD,
+    password,
     acquire: async () => {
-      if (users++ > 0) return before.port;
-      try {
-        before = await rpc('getVNCState');
-        if (before.vncPassword) throw new Error('the JetKVM already has a VNC password; remove it before this run');
-        await rpc('setVNCPassword', { password: VIEWER_PASSWORD });
-        await rpc('setVNCEnabled', { enabled: true });
-      } catch (error) {
-        users--;
-        throw error;
+      if (!before) {
+        const state = await rpc('getVNCState');
+        if (state.vncPassword) throw new Error('the JetKVM already has a VNC password; remove it before this run');
+        before = state;
+        try {
+          await rpc('setVNCPassword', { password });
+          await rpc('setVNCEnabled', { enabled: true });
+        } catch (error) {
+          await restore().catch(() => undefined);
+          throw error;
+        }
       }
+      users++;
       return before.port;
     },
     release: async () => {
-      if (users === 0 || --users > 0) return;
-      await rpc('setVNCEnabled', { enabled: before.enabled }, 30_000);
-      await rpc('setVNCPassword', { password: '' }, 30_000);
+      if (users > 0) users--;
+      if (users === 0) await restore();
     },
   };
 }
 
 export function vncSwitch({ server, address, encodings, expects, connect = connectViewer }) {
   let viewer = null;
+  let holdsServer = false;
+  const release = async () => {
+    if (!holdsServer) return;
+    await server.release();
+    holdsServer = false;
+  };
   return {
     on: async () => {
       const port = await server.acquire();
+      holdsServer = true;
       try {
         viewer = await connect({ host: address(), port, password: server.password, encodings });
       } catch (error) {
-        await server.release();
+        await release();
         throw error;
       }
     },
     off: async () => {
-      if (!viewer) return;
-      await viewer.close();
+      if (viewer) await viewer.close();
       viewer = null;
-      await server.release();
+      await release();
     },
     isOn: () => Boolean(viewer?.stats().connected),
     works: on => {

@@ -217,8 +217,8 @@ func keysymStrokes(keysym uint32, layout *keyboard.Layout, capsLock bool) []held
 		}
 		keys = append(keys, heldKey{usage: usage, typed: true, modifier: modifier})
 	}
-	if capsLock && len(keys) == 1 && unicode.ToUpper(char) != unicode.ToLower(char) {
-		keys[0].modifier ^= 0x02
+	if capsLock && len(keys) > 0 && unicode.ToUpper(char) != unicode.ToLower(char) {
+		keys[len(keys)-1].modifier ^= 0x02
 	}
 	return keys
 }

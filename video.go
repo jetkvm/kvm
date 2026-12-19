@@ -228,13 +228,16 @@ func doVideoSleepModeTicker(ctx context.Context, duration time.Duration) {
 	for {
 		select {
 		case <-timer.C:
-			if getActiveSessions() > 0 || vncVideoHeld.Load() {
+			videoPauseMu.Lock()
+			if ctx.Err() != nil || getActiveSessions() > 0 || vncVideoHeld.Load() {
+				videoPauseMu.Unlock()
 				nativeLogger.Warn().Msg("not going to enter HDMI sleep mode because there are active sessions")
 				continue
 			}
 
 			nativeLogger.Trace().Msg("entering HDMI sleep mode")
 			_ = nativeInstance.VideoSetSleepMode(true)
+			videoPauseMu.Unlock()
 		case <-ctx.Done():
 			nativeLogger.Trace().Msg("HDMI sleep mode ticker stopped")
 			return

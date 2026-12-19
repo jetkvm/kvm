@@ -14,6 +14,7 @@ import (
 	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/logging"
 	"github.com/jetkvm/kvm/internal/native"
+	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/jetkvm/kvm/internal/vnc"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -105,11 +106,8 @@ func (vncVideo) Release() {
 	}
 }
 
-func (vncVideo) SetJPEGStream(enabled bool, fps, quality int) {
-	stream := native.JPEGStream{Enabled: enabled, FPS: fps, Quality: quality}
-	if err := nativeInstance.VideoSetJPEGStream(stream); err != nil {
-		vncLogger.Warn().Err(err).Bool("enabled", enabled).Msg("failed to set the JPEG stream")
-	}
+func (vncVideo) SetJPEGStream(enabled bool, fps, quality int) error {
+	return nativeInstance.VideoSetJPEGStream(native.JPEGStream{Enabled: enabled, FPS: fps, Quality: quality})
 }
 
 func (vncVideo) RequestKeyframe() {
@@ -208,12 +206,18 @@ func vncScreenChanged() {
 	}
 }
 
-func vncLEDsChanged() {
+func keyboardStateChanged(state usbgadget.KeyboardState) {
+	vncLEDsChanged(state)
+	if session := currentSession; session != nil {
+		session.reportHidRPCKeyboardLedState(state)
+	}
+}
+
+func vncLEDsChanged(state usbgadget.KeyboardState) {
 	server := vncServer.Load()
-	if server == nil || gadget == nil {
+	if server == nil {
 		return
 	}
-	state := gadget.GetKeyboardState()
 	var leds byte
 	if state.ScrollLock {
 		leds |= vncLEDScrollLock
@@ -225,6 +229,19 @@ func vncLEDsChanged() {
 		leds |= vncLEDCapsLock
 	}
 	server.SetLEDs(leds)
+}
+
+func vncPushVideo(frame []byte) {
+	if server := vncServer.Load(); server != nil && nativeVideoCodec.Load() == videoCodecH264 {
+		server.PushH264(frame)
+	}
+}
+
+func vncViewers() int {
+	if server := vncServer.Load(); server != nil {
+		return len(server.Clients())
+	}
+	return 0
 }
 
 func vncNativeRestarted() {
@@ -292,7 +309,9 @@ func startVNCLocked() error {
 	})
 	vncServer.Store(server)
 	server.SetScreen(vncScreen())
-	vncLEDsChanged()
+	if gadget != nil {
+		vncLEDsChanged(gadget.GetKeyboardState())
+	}
 	go func(listener net.Listener) {
 		if err := server.Serve(listener); err != nil && !errors.Is(err, net.ErrClosed) {
 			vncLogger.Warn().Err(err).Msg("VNC listener stopped")

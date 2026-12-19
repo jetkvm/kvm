@@ -8,7 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"net"
-	"strings"
+	"net/netip"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -170,7 +170,15 @@ func (s *SelfSigner) hostnameFor(info *tls.ClientHelloInfo) string {
 	if info.ServerName != "" && info.ServerName != selfSignerCAMagicName {
 		hostname = info.ServerName
 	} else {
-		hostname = strings.Split(info.Conn.LocalAddr().String(), ":")[0]
+		address := info.Conn.LocalAddr().String()
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			host = address
+		}
+		if ip, err := netip.ParseAddr(host); err == nil {
+			return ip.WithZone("").String()
+		}
+		hostname = host
 	}
 
 	h, err := idna.Lookup.ToASCII(hostname)

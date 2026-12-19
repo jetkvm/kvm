@@ -53,7 +53,7 @@ type Screen struct {
 type Video interface {
 	Hold()
 	Release()
-	SetJPEGStream(enabled bool, fps, quality int)
+	SetJPEGStream(enabled bool, fps, quality int) error
 	RequestKeyframe()
 }
 
@@ -222,15 +222,20 @@ func (s *Server) SetScreen(screen Screen) {
 		s.mu.Unlock()
 		return
 	}
-	s.screen = screen
-	s.frame = nil
+	modeChanged := false
 	for c := range s.clients {
+		modeChanged = modeChanged || c.mode(screen) != c.mode(s.screen)
 		c.queue, c.queueBytes, c.synced = nil, 0, false
 		c.poke()
 	}
+	s.screen = screen
+	s.frame = nil
 	s.mu.Unlock()
 	s.showPlaceholder()
 	s.apply(false)
+	if modeChanged {
+		s.changed()
+	}
 }
 
 func (s *Server) Refresh() {
@@ -357,12 +362,16 @@ func (s *Server) apply(force bool) {
 		s.opts.Video.Hold()
 	}
 	if stream != s.streaming || (stream && quality != s.quality) || (stream && force) {
-		s.opts.Video.SetJPEGStream(stream, jpegStreamFPS, quality)
+		if err := s.opts.Video.SetJPEGStream(stream, jpegStreamFPS, quality); err != nil {
+			s.opts.Logger.Warn().Err(err).Bool("enabled", stream).Msg("failed to set the JPEG stream")
+		} else {
+			s.streaming, s.quality = stream, quality
+		}
 	}
 	if !hold && s.held {
 		s.opts.Video.Release()
 	}
-	s.held, s.streaming, s.quality = hold, stream, quality
+	s.held = hold
 }
 
 func (s *Server) changed() {

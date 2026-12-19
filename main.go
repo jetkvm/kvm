@@ -158,7 +158,7 @@ func Main() {
 				continue
 			}
 
-			if currentSession != nil {
+			if currentSession != nil || vncViewers() > 0 {
 				logger.Debug().Msg("skipping update since a session is active")
 				time.Sleep(1 * time.Minute)
 				continue

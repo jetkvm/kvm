@@ -76,12 +76,7 @@ func initUsbGadget() {
 		}
 	}()
 
-	gadget.SetOnKeyboardStateChange(func(state usbgadget.KeyboardState) {
-		vncLEDsChanged()
-		if currentSession != nil {
-			currentSession.reportHidRPCKeyboardLedState(state)
-		}
-	})
+	gadget.SetOnKeyboardStateChange(keyboardStateChanged)
 
 	gadget.SetOnKeysDownChange(func(state usbgadget.KeysDownState) {
 		if currentSession != nil {

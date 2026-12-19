@@ -127,7 +127,7 @@ func parseEncodings(list []int32) clientEncodings {
 }
 
 func (c *client) mode(screen Screen) Mode {
-	jpeg := c.encodings.tight && c.encodings.jpeg
+	jpeg := c.encodings.tight && c.encodings.jpeg && c.format.BitsPerPixel > 8
 	switch {
 	case screen.Signal && screen.H264 && c.encodings.h264 && c.overflows < h264Overflows && (c.encodings.preferH264 || !jpeg):
 		return ModeH264
@@ -204,8 +204,18 @@ func (c *client) readLoop() error {
 				return errors.New("viewer asked for a pixel format that is not supported")
 			}
 			server.mu.Lock()
+			before := c.mode(server.screen)
 			c.format, c.full = message.Format, true
+			modeChanged := c.mode(server.screen) != before
+			if modeChanged {
+				c.queue, c.queueBytes, c.synced = nil, 0, false
+			}
 			server.mu.Unlock()
+			if modeChanged {
+				server.apply(false)
+				server.changed()
+			}
+			c.poke()
 
 		case messageSetEncodings:
 			var header struct {
@@ -471,6 +481,9 @@ func (c *client) send(plan update) (bool, error) {
 
 	var frame *image.YCbCr
 	var areas []image.Rectangle
+	if plan.mode != ModeRaw {
+		c.previous = nil
+	}
 	switch {
 	case plan.frame == nil:
 	case plan.mode == ModeJPEG:

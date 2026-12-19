@@ -18,6 +18,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/jetkvm/kvm/internal/native"
+	"github.com/jetkvm/kvm/internal/usbgadget"
+	"github.com/jetkvm/kvm/internal/vnc"
 	"github.com/jetkvm/kvm/internal/websecure"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
@@ -327,4 +329,106 @@ func TestVNCCertificateNamesComeFromTheDevice(t *testing.T) {
 	} {
 		require.Equal(t, want, vncServerName(name, own), "server name %q", name)
 	}
+}
+
+func vncViewerRequest(t *testing.T, conn net.Conn, encodings ...int32) {
+	t.Helper()
+	if len(encodings) > 0 {
+		require.NoError(t, binary.Write(conn, binary.BigEndian, struct {
+			Kind  uint8
+			_     uint8
+			Count uint16
+		}{2, 0, uint16(len(encodings))}))
+		require.NoError(t, binary.Write(conn, binary.BigEndian, encodings))
+	}
+	_, err := conn.Write([]byte{3, 1, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff})
+	require.NoError(t, err)
+}
+
+type vncRectangle struct {
+	encoding int32
+	data     []byte
+}
+
+func vncViewerUpdate(t *testing.T, conn net.Conn) []vncRectangle {
+	t.Helper()
+	var header struct {
+		Kind  uint8
+		_     uint8
+		Count uint16
+	}
+	require.NoError(t, binary.Read(conn, binary.BigEndian, &header))
+	require.Equal(t, uint8(0), header.Kind)
+	var rectangles []vncRectangle
+	for range header.Count {
+		var rectangle struct {
+			X, Y, Width, Height uint16
+			Encoding            int32
+		}
+		require.NoError(t, binary.Read(conn, binary.BigEndian, &rectangle))
+		size := uint32(1)
+		switch rectangle.Encoding {
+		case 0:
+			size = uint32(rectangle.Width) * uint32(rectangle.Height) * 4
+		case 50:
+			var lengthAndFlags [2]uint32
+			require.NoError(t, binary.Read(conn, binary.BigEndian, &lengthAndFlags))
+			size = lengthAndFlags[0]
+		}
+		data := make([]byte, size)
+		_, err := io.ReadFull(conn, data)
+		require.NoError(t, err)
+		rectangles = append(rectangles, vncRectangle{rectangle.Encoding, data})
+	}
+	return rectangles
+}
+
+func TestHostLEDChangeReachesAViewerFromTheGadgetCallback(t *testing.T) {
+	setupVNCTest(t)
+	previousGadget := gadget
+	gadget = nil
+	t.Cleanup(func() { gadget = previousGadget })
+	_, err := rpcSetVNCPassword("s3cret!!")
+	require.NoError(t, err)
+	_, err = rpcSetVNCEnabled(true)
+	require.NoError(t, err)
+	viewer := vncSignIn(t, "s3cret!!")
+
+	const ledState = -261
+	vncViewerRequest(t, viewer, ledState)
+	require.Contains(t, vncViewerUpdate(t, viewer), vncRectangle{ledState, []byte{0}})
+
+	vncViewerRequest(t, viewer)
+	keyboardStateChanged(usbgadget.KeyboardState{CapsLock: true, NumLock: true})
+	require.Equal(t, []vncRectangle{{ledState, []byte{vncLEDCapsLock | vncLEDNumLock}}}, vncViewerUpdate(t, viewer))
+}
+
+func TestFramesOfAnotherCodecDoNotReachH264Viewers(t *testing.T) {
+	setupVNCTest(t)
+	previousState, previousCodec := lastVideoState, nativeVideoCodec.Load()
+	t.Cleanup(func() {
+		lastVideoState = previousState
+		nativeVideoCodec.Store(previousCodec)
+	})
+	lastVideoState = native.VideoState{Ready: true, Width: 64, Height: 64}
+	nativeVideoCodec.Store(videoCodecH264)
+	_, err := rpcSetVNCPassword("s3cret!!")
+	require.NoError(t, err)
+	_, err = rpcSetVNCEnabled(true)
+	require.NoError(t, err)
+	viewer := vncSignIn(t, "s3cret!!")
+	require.Eventually(t, func() bool { return len(rpcGetVNCState().Viewers) == 1 }, 2*time.Second, 10*time.Millisecond)
+
+	const h264 = 50
+	vncViewerRequest(t, viewer, h264)
+	require.Eventually(t, func() bool { return rpcGetVNCState().Viewers[0].Mode == vnc.ModeH264 }, 2*time.Second, 10*time.Millisecond)
+
+	otherCodec := []byte{0, 0, 0, 1, 0x67, 0xaa, 0, 0, 0, 1, 0x65, 0xaa}
+	keyframe := []byte{0, 0, 0, 1, 0x67, 0x64, 0, 0, 0, 1, 0x65, 0x88}
+	nativeVideoCodec.Store(videoCodecH264 + 1)
+	vncPushVideo(otherCodec)
+	nativeVideoCodec.Store(videoCodecH264)
+	vncPushVideo(keyframe)
+
+	require.Equal(t, []vncRectangle{{h264, keyframe}}, vncViewerUpdate(t, viewer))
 }

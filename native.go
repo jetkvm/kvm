@@ -78,9 +78,7 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 			}
 		},
 		OnVideoFrameReceived: func(frame []byte, pts time.Duration) {
-			if server := vncServer.Load(); server != nil {
-				server.PushH264(frame)
-			}
+			vncPushVideo(frame)
 			// Service video owns the track while it shows.
 			if osServicesOwnsVideo() {
 				return

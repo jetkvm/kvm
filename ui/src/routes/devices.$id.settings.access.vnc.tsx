@@ -1,8 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
-import { Button, LinkButton } from "@components/Button";
+import { Button } from "@components/Button";
 import { CopyField } from "@components/CopyField";
 import { InfoRow } from "@components/InfoRow";
 import { InputFieldWithLabel } from "@components/InputField";
@@ -12,6 +12,7 @@ import { SettingsSection } from "@components/SettingsSection";
 import { StateLine } from "@components/StateLine";
 import Switch from "@components/Switch";
 import { useNetworkStateStore, type VncState, type VncViewer } from "@hooks/stores";
+import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { useVncState } from "@hooks/useVncState";
 import { m } from "@localizations/messages.js";
 
@@ -24,6 +25,7 @@ function viewerDetail(viewer: VncViewer) {
 
 export default function SettingsAccessVncRoute() {
   const { state, refresh, apply, send } = useVncState();
+  const { navigateTo } = useDeviceUiNavigation();
   const deviceAddress = useNetworkStateStore(network => network.ipv4_address);
   const [busy, setBusy] = useState<string | null>(null);
   const [password, setPassword] = useState("");
@@ -44,12 +46,15 @@ export default function SettingsAccessVncRoute() {
           return;
         }
         apply(resp.result as VncState);
+        refresh();
         onSuccess?.();
       });
       if (!sent) setBusy(null);
     },
     [apply, refresh, send],
   );
+
+  useEffect(() => setBusy(null), [refresh]);
 
   const closePassword = () => {
     setPassword("");
@@ -63,7 +68,10 @@ export default function SettingsAccessVncRoute() {
   const hasPassword = state.devicePassword || state.vncPassword;
   const host = isOnDevice ? window.location.hostname : deviceAddress;
   const address =
-    host && (host.includes(":") ? `[${host}]:${state.port}` : `${host}:${state.port}`);
+    host &&
+    (host.includes(":") && !host.startsWith("[")
+      ? `[${host}]:${state.port}`
+      : `${host}:${state.port}`);
 
   return (
     <>
@@ -118,7 +126,14 @@ export default function SettingsAccessVncRoute() {
               <StateLine tone="ok" label={m.vnc_ready()} testId="vnc-device-password" />
             </span>
           ) : (
-            <LinkButton size="SM" theme="light" to="../local-auth" text={m.vnc_set_password()} />
+            <Button
+              size="SM"
+              theme="light"
+              type="button"
+              text={m.vnc_set_password()}
+              data-testid="vnc-set-device-password"
+              onClick={() => navigateTo("../local-auth", { state: { init: "createPassword" } })}
+            />
           )}
         </SettingsItem>
 
@@ -145,6 +160,7 @@ export default function SettingsAccessVncRoute() {
                 theme="light"
                 type="button"
                 text={state.vncPassword ? m.vnc_change_password() : m.vnc_set_password()}
+                data-testid="vnc-set-password"
                 disabled={isBusy}
                 onClick={() => setPasswordOpen(true)}
               />
@@ -170,6 +186,7 @@ export default function SettingsAccessVncRoute() {
               autoComplete="off"
               autoFocus
               maxLength={passwordMaxLength}
+              pattern="[ -~]*"
               label={m.vnc_password_label({ max: passwordMaxLength })}
               value={password}
               onChange={e => setPassword(e.target.value)}

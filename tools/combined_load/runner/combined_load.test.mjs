@@ -226,6 +226,8 @@ test('the VNC switches share one server setup and put the settings back', async 
   await h264.on();
   assert.equal(calls.filter(([method]) => method === 'setVNCEnabled').length, 1, 'the second viewer does not set the server up again');
   assert.equal(connected[0].password, connected[1].password);
+  assert.match(connected[0].password, /^[\x21-\x7e]{8}$/);
+  assert.notEqual(connected[0].password, vncServer({ rpc }).password, 'each run makes its own password');
   assert.equal(jpeg.works(true), true);
   assert.match(h264.works(true), /got jpeg, not h264/);
 
@@ -237,4 +239,31 @@ test('the VNC switches share one server setup and put the settings back', async 
   state = { enabled: true, vncPassword: true, port: 5900 };
   await assert.rejects(jpeg.on(), /already has a VNC password/);
   assert.deepEqual(state, { enabled: true, vncPassword: true, port: 5900 }, 'a password of the user is not replaced');
+});
+
+test('a VNC setup that fails takes its password back, and a put-back that fails is made again', async () => {
+  let state = { enabled: false, vncPassword: false, port: 5900 };
+  let fail = 'setVNCEnabled';
+  const rpc = async (method, params = {}) => {
+    if (method === fail && (method !== 'setVNCPassword' || params.password === '')) {
+      fail = null;
+      throw new Error(`${method} did not answer`);
+    }
+    if (method === 'setVNCEnabled') state = { ...state, enabled: params.enabled };
+    if (method === 'setVNCPassword') state = { ...state, vncPassword: params.password !== '' };
+    return state;
+  };
+  const connect = async () => ({ stats: () => ({ connected: true, frames: 1, encoding: 'jpeg', error: null }), close: async () => undefined });
+  const viewer = vncSwitch({ server: vncServer({ rpc }), address: () => '192.0.2.1', encodings: JPEG_ENCODINGS, connect });
+
+  await assert.rejects(viewer.on(), /setVNCEnabled did not answer/);
+  assert.deepEqual(state, { enabled: false, vncPassword: false, port: 5900 }, 'the password of the failed setup is gone');
+
+  await viewer.on();
+  assert.deepEqual(state, { enabled: true, vncPassword: true, port: 5900 });
+  fail = 'setVNCPassword';
+  await assert.rejects(viewer.off(), /setVNCPassword did not answer/);
+  assert.equal(state.vncPassword, true);
+  await viewer.off();
+  assert.deepEqual(state, { enabled: false, vncPassword: false, port: 5900 }, 'the second off finishes the put-back');
 });

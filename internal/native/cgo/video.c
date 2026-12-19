@@ -845,7 +845,7 @@ static uint64_t jpeg_stream_sent_us = 0;
 static uint64_t jpeg_stream_retry_us = 0;
 static uint64_t jpeg_stream_quality_retry_us = 0;
 static pthread_t jpeg_stream_thread;
-static volatile bool jpeg_stream_running = false;
+static atomic_bool jpeg_stream_running = false;
 static atomic_bool jpeg_stream_dirty = false;
 static atomic_bool jpeg_stream_busy = false;
 

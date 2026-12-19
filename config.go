@@ -449,6 +449,7 @@ func redactConfigForDiagnostics(c *Config) Config {
 	redacted.CloudToken = ""
 	redacted.LocalAuthToken = ""
 	redacted.HashedPassword = ""
+	redacted.VNCPassword = ""
 	redacted.GoogleIdentity = ""
 
 	if redacted.MqttConfig != nil {
