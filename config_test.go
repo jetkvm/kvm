@@ -18,6 +18,7 @@ func TestRedactConfigForDiagnosticsLeavesOutSecrets(t *testing.T) {
 		CloudToken:     "secret-cloud-token",
 		LocalAuthToken: "secret-local-auth-token",
 		HashedPassword: "secret-hashed-password",
+		VNCPassword:    "secretvn",
 		GoogleIdentity: "secret-google-identity",
 		MqttConfig:     &MQTTConfig{Username: "mqtt-user", Password: "secret-mqtt-password"},
 		NetworkConfig:  &types.NetworkConfig{HTTPProxy: null.StringFrom(proxy)},
@@ -36,6 +37,7 @@ func TestRedactConfigForDiagnosticsLeavesOutSecrets(t *testing.T) {
 		"secret-cloud-token",
 		"secret-local-auth-token",
 		"secret-hashed-password",
+		"secretvn",
 		"secret-google-identity",
 		"secret-mqtt-password",
 		"secret-proxy-password",
@@ -54,6 +56,7 @@ func TestRedactConfigForDiagnosticsLeavesOutSecrets(t *testing.T) {
 	if original.CloudToken != "secret-cloud-token" ||
 		original.LocalAuthToken != "secret-local-auth-token" ||
 		original.HashedPassword != "secret-hashed-password" ||
+		original.VNCPassword != "secretvn" ||
 		original.GoogleIdentity != "secret-google-identity" ||
 		original.MqttConfig.Password != "secret-mqtt-password" ||
 		original.NetworkConfig.HTTPProxy.String != proxy ||

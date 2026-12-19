@@ -1,0 +1,37 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { VncState } from "@hooks/stores";
+import { type JsonRpcRequest, useJsonRpc } from "@hooks/useJsonRpc";
+
+export function useVncState() {
+  const [state, setState] = useState<VncState | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  const revision = useRef(0);
+
+  const onEvent = useCallback((payload: JsonRpcRequest) => {
+    if (payload.method !== "vncState") return;
+    revision.current++;
+    setUnavailable(false);
+    setState(payload.params as VncState);
+  }, []);
+  const { send } = useJsonRpc(onEvent);
+
+  const refresh = useCallback(() => {
+    const request = ++revision.current;
+    void send("getVNCState", {}, resp => {
+      if (revision.current !== request) return;
+      setUnavailable("error" in resp);
+      if ("error" in resp) return;
+      setState(resp.result as VncState);
+    });
+  }, [send]);
+
+  const apply = useCallback((next: VncState) => {
+    revision.current++;
+    setState(next);
+  }, []);
+
+  useEffect(refresh, [refresh]);
+
+  return { state, unavailable, refresh, apply, send };
+}

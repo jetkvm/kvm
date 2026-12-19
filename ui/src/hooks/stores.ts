@@ -943,6 +943,22 @@ export interface NetbirdStatus {
   error?: string;
 }
 
+export interface VncViewer {
+  address: string;
+  mode: "h264" | "jpeg" | "raw";
+  encrypted: boolean;
+}
+
+export interface VncState {
+  enabled: boolean;
+  port: number;
+  devicePassword: boolean;
+  vncPassword: boolean;
+  maxViewers: number;
+  viewers: VncViewer[];
+  error?: string;
+}
+
 export interface LocalAccess {
   enabled: boolean;
   remoteSession: boolean;

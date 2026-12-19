@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+const (
+	VideoCodecH264 = 0
+	VideoCodecH265 = 1
+)
+
 const sleepModeFile = "/sys/devices/platform/ff470000.i2c/i2c-4/4-000f/sleep_mode"
 
 // DefaultEDID is the default EDID for the video stream.
@@ -235,6 +240,11 @@ func (n *Native) VideoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
 	snapshot, err := videoSnapshot(opts)
 	n.l.Debug().Err(err).Dur("took", time.Since(start)).Bool("fingerprintOnly", opts.FingerprintOnly).Msg("video snapshot")
 	return snapshot, err
+}
+
+func (n *Native) VideoSetJPEGStream(stream JPEGStream) error {
+	videoSetJPEGStream(stream)
+	return nil
 }
 
 // VideoStart starts the video stream.

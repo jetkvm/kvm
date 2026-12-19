@@ -2,7 +2,6 @@ package native
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"net"
 	"os"
@@ -96,17 +95,16 @@ func RunNativeProcess(binaryName string) {
 	logger.Info().Str("videoStreamSocketPath", proxyOptions.VideoStreamUnixSocket).Msg("connected to video stream socket")
 
 	nativeOptions := proxyOptions.toNativeOptions()
-	nativeOptions.OnVideoFrameReceived = func(frame []byte, pts time.Duration) {
-		var header [videoFrameHeaderSize]byte
-		binary.LittleEndian.PutUint32(header[:4], uint32(len(frame)))
-		binary.LittleEndian.PutUint64(header[4:], uint64(pts/time.Microsecond))
-
-		if _, err := conn.Write(header[:]); err != nil {
-			logger.Fatal().Err(err).Msg("failed to write frame header to video stream socket")
-		}
-		if _, err := conn.Write(frame); err != nil {
+	writeFrame := func(kind byte, frame []byte, pts time.Duration) {
+		if err := writeVideoFrame(conn, kind, frame, pts); err != nil {
 			logger.Fatal().Err(err).Msg("failed to write frame to video stream socket")
 		}
+	}
+	nativeOptions.OnVideoFrameReceived = func(frame []byte, pts time.Duration, codec int) {
+		writeFrame(videoFrameKind(codec), frame, pts)
+	}
+	nativeOptions.OnJPEGFrameReceived = func(frame []byte, pts time.Duration) {
+		writeFrame(videoFrameKindJPEG, frame, pts)
 	}
 	nativeOptions.OnVideoStateChange = func(state VideoState) {
 		updateProcessTitle(&state)

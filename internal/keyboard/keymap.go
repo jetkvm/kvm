@@ -354,3 +354,10 @@ func releaseDelay(delay int) uint16 {
 	}
 	return uint16(min(delay, 65535))
 }
+
+func (s Stroke) Report() (modifier, key byte) {
+	for _, name := range s.Modifiers {
+		modifier |= modifierMasks[name]
+	}
+	return modifier, keyCodes[s.Key]
+}

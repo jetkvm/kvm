@@ -112,6 +112,12 @@ const measures = {
   },
   exitNodeBytesPerSecond: (sample, previous) => perSecond(sample, previous, 'bytes',
     sample.loads?.tailscaleExitNode, previous?.loads?.tailscaleExitNode),
+  vncConnected: sample => {
+    const viewers = [sample.loads?.vnc, sample.loads?.vncH264].filter(Boolean);
+    return viewers.length ? Number(viewers.every(viewer => viewer.connected)) : undefined;
+  },
+  vncFramesPerSecond: (sample, previous) => perSecond(sample, previous, 'frames', sample.loads?.vnc, previous?.loads?.vnc),
+  vncH264FramesPerSecond: (sample, previous) => perSecond(sample, previous, 'frames', sample.loads?.vncH264, previous?.loads?.vncH264),
   wireguardConnected: sample => {
     const load = sample.loads?.wireguard;
     if (load?.onTunnel === false) return 0;
