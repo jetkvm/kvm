@@ -593,6 +593,24 @@ func TestSilentConnectionsDoNotBlockOtherViewers(t *testing.T) {
 	})
 }
 
+func TestOneAddressCanSignInAllViewersAtTheSameTime(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	viewers := make([]*viewer, MaxClients)
+	for i := range viewers {
+		viewers[i] = b.dial(t)
+	}
+	for _, v := range viewers {
+		v.securityTypes()
+		v.write([]byte{securityVNCAuth})
+		v.answerChallenge(testVNCKey)
+		if result := v.u32(); result != 0 {
+			t.Fatalf("security result %d", result)
+		}
+		v.init()
+	}
+	eventually(t, "all viewers are registered", func() bool { return len(b.server.Clients()) == MaxClients })
+}
+
 func TestDisconnectBySignInMethod(t *testing.T) {
 	auth := &fakeAuth{password: testPassword, vncPassword: testVNCKey}
 	b := startBench(t, auth)

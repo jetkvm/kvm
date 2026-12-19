@@ -17,7 +17,7 @@ import (
 const (
 	MaxClients                = 4
 	maxPending                = 8
-	maxPendingPerAddress      = 2
+	maxPendingPerAddress      = MaxClients
 	handshakeTimeout          = 2 * time.Minute
 	writeTimeout              = 15 * time.Second
 	resyncInterval            = 2 * time.Second
