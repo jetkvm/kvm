@@ -6,6 +6,7 @@ import { validateList } from './driver.mjs';
 import { judge, metricsSummary, readJsonc, report, validateCriteria, validateKnown } from './judge.mjs';
 import { parsePrometheusMetrics } from './recorder.mjs';
 import { VARIABLES } from './switches.mjs';
+import { tailscaleExitNodeSwitch } from './tailscale.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -78,4 +79,20 @@ test('judge and metricsSummary score exitNodeBytesPerSecond and detect restarts'
   const text = report(verdict, t0);
   assert.match(text, /exitNodeBytesPerSecond/);
   assert.match(text, /METRICS/);
+});
+
+test('tailscaleExitNodeSwitch refuses unrouted host downloads when peerContainer is unset', async () => {
+  const sw = tailscaleExitNodeSwitch({
+    rpc: async method => {
+      if (method === 'getTailscaleStatus') return { exitNode: { enabled: true, approved: true } };
+      return {};
+    },
+    getAddress: () => '100.64.0.10',
+    streamUrl: () => 'https://example.invalid/stream',
+    peerContainer: null,
+    verifyHostRoute: async address => {
+      throw new Error(`host tailscale is not using exit node ${address}`);
+    },
+  });
+  await assert.rejects(() => sw.on(), /not using exit node 100\.64\.0\.10/);
 });

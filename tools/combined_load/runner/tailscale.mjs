@@ -156,6 +156,23 @@ export function tailscaleSwitch({
   };
 }
 
+async function verifyHostExitNodeRoute(address, runFn = run) {
+  let stdout;
+  try {
+    ({ stdout } = await runFn('tailscale', ['status', '--json'], { timeout: 5000 }));
+  } catch (e) {
+    throw new Error(`tailscaleExitNode without JETKVM_TAILSCALE_PEER_CONTAINER requires host tailscale routed through ${address}, but 'tailscale status --json' failed: ${e.message}`);
+  }
+  const st = JSON.parse(stdout);
+  const activeIPs = st?.ExitNodeStatus?.TailscaleIPs ?? [];
+  const online = Boolean(st?.ExitNodeStatus?.Online);
+  if (!online || !activeIPs.includes(address)) {
+    throw new Error(
+      `tailscaleExitNode without JETKVM_TAILSCALE_PEER_CONTAINER refuses to measure unrouted host downloads: host tailscale is not using exit node ${address} (ExitNodeStatus=${JSON.stringify(st?.ExitNodeStatus ?? null)}). Set JETKVM_TAILSCALE_PEER_CONTAINER or run 'tailscale set --exit-node=${address}' first.`,
+    );
+  }
+}
+
 export function tailscaleExitNodeSwitch({
   rpc,
   getAddress,
@@ -163,6 +180,7 @@ export function tailscaleExitNodeSwitch({
   headscaleContainer = null,
   peerContainer = null,
   streams = 1,
+  verifyHostRoute = verifyHostExitNodeRoute,
 }) {
   let active = false;
   let totalBytes = 0;
@@ -249,6 +267,8 @@ export function tailscaleExitNodeSwitch({
           }
         }
         await new Promise(resolve => setTimeout(resolve, 1000));
+      } else {
+        await verifyHostRoute(address);
       }
       totalBytes = 0;
       errors = 0;

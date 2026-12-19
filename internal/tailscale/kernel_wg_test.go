@@ -3,6 +3,7 @@
 package tailscale
 
 import (
+	"net/netip"
 	"os"
 	"os/exec"
 	"syscall"
@@ -11,9 +12,16 @@ import (
 	"github.com/google/nftables"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"tailscale.com/types/ipproto"
+	"tailscale.com/types/views"
+	"tailscale.com/wgengine/filter"
+	"tailscale.com/wgengine/filter/filtertype"
 )
 
-const wgMuxTestEnv = "JETKVM_WG_MUX_TEST_NAMESPACE"
+const (
+	wgMuxTestEnv    = "JETKVM_WG_MUX_TEST_NAMESPACE"
+	tsFilterTestEnv = "JETKVM_TS_FILTER_TEST_NAMESPACE"
+)
 
 func TestOpenKernelWGFallsBackWhenUserspaceForced(t *testing.T) {
 	t.Setenv("JETKVM_TAILSCALE_USERSPACE", "1")
@@ -58,4 +66,54 @@ func TestWGMuxRulesInstallAndRemove(t *testing.T) {
 		assert.NotEqual(t, wgMuxTable, tbl.Name)
 	}
 	require.NoError(t, removeWGMuxRules(), "removing twice must not fail")
+}
+
+func TestKernelTSFilterEnforcesPolicy(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root for a private network namespace: sudo go test ./internal/tailscale/ -run TestKernelTSFilterEnforcesPolicy")
+	}
+	if os.Getenv(tsFilterTestEnv) == "" {
+		cmd := exec.Command("/proc/self/exe", "-test.run=^TestKernelTSFilterEnforcesPolicy$", "-test.v")
+		cmd.Env = append(os.Environ(), tsFilterTestEnv+"=1")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Unshareflags: syscall.CLONE_NEWNET}
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+		return
+	}
+
+	tailnet := forwardNamespace(t, forwardTun, func(f forwardFamily) (string, string, string) {
+		return f.routerOnTun, f.tailnetPeer, f.routerOnTun
+	})
+	allowedPort := forwardEchoLocal(t)
+	blockedPort := forwardEchoLocal(t)
+
+	matches := []filter.Match{
+		{
+			IPProto: views.SliceOf([]ipproto.Proto{ipproto.TCP}),
+			Srcs:    []netip.Prefix{netip.MustParsePrefix("100.64.0.2/32")},
+			Dsts: []filtertype.NetPortRange{
+				{
+					Net:   netip.MustParsePrefix("100.64.0.1/32"),
+					Ports: filtertype.PortRange{First: uint16(allowedPort), Last: uint16(allowedPort)},
+				},
+			},
+		},
+	}
+
+	require.NoError(t, installTSFilterRules(forwardTun, false, matches, nil))
+
+	seen, err := forwardDial(tailnet, "100.64.0.1", allowedPort)
+	require.NoError(t, err, "allowed peer and port must pass packet filter")
+	assert.Equal(t, "100.64.0.2", seen)
+
+	_, err = forwardDial(tailnet, "100.64.0.1", blockedPort)
+	assert.Error(t, err, "unlisted port must be blocked by packet filter")
+
+	// Shields-up mode must block all new inbound connections on tun.
+	require.NoError(t, installTSFilterRules(forwardTun, true, matches, nil))
+	_, err = forwardDial(tailnet, "100.64.0.1", allowedPort)
+	assert.Error(t, err, "shields-up must block even previously allowed ports")
+
+	require.NoError(t, removeTSFilterRules())
+	require.NoError(t, removeTSFilterRules(), "removing twice must not fail")
 }

@@ -28,17 +28,40 @@ const (
 )
 
 type forwardFamily struct {
-	name        string
-	bits        int
-	routerOnTun string
-	tailnetPeer string
-	routerOnWan string
-	internet    string
+	name         string
+	bits         int
+	routerOnTun  string
+	tailnetPeer  string
+	routerOnWan  string
+	wanGateway   string
+	lanHost      string
+	internetHost string
+	internetBits int
 }
 
 var forwardFamilies = []forwardFamily{
-	{"IPv4", 24, "100.64.0.1", "100.64.0.2", "203.0.113.1", "203.0.113.2"},
-	{"IPv6", 64, "fd7a:115c:a1e0::1", "fd7a:115c:a1e0::2", "2001:db8::1", "2001:db8::2"},
+	{
+		name:         "IPv4",
+		bits:         24,
+		routerOnTun:  "100.64.0.1",
+		tailnetPeer:  "100.64.0.2",
+		routerOnWan:  "203.0.113.1",
+		wanGateway:   "203.0.113.2",
+		lanHost:      "192.168.50.2",
+		internetHost: "198.51.100.2",
+		internetBits: 32,
+	},
+	{
+		name:         "IPv6",
+		bits:         64,
+		routerOnTun:  "fd7a:115c:a1e0::1",
+		tailnetPeer:  "fd7a:115c:a1e0::2",
+		routerOnWan:  "2001:db8::1",
+		wanGateway:   "2001:db8::2",
+		lanHost:      "fd00:50::2",
+		internetHost: "2001:db8:1::2",
+		internetBits: 128,
+	},
 }
 
 func TestForwardingServesOnlyTheTunnel(t *testing.T) {
@@ -58,16 +81,46 @@ func TestForwardingServesOnlyTheTunnel(t *testing.T) {
 		return f.routerOnTun, f.tailnetPeer, f.routerOnTun
 	})
 	internet := forwardNamespace(t, forwardWan, func(f forwardFamily) (string, string, string) {
-		return f.routerOnWan, f.internet, f.routerOnWan
+		return f.routerOnWan, f.wanGateway, f.routerOnWan
 	})
+	// Attach both a routed public internet address and a private RFC1918/ULA
+	// address behind wan0's gateway so we can verify public internet passes
+	// while both directly-connected LAN and private LAN ranges are blocked.
+	wanLink, err := netlink.LinkByName(forwardWan)
+	require.NoError(t, err)
+	internetHandle, err := netlink.NewHandleAt(internet)
+	require.NoError(t, err)
+	t.Cleanup(internetHandle.Close)
+	internetLo, err := internetHandle.LinkByName("lo")
+	require.NoError(t, err)
+	for _, f := range forwardFamilies {
+		require.NoError(t, internetHandle.AddrAdd(internetLo, forwardAddr(f.internetHost, f.internetBits)))
+		require.NoError(t, internetHandle.AddrAdd(internetLo, forwardAddr(f.lanHost, f.internetBits)))
+		require.NoError(t, netlink.RouteAdd(&netlink.Route{
+			LinkIndex: wanLink.Attrs().Index,
+			Dst:       forwardAddr(f.internetHost, f.internetBits).IPNet,
+			Gw:        net.ParseIP(f.wanGateway),
+		}))
+		require.NoError(t, netlink.RouteAdd(&netlink.Route{
+			LinkIndex: wanLink.Attrs().Index,
+			Dst:       forwardAddr(f.lanHost, f.internetBits).IPNet,
+			Gw:        net.ParseIP(f.wanGateway),
+		}))
+	}
 	tailnetPort := forwardEcho(t, tailnet)
 	internetPort := forwardEcho(t, internet)
 
 	require.NoError(t, setForwarding(forwardTun, true))
 	for _, f := range forwardFamilies {
-		seen, err := forwardDial(tailnet, f.internet, internetPort)
+		seen, err := forwardDial(tailnet, f.internetHost, internetPort)
 		require.NoError(t, err, "%s: the tailnet peer must reach the internet", f.name)
 		assert.Equal(t, f.routerOnWan, seen, "%s: the internet must see the address of the exit node", f.name)
+
+		_, err = forwardDial(tailnet, f.wanGateway, internetPort)
+		assert.Error(t, err, "%s: the tailnet peer must not reach hosts on the exit node's local subnet", f.name)
+
+		_, err = forwardDial(tailnet, f.lanHost, internetPort)
+		assert.Error(t, err, "%s: the tailnet peer must not reach private LAN ranges", f.name)
 
 		_, err = forwardDial(internet, f.tailnetPeer, tailnetPort)
 		assert.Error(t, err, "%s: the internet must not open a connection to the tailnet", f.name)
@@ -75,7 +128,7 @@ func TestForwardingServesOnlyTheTunnel(t *testing.T) {
 
 	require.NoError(t, removeForwardRules())
 	for _, f := range forwardFamilies {
-		seen, err := forwardDial(tailnet, f.internet, internetPort)
+		seen, err := forwardDial(tailnet, f.internetHost, internetPort)
 		require.NoError(t, err, "%s: without the rules the bench must route", f.name)
 		assert.Equal(t, f.tailnetPeer, seen, "%s: without the rules the peer address must show", f.name)
 
@@ -167,6 +220,25 @@ func forwardEcho(t *testing.T, ns netns.NsHandle) int {
 	}()
 	listener := <-listeners
 	require.NotNil(t, listener)
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
+			_, _ = io.WriteString(conn, host)
+			conn.Close()
+		}
+	}()
+	return listener.Addr().(*net.TCPAddr).Port
+}
+
+func forwardEchoLocal(t *testing.T) int {
+	t.Helper()
+	listener, err := net.Listen("tcp", ":0")
+	require.NoError(t, err)
 	t.Cleanup(func() { listener.Close() })
 	go func() {
 		for {
