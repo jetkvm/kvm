@@ -25,6 +25,7 @@ var (
 	_ func() string                      = uiGetLVGLVersion
 	_ func(float64) error                = videoInit
 	_ func()                             = videoShutdown
+	_ func(int, int) error               = videoSetTransport
 	_ func()                             = videoStart
 	_ func()                             = videoStop
 	_ func() VideoStreamingStatus        = videoGetStreamingStatus

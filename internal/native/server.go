@@ -94,6 +94,21 @@ func RunNativeProcess(binaryName string) {
 	}
 	logger.Info().Str("videoStreamSocketPath", proxyOptions.VideoStreamUnixSocket).Msg("connected to video stream socket")
 
+	var sockFile *os.File
+	if unixConn, ok := conn.(*net.UnixConn); ok {
+		if f, err := unixConn.File(); err == nil {
+			sockFile = f
+			defer sockFile.Close()
+			if err := videoSetTransport(int(sockFile.Fd()), proxyOptions.VideoRingFD); err != nil {
+				logger.Warn().Err(err).Int("ringFD", proxyOptions.VideoRingFD).Msg("direct C video transport unavailable, falling back to Go transport")
+			} else {
+				logger.Info().Int("ringFD", proxyOptions.VideoRingFD).Msg("direct C shared-memory video transport enabled")
+			}
+		} else {
+			logger.Warn().Err(err).Msg("failed to obtain raw fd for video stream socket")
+		}
+	}
+
 	nativeOptions := proxyOptions.toNativeOptions()
 	writeFrame := func(kind byte, frame []byte, pts time.Duration) {
 		if err := writeVideoFrame(conn, kind, frame, pts); err != nil {

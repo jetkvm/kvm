@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <fcntl.h>
 #include "video.h"
+#include "video_ring.h"
 #include "screen.h"
 #include "edid.h"
 #include "ctrl.h"
@@ -452,6 +453,10 @@ int jetkvm_video_snapshot(const jetkvm_video_snapshot_request_t *request, jetkvm
 
 void jetkvm_video_set_jpeg_stream(bool enabled, uint32_t fps, uint32_t quality) {
     video_set_jpeg_stream(enabled, fps, quality);
+}
+
+int jetkvm_video_set_transport(int sock_fd, int ring_fd) {
+    return video_ring_init(sock_fd, ring_fd);
 }
 
 int jetkvm_video_init(float factor) {

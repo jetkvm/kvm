@@ -177,6 +177,16 @@ func videoShutdown() {
 	C.jetkvm_video_shutdown()
 }
 
+func videoSetTransport(sockFd, ringFd int) error {
+	cgoLock.Lock()
+	defer cgoLock.Unlock()
+
+	if ret := C.jetkvm_video_set_transport(C.int(sockFd), C.int(ringFd)); ret != 0 {
+		return fmt.Errorf("failed to initialize video transport: %d", int(ret))
+	}
+	return nil
+}
+
 func videoStart() {
 	cgoLock.Lock()
 	defer cgoLock.Unlock()

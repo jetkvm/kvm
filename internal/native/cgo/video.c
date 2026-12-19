@@ -25,6 +25,7 @@
 #include <sys/un.h>
 #include <sys/socket.h>
 #include "video.h"
+#include "video_ring.h"
 #include "ctrl.h"
 #include "log.h"
 
@@ -61,6 +62,8 @@ bool should_exit = false;
 float quality_factor = 1.0f;
 int codec_type = 0;
 static atomic_int venc_codec_type = 0;
+static atomic_uint venc_width = 0;
+static atomic_uint venc_height = 0;
 
 static void *venc_read_stream(void *arg);
 
@@ -284,6 +287,8 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
     int32_t ret;
     VENC_CHN_ATTR_S stAttr;
     venc_codec_type = codec_type;
+    venc_width = (unsigned int)width;
+    venc_height = (unsigned int)height;
     populate_venc_attr(&stAttr, bitrate, max_bitrate, width, height, fps);
 
     ret = RK_MPI_VENC_CreateChn(VENC_CHANNEL, &stAttr);
@@ -928,7 +933,15 @@ static void *jpeg_stream_read(void *arg)
         if (data != NULL && pack.u32Len > 4)
         {
             jpeg_expand_range(data, pack.u32Len);
-            video_send_jpeg(data, (ssize_t)pack.u32Len, pack.u64PTS);
+            if (video_ring_active())
+            {
+                video_ring_send_jpeg(data, (size_t)pack.u32Len, pack.u64PTS,
+                                     (uint16_t)jpeg_stream_width, (uint16_t)jpeg_stream_height);
+            }
+            else
+            {
+                video_send_jpeg(data, (ssize_t)pack.u32Len, pack.u64PTS);
+            }
         }
         RK_MPI_VENC_ReleaseStream(JPEG_STREAM_VENC_CHANNEL, &stream);
         jpeg_stream_busy = false;
@@ -1199,7 +1212,15 @@ static void *venc_read_stream(void *arg)
                    loopCount, stFrame.u32Seq, stFrame.pstPack->u32Len,
                    stFrame.pstPack->u64PTS, nowUs - stFrame.pstPack->u64PTS);
             pData = RK_MPI_MB_Handle2VirAddr(stFrame.pstPack->pMbBlk);
-            video_send_frame(pData, (ssize_t)stFrame.pstPack->u32Len, stFrame.pstPack->u64PTS, venc_codec_type);
+            if (video_ring_active())
+            {
+                video_ring_send_video(pData, (size_t)stFrame.pstPack->u32Len, stFrame.pstPack->u64PTS,
+                                      venc_codec_type, (uint16_t)venc_width, (uint16_t)venc_height);
+            }
+            else
+            {
+                video_send_frame(pData, (ssize_t)stFrame.pstPack->u32Len, stFrame.pstPack->u64PTS, venc_codec_type);
+            }
             RK_U32 bytes = stFrame.pstPack->u32Len;
             if (bytes < still_bytes)
                 still_bytes = bytes;
