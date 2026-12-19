@@ -104,27 +104,22 @@ func onHidMessage(msg hidQueueMessage, session *Session) {
 		return
 	}
 	data := msg.Data
+	debugEnabled := hidRPCLogger.GetLevel() <= zerolog.DebugLevel
 
-	scopedLogger := hidRPCLogger.With().
-		Str("channel", msg.channel).
-		Bytes("data", data).
-		Logger()
-	scopedLogger.Debug().Msg("HID RPC message received")
+	if debugEnabled {
+		hidRPCLogger.Debug().Str("channel", msg.channel).Bytes("data", data).Msg("HID RPC message received")
+	}
 
 	if len(data) < 1 {
-		scopedLogger.Warn().Int("length", len(data)).Msg("received empty data in HID RPC message handler")
+		hidRPCLogger.Warn().Str("channel", msg.channel).Int("length", len(data)).Msg("received empty data in HID RPC message handler")
 		return
 	}
 
 	var message hidrpc.Message
 
 	if err := hidrpc.Unmarshal(data, &message); err != nil {
-		scopedLogger.Warn().Err(err).Msg("failed to unmarshal HID RPC message")
+		hidRPCLogger.Warn().Str("channel", msg.channel).Bytes("data", data).Err(err).Msg("failed to unmarshal HID RPC message")
 		return
-	}
-
-	if scopedLogger.GetLevel() <= zerolog.DebugLevel {
-		scopedLogger = scopedLogger.With().Str("descr", message.String()).Logger()
 	}
 
 	t := time.Now()
@@ -132,9 +127,9 @@ func onHidMessage(msg hidQueueMessage, session *Session) {
 	d := time.Since(t)
 
 	if d > 200*time.Millisecond {
-		scopedLogger.Warn().Dur("duration", d).Msg("HID RPC message slow")
-	} else {
-		scopedLogger.Debug().Dur("duration", d).Msg("HID RPC message handled")
+		hidRPCLogger.Warn().Str("channel", msg.channel).Bytes("data", data).Dur("duration", d).Msg("HID RPC message slow")
+	} else if debugEnabled {
+		hidRPCLogger.Debug().Str("channel", msg.channel).Bytes("data", data).Str("descr", message.String()).Dur("duration", d).Msg("HID RPC message handled")
 	}
 }
 
