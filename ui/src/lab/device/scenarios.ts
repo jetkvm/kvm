@@ -197,6 +197,23 @@ export const scenarios: Record<string, (state: DeviceState) => void> = {
       { name: "Home", endpoint: "silent.example.com:51820" },
       { name: "Laptop" },
     ]),
+  "vnc-no-password": state => merge(state, "getVNCState", { devicePassword: false }),
+  "vnc-on": state => merge(state, "getVNCState", { enabled: true, vncPassword: true }),
+  "vnc-in-use": state =>
+    merge(state, "getVNCState", {
+      enabled: true,
+      vncPassword: true,
+      viewers: [
+        { address: "192.168.1.20", mode: "h264", encrypted: true },
+        { address: "192.168.1.31", mode: "jpeg", encrypted: false },
+        { address: "100.64.0.7", mode: "raw", encrypted: false },
+      ],
+    }),
+  "vnc-port-taken": state =>
+    merge(state, "getVNCState", {
+      enabled: true,
+      error: "listen tcp :5900: bind: address already in use",
+    }),
   "netbird-login": state =>
     merge(state, "getNetbirdStatus", { enabled: true, state: "needs-login" }),
   "netbird-no-answer": state =>

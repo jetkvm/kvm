@@ -889,7 +889,7 @@ func startNativeVideoLocked(session *Session) {
 	if videoPausedBy != nil || osServicesOwnsVideo() {
 		return
 	}
-	_ = nativeInstance.VideoSetCodecType(sessionVideoCodecType(session))
+	setNativeVideoCodecLocked(sessionVideoCodecType(session))
 	_ = nativeInstance.VideoStart()
 }
 
@@ -912,6 +912,8 @@ func releaseVideoPause(session *Session) {
 	videoPausedBy = nil
 	if currentSession != nil && currentSession != session {
 		startNativeVideoLocked(currentSession)
+	} else if vncVideoHeld.Load() {
+		startVNCVideoLocked()
 	}
 }
 
@@ -936,6 +938,12 @@ func onSessionConnected(session *Session) {
 func onLastSessionDisconnected() {
 	// Safety net: ensure all keys are released when the last session disconnects
 	_ = rpcKeyboardReport(0, keyboardClearStateKeys)
+	if vncVideoHeld.Load() {
+		videoPauseMu.Lock()
+		startVNCVideoLocked()
+		videoPauseMu.Unlock()
+		return
+	}
 	// The closing session already released its own audio capture. A replacement
 	// may have connected since the zero-session decision, so do not stop its audio.
 	stopNativeVideo()

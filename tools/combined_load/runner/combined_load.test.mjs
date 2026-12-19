@@ -7,6 +7,8 @@ import { judge, metricsSummary, readJsonc, report, validateCriteria, validateKno
 import { parsePrometheusMetrics } from './recorder.mjs';
 import { VARIABLES } from './switches.mjs';
 import { isPublicInternetIP, tailscaleExitNodeSwitch, verifyHostExitNodeRoute } from './tailscale.mjs';
+import net from 'node:net';
+import { H264_ENCODINGS, JPEG_ENCODINGS, connectViewer, vncAuthResponse, vncServer, vncSwitch } from './vnc.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -117,4 +119,122 @@ test('verifyHostExitNodeRoute rejects private LAN stream URLs and requires match
       runFn: async () => ({ stdout: JSON.stringify({ ExitNodeStatus: { Online: true, TailscaleIPs: ['100.64.0.10'] } }) }),
     }),
   );
+});
+
+test('vncAuthResponse matches DES from OpenSSL', () => {
+  const challenge = Buffer.from([...Array(16).keys()]);
+  assert.equal(vncAuthResponse('jetkvm12', challenge).toString('hex'), '03eb11783ba0641166b38f23538cda70');
+  assert.equal(vncAuthResponse('abc', challenge).toString('hex'), '9c22b4f2088c3465a1562c4b9d6edb04');
+});
+
+test('the VNC viewer counts pictures, follows a size change, and stops on an unknown encoding', async t => {
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(20_000, 0x55)]);
+  const rect = (width, height, encoding, body = Buffer.alloc(0)) => {
+    const head = Buffer.alloc(12);
+    head.writeUInt16BE(width, 4);
+    head.writeUInt16BE(height, 6);
+    head.writeInt32BE(encoding, 8);
+    return Buffer.concat([head, body]);
+  };
+  const update = (...rects) => Buffer.concat([Buffer.from([0, 0, 0, rects.length]), ...rects]);
+  const requests = [];
+  let encodings = null;
+  const server = net.createServer(async socket => {
+    const chunks = [];
+    socket.on('data', chunk => chunks.push(chunk));
+    socket.on('error', () => undefined);
+    const take = async count => {
+      for (;;) {
+        const all = Buffer.concat(chunks);
+        if (all.length >= count) {
+          chunks.length = 0;
+          chunks.push(all.subarray(count));
+          return all.subarray(0, count);
+        }
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+    };
+    socket.write('RFB 003.008\n');
+    await take(12);
+    socket.write(Buffer.from([1, 2]));
+    await take(1);
+    const challenge = Buffer.alloc(16, 7);
+    socket.write(challenge);
+    const ok = (await take(16)).equals(vncAuthResponse('secret', challenge));
+    socket.write(Buffer.from([0, 0, 0, ok ? 0 : 1]));
+    await take(1);
+    const init = Buffer.alloc(24);
+    init.writeUInt16BE(640, 0);
+    init.writeUInt16BE(480, 2);
+    socket.write(init);
+    const head = await take(4);
+    encodings = [...Array(head.readUInt16BE(2)).keys()].map(() => 0);
+    const list = await take(4 * encodings.length);
+    encodings = encodings.map((_, index) => list.readInt32BE(4 * index));
+    const nextRequest = async () => requests.push([...(await take(10))]);
+
+    await nextRequest();
+    const length = Buffer.from([0x90, 0x80 | (jpeg.length & 0x7f), 0x80 | ((jpeg.length >> 7) & 0x7f), jpeg.length >> 14]);
+    socket.write(update(rect(640, 480, 7, Buffer.concat([length, jpeg]))));
+    await nextRequest();
+    socket.write(update(rect(800, 600, -223)));
+    await nextRequest();
+    const h264 = Buffer.alloc(8 + 300);
+    h264.writeUInt32BE(300, 0);
+    socket.write(update(rect(800, 600, 50, h264), rect(800, 600, 50, h264)));
+    await nextRequest();
+    socket.write(update(rect(800, 600, 16)));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+
+  const viewer = await connectViewer({ host: '127.0.0.1', port: server.address().port, password: 'secret', encodings: H264_ENCODINGS });
+  const end = Date.now() + 3000;
+  while (viewer.stats().connected && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10));
+  const stats = viewer.stats();
+  await viewer.close();
+
+  assert.deepEqual(encodings, H264_ENCODINGS);
+  assert.equal(stats.frames, 3, 'one JPEG picture and two H.264 pictures');
+  assert.equal(stats.bytes, jpeg.length + 600);
+  assert.equal(stats.encoding, 'h264');
+  assert.deepEqual([stats.width, stats.height], [800, 600]);
+  assert.match(stats.error, /unexpected VNC encoding 16/);
+  assert.deepEqual(requests.map(request => request[1]), [0, 1, 0, 1], 'a full request follows the size change');
+  assert.deepEqual(requests[2].slice(6), [800 >> 8, 800 & 0xff, 600 >> 8, 600 & 0xff]);
+});
+
+test('the VNC switches share one server setup and put the settings back', async () => {
+  const calls = [];
+  let state = { enabled: false, vncPassword: false, port: 5900 };
+  const rpc = async (method, params = {}) => {
+    calls.push([method, params]);
+    if (method === 'setVNCEnabled') state = { ...state, enabled: params.enabled };
+    if (method === 'setVNCPassword') state = { ...state, vncPassword: params.password !== '' };
+    return state;
+  };
+  const connected = [];
+  const connect = async options => {
+    connected.push(options);
+    return { stats: () => ({ connected: true, frames: 3, encoding: 'jpeg', error: null }), close: async () => undefined };
+  };
+  const server = vncServer({ rpc });
+  const jpeg = vncSwitch({ server, address: () => '192.0.2.1', encodings: JPEG_ENCODINGS, expects: ['jpeg'], connect });
+  const h264 = vncSwitch({ server, address: () => '192.0.2.1', encodings: H264_ENCODINGS, expects: ['h264'], connect });
+
+  await jpeg.on();
+  await h264.on();
+  assert.equal(calls.filter(([method]) => method === 'setVNCEnabled').length, 1, 'the second viewer does not set the server up again');
+  assert.equal(connected[0].password, connected[1].password);
+  assert.equal(jpeg.works(true), true);
+  assert.match(h264.works(true), /got jpeg, not h264/);
+
+  await jpeg.off();
+  assert.deepEqual(state, { enabled: true, vncPassword: true, port: 5900 }, 'the server stays on for the other viewer');
+  await h264.off();
+  assert.deepEqual(state, { enabled: false, vncPassword: false, port: 5900 });
+
+  state = { enabled: true, vncPassword: true, port: 5900 };
+  await assert.rejects(jpeg.on(), /already has a VNC password/);
+  assert.deepEqual(state, { enabled: true, vncPassword: true, port: 5900 }, 'a password of the user is not replaced');
 });

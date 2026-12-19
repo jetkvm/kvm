@@ -21,9 +21,10 @@ import { pageCall, pageRpc, trustCertificateOf } from './page.mjs';
 import { setDefaults } from './settings.mjs';
 import { SOCKET_EVENTS, firstFrame, peerConnections, signalingSockets, takeoverSwitch } from './takeover.mjs';
 import { tailscaleExitNodeSwitch, tailscaleSwitch } from './tailscale.mjs';
+import { H264_ENCODINGS, JPEG_ENCODINGS, vncServer, vncSwitch } from './vnc.mjs';
 
 export const VARIABLES = [
-  'https', 'video', 'tailscale', 'tailscaleExitNode', 'mqtt',
+  'https', 'video', 'tailscale', 'tailscaleExitNode', 'mqtt', 'vnc', 'vncH264',
   'osServices', 'osVideo', 'osTerminal', 'osTerminalLight', 'osFiles', 'osFilesSmall', 'osClipboard',
   'hid', 'slowKeys', 'qualityChange', 'audio', 'microphone', 'camera', 'noisePicture',
   'httpMountCdrom', 'httpMountDisk', 'httpsMountDisk', 'upload',
@@ -900,6 +901,11 @@ export async function createSwitches({
     peerContainer: tailscale.peerContainer ?? null,
     streams: exitNodeStreams,
   });
+
+  const vnc = vncServer({ rpc });
+  const vncAddress = () => new URL(url).hostname;
+  switches.vnc = vncSwitch({ server: vnc, address: vncAddress, encodings: JPEG_ENCODINGS, expects: ['jpeg'] });
+  switches.vncH264 = vncSwitch({ server: vnc, address: vncAddress, encodings: H264_ENCODINGS });
 
   switches.https = httpsSwitch({
     withRpc: httpsCalls({

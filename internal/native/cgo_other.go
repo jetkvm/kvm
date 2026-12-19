@@ -108,6 +108,8 @@ func videoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
 	return nil, errNotSupported
 }
 
+func videoSetJPEGStream(stream JPEGStream) {}
+
 func videoLogStatus() string {
 	return ""
 }

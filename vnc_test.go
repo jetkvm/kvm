@@ -1,0 +1,208 @@
+package kvm
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
+)
+
+func setupVNCTest(t *testing.T) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	port := listener.Addr().(*net.TCPAddr).Port
+	require.NoError(t, listener.Close())
+
+	previousConfig, previousPath, previousPort := config, configPath, vncPort
+	defaults := getDefaultConfig()
+	config = &defaults
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	vncPort = port
+	t.Cleanup(func() {
+		vncMu.Lock()
+		stopVNCLocked()
+		vncError = ""
+		vncMu.Unlock()
+		config, configPath, vncPort = previousConfig, previousPath, previousPort
+	})
+}
+
+func vncGreeting(t *testing.T) (string, error) {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", vncPort), 2*time.Second)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	require.NoError(t, conn.SetDeadline(time.Now().Add(2*time.Second)))
+	greeting := make([]byte, 12)
+	_, err = io.ReadFull(conn, greeting)
+	return string(greeting), err
+}
+
+func savedVNCConfig(t *testing.T) (enabled bool, password string) {
+	t.Helper()
+	data, err := os.ReadFile(configPath)
+	require.NoError(t, err)
+	var saved struct {
+		Enabled  bool   `json:"vnc_enabled"`
+		Password string `json:"vnc_password"`
+	}
+	require.NoError(t, json.Unmarshal(data, &saved))
+	return saved.Enabled, saved.Password
+}
+
+func TestVNCNeedsACredentialToTurnOn(t *testing.T) {
+	setupVNCTest(t)
+
+	state, err := rpcSetVNCEnabled(true)
+	require.ErrorIs(t, err, errVNCNeedsPassword)
+	require.False(t, state.Enabled)
+	_, err = vncGreeting(t)
+	require.Error(t, err, "nothing must listen on the VNC port")
+
+	_, err = rpcSetVNCPassword("s3cret!!")
+	require.NoError(t, err)
+	state, err = rpcSetVNCEnabled(true)
+	require.NoError(t, err)
+	require.True(t, state.Enabled)
+	require.True(t, state.VNCPassword)
+	require.False(t, state.DevicePassword)
+	greeting, err := vncGreeting(t)
+	require.NoError(t, err)
+	require.Equal(t, "RFB 003.008\n", greeting)
+	enabled, password := savedVNCConfig(t)
+	require.True(t, enabled)
+	require.Equal(t, "s3cret!!", password)
+}
+
+func TestVNCPasswordForm(t *testing.T) {
+	setupVNCTest(t)
+	_, err := rpcSetVNCPassword("before")
+	require.NoError(t, err)
+
+	for name, password := range map[string]string{
+		"nine characters":   "123456789",
+		"not ASCII":         "pässwort",
+		"control character": "pass\tword"[:8],
+		"delete character":  "pass\x7f",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := rpcSetVNCPassword(password)
+			require.ErrorIs(t, err, errVNCPasswordForm)
+			require.Equal(t, "before", config.VNCPassword)
+		})
+	}
+
+	_, err = rpcSetVNCPassword("a b~!8ch")
+	require.NoError(t, err)
+	require.Equal(t, "a b~!8ch", config.VNCPassword)
+}
+
+func TestVNCTurnsOffWhenTheLastCredentialGoes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	t.Run("VNC password removed", func(t *testing.T) {
+		setupVNCTest(t)
+		_, err := rpcSetVNCPassword("s3cret!!")
+		require.NoError(t, err)
+		_, err = rpcSetVNCEnabled(true)
+		require.NoError(t, err)
+
+		state, err := rpcSetVNCPassword("")
+		require.NoError(t, err)
+		require.False(t, state.Enabled)
+		_, err = vncGreeting(t)
+		require.Error(t, err, "the VNC port must be closed")
+		enabled, password := savedVNCConfig(t)
+		require.False(t, enabled)
+		require.Empty(t, password)
+	})
+
+	t.Run("device password removed", func(t *testing.T) {
+		setupVNCTest(t)
+		hashed, err := bcrypt.GenerateFromPassword([]byte("device-password"), bcrypt.MinCost)
+		require.NoError(t, err)
+		config.HashedPassword = string(hashed)
+		config.LocalAuthMode = "password"
+		_, err = rpcSetVNCEnabled(true)
+		require.NoError(t, err)
+		_, err = vncGreeting(t)
+		require.NoError(t, err)
+
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodDelete, "/auth/local-password",
+			bytes.NewBufferString(`{"password":"device-password"}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		handleDeletePassword(c)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+
+		require.False(t, rpcGetVNCState().Enabled)
+		_, err = vncGreeting(t)
+		require.Error(t, err, "the VNC port must be closed")
+		enabled, _ := savedVNCConfig(t)
+		require.False(t, enabled)
+	})
+
+	t.Run("device password removed, VNC password stays", func(t *testing.T) {
+		setupVNCTest(t)
+		hashed, err := bcrypt.GenerateFromPassword([]byte("device-password"), bcrypt.MinCost)
+		require.NoError(t, err)
+		config.HashedPassword = string(hashed)
+		config.LocalAuthMode = "password"
+		_, err = rpcSetVNCPassword("s3cret!!")
+		require.NoError(t, err)
+		_, err = rpcSetVNCEnabled(true)
+		require.NoError(t, err)
+
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodDelete, "/auth/local-password",
+			bytes.NewBufferString(`{"password":"device-password"}`))
+		c.Request.Header.Set("Content-Type", "application/json")
+		handleDeletePassword(c)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+
+		state := rpcGetVNCState()
+		require.True(t, state.Enabled)
+		require.False(t, state.DevicePassword)
+		greeting, err := vncGreeting(t)
+		require.NoError(t, err)
+		require.Equal(t, "RFB 003.008\n", greeting)
+	})
+}
+
+func TestVNCReportsAPortThatIsTaken(t *testing.T) {
+	setupVNCTest(t)
+	taken, err := net.Listen("tcp", fmt.Sprintf(":%d", vncPort))
+	require.NoError(t, err)
+	defer taken.Close()
+	_, err = rpcSetVNCPassword("s3cret!!")
+	require.NoError(t, err)
+
+	state, err := rpcSetVNCEnabled(true)
+	require.Error(t, err)
+	require.True(t, state.Enabled)
+	require.Contains(t, state.Error, "address already in use")
+
+	require.NoError(t, taken.Close())
+	state, err = rpcSetVNCEnabled(true)
+	require.NoError(t, err)
+	require.Empty(t, state.Error)
+	greeting, err := vncGreeting(t)
+	require.NoError(t, err)
+	require.Equal(t, "RFB 003.008\n", greeting)
+}

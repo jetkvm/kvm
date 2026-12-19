@@ -237,6 +237,11 @@ func (n *Native) VideoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
 	return snapshot, err
 }
 
+func (n *Native) VideoSetJPEGStream(stream JPEGStream) error {
+	videoSetJPEGStream(stream)
+	return nil
+}
+
 // VideoStart starts the video stream.
 func (n *Native) VideoStart() error {
 	n.videoLock.Lock()

@@ -105,6 +105,8 @@ type Config struct {
 	TailscaleExitNode    bool                 `json:"tailscale_exit_node,omitempty"`
 	NetbirdEnabled       bool                 `json:"netbird_enabled,omitempty"`
 	NetbirdManagementURL string               `json:"netbird_management_url,omitempty"`
+	VNCEnabled           bool                 `json:"vnc_enabled,omitempty"`
+	VNCPassword          string               `json:"vnc_password,omitempty"`
 	GoogleIdentity       string               `json:"google_identity"`
 	JigglerEnabled       bool                 `json:"jiggler_enabled"`
 	JigglerConfig        *JigglerConfig       `json:"jiggler_config"`

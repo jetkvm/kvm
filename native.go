@@ -34,11 +34,13 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 		OnNativeRestart: func() {
 			configureDisplayOnNativeRestart()
 			_ = reapplyHostDisplayAdvertisement("native_restarted")
+			vncNativeRestarted()
 		},
 		OnVideoStateChange: func(state native.VideoState) {
 			lastVideoState = state
 			triggerVideoStateUpdate()
 			requestDisplayUpdate(false, "video_state_changed")
+			vncScreenChanged()
 		},
 		OnIndevEvent: func(event string) {
 			nativeLogger.Trace().Str("event", event).Msg("indev event received")
@@ -70,7 +72,15 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 				nativeLogger.Warn().Str("event", event).Msg("unknown rpc event received")
 			}
 		},
+		OnJPEGFrameReceived: func(frame []byte, _ time.Duration) {
+			if server := vncServer.Load(); server != nil {
+				server.PushJPEG(frame)
+			}
+		},
 		OnVideoFrameReceived: func(frame []byte, pts time.Duration) {
+			if server := vncServer.Load(); server != nil {
+				server.PushH264(frame)
+			}
 			// Service video owns the track while it shows.
 			if osServicesOwnsVideo() {
 				return

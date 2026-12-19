@@ -861,6 +861,7 @@ func handleCreatePassword(c *gin.Context) {
 	token := uuid.New().String()
 	setLocalAuthToken(token)
 	config.LocalAuthMode = "password"
+	vncDevicePasswordChanged()
 	if err := SaveConfig(); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save configuration"})
 		return
@@ -953,6 +954,7 @@ func handleDeletePassword(c *gin.Context) {
 	config.HashedPassword = ""
 	setLocalAuthToken("")
 	config.LocalAuthMode = "noPassword"
+	vncDevicePasswordChanged()
 	if err := SaveConfig(); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save configuration"})
 		return

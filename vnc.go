@@ -1,0 +1,368 @@
+package kvm
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"net"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/jetkvm/kvm/internal/keyboard"
+	"github.com/jetkvm/kvm/internal/logging"
+	"github.com/jetkvm/kvm/internal/native"
+	"github.com/jetkvm/kvm/internal/vnc"
+	"golang.org/x/crypto/bcrypt"
+)
+
+const (
+	vncPasswordMaxLength = 8
+	videoCodecH264       = 0
+
+	vncLEDScrollLock = 0x01
+	vncLEDNumLock    = 0x02
+	vncLEDCapsLock   = 0x04
+)
+
+var (
+	vncLogger = logging.GetSubsystemLogger("vnc")
+
+	vncMu       sync.Mutex
+	vncServer   atomic.Pointer[vnc.Server]
+	vncListener net.Listener
+	vncError    string
+
+	vncPort = 5900
+
+	vncVideoHeld     atomic.Bool
+	nativeVideoCodec atomic.Int32
+
+	errVNCNeedsPassword = errors.New("set a device password or a VNC password first")
+	errVNCPasswordForm  = fmt.Errorf("the VNC password must have 1 to %d printable ASCII characters", vncPasswordMaxLength)
+)
+
+type VNCState struct {
+	Enabled        bool             `json:"enabled"`
+	Port           int              `json:"port"`
+	DevicePassword bool             `json:"devicePassword"`
+	VNCPassword    bool             `json:"vncPassword"`
+	MaxViewers     int              `json:"maxViewers"`
+	Viewers        []vnc.ClientInfo `json:"viewers"`
+	Error          string           `json:"error,omitempty"`
+}
+
+type vncAuth struct{}
+
+func (vncAuth) Locked(ip string) bool {
+	allowed, _ := passwordRateLimiter.IsAllowed(ip)
+	return !allowed
+}
+
+func (vncAuth) HasPassword() bool { return config.HashedPassword != "" }
+
+func (vncAuth) CheckPassword(password string) bool {
+	hashed := config.HashedPassword
+	return hashed != "" && bcrypt.CompareHashAndPassword([]byte(hashed), []byte(password)) == nil
+}
+
+func (vncAuth) VNCPassword() string { return config.VNCPassword }
+
+func (vncAuth) Record(ip string, ok bool) {
+	if ok {
+		passwordRateLimiter.RecordSuccess(ip)
+	} else {
+		passwordRateLimiter.RecordFailure(ip)
+	}
+}
+
+type vncVideo struct{}
+
+func (vncVideo) Hold() {
+	videoPauseMu.Lock()
+	defer videoPauseMu.Unlock()
+	vncVideoHeld.Store(true)
+	stopVideoSleepModeTicker()
+	_ = setHostDisplayAdvertised(true, "vnc_viewer", false)
+	if getActiveSessions() == 0 || videoPausedBy != nil {
+		startVNCVideoLocked()
+	}
+}
+
+func (vncVideo) Release() {
+	vncVideoHeld.Store(false)
+	screenshotMu.Lock()
+	screenshot := !screenshotUntil.IsZero()
+	screenshotMu.Unlock()
+	if screenshot || !stopVideoUnlessBrowserWatches() {
+		return
+	}
+	if getActiveSessions() == 0 {
+		_ = applyHostDisplayAdvertisement("vnc_viewers_gone")
+		startVideoSleepModeTicker()
+	}
+}
+
+func (vncVideo) SetJPEGStream(enabled bool, fps, quality int) {
+	stream := native.JPEGStream{Enabled: enabled, FPS: fps, Quality: quality}
+	if err := nativeInstance.VideoSetJPEGStream(stream); err != nil {
+		vncLogger.Warn().Err(err).Bool("enabled", enabled).Msg("failed to set the JPEG stream")
+	}
+}
+
+func (vncVideo) RequestKeyframe() {
+	if !osServicesOwnsVideo() {
+		hardwareKeyframes.request()
+	}
+}
+
+type vncInput struct{}
+
+func (vncInput) Keyboard(modifier byte, keys []byte) {
+	recordHumanInput()
+	_ = rpcKeyboardReport(modifier, keys)
+}
+
+func (vncInput) Pointer(x, y int, buttons byte) {
+	recordHumanInput()
+	_ = rpcAbsMouseReport(x, y, buttons)
+}
+
+func (vncInput) Wheel(vertical, horizontal int8) {
+	recordHumanInput()
+	_ = rpcWheelReport(vertical, horizontal)
+}
+
+func (vncInput) Layout() *keyboard.Layout {
+	layout, err := currentKeyboardLayout()
+	if err != nil {
+		return nil
+	}
+	return layout
+}
+
+func startVNCVideoLocked() {
+	if osServicesOwnsVideo() || (videoPausedBy != nil && !videoPauseForHiddenTab) {
+		return
+	}
+	setNativeVideoCodecLocked(videoCodecH264)
+	_ = nativeInstance.VideoStart()
+}
+
+func setNativeVideoCodecLocked(codec int) {
+	if int(nativeVideoCodec.Load()) != codec && vncVideoHeld.Load() {
+		_ = nativeInstance.VideoStop()
+	}
+	_ = nativeInstance.VideoSetCodecType(codec)
+	nativeVideoCodec.Store(int32(codec))
+	go vncScreenChanged()
+}
+
+func vncCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	if certStore == nil {
+		initCertStore()
+	}
+	switch config.TLSMode {
+	case "custom":
+		if cert := certStore.GetCertificate(webSecureCustomCertificateName); cert != nil {
+			return cert, nil
+		}
+	case tlsModeTailscale:
+		if cert := tailscaleCert.certificateFor(info.ServerName); cert != nil {
+			return cert, nil
+		}
+	}
+	return certSigner.GetCertificate(info)
+}
+
+func vncScreen() vnc.Screen {
+	state := lastVideoState
+	if osServicesOwnsVideo() || !state.Ready || state.Error != "" {
+		return vnc.Screen{}
+	}
+	return vnc.Screen{
+		Width:  state.Width,
+		Height: state.Height,
+		Signal: true,
+		H264:   nativeVideoCodec.Load() == videoCodecH264,
+	}
+}
+
+func vncScreenChanged() {
+	if server := vncServer.Load(); server != nil {
+		server.SetScreen(vncScreen())
+	}
+}
+
+func vncLEDsChanged() {
+	server := vncServer.Load()
+	if server == nil || gadget == nil {
+		return
+	}
+	state := gadget.GetKeyboardState()
+	var leds byte
+	if state.ScrollLock {
+		leds |= vncLEDScrollLock
+	}
+	if state.NumLock {
+		leds |= vncLEDNumLock
+	}
+	if state.CapsLock {
+		leds |= vncLEDCapsLock
+	}
+	server.SetLEDs(leds)
+}
+
+func vncNativeRestarted() {
+	if server := vncServer.Load(); server != nil {
+		server.Refresh()
+	}
+}
+
+func vncStateLocked() VNCState {
+	state := VNCState{
+		Enabled:        config.VNCEnabled,
+		Port:           vncPort,
+		DevicePassword: config.HashedPassword != "",
+		VNCPassword:    config.VNCPassword != "",
+		MaxViewers:     vnc.MaxClients,
+		Viewers:        []vnc.ClientInfo{},
+		Error:          vncError,
+	}
+	if server := vncServer.Load(); server != nil {
+		state.Viewers = server.Clients()
+	}
+	return state
+}
+
+func broadcastVNCState() {
+	vncMu.Lock()
+	state := vncStateLocked()
+	vncMu.Unlock()
+	if session := currentSession; session != nil {
+		writeJSONRPCEvent("vncState", state, session)
+	}
+}
+
+func startVNCLocked() error {
+	if vncListener != nil {
+		return nil
+	}
+	listen := net.ListenConfig{KeepAliveConfig: net.KeepAliveConfig{
+		Enable:   true,
+		Idle:     2 * time.Second,
+		Interval: time.Second,
+		Count:    3,
+	}}
+	listener, err := listen.Listen(context.Background(), "tcp", getBindAddress(vncPort))
+	if err != nil {
+		vncError = err.Error()
+		return err
+	}
+	vncError = ""
+	vncListener = &gatedListener{Listener: listener, gate: webGate}
+	server := vnc.New(vnc.Options{
+		Name:    func() string { return "JetKVM (" + GetDeviceID() + ")" },
+		Auth:    vncAuth{},
+		TLS:     &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: vncCertificate},
+		Video:   vncVideo{},
+		Input:   vncInput{},
+		Changed: func() { go broadcastVNCState() },
+		Logger:  vncLogger,
+	})
+	vncServer.Store(server)
+	server.SetScreen(vncScreen())
+	vncLEDsChanged()
+	go func(listener net.Listener) {
+		if err := server.Serve(listener); err != nil && !errors.Is(err, net.ErrClosed) {
+			vncLogger.Warn().Err(err).Msg("VNC listener stopped")
+		}
+	}(vncListener)
+	vncLogger.Info().Int("port", vncPort).Msg("VNC server started")
+	return nil
+}
+
+func stopVNCLocked() {
+	if vncListener == nil {
+		return
+	}
+	_ = vncListener.Close()
+	vncListener = nil
+	if server := vncServer.Swap(nil); server != nil {
+		server.Close()
+	}
+	vncLogger.Info().Msg("VNC server stopped")
+}
+
+func initVNC() {
+	if !config.VNCEnabled {
+		return
+	}
+	vncMu.Lock()
+	defer vncMu.Unlock()
+	if err := startVNCLocked(); err != nil {
+		vncLogger.Warn().Err(err).Msg("failed to start the VNC server")
+	}
+}
+
+func vncDevicePasswordChanged() {
+	vncMu.Lock()
+	if config.HashedPassword == "" && config.VNCPassword == "" && config.VNCEnabled {
+		config.VNCEnabled = false
+		stopVNCLocked()
+	}
+	vncMu.Unlock()
+	broadcastVNCState()
+}
+
+func rpcGetVNCState() VNCState {
+	vncMu.Lock()
+	defer vncMu.Unlock()
+	return vncStateLocked()
+}
+
+func rpcSetVNCEnabled(enabled bool) (VNCState, error) {
+	vncMu.Lock()
+	defer vncMu.Unlock()
+	if enabled && config.HashedPassword == "" && config.VNCPassword == "" {
+		return vncStateLocked(), errVNCNeedsPassword
+	}
+	if enabled != config.VNCEnabled {
+		config.VNCEnabled = enabled
+		if err := SaveConfig(); err != nil {
+			config.VNCEnabled = !enabled
+			return vncStateLocked(), fmt.Errorf("failed to save the VNC setting: %w", err)
+		}
+	}
+	if !enabled {
+		stopVNCLocked()
+		return vncStateLocked(), nil
+	}
+	err := startVNCLocked()
+	return vncStateLocked(), err
+}
+
+func rpcSetVNCPassword(password string) (VNCState, error) {
+	vncMu.Lock()
+	defer vncMu.Unlock()
+	if len(password) > vncPasswordMaxLength {
+		return vncStateLocked(), errVNCPasswordForm
+	}
+	for _, char := range []byte(password) {
+		if char < 0x20 || char > 0x7e {
+			return vncStateLocked(), errVNCPasswordForm
+		}
+	}
+	previous := config.VNCPassword
+	config.VNCPassword = password
+	if password == "" && config.HashedPassword == "" && config.VNCEnabled {
+		config.VNCEnabled = false
+		stopVNCLocked()
+	}
+	if err := SaveConfig(); err != nil {
+		config.VNCPassword = previous
+		return vncStateLocked(), fmt.Errorf("failed to save the VNC password: %w", err)
+	}
+	return vncStateLocked(), nil
+}

@@ -51,6 +51,10 @@ func (e *EmptyNativeInterface) VideoRequestKeyframe() error {
 	return nil
 }
 
+func (e *EmptyNativeInterface) VideoSetJPEGStream(stream JPEGStream) error {
+	return nil
+}
+
 func (e *EmptyNativeInterface) VideoStart() error {
 	return nil
 }

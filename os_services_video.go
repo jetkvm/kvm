@@ -116,6 +116,7 @@ func (s *osServicesService) DisplayPresent(width, height, serial uint32) bool {
 	v := &s.video
 	v.presented.Store(false)
 	v.owned.Store(true)
+	go vncScreenChanged()
 	want := edid.Hex(data)
 	v.edid.Store(want)
 	v.ops <- func() {
@@ -136,6 +137,7 @@ func (s *osServicesService) DisplayPresent(width, height, serial uint32) bool {
 				return
 			}
 			v.owned.Store(false)
+			go vncScreenChanged()
 			// The failed change can leave the target without a display.
 			if err := reapplyHostDisplayAdvertisement("os_services_present_failed"); err != nil {
 				osServicesLogger.Warn().Err(err).Msg("cannot restore the hardware capture's EDID")
@@ -169,6 +171,7 @@ func (s *osServicesService) DisplayRestore() {
 		}
 		v.presented.Store(false)
 		v.owned.Store(false)
+		go vncScreenChanged()
 		osServicesLogger.Info().Msg("hardware capture restored")
 		v.restartGeneration++
 		generation := v.restartGeneration

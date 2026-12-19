@@ -24,8 +24,10 @@ import (
 )
 
 const (
-	maxFrameSize                   = 1920 * 1080 / 2
-	videoFrameHeaderSize           = 4 + 8
+	maxFrameSize                   = 1920 * 1080
+	videoFrameHeaderSize           = 4 + 8 + 1
+	videoFrameKindVideo       byte = 0
+	videoFrameKindJPEG        byte = 1
 	defaultMaxRestartAttempts uint = 5
 )
 
@@ -43,6 +45,7 @@ type nativeProxyOptions struct {
 	MaxRestartAttempts    uint
 
 	OnVideoFrameReceived func(frame []byte, pts time.Duration)
+	OnJPEGFrameReceived  func(frame []byte, pts time.Duration)
 	OnIndevEvent         func(event string)
 	OnRpcEvent           func(event string)
 	OnVideoStateChange   func(state VideoState)
@@ -73,6 +76,7 @@ func (n *NativeOptions) toProxyOptions() *nativeProxyOptions {
 		DisplayRotation:      n.DisplayRotation,
 		DefaultQualityFactor: n.DefaultQualityFactor,
 		OnVideoFrameReceived: n.OnVideoFrameReceived,
+		OnJPEGFrameReceived:  n.OnJPEGFrameReceived,
 		OnIndevEvent:         n.OnIndevEvent,
 		OnRpcEvent:           n.OnRpcEvent,
 		OnVideoStateChange:   n.OnVideoStateChange,
@@ -293,6 +297,12 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
 			break
 		}
 
+		if header[12] == videoFrameKindJPEG {
+			if p.options.OnJPEGFrameReceived != nil {
+				p.options.OnJPEGFrameReceived(inboundPacket[:frameSize], pts)
+			}
+			continue
+		}
 		p.options.OnVideoFrameReceived(inboundPacket[:frameSize], pts)
 	}
 }
@@ -600,6 +610,12 @@ func (p *NativeProxy) VideoStop() error {
 func (p *NativeProxy) VideoRequestKeyframe() error {
 	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
 		return client.VideoRequestKeyframe()
+	})
+}
+
+func (p *NativeProxy) VideoSetJPEGStream(stream JPEGStream) error {
+	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
+		return client.VideoSetJPEGStream(stream)
 	})
 }
 

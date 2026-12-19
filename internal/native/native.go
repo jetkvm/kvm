@@ -21,6 +21,7 @@ type Native struct {
 	defaultQualityFactor float64
 	onVideoStateChange   func(state VideoState)
 	onVideoFrameReceived func(frame []byte, pts time.Duration)
+	onJPEGFrameReceived  func(frame []byte, pts time.Duration)
 	onIndevEvent         func(event string)
 	onRpcEvent           func(event string)
 	sleepModeSupported   bool
@@ -37,6 +38,7 @@ type NativeOptions struct {
 	MaxRestartAttempts   uint
 	OnVideoStateChange   func(state VideoState)
 	OnVideoFrameReceived func(frame []byte, pts time.Duration)
+	OnJPEGFrameReceived  func(frame []byte, pts time.Duration)
 	OnIndevEvent         func(event string)
 	OnRpcEvent           func(event string)
 	OnNativeRestart      func()
@@ -83,6 +85,11 @@ func NewNative(opts NativeOptions) *Native {
 		}
 	}
 
+	onJPEGFrameReceived := opts.OnJPEGFrameReceived
+	if onJPEGFrameReceived == nil {
+		onJPEGFrameReceived = func(frame []byte, pts time.Duration) {}
+	}
+
 	onIndevEvent := opts.OnIndevEvent
 	if onIndevEvent == nil {
 		onIndevEvent = func(event string) {
@@ -114,6 +121,7 @@ func NewNative(opts NativeOptions) *Native {
 		defaultQualityFactor: defaultQualityFactor,
 		onVideoStateChange:   onVideoStateChange,
 		onVideoFrameReceived: onVideoFrameReceived,
+		onJPEGFrameReceived:  onJPEGFrameReceived,
 		onIndevEvent:         onIndevEvent,
 		onRpcEvent:           onRpcEvent,
 		sleepModeSupported:   sleepModeSupported,

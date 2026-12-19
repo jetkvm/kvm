@@ -90,6 +90,15 @@ func (c *GRPCClient) VideoRequestKeyframe() error {
 	return err
 }
 
+func (c *GRPCClient) VideoSetJPEGStream(stream JPEGStream) error {
+	_, err := c.client.VideoSetJPEGStream(context.Background(), &pb.VideoSetJPEGStreamRequest{
+		Enabled: stream.Enabled,
+		Fps:     int32(stream.FPS),
+		Quality: int32(stream.Quality),
+	})
+	return err
+}
+
 func (c *GRPCClient) VideoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
 	resp, err := c.client.VideoSnapshot(context.Background(), &pb.VideoSnapshotRequest{
 		CropX:           int32(opts.CropX),

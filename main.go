@@ -131,6 +131,7 @@ func Main() {
 
 	initTailscale()
 	initNetbird()
+	initVNC()
 
 	// Initialize MQTT
 	initMQTT()
