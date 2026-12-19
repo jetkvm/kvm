@@ -142,3 +142,33 @@ func TestCapsLockKeyReachesTheTarget(t *testing.T) {
 	var k Keyboard
 	expectReports(t, "Caps Lock", k.Keysym(true, keysymCapsLock, layoutFor(t, "en-US"), false), report(0, 0x39))
 }
+
+func TestReleaseWithAnotherKeysymDoesNotLeaveTheKeyDown(t *testing.T) {
+	german := layoutFor(t, "de-DE")
+	var k Keyboard
+	k.Keysym(true, keysymShiftLeft, german, false)
+	expectReports(t, "@ down", k.Keysym(true, '@', german, false), report(rightAlt, usageQ))
+	expectReports(t, "Shift up", k.Keysym(false, keysymShiftLeft, german, false))
+	expectReports(t, "release sent as 2", k.Keysym(false, '2', german, false), report(0))
+}
+
+func TestReleaseOfATappedOrDroppedCharacterKeepsOtherKeysDown(t *testing.T) {
+	french := layoutFor(t, "fr-FR")
+	var k Keyboard
+	k.Keysym(true, 'e', french, false)
+	k.Keysym(true, 0xea, french, false)
+	expectReports(t, "ê up while e is held", k.Keysym(false, 0xea, french, false))
+	expectReports(t, "Cyrillic down", k.Keysym(true, 0x06c1, french, false))
+	expectReports(t, "Cyrillic up while e is held", k.Keysym(false, 0x06c1, french, false))
+	expectReports(t, "e up", k.Keysym(false, 'e', french, false), report(0))
+}
+
+func TestSeventhKeyDoesNotShiftTheSixHeldKeys(t *testing.T) {
+	layout := layoutFor(t, "en-US")
+	var k Keyboard
+	for _, char := range "abcdef" {
+		k.Keysym(true, uint32(char), layout, false)
+	}
+	expectReports(t, "! as the seventh key", k.Keysym(true, '!', layout, false))
+	expectReports(t, "a up", k.Keysym(false, 'a', layout, false), report(leftShift, 0x05, 0x06, 0x07, 0x08, 0x09, 0x1e))
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -32,7 +33,7 @@ var (
 	vncMu       sync.Mutex
 	vncServer   atomic.Pointer[vnc.Server]
 	vncListener net.Listener
-	vncError    string
+	vncError    atomic.Pointer[string]
 
 	vncPort = 5900
 
@@ -159,10 +160,20 @@ func setNativeVideoCodecLocked(codec int) {
 	go vncScreenChanged()
 }
 
-func vncCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	if certStore == nil {
-		initCertStore()
+func vncServerName(name string, own []string) string {
+	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	if name == "" {
+		return ""
 	}
+	for _, known := range own {
+		if strings.EqualFold(strings.TrimSuffix(known, "."), name) {
+			return name
+		}
+	}
+	return ""
+}
+
+func vncCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	switch config.TLSMode {
 	case "custom":
 		if cert := certStore.GetCertificate(webSecureCustomCertificateName); cert != nil {
@@ -173,7 +184,9 @@ func vncCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
 			return cert, nil
 		}
 	}
-	return certSigner.GetCertificate(info)
+	known := *info
+	known.ServerName = vncServerName(info.ServerName, ownHostNames())
+	return selfSignedCertificate(&known)
 }
 
 func vncScreen() vnc.Screen {
@@ -220,7 +233,7 @@ func vncNativeRestarted() {
 	}
 }
 
-func vncStateLocked() VNCState {
+func currentVNCState() VNCState {
 	state := VNCState{
 		Enabled:        config.VNCEnabled,
 		Port:           vncPort,
@@ -228,7 +241,7 @@ func vncStateLocked() VNCState {
 		VNCPassword:    config.VNCPassword != "",
 		MaxViewers:     vnc.MaxClients,
 		Viewers:        []vnc.ClientInfo{},
-		Error:          vncError,
+		Error:          vncStartError(),
 	}
 	if server := vncServer.Load(); server != nil {
 		state.Viewers = server.Clients()
@@ -236,12 +249,16 @@ func vncStateLocked() VNCState {
 	return state
 }
 
+func vncStartError() string {
+	if message := vncError.Load(); message != nil {
+		return *message
+	}
+	return ""
+}
+
 func broadcastVNCState() {
-	vncMu.Lock()
-	state := vncStateLocked()
-	vncMu.Unlock()
 	if session := currentSession; session != nil {
-		writeJSONRPCEvent("vncState", state, session)
+		writeJSONRPCEvent("vncState", currentVNCState(), session)
 	}
 }
 
@@ -249,6 +266,7 @@ func startVNCLocked() error {
 	if vncListener != nil {
 		return nil
 	}
+	ensureCertStore()
 	listen := net.ListenConfig{KeepAliveConfig: net.KeepAliveConfig{
 		Enable:   true,
 		Idle:     2 * time.Second,
@@ -257,10 +275,11 @@ func startVNCLocked() error {
 	}}
 	listener, err := listen.Listen(context.Background(), "tcp", getBindAddress(vncPort))
 	if err != nil {
-		vncError = err.Error()
+		message := err.Error()
+		vncError.Store(&message)
 		return err
 	}
-	vncError = ""
+	vncError.Store(nil)
 	vncListener = &gatedListener{Listener: listener, gate: webGate}
 	server := vnc.New(vnc.Options{
 		Name:    func() string { return "JetKVM (" + GetDeviceID() + ")" },
@@ -268,7 +287,7 @@ func startVNCLocked() error {
 		TLS:     &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: vncCertificate},
 		Video:   vncVideo{},
 		Input:   vncInput{},
-		Changed: func() { go broadcastVNCState() },
+		Changed: broadcastVNCState,
 		Logger:  vncLogger,
 	})
 	vncServer.Store(server)
@@ -312,6 +331,9 @@ func vncDevicePasswordChanged() {
 		config.VNCEnabled = false
 		stopVNCLocked()
 	}
+	if server := vncServer.Load(); server != nil {
+		server.Disconnect(true)
+	}
 	vncMu.Unlock()
 	broadcastVNCState()
 }
@@ -319,39 +341,39 @@ func vncDevicePasswordChanged() {
 func rpcGetVNCState() VNCState {
 	vncMu.Lock()
 	defer vncMu.Unlock()
-	return vncStateLocked()
+	return currentVNCState()
 }
 
 func rpcSetVNCEnabled(enabled bool) (VNCState, error) {
 	vncMu.Lock()
 	defer vncMu.Unlock()
 	if enabled && config.HashedPassword == "" && config.VNCPassword == "" {
-		return vncStateLocked(), errVNCNeedsPassword
+		return currentVNCState(), errVNCNeedsPassword
 	}
 	if enabled != config.VNCEnabled {
 		config.VNCEnabled = enabled
 		if err := SaveConfig(); err != nil {
 			config.VNCEnabled = !enabled
-			return vncStateLocked(), fmt.Errorf("failed to save the VNC setting: %w", err)
+			return currentVNCState(), fmt.Errorf("failed to save the VNC setting: %w", err)
 		}
 	}
 	if !enabled {
 		stopVNCLocked()
-		return vncStateLocked(), nil
+		return currentVNCState(), nil
 	}
 	err := startVNCLocked()
-	return vncStateLocked(), err
+	return currentVNCState(), err
 }
 
 func rpcSetVNCPassword(password string) (VNCState, error) {
 	vncMu.Lock()
 	defer vncMu.Unlock()
 	if len(password) > vncPasswordMaxLength {
-		return vncStateLocked(), errVNCPasswordForm
+		return currentVNCState(), errVNCPasswordForm
 	}
 	for _, char := range []byte(password) {
 		if char < 0x20 || char > 0x7e {
-			return vncStateLocked(), errVNCPasswordForm
+			return currentVNCState(), errVNCPasswordForm
 		}
 	}
 	previousPassword, previousEnabled := config.VNCPassword, config.VNCEnabled
@@ -361,10 +383,13 @@ func rpcSetVNCPassword(password string) (VNCState, error) {
 	}
 	if err := SaveConfig(); err != nil {
 		config.VNCPassword, config.VNCEnabled = previousPassword, previousEnabled
-		return vncStateLocked(), fmt.Errorf("failed to save the VNC password: %w", err)
+		return currentVNCState(), fmt.Errorf("failed to save the VNC password: %w", err)
 	}
 	if !config.VNCEnabled {
 		stopVNCLocked()
 	}
-	return vncStateLocked(), nil
+	if server := vncServer.Load(); server != nil && password != previousPassword {
+		server.Disconnect(false)
+	}
+	return currentVNCState(), nil
 }

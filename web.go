@@ -917,6 +917,7 @@ func handleUpdatePassword(c *gin.Context) {
 	config.HashedPassword = string(hashedPassword)
 	token := uuid.New().String()
 	setLocalAuthToken(token)
+	vncDevicePasswordChanged()
 	if err := SaveConfig(); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save configuration"})
 		return

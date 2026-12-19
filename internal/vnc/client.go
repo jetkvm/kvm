@@ -58,8 +58,11 @@ type client struct {
 	rw        *bufio.ReadWriter
 	ip        string
 	encrypted bool
-	wake      chan struct{}
-	done      chan struct{}
+
+	devicePassword bool
+
+	wake chan struct{}
+	done chan struct{}
 
 	format          pixelFormat
 	encodings       clientEncodings
@@ -73,6 +76,7 @@ type client struct {
 	queueBytes      int
 	synced          bool
 	resyncAt        time.Time
+	overflows       int
 	extendedKeySent bool
 	ledsSent        bool
 	leds            byte
@@ -125,7 +129,7 @@ func parseEncodings(list []int32) clientEncodings {
 func (c *client) mode(screen Screen) Mode {
 	jpeg := c.encodings.tight && c.encodings.jpeg
 	switch {
-	case screen.Signal && screen.H264 && c.encodings.h264 && (c.encodings.preferH264 || !jpeg):
+	case screen.Signal && screen.H264 && c.encodings.h264 && c.overflows < h264Overflows && (c.encodings.preferH264 || !jpeg):
 		return ModeH264
 	case jpeg:
 		return ModeJPEG
@@ -219,14 +223,20 @@ func (c *client) readLoop() error {
 				return err
 			}
 			server.mu.Lock()
-			before := c.mode(server.screen)
+			before, quality := c.mode(server.screen), c.encodings.quality
 			c.encodings = parseEncodings(list)
-			if c.mode(server.screen) != before {
+			modeChanged := c.mode(server.screen) != before
+			if modeChanged {
 				c.queue, c.queueBytes, c.synced, c.full = nil, 0, false, true
 			}
+			qualityChanged := c.encodings.quality != quality
 			server.mu.Unlock()
-			server.apply(false)
-			server.changed()
+			if modeChanged || qualityChanged {
+				server.apply(false)
+			}
+			if modeChanged {
+				server.changed()
+			}
 			c.poke()
 
 		case messageUpdateRequest:

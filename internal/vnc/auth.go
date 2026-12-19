@@ -12,6 +12,7 @@ import (
 	"io"
 	"math/bits"
 	"net"
+	"time"
 )
 
 const (
@@ -47,6 +48,8 @@ type handshake struct {
 	tls     *tls.Config
 	ip      string
 	refusal error
+
+	devicePassword bool
 }
 
 func vncAuthResponse(password string, challenge [16]byte) ([16]byte, error) {
@@ -80,14 +83,20 @@ func (h *handshake) run() (net.Conn, *bufio.ReadWriter, error) {
 	if _, err := fmt.Sscanf(string(version[:]), "RFB %03d.%03d\n", &major, &h.minor); err != nil || major != 3 {
 		return nil, nil, fmt.Errorf("unsupported protocol version %q", version[:])
 	}
+	_ = h.conn.SetDeadline(time.Now().Add(handshakeTimeout))
 
 	err := h.authenticate()
 	if err == nil {
-		h.auth.Record(h.ip, true)
+		if h.devicePassword {
+			h.auth.Record(h.ip, true)
+		}
 		return h.conn, h.rw, h.result(nil)
 	}
 	if errors.Is(err, errAuthFailed) {
 		h.auth.Record(h.ip, false)
+		_ = h.result(err)
+	}
+	if errors.Is(err, errLocked) {
 		_ = h.result(err)
 	}
 	return nil, nil, err
@@ -183,6 +192,9 @@ func (h *handshake) vncAuth(password string) error {
 	if err != nil {
 		return err
 	}
+	if h.auth.Locked(h.ip) {
+		return errLocked
+	}
 	if subtle.ConstantTimeCompare(expected[:], response[:]) != 1 {
 		return errAuthFailed
 	}
@@ -263,9 +275,13 @@ func (h *handshake) vencrypt(vncPassword string) error {
 	if _, err := io.ReadFull(h.rw, credentials); err != nil {
 		return err
 	}
+	if h.auth.Locked(h.ip) {
+		return errLocked
+	}
 	if !h.auth.CheckPassword(string(credentials[lengths[0]:])) {
 		return errAuthFailed
 	}
+	h.devicePassword = true
 	return nil
 }
 

@@ -2,9 +2,12 @@ package kvm
 
 import (
 	"bytes"
+	"crypto/des"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/bits"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +17,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jetkvm/kvm/internal/native"
+	"github.com/jetkvm/kvm/internal/websecure"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -26,17 +31,70 @@ func setupVNCTest(t *testing.T) {
 	require.NoError(t, listener.Close())
 
 	previousConfig, previousPath, previousPort := config, configPath, vncPort
+	previousStore, previousSigner, previousNative := certStore, certSigner, nativeInstance
+	nativeInstance = &native.EmptyNativeInterface{}
 	defaults := getDefaultConfig()
 	config = &defaults
 	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
 	vncPort = port
+	certStore = websecure.NewCertStore(t.TempDir(), websecureLogger)
+	certSigner = websecure.NewSelfSigner(certStore, websecureLogger, webSecureSelfSignedDefaultDomain,
+		webSecureSelfSignedOrganization, webSecureSelfSignedOU, webSecureSelfSignedCAName)
 	t.Cleanup(func() {
 		vncMu.Lock()
 		stopVNCLocked()
-		vncError = ""
+		vncError.Store(nil)
 		vncMu.Unlock()
 		config, configPath, vncPort = previousConfig, previousPath, previousPort
+		certStore, certSigner, nativeInstance = previousStore, previousSigner, previousNative
 	})
+}
+
+func vncSignIn(t *testing.T, password string) net.Conn {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", vncPort), 2*time.Second)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
+	read := func(n int) []byte {
+		data := make([]byte, n)
+		_, err := io.ReadFull(conn, data)
+		require.NoError(t, err)
+		return data
+	}
+	read(12)
+	_, err = conn.Write([]byte("RFB 003.008\n"))
+	require.NoError(t, err)
+	types := read(int(read(1)[0]))
+	require.Contains(t, types, byte(2))
+	_, err = conn.Write([]byte{2})
+	require.NoError(t, err)
+
+	var key [8]byte
+	copy(key[:], password)
+	for i := range key {
+		key[i] = bits.Reverse8(key[i])
+	}
+	block, err := des.NewCipher(key[:])
+	require.NoError(t, err)
+	challenge := read(16)
+	block.Encrypt(challenge[:8], challenge[:8])
+	block.Encrypt(challenge[8:], challenge[8:])
+	_, err = conn.Write(challenge)
+	require.NoError(t, err)
+	require.Equal(t, []byte{0, 0, 0, 0}, read(4))
+	_, err = conn.Write([]byte{1})
+	require.NoError(t, err)
+	init := read(24)
+	read(int(binary.BigEndian.Uint32(init[20:])))
+	return conn
+}
+
+func requireClosedByServer(t *testing.T, conn net.Conn) {
+	t.Helper()
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(3*time.Second)))
+	_, err := io.Copy(io.Discard, conn)
+	require.NotErrorIs(t, err, os.ErrDeadlineExceeded, "the viewer is still connected")
 }
 
 func vncGreeting(t *testing.T) (string, error) {
@@ -235,4 +293,38 @@ func TestDisplayStaysAdvertisedForAVNCViewer(t *testing.T) {
 	require.False(t, shouldAdvertiseHostDisplayLocked())
 	vncVideoHeld.Store(true)
 	require.True(t, shouldAdvertiseHostDisplayLocked())
+}
+
+func TestVNCPasswordChangeDisconnectsViewersThatUsedIt(t *testing.T) {
+	setupVNCTest(t)
+	_, err := rpcSetVNCPassword("s3cret!!")
+	require.NoError(t, err)
+	_, err = rpcSetVNCEnabled(true)
+	require.NoError(t, err)
+	viewer := vncSignIn(t, "s3cret!!")
+	require.Eventually(t, func() bool { return len(rpcGetVNCState().Viewers) == 1 }, 2*time.Second, 10*time.Millisecond)
+
+	_, err = rpcSetVNCPassword("s3cret!!")
+	require.NoError(t, err)
+	require.Len(t, rpcGetVNCState().Viewers, 1, "the same password again must keep the viewer")
+
+	_, err = rpcSetVNCPassword("newpass1")
+	require.NoError(t, err)
+	requireClosedByServer(t, viewer)
+	vncSignIn(t, "newpass1")
+}
+
+func TestVNCCertificateNamesComeFromTheDevice(t *testing.T) {
+	own := []string{"localhost", "jetkvm", "jetkvm.local", "kvm.tailnet.example."}
+	for name, want := range map[string]string{
+		"jetkvm.local":         "jetkvm.local",
+		"JetKVM.Local.":        "jetkvm.local",
+		"kvm.tailnet.example":  "kvm.tailnet.example",
+		"attacker-1.example":   "",
+		"192.168.1.50":         "",
+		"jetkvm.local.evil.io": "",
+		"":                     "",
+	} {
+		require.Equal(t, want, vncServerName(name, own), "server name %q", name)
+	}
 }

@@ -14,7 +14,8 @@ const (
 	modifierAltGr    = 0x40
 	modifierShortcut = 0x01 | 0x10 | 0x04 | 0x08 | 0x80
 
-	reportKeys = 6
+	reportKeys        = 6
+	maxSkippedKeysyms = 64
 )
 
 var keysymUsages = map[uint32]byte{
@@ -173,11 +174,13 @@ type heldKey struct {
 	usage    byte
 	typed    bool
 	modifier byte
+	keysym   uint32
 }
 
 type Keyboard struct {
-	held []heldKey
-	sent Report
+	held    []heldKey
+	sent    Report
+	skipped map[uint32]struct{}
 }
 
 func keysymRune(keysym uint32) (rune, bool) {
@@ -233,17 +236,57 @@ func (k *Keyboard) Keysym(down bool, keysym uint32, layout *keyboard.Layout, cap
 		return k.set(down, heldKey{usage: usage})
 	}
 	strokes := keysymStrokes(keysym, layout, capsLock)
-	switch {
-	case len(strokes) == 1:
-		return k.set(down, strokes[0])
-	case len(strokes) > 1 && down:
-		return k.tap(strokes)
+	if !down {
+		return k.releaseTyped(keysym, strokes)
 	}
-	return nil
+	if len(strokes) == 1 {
+		strokes[0].keysym = keysym
+		return k.set(true, strokes[0])
+	}
+	if len(k.skipped) >= maxSkippedKeysyms {
+		k.skipped = nil
+	}
+	if k.skipped == nil {
+		k.skipped = map[uint32]struct{}{}
+	}
+	k.skipped[keysym] = struct{}{}
+	return k.tap(strokes)
+}
+
+func (k *Keyboard) releaseTyped(keysym uint32, strokes []heldKey) []Report {
+	if _, ok := k.skipped[keysym]; ok {
+		delete(k.skipped, keysym)
+		return nil
+	}
+	index := -1
+	for i, held := range k.held {
+		if held.typed && held.keysym == keysym {
+			index = i
+		}
+	}
+	if index < 0 && len(strokes) == 1 {
+		for i, held := range k.held {
+			if held.usage == strokes[0].usage {
+				index = i
+			}
+		}
+	}
+	if index < 0 {
+		for i, held := range k.held {
+			if held.typed {
+				index = i
+			}
+		}
+	}
+	if index < 0 {
+		return nil
+	}
+	k.held = append(k.held[:index], k.held[index+1:]...)
+	return k.changed(nil)
 }
 
 func (k *Keyboard) ReleaseAll() []Report {
-	k.held = nil
+	k.held, k.skipped = nil, nil
 	return k.changed(nil)
 }
 
@@ -290,12 +333,14 @@ func (k *Keyboard) report() Report {
 	for _, held := range k.held {
 		if held.usage >= usageLeftControl && held.usage <= usageRightMeta {
 			report.Modifier |= 1 << (held.usage - usageLeftControl)
-		} else if keys < reportKeys {
-			report.Keys[keys] = held.usage
+		} else {
+			if keys < reportKeys {
+				report.Keys[keys] = held.usage
+			}
 			keys++
 		}
 	}
-	if len(k.held) == 0 {
+	if len(k.held) == 0 || keys > reportKeys {
 		return report
 	}
 	if last := k.held[len(k.held)-1]; last.typed && report.Modifier&modifierShortcut == 0 {

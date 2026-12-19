@@ -802,6 +802,7 @@ int video_snapshot(const jetkvm_video_snapshot_request_t *request, jetkvm_video_
 #define JPEG_STREAM_VENC_CHANNEL 2
 #define JPEG_STREAM_CHANGE_BYTES 256
 #define JPEG_STREAM_STUCK_US 1000000
+#define JPEG_STREAM_RETRY_US 1000000
 #define JPEG_STREAM_MIN_FPS 1
 #define JPEG_STREAM_MAX_FPS 60
 #define JPEG_STREAM_MIN_QUALITY 10
@@ -839,6 +840,7 @@ static uint32_t jpeg_stream_quality = 0;
 static uint32_t jpeg_stream_width = 0;
 static uint32_t jpeg_stream_height = 0;
 static uint64_t jpeg_stream_sent_us = 0;
+static uint64_t jpeg_stream_retry_us = 0;
 static pthread_t jpeg_stream_thread;
 static volatile bool jpeg_stream_running = false;
 static atomic_bool jpeg_stream_dirty = false;
@@ -942,6 +944,24 @@ static void jpeg_stream_close(void)
     log_info("jpeg stream: closed");
 }
 
+static void jpeg_stream_set_quality(uint32_t quality)
+{
+    VENC_JPEG_PARAM_S jpeg;
+    memset(&jpeg, 0, sizeof(jpeg));
+    RK_S32 ret = RK_MPI_VENC_GetJpegParam(JPEG_STREAM_VENC_CHANNEL, &jpeg);
+    if (ret == RK_SUCCESS)
+    {
+        jpeg.u32Qfactor = 0;
+        jpeg_quantization_table(jpeg.u8YQt, jpeg_base_luma, quality, JPEG_LUMA_RANGE);
+        jpeg_quantization_table(jpeg.u8CbQt, jpeg_base_chroma, quality, JPEG_CHROMA_RANGE);
+        memcpy(jpeg.u8CrQt, jpeg.u8CbQt, sizeof(jpeg.u8CrQt));
+        ret = RK_MPI_VENC_SetJpegParam(JPEG_STREAM_VENC_CHANNEL, &jpeg);
+    }
+    if (ret != RK_SUCCESS)
+        log_warn("jpeg stream: setting the quantization tables failed: %#x", ret);
+    jpeg_stream_quality = quality;
+}
+
 static bool jpeg_stream_start(uint32_t width, uint32_t height, uint32_t quality)
 {
     VENC_CHN_ATTR_S attr;
@@ -964,19 +984,7 @@ static bool jpeg_stream_start(uint32_t width, uint32_t height, uint32_t quality)
         return false;
     }
 
-    VENC_JPEG_PARAM_S jpeg;
-    memset(&jpeg, 0, sizeof(jpeg));
-    ret = RK_MPI_VENC_GetJpegParam(JPEG_STREAM_VENC_CHANNEL, &jpeg);
-    if (ret == RK_SUCCESS)
-    {
-        jpeg.u32Qfactor = 0;
-        jpeg_quantization_table(jpeg.u8YQt, jpeg_base_luma, quality, JPEG_LUMA_RANGE);
-        jpeg_quantization_table(jpeg.u8CbQt, jpeg_base_chroma, quality, JPEG_CHROMA_RANGE);
-        memcpy(jpeg.u8CrQt, jpeg.u8CbQt, sizeof(jpeg.u8CrQt));
-        ret = RK_MPI_VENC_SetJpegParam(JPEG_STREAM_VENC_CHANNEL, &jpeg);
-    }
-    if (ret != RK_SUCCESS)
-        log_warn("jpeg stream: setting the quantization tables failed: %#x", ret);
+    jpeg_stream_set_quality(quality);
 
     VENC_RECV_PIC_PARAM_S recv;
     memset(&recv, 0, sizeof(recv));
@@ -999,7 +1007,6 @@ static bool jpeg_stream_start(uint32_t width, uint32_t height, uint32_t quality)
         return false;
     }
     jpeg_stream_open = true;
-    jpeg_stream_quality = quality;
     jpeg_stream_width = width;
     jpeg_stream_height = height;
     jpeg_stream_sent_us = 0;
@@ -1017,21 +1024,33 @@ static void jpeg_stream_serve(const VIDEO_FRAME_INFO_S *frame, uint32_t width, u
     uint32_t quality = jpeg_stream_wanted_quality;
     pthread_mutex_unlock(&jpeg_stream_mutex);
 
-    if (jpeg_stream_open && (!wanted || quality != jpeg_stream_quality ||
-                             width != jpeg_stream_width || height != jpeg_stream_height))
+    if (jpeg_stream_open && (!wanted || width != jpeg_stream_width || height != jpeg_stream_height))
         jpeg_stream_close();
     if (!wanted)
         return;
-    if (!jpeg_stream_open && !jpeg_stream_start(width, height, quality))
-        return;
 
     uint64_t now = frame->stVFrame.u64PTS;
+    if (!jpeg_stream_open)
+    {
+        if (now < jpeg_stream_retry_us)
+            return;
+        if (!jpeg_stream_start(width, height, quality))
+        {
+            jpeg_stream_retry_us = now + JPEG_STREAM_RETRY_US;
+            return;
+        }
+    }
     if (jpeg_stream_busy)
     {
         if (now - jpeg_stream_sent_us < JPEG_STREAM_STUCK_US)
             return;
         log_warn("jpeg stream: no picture from the encoder for %llu ms", (now - jpeg_stream_sent_us) / 1000);
         jpeg_stream_busy = false;
+        jpeg_stream_dirty = true;
+    }
+    if (quality != jpeg_stream_quality)
+    {
+        jpeg_stream_set_quality(quality);
         jpeg_stream_dirty = true;
     }
     if (!jpeg_stream_dirty || now - jpeg_stream_sent_us < 1000000 / fps)

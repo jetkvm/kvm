@@ -15,24 +15,30 @@ import (
 )
 
 const (
-	MaxClients            = 4
-	maxPending            = 8
-	handshakeTimeout      = 2 * time.Minute
-	writeTimeout          = 15 * time.Second
-	resyncInterval        = 2 * time.Second
-	jpegStreamFPS         = 15
-	defaultQuality        = 6
-	h264QueueBytes        = 4 << 20
-	h264QueueFrames       = 120
-	fallbackWidth         = 1280
-	fallbackHeight        = 720
-	ledCapsLock           = 0x04
-	ModeH264         Mode = "h264"
-	ModeJPEG         Mode = "jpeg"
-	ModeRaw          Mode = "raw"
+	MaxClients                = 4
+	maxPending                = 8
+	maxPendingPerAddress      = 2
+	handshakeTimeout          = 2 * time.Minute
+	writeTimeout              = 15 * time.Second
+	resyncInterval            = 2 * time.Second
+	jpegStreamFPS             = 15
+	defaultQuality            = 6
+	h264QueueBytes            = 4 << 20
+	h264QueueFrames           = 120
+	h264Overflows             = 3
+	fallbackWidth             = 1280
+	fallbackHeight            = 720
+	ledCapsLock               = 0x04
+	ModeH264             Mode = "h264"
+	ModeJPEG             Mode = "jpeg"
+	ModeRaw              Mode = "raw"
 )
 
-var errTooManyViewers = errors.New("too many viewers")
+var (
+	errTooManyViewers = errors.New("too many viewers")
+
+	greetingTimeout = 10 * time.Second
+)
 
 type Mode string
 
@@ -86,7 +92,7 @@ type Server struct {
 
 	mu       sync.Mutex
 	clients  map[*client]struct{}
-	pending  map[net.Conn]struct{}
+	pending  map[net.Conn]string
 	screen   Screen
 	frame    *jpegFrame
 	sequence uint64
@@ -105,7 +111,7 @@ func New(opts Options) *Server {
 	return &Server{
 		opts:    opts,
 		clients: map[*client]struct{}{},
-		pending: map[net.Conn]struct{}{},
+		pending: map[net.Conn]string{},
 		screen:  Screen{Width: fallbackWidth, Height: fallbackHeight},
 	}
 }
@@ -116,10 +122,20 @@ func (s *Server) Serve(listener net.Listener) error {
 		if err != nil {
 			return err
 		}
+		ip, _, err := net.SplitHostPort(conn.RemoteAddr().String())
+		if err != nil {
+			ip = conn.RemoteAddr().String()
+		}
 		s.mu.Lock()
-		refuse := s.closed || len(s.pending) >= maxPending
+		sameAddress := 0
+		for _, pending := range s.pending {
+			if pending == ip {
+				sameAddress++
+			}
+		}
+		refuse := s.closed || len(s.pending) >= maxPending || sameAddress >= maxPendingPerAddress
 		if !refuse {
-			s.pending[conn] = struct{}{}
+			s.pending[conn] = ip
 			s.handlers.Add(1)
 		}
 		s.mu.Unlock()
@@ -129,7 +145,7 @@ func (s *Server) Serve(listener net.Listener) error {
 		}
 		go func() {
 			defer s.handlers.Done()
-			s.handle(conn)
+			s.handle(conn, ip)
 		}()
 	}
 }
@@ -137,14 +153,32 @@ func (s *Server) Serve(listener net.Listener) error {
 func (s *Server) Close() {
 	s.mu.Lock()
 	s.closed = true
+	conns := make([]net.Conn, 0, len(s.pending)+len(s.clients))
 	for conn := range s.pending {
-		_ = conn.Close()
+		conns = append(conns, conn)
 	}
 	for c := range s.clients {
-		_ = c.conn.Close()
+		conns = append(conns, c.conn)
 	}
 	s.mu.Unlock()
+	for _, conn := range conns {
+		_ = conn.Close()
+	}
 	s.handlers.Wait()
+}
+
+func (s *Server) Disconnect(devicePassword bool) {
+	s.mu.Lock()
+	var conns []net.Conn
+	for c := range s.clients {
+		if c.devicePassword == devicePassword {
+			conns = append(conns, c.conn)
+		}
+	}
+	s.mu.Unlock()
+	for _, conn := range conns {
+		_ = conn.Close()
+	}
 }
 
 func (s *Server) Clients() []ClientInfo {
@@ -216,7 +250,7 @@ func (s *Server) PushH264(frame []byte) {
 		return
 	}
 	keyframe := h264Keyframe(frame)
-	needKeyframe := false
+	needKeyframe, slow := false, false
 	var shared []byte
 	now := time.Now()
 	for c := range s.clients {
@@ -239,13 +273,29 @@ func (s *Server) PushH264(frame []byte) {
 		if len(c.queue) > h264QueueFrames || c.queueBytes > h264QueueBytes {
 			c.queue, c.queueBytes, c.synced = nil, 0, false
 			c.resyncAt = now.Add(resyncInterval)
+			c.overflows++
+			if c.overflows == h264Overflows {
+				c.full = true
+				slow = !s.closed
+				c.poke()
+			}
 			continue
 		}
 		c.poke()
 	}
+	if slow {
+		s.handlers.Add(1)
+	}
 	s.mu.Unlock()
 	if needKeyframe {
 		s.opts.Video.RequestKeyframe()
+	}
+	if slow {
+		go func() {
+			defer s.handlers.Done()
+			s.apply(false)
+			s.changed()
+		}()
 	}
 }
 
@@ -311,13 +361,9 @@ func (s *Server) changed() {
 	}
 }
 
-func (s *Server) handle(conn net.Conn) {
-	ip, _, err := net.SplitHostPort(conn.RemoteAddr().String())
-	if err != nil {
-		ip = conn.RemoteAddr().String()
-	}
+func (s *Server) handle(conn net.Conn, ip string) {
 	logger := s.opts.Logger.With().Str("remote", ip).Logger()
-	_ = conn.SetDeadline(time.Now().Add(handshakeTimeout))
+	_ = conn.SetDeadline(time.Now().Add(greetingTimeout))
 
 	s.mu.Lock()
 	full := len(s.clients) >= MaxClients
@@ -355,12 +401,14 @@ func (s *Server) handle(conn net.Conn) {
 		rw:        rw,
 		ip:        ip,
 		encrypted: secured != conn,
-		wake:      make(chan struct{}, 1),
-		done:      make(chan struct{}),
-		format:    serverPixelFormat,
-		width:     s.screen.Width,
-		height:    s.screen.Height,
-		encodings: clientEncodings{quality: defaultQuality},
+
+		devicePassword: shake.devicePassword,
+		wake:           make(chan struct{}, 1),
+		done:           make(chan struct{}),
+		format:         serverPixelFormat,
+		width:          s.screen.Width,
+		height:         s.screen.Height,
+		encodings:      clientEncodings{quality: defaultQuality},
 	}
 	s.clients[c] = struct{}{}
 	s.mu.Unlock()

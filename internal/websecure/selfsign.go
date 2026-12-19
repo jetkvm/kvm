@@ -55,7 +55,7 @@ func (s *SelfSigner) getCA() *tls.Certificate {
 }
 
 func (s *SelfSigner) createSelfSignedCert(hostname string) *tls.Certificate {
-	if tlsCert := s.store.certificates[hostname]; tlsCert != nil {
+	if tlsCert := s.store.GetCertificate(hostname); tlsCert != nil {
 		return tlsCert
 	}
 

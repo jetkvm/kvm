@@ -182,6 +182,10 @@ func (s *osServicesService) DisplayRestore() {
 				}
 				if session := currentSession; session != nil && getActiveSessions() > 0 {
 					startNativeVideoForSession(session)
+				} else if vncVideoHeld.Load() {
+					videoPauseMu.Lock()
+					startVNCVideoLocked()
+					videoPauseMu.Unlock()
 				}
 			}
 		})

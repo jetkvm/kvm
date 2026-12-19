@@ -479,8 +479,8 @@ func TestVNCAuthentication(t *testing.T) {
 	if width != testWidth || height != testHeight || name != "JetKVM test" {
 		t.Errorf("server init %dx%d %q", width, height, name)
 	}
-	if got := auth.recorded(); !slices.Equal(got, []bool{false, true}) {
-		t.Errorf("recorded attempts %v, want one failure then one success", got)
+	if got := auth.recorded(); !slices.Equal(got, []bool{false}) {
+		t.Errorf("recorded attempts %v: a VNC password sign-in must not clear the failures of the address", got)
 	}
 }
 
@@ -516,6 +516,153 @@ func TestDevicePasswordOverTLS(t *testing.T) {
 		clients := b.server.Clients()
 		return len(clients) == 1 && clients[0].Encrypted
 	})
+	if got := auth.recorded(); !slices.Equal(got, []bool{false, true}) {
+		t.Errorf("recorded attempts %v, want one failure then one success", got)
+	}
+}
+
+func TestLockoutAppliesToConnectionsThatWereAlreadyOpen(t *testing.T) {
+	auth := &fakeAuth{vncPassword: testVNCKey}
+	b := startBench(t, auth)
+	v := b.dial(t)
+	v.securityTypes()
+	v.write([]byte{securityVNCAuth})
+
+	auth.mu.Lock()
+	auth.locked = true
+	auth.mu.Unlock()
+	v.answerChallenge(testVNCKey)
+
+	if result := v.u32(); result != 1 {
+		t.Fatalf("a locked-out address signed in with security result %d", result)
+	}
+	if reason := v.text(); reason != errLocked.Error() {
+		t.Errorf("reason %q", reason)
+	}
+	if got := auth.recorded(); len(got) != 0 {
+		t.Errorf("recorded attempts %v, want none", got)
+	}
+}
+
+func TestSilentConnectionsDoNotBlockOtherViewers(t *testing.T) {
+	previous := greetingTimeout
+	greetingTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { greetingTimeout = previous })
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+
+	silent := make([]net.Conn, maxPendingPerAddress)
+	for i := range silent {
+		conn, err := net.Dial("tcp", b.address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		if _, err := io.ReadFull(conn, make([]byte, 12)); err != nil {
+			t.Fatal(err)
+		}
+		silent[i] = conn
+	}
+
+	extra, err := net.Dial("tcp", b.address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = extra.Close() })
+	_ = extra.SetDeadline(time.Now().Add(5 * time.Second))
+	if n, err := extra.Read(make([]byte, 12)); err == nil {
+		t.Fatalf("a third pending connection from one address got %d bytes, want it closed", n)
+	}
+
+	started := time.Now()
+	if _, err := silent[0].Read(make([]byte, 1)); err == nil {
+		t.Fatal("a silent connection got data, want it closed")
+	}
+	if waited := time.Since(started); waited > 2*time.Second {
+		t.Fatalf("a silent connection stayed open for %v", waited)
+	}
+	eventually(t, "the address can connect again", func() bool {
+		conn, err := net.Dial("tcp", b.address)
+		if err != nil {
+			return false
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(time.Second))
+		_, err = io.ReadFull(conn, make([]byte, 12))
+		return err == nil
+	})
+}
+
+func TestDisconnectBySignInMethod(t *testing.T) {
+	auth := &fakeAuth{password: testPassword, vncPassword: testVNCKey}
+	b := startBench(t, auth)
+	withVNCPassword := b.connect(t)
+	withDevicePassword := b.dial(t)
+	withDevicePassword.securityTypes()
+	withDevicePassword.vencrypt(vencryptX509Plain)
+	withDevicePassword.send(uint32(0), uint32(len(testPassword)))
+	withDevicePassword.write([]byte(testPassword))
+	if result := withDevicePassword.u32(); result != 0 {
+		t.Fatalf("security result %d", result)
+	}
+	withDevicePassword.init()
+	eventually(t, "both viewers are registered", func() bool { return len(b.server.Clients()) == 2 })
+
+	b.server.Disconnect(true)
+
+	if !withDevicePassword.closedByServer() {
+		t.Error("the viewer that used the device password is still connected")
+	}
+	eventually(t, "one viewer is left", func() bool { return len(b.server.Clients()) == 1 })
+	if clients := b.server.Clients(); clients[0].Encrypted {
+		t.Error("the viewer that used the VNC password was disconnected")
+	}
+	withVNCPassword.request(false)
+	b.server.PushJPEG(picture(testWidth, testHeight, gray, image.Rectangle{}, gray))
+	if rectangles := withVNCPassword.update(); len(rectangles) != 1 {
+		t.Errorf("the remaining viewer got %d rectangles", len(rectangles))
+	}
+}
+
+func TestSlowH264ViewerFallsBackToJPEG(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	b.server.SetScreen(Screen{Width: testWidth, Height: testHeight, Signal: true, H264: true})
+	v := b.connect(t, encodingH264, encodingTight, encodingQualityLow+6)
+	eventually(t, "viewer is in H.264 mode", func() bool {
+		clients := b.server.Clients()
+		return len(clients) == 1 && clients[0].Mode == ModeH264
+	})
+	v.request(false)
+	b.server.PushH264(keyframeH264)
+	v.update()
+
+	for range h264Overflows {
+		b.server.PushH264(keyframeH264)
+		for range h264QueueFrames + 1 {
+			b.server.PushH264(deltaH264)
+		}
+	}
+	_, _, _, before := b.video.state()
+	time.Sleep(resyncInterval + 100*time.Millisecond)
+	b.server.PushH264(deltaH264)
+	if _, _, _, after := b.video.state(); after != before {
+		t.Errorf("a viewer that fell back to JPEG still caused %d keyframe requests", after-before)
+	}
+	if clients := b.server.Clients(); len(clients) != 1 || clients[0].Mode != ModeJPEG {
+		t.Fatalf("viewers %+v, want one in JPEG mode", clients)
+	}
+	eventually(t, "the JPEG stream is on", func() bool {
+		_, _, calls, _ := b.video.state()
+		return len(calls) > 0 && calls[len(calls)-1].enabled
+	})
+
+	frame := picture(testWidth, testHeight, gray, image.Rectangle{}, gray)
+	b.server.PushJPEG(frame)
+	v.request(true)
+	rectangles := v.update()
+	if len(rectangles) != 1 || rectangles[0].Encoding != encodingTight || !bytes.Equal(rectangles[0].data, frame) {
+		t.Fatalf("update after the fallback %+v, want the JPEG picture", rectangles)
+	}
 }
 
 func TestConnectionRefusals(t *testing.T) {
