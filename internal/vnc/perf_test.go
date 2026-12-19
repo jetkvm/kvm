@@ -132,6 +132,60 @@ func TestPushH264FrameZeroCopyAndRefcounts(t *testing.T) {
 	})
 }
 
+func wantStreamRate(t *testing.T, b *bench, what string, viewers, fps int) {
+	t.Helper()
+	eventually(t, what, func() bool {
+		_, _, calls, _ := b.video.state()
+		if len(b.server.Clients()) != viewers || len(calls) == 0 {
+			return false
+		}
+		last := calls[len(calls)-1]
+		return last.enabled && last.fps == fps
+	})
+}
+
+// watch connects a viewer that has asked for its first picture.
+func (b *bench) watch(t *testing.T, encodings ...int32) *viewer {
+	t.Helper()
+	v := b.connect(t, encodings...)
+	v.request(false)
+	return v
+}
+
+func TestJPEGStreamRateDropsAsViewersJoin(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "one JPEG viewer gets 60 fps", 1, 60)
+	b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "two JPEG viewers get 60 fps", 2, 60)
+	third := b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "three JPEG viewers get 24 fps", 3, 24)
+	b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "four JPEG viewers get 18 fps", 4, 18)
+
+	_ = third.conn.Close()
+	wantStreamRate(t, b, "the rate goes back to 24 fps when a viewer leaves", 3, 24)
+}
+
+func TestJPEGStreamRateForARawViewer(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	b.watch(t, encodingRaw)
+	wantStreamRate(t, b, "a raw viewer alone gets 4 fps", 1, 4)
+	b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "a JPEG viewer raises the rate to 60 fps", 2, 60)
+}
+
+func TestJPEGStreamRateWithAWebSession(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "one JPEG viewer gets 60 fps", 1, 60)
+
+	b.server.SetCoexistence(true)
+	wantStreamRate(t, b, "a web session holds the rate at 25 fps", 1, 25)
+	b.server.SetCoexistence(false)
+	wantStreamRate(t, b, "the rate goes back to 60 fps when the web session ends", 1, 60)
+}
+
 func TestWriteRawMatchesColorYCbCrToRGB(t *testing.T) {
 	img := image.NewYCbCr(image.Rect(0, 0, 17, 11), image.YCbCrSubsampleRatio420)
 	for i := range img.Y {

@@ -23,7 +23,12 @@ const (
 	handshakeTimeout          = 2 * time.Minute
 	writeTimeout              = 15 * time.Second
 	resyncInterval            = 2 * time.Second
-	jpegStreamFPS             = 15
+	jpegStreamFPS             = 60
+	jpegStreamFPS3            = 24
+	jpegStreamFPS4            = 18
+	jpegStreamFPSTLS          = 35
+	jpegStreamFPSCoexist      = 25
+	jpegStreamFPSRaw          = 4
 	defaultQuality            = 6
 	h264QueueBytes            = 4 << 20
 	h264QueueFrames           = 120
@@ -128,6 +133,7 @@ type Server struct {
 	leds     byte
 	closed   bool
 	revoked  [2]int
+	coexist  bool
 
 	h264Clients atomic.Int32
 	ledsAtomic  atomic.Uint32
@@ -140,6 +146,7 @@ type Server struct {
 	held         bool
 	streaming    bool
 	streamUnsure bool
+	streamFPS    int
 	quality      int
 }
 
@@ -306,6 +313,18 @@ func (s *Server) RestartVideo() {
 
 func (s *Server) Refresh() {
 	s.apply(true)
+}
+
+// SetCoexistence reports whether another latency-sensitive streaming session
+// (e.g. WebRTC + interactive HID) is sharing the device CPU and NIC.
+func (s *Server) SetCoexistence(active bool) {
+	s.mu.Lock()
+	changed := s.coexist != active
+	s.coexist = active
+	s.mu.Unlock()
+	if changed {
+		s.apply(false)
+	}
 }
 
 func (s *Server) PushJPEG(data []byte) {
@@ -504,6 +523,31 @@ func (s *Server) showPlaceholder() {
 	old.release()
 }
 
+func targetJPEGStreamFPS(jpegClients, rawClients int, allEncrypted, coexist bool) int {
+	if jpegClients == 0 {
+		if rawClients > 0 {
+			return jpegStreamFPSRaw
+		}
+		return jpegStreamFPS
+	}
+	var fps int
+	switch jpegClients {
+	case 1, 2:
+		fps = jpegStreamFPS
+	case 3:
+		fps = jpegStreamFPS3
+	default:
+		fps = jpegStreamFPS4
+	}
+	if allEncrypted && fps > jpegStreamFPSTLS {
+		fps = jpegStreamFPSTLS
+	}
+	if coexist && fps > jpegStreamFPSCoexist {
+		fps = jpegStreamFPSCoexist
+	}
+	return fps
+}
+
 func (s *Server) apply(force bool) {
 	s.demandMu.Lock()
 	defer s.demandMu.Unlock()
@@ -511,24 +555,38 @@ func (s *Server) apply(force bool) {
 	s.mu.Lock()
 	hold := len(s.clients) > 0
 	stream, quality := false, 0
+	jpegClients, rawClients := 0, 0
+	allEncrypted := true
 	for c := range s.clients {
-		if s.screen.Signal && c.started && c.mode(s.screen) != ModeH264 {
-			stream = true
-			quality = max(quality, qualityLevels[c.encodings.quality])
+		if s.screen.Signal && c.started {
+			switch c.mode(s.screen) {
+			case ModeJPEG:
+				stream = true
+				jpegClients++
+				if !c.encrypted {
+					allEncrypted = false
+				}
+				quality = max(quality, qualityLevels[c.encodings.quality])
+			case ModeRaw:
+				stream = true
+				rawClients++
+				quality = max(quality, qualityLevels[c.encodings.quality])
+			}
 		}
 	}
+	fps := targetJPEGStreamFPS(jpegClients, rawClients, allEncrypted && jpegClients > 0, s.coexist)
 	s.mu.Unlock()
 
 	if hold && (!s.held || force) {
 		s.opts.Video.Hold()
 	}
-	if s.streamUnsure || stream != s.streaming || (stream && quality != s.quality) || (stream && force) {
-		err := s.opts.Video.SetJPEGStream(stream, jpegStreamFPS, quality)
+	if s.streamUnsure || stream != s.streaming || (stream && (quality != s.quality || fps != s.streamFPS)) || (stream && force) {
+		err := s.opts.Video.SetJPEGStream(stream, fps, quality)
 		s.streamUnsure = err != nil
 		if err != nil {
 			s.opts.Logger.Warn().Err(err).Bool("enabled", stream).Msg("failed to set the JPEG stream")
 		} else {
-			s.streaming, s.quality = stream, quality
+			s.streaming, s.streamFPS, s.quality = stream, fps, quality
 		}
 	}
 	if !hold && s.held {

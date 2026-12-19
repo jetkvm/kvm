@@ -264,6 +264,23 @@ func vncNativeRestarted() {
 	}
 }
 
+var vncCoexistenceLock sync.Mutex
+
+// vncSyncCoexistence tells the VNC server if a web session shares the device.
+// It reads the session count under its own lock, so that the last call to
+// finish reports the newest count.
+func vncSyncCoexistence() {
+	server := vncServer.Load()
+	if server == nil {
+		return
+	}
+	go func() {
+		vncCoexistenceLock.Lock()
+		defer vncCoexistenceLock.Unlock()
+		server.SetCoexistence(getActiveSessions() > 0)
+	}()
+}
+
 func currentVNCState() VNCState {
 	state := VNCState{
 		Enabled:        config.VNCEnabled,
@@ -322,6 +339,7 @@ func startVNCLocked() error {
 		Logger:  vncLogger,
 	})
 	vncServer.Store(server)
+	server.SetCoexistence(getActiveSessions() > 0)
 	server.SetScreen(vncScreen())
 	if gadget != nil {
 		gadget.WithKeyboardState(vncLEDsChanged)

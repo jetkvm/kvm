@@ -113,18 +113,24 @@ var (
 
 func incrActiveSessions() int {
 	activeSessionsMutex.Lock()
-	defer activeSessionsMutex.Unlock()
-
 	actionSessions++
-	return actionSessions
+	n := actionSessions
+	activeSessionsMutex.Unlock()
+	if n == 1 {
+		vncSyncCoexistence()
+	}
+	return n
 }
 
 func decrActiveSessions() int {
 	activeSessionsMutex.Lock()
-	defer activeSessionsMutex.Unlock()
-
 	actionSessions--
-	return actionSessions
+	n := actionSessions
+	activeSessionsMutex.Unlock()
+	if n == 0 {
+		vncSyncCoexistence()
+	}
+	return n
 }
 
 func getActiveSessions() int {
