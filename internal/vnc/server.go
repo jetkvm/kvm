@@ -243,7 +243,7 @@ func (s *Server) RestartVideo() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for c := range s.clients {
-		c.queue, c.queueBytes, c.synced = nil, 0, false
+		c.queue, c.queueBytes, c.synced, c.resyncAt = nil, 0, false, time.Time{}
 	}
 }
 

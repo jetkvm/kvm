@@ -21,7 +21,7 @@ import (
 
 const (
 	vncPasswordMaxLength = 8
-	videoCodecH264       = 0
+	videoCodecH264       = native.VideoCodecH264
 
 	vncLEDScrollLock = 0x01
 	vncLEDNumLock    = 0x02
@@ -40,6 +40,7 @@ var (
 
 	vncVideoHeld     atomic.Bool
 	nativeVideoCodec atomic.Int32
+	vncScreenMu      sync.Mutex
 
 	errVNCNeedsPassword = errors.New("set a device password or a VNC password first")
 	errVNCPasswordForm  = fmt.Errorf("the VNC password must have 1 to %d printable ASCII characters", vncPasswordMaxLength)
@@ -206,6 +207,8 @@ func vncScreen() vnc.Screen {
 }
 
 func vncScreenChanged() {
+	vncScreenMu.Lock()
+	defer vncScreenMu.Unlock()
 	if server := vncServer.Load(); server != nil {
 		server.SetScreen(vncScreen())
 	}
@@ -236,8 +239,8 @@ func vncLEDsChanged(state usbgadget.KeyboardState) {
 	server.SetLEDs(leds)
 }
 
-func vncPushVideo(frame []byte) {
-	if server := vncServer.Load(); server != nil && nativeVideoCodec.Load() == videoCodecH264 {
+func vncPushVideo(frame []byte, codec int) {
+	if server := vncServer.Load(); server != nil && codec == videoCodecH264 {
 		server.PushH264(frame)
 	}
 }

@@ -60,6 +60,7 @@ bool sleep_mode_available = false;
 bool should_exit = false;
 float quality_factor = 1.0f;
 int codec_type = 0;
+static atomic_int venc_codec_type = 0;
 
 static void *venc_read_stream(void *arg);
 
@@ -282,6 +283,7 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
 {
     int32_t ret;
     VENC_CHN_ATTR_S stAttr;
+    venc_codec_type = codec_type;
     populate_venc_attr(&stAttr, bitrate, max_bitrate, width, height, fps);
 
     ret = RK_MPI_VENC_CreateChn(VENC_CHANNEL, &stAttr);
@@ -1197,7 +1199,7 @@ static void *venc_read_stream(void *arg)
                    loopCount, stFrame.u32Seq, stFrame.pstPack->u32Len,
                    stFrame.pstPack->u64PTS, nowUs - stFrame.pstPack->u64PTS);
             pData = RK_MPI_MB_Handle2VirAddr(stFrame.pstPack->pMbBlk);
-            video_send_frame(pData, (ssize_t)stFrame.pstPack->u32Len, stFrame.pstPack->u64PTS);
+            video_send_frame(pData, (ssize_t)stFrame.pstPack->u32Len, stFrame.pstPack->u64PTS, venc_codec_type);
             RK_U32 bytes = stFrame.pstPack->u32Len;
             if (bytes < still_bytes)
                 still_bytes = bytes;

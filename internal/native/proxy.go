@@ -26,8 +26,9 @@ import (
 const (
 	maxFrameSize                   = 1920 * 1080
 	videoFrameHeaderSize           = 4 + 8 + 1
-	videoFrameKindVideo       byte = 0
+	videoFrameKindH264        byte = 0
 	videoFrameKindJPEG        byte = 1
+	videoFrameKindH265        byte = 2
 	defaultMaxRestartAttempts uint = 5
 )
 
@@ -44,7 +45,7 @@ type nativeProxyOptions struct {
 	HandshakeMessage      string          `env:"JETKVM_NATIVE_HANDSHAKE_MESSAGE"`
 	MaxRestartAttempts    uint
 
-	OnVideoFrameReceived func(frame []byte, pts time.Duration)
+	OnVideoFrameReceived func(frame []byte, pts time.Duration, codec int)
 	OnJPEGFrameReceived  func(frame []byte, pts time.Duration)
 	OnIndevEvent         func(event string)
 	OnRpcEvent           func(event string)
@@ -267,6 +268,25 @@ func (p *NativeProxy) toProcessCommand() (*cmdWrapper, error) {
 	return cmd, nil
 }
 
+func videoFrameKind(codec int) byte {
+	if codec == VideoCodecH265 {
+		return videoFrameKindH265
+	}
+	return videoFrameKindH264
+}
+
+func writeVideoFrame(w io.Writer, kind byte, frame []byte, pts time.Duration) error {
+	var header [videoFrameHeaderSize]byte
+	binary.LittleEndian.PutUint32(header[:4], uint32(len(frame)))
+	binary.LittleEndian.PutUint64(header[4:12], uint64(pts/time.Microsecond))
+	header[12] = kind
+	if _, err := w.Write(header[:]); err != nil {
+		return err
+	}
+	_, err := w.Write(frame)
+	return err
+}
+
 func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
 	defer conn.Close()
 
@@ -297,13 +317,16 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
 			break
 		}
 
-		if header[12] == videoFrameKindJPEG {
+		switch header[12] {
+		case videoFrameKindJPEG:
 			if p.options.OnJPEGFrameReceived != nil {
 				p.options.OnJPEGFrameReceived(inboundPacket[:frameSize], pts)
 			}
-			continue
+		case videoFrameKindH265:
+			p.options.OnVideoFrameReceived(inboundPacket[:frameSize], pts, VideoCodecH265)
+		default:
+			p.options.OnVideoFrameReceived(inboundPacket[:frameSize], pts, VideoCodecH264)
 		}
-		p.options.OnVideoFrameReceived(inboundPacket[:frameSize], pts)
 	}
 }
 

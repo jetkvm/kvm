@@ -201,8 +201,10 @@ export function vncServer({ rpc }) {
   let before = null;
   const restore = async () => {
     if (!before) return;
-    await rpc('setVNCPassword', { password: '' }, 30_000);
-    await rpc('setVNCEnabled', { enabled: before.enabled }, 30_000);
+    const errors = [];
+    await rpc('setVNCPassword', { password: '' }, 30_000).catch(error => errors.push(error));
+    await rpc('setVNCEnabled', { enabled: before.enabled }, 30_000).catch(error => errors.push(error));
+    if (errors.length > 0) throw errors[0];
     before = null;
   };
   return {

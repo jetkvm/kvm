@@ -77,8 +77,8 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 				server.PushJPEG(frame)
 			}
 		},
-		OnVideoFrameReceived: func(frame []byte, pts time.Duration) {
-			vncPushVideo(frame)
+		OnVideoFrameReceived: func(frame []byte, pts time.Duration, codec int) {
+			vncPushVideo(frame, codec)
 			// Service video owns the track while it shows.
 			if osServicesOwnsVideo() {
 				return

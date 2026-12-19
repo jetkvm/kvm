@@ -7,9 +7,10 @@ import (
 )
 
 type videoFrame struct {
-	data []byte
-	pts  time.Duration
-	jpeg bool
+	data  []byte
+	pts   time.Duration
+	jpeg  bool
+	codec int
 }
 
 var (
@@ -27,7 +28,7 @@ func (n *Native) handleVideoFrameChan() {
 			n.onJPEGFrameReceived(frame.data, frame.pts)
 			continue
 		}
-		n.onVideoFrameReceived(frame.data, frame.pts)
+		n.onVideoFrameReceived(frame.data, frame.pts, frame.codec)
 	}
 }
 

@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+const (
+	VideoCodecH264 = 0
+	VideoCodecH265 = 1
+)
+
 const sleepModeFile = "/sys/devices/platform/ff470000.i2c/i2c-4/4-000f/sleep_mode"
 
 // DefaultEDID is the default EDID for the video stream.

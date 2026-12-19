@@ -20,7 +20,7 @@ type Native struct {
 	displayRotation      uint16
 	defaultQualityFactor float64
 	onVideoStateChange   func(state VideoState)
-	onVideoFrameReceived func(frame []byte, pts time.Duration)
+	onVideoFrameReceived func(frame []byte, pts time.Duration, codec int)
 	onJPEGFrameReceived  func(frame []byte, pts time.Duration)
 	onIndevEvent         func(event string)
 	onRpcEvent           func(event string)
@@ -37,7 +37,7 @@ type NativeOptions struct {
 	DefaultQualityFactor float64
 	MaxRestartAttempts   uint
 	OnVideoStateChange   func(state VideoState)
-	OnVideoFrameReceived func(frame []byte, pts time.Duration)
+	OnVideoFrameReceived func(frame []byte, pts time.Duration, codec int)
 	OnJPEGFrameReceived  func(frame []byte, pts time.Duration)
 	OnIndevEvent         func(event string)
 	OnRpcEvent           func(event string)
@@ -80,7 +80,7 @@ func NewNative(opts NativeOptions) *Native {
 
 	onVideoFrameReceived := opts.OnVideoFrameReceived
 	if onVideoFrameReceived == nil {
-		onVideoFrameReceived = func(frame []byte, pts time.Duration) {
+		onVideoFrameReceived = func(frame []byte, pts time.Duration, _ int) {
 			nativeLogger.Trace().Interface("frame", frame).Dur("pts", pts).Msg("video frame received")
 		}
 	}

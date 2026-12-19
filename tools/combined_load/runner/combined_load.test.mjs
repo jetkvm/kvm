@@ -263,7 +263,7 @@ test('a VNC setup that fails takes its password back, and a put-back that fails 
   assert.deepEqual(state, { enabled: true, vncPassword: true, port: 5900 });
   fail = 'setVNCPassword';
   await assert.rejects(viewer.off(), /setVNCPassword did not answer/);
-  assert.equal(state.vncPassword, true);
+  assert.deepEqual(state, { enabled: false, vncPassword: true, port: 5900 }, 'VNC is off again although the password stayed');
   await viewer.off();
   assert.deepEqual(state, { enabled: false, vncPassword: false, port: 5900 }, 'the second off finishes the put-back');
 });

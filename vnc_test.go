@@ -407,6 +407,8 @@ func TestFramesOfAnotherCodecDoNotReachH264Viewers(t *testing.T) {
 	setupVNCTest(t)
 	previousState, previousCodec := lastVideoState, nativeVideoCodec.Load()
 	t.Cleanup(func() {
+		vncScreenMu.Lock()
+		defer vncScreenMu.Unlock()
 		lastVideoState = previousState
 		nativeVideoCodec.Store(previousCodec)
 	})
@@ -425,10 +427,8 @@ func TestFramesOfAnotherCodecDoNotReachH264Viewers(t *testing.T) {
 
 	otherCodec := []byte{0, 0, 0, 1, 0x67, 0xaa, 0, 0, 0, 1, 0x65, 0xaa}
 	keyframe := []byte{0, 0, 0, 1, 0x67, 0x64, 0, 0, 0, 1, 0x65, 0x88}
-	nativeVideoCodec.Store(videoCodecH264 + 1)
-	vncPushVideo(otherCodec)
-	nativeVideoCodec.Store(videoCodecH264)
-	vncPushVideo(keyframe)
+	vncPushVideo(otherCodec, native.VideoCodecH265)
+	vncPushVideo(keyframe, native.VideoCodecH264)
 
 	require.Equal(t, []vncRectangle{{h264, keyframe}}, vncViewerUpdate(t, viewer))
 
@@ -441,12 +441,14 @@ func TestFramesOfAnotherCodecDoNotReachH264Viewers(t *testing.T) {
 		return nil
 	}
 	t.Cleanup(func() { hardwareKeyframes.send = previousSend })
+	vncScreenMu.Lock()
+	defer vncScreenMu.Unlock()
 	videoPauseMu.Lock()
-	setNativeVideoCodecLocked(videoCodecH264 + 1)
-	setNativeVideoCodecLocked(videoCodecH264)
+	setNativeVideoCodecLocked(native.VideoCodecH265)
+	setNativeVideoCodecLocked(native.VideoCodecH264)
 	videoPauseMu.Unlock()
-	vncPushVideo(lateFrame)
-	vncPushVideo(nextKeyframe)
+	vncPushVideo(lateFrame, native.VideoCodecH264)
+	vncPushVideo(nextKeyframe, native.VideoCodecH264)
 	vncViewerRequest(t, viewer)
 	require.Equal(t, []vncRectangle{{h264, nextKeyframe}}, vncViewerUpdate(t, viewer),
 		"a frame from before two codec changes must not follow the last H.264 frame")
