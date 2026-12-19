@@ -7,12 +7,15 @@ import (
 	"errors"
 	"image"
 	"image/jpeg"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/osservices"
 	"github.com/jetkvm/kvm/internal/osservices/ffs"
+	"github.com/jetkvm/kvm/internal/usbgadget"
 )
 
 // testOSServices is the OS Services service with an open session and no USB
@@ -99,9 +102,389 @@ func testJPEG(t *testing.T, width, height int) []byte {
 	return out.Bytes()
 }
 
+func pausingScreenshotService(t *testing.T) *osServicesService {
+	t.Helper()
+	s := testOSServices(t, osservices.Settings{VideoEnabled: true, Width: 1920, Height: 1080})
+	// Leave display operations queued. Simulate the HDMI hotplug completing.
+	s.video.ops = make(chan func(), 2)
+	s.receive(t, 1, 1, le16s(1|8, 0, 3840, 0, 2160, 0, 60, 0))
+	s.video.presented.Store(true)
+	s.video.tick(s.session)
+	return s
+}
+
+func idleScreenshotService(t *testing.T) *osServicesService {
+	t.Helper()
+	s := pausingScreenshotService(t)
+	s.receive(t, 1, 4, make([]byte, 32))
+	return s
+}
+
+func screenshotToken(t *testing.T) *APIToken {
+	t.Helper()
+	setupAPIAccessTest(t).token("view", 0)
+	return &config.APIAccess.Tokens[0]
+}
+
+type screenshotNative struct {
+	native.EmptyNativeInterface
+	image *native.Snapshot
+	err   error
+}
+
+func (n *screenshotNative) VideoSnapshot(opts native.SnapshotOptions) (*native.Snapshot, error) {
+	return n.image, n.err
+}
+
+func fallbackScreenshotService(t *testing.T) (*osServicesService, *screenshotNative) {
+	t.Helper()
+	s := pausingScreenshotService(t)
+	time.Sleep(15 * time.Second)
+	s.receive(t, 0, 3) // The sender pings but has not acknowledged the stop.
+	s.session.Tick()
+	// Complete both queued display changes without touching hardware.
+	<-s.video.ops
+	<-s.video.ops
+	s.video.owned.Store(false)
+	s.video.presented.Store(false)
+	s.video.tick(s.session)
+	if s.session.Source() != osservices.SourcePhysical {
+		t.Fatal("expected HDMI fallback")
+	}
+	previous, advertised, until := nativeInstance, hostDisplayAdvertised, screenshotUntil
+	t.Cleanup(func() { nativeInstance, hostDisplayAdvertised, screenshotUntil = previous, advertised, until })
+	hdmi := &screenshotNative{image: &native.Snapshot{SourceWidth: 1280, SourceHeight: 720}}
+	nativeInstance = hdmi
+	return s, hdmi
+}
+
+func TestSnapshotRetriesAfterIdleFallback(t *testing.T) {
+	token := screenshotToken(t)
+	synctest.Test(t, func(t *testing.T) {
+		s, hdmi := fallbackScreenshotService(t)
+		if view, err := currentScreenView(); err != nil || view.sourceW != 1280 || s.VideoWanted() {
+			t.Fatalf("working HDMI was displaced: view %+v, error %v", view, err)
+		}
+
+		hdmi.image, hdmi.err = nil, errors.New("crop exceeds frame")
+		if _, err := captureScreenshot(token, native.SnapshotOptions{CropWidth: 1400}); !errors.Is(err, hdmi.err) || s.VideoWanted() {
+			t.Fatalf("bad HDMI crop triggered guest recovery: %v", err)
+		}
+
+		hdmi.err = native.ErrSnapshotNoFrame
+		go func() {
+			time.Sleep(time.Second)
+			s.do(func(session *osservices.Session) {
+				s.video.tick(session)
+				s.video.presented.Store(true)
+				s.video.tick(session)
+			})
+			s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
+		}()
+		view, err := currentScreenView()
+		if err != nil || view.sourceW != 1920 || view.sourceH != 1080 {
+			t.Fatalf("snapshot did not wake guest capture after fallback: view %+v, error %v", view, err)
+		}
+	})
+}
+
+func TestMCPInputWaitsForIdleFallback(t *testing.T) {
+	at := setupAPIAccessTest(t)
+	control := at.token("control", 0)
+	synctest.Test(t, func(t *testing.T) {
+		_, hdmi := fallbackScreenshotService(t)
+		hdmi.image, hdmi.err = nil, native.ErrSnapshotNoFrame
+		releaseHeldInput = func() { t.Fatal("input started without a picture from either source") }
+		got := at.mcpTool(control, "press_key", `{"keys":"enter"}`)
+		if !got.Result.IsError || got.text() != errScreenshotSwitching.Error() {
+			t.Fatalf("press_key: %+v", got.Result)
+		}
+	})
+}
+
+func TestSnapshotTimeoutLeavesRecoveryRunning(t *testing.T) {
+	token := screenshotToken(t)
+	synctest.Test(t, func(t *testing.T) {
+		s, hdmi := fallbackScreenshotService(t)
+		hdmi.image, hdmi.err = nil, native.ErrSnapshotNoFrame
+		go func() {
+			time.Sleep(time.Second)
+			s.do(func(session *osservices.Session) {
+				s.video.presented.Store(true)
+				s.video.tick(session)
+			})
+		}()
+		if _, err := captureScreenshot(token, native.SnapshotOptions{}); !errors.Is(err, errScreenshotSwitching) {
+			t.Fatalf("snapshot: %v", err)
+		}
+		time.Sleep(2 * time.Second) // The caller and its capture hold are gone.
+		s.video.tick(s.session)
+		s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
+		if !s.session.State().StreamStarted {
+			t.Fatal("late readiness was discarded after the screenshot timed out")
+		}
+		s.video.tick(s.session)
+		if s.session.State().StreamStarted {
+			t.Fatal("an abandoned request kept the recovered stream running")
+		}
+	})
+}
+
+func TestMCPInputAfterGuestRetryTimeout(t *testing.T) {
+	at := setupAPIAccessTest(t)
+	control := at.token("control", 0)
+	synctest.Test(t, func(t *testing.T) {
+		s, hdmi := fallbackScreenshotService(t)
+		hdmi.image, hdmi.err = nil, native.ErrSnapshotNoFrame
+		s.video.holdCapture()
+		s.video.tick(s.session)
+		s.video.presented.Store(true)
+		s.video.tick(s.session)
+		// The sender keeps the link alive without starting the stream.
+		for range 9 {
+			time.Sleep(5 * time.Second)
+			s.receive(t, 0, 3)
+			s.session.Tick()
+		}
+		s.video.owned.Store(false)
+		s.video.presented.Store(false)
+		s.video.tick(s.session)
+		if s.session.Source() != osservices.SourcePhysical || s.session.SnapshotRetry() {
+			t.Fatal("expected HDMI with no guest retries left")
+		}
+		releaseHeldInput = func() { t.Fatal("input started after both sources failed") }
+		got := at.mcpTool(control, "press_key", `{"keys":"enter"}`)
+		if !got.Result.IsError || !strings.Contains(got.text(), errScreenshotNoSignal.Error()) {
+			t.Fatalf("press_key: %+v", got.Result)
+		}
+	})
+}
+
+func TestMCPActionRevokedDuringElements(t *testing.T) {
+	useUsbDevices(t, usbgadget.Devices{Keyboard: true})
+	at := setupAPIAccessTest(t)
+	control := at.token("control", 0)
+	synctest.Test(t, func(t *testing.T) {
+		s := testOSServices(t, osservices.Settings{AccessibilityEnabled: true})
+		s.receive(t, 6, 1, binary.LittleEndian.AppendUint32(nil, 1))
+		previous := nativeInstance
+		defer func() { nativeInstance = previous }()
+		nativeInstance = &screenshotNative{image: &native.Snapshot{Width: 1280, Height: 720, JPEG: []byte("private image")}}
+		done := make(chan mcpTestResponse, 1)
+		go func() { done <- at.mcpTool(control, "press_key", `{"keys":"enter"}`) }()
+		s.waitForRequest(t, 1, false)
+		apiAccessMu.Lock()
+		config.APIAccess.Tokens = nil
+		apiAccessMu.Unlock()
+		window := append([]byte{1, 0}, le16s(1, 0, 25, 1280, 695)...)
+		window = append(window, 1, 'A', 1, 0, 'T')
+		s.receive(t, 6, 3, binary.LittleEndian.AppendUint32(nil, 1), []byte{0, 0, 0, 0}, window)
+		got := <-done
+		if got.Result.IsError || len(got.Result.Content) != 1 || got.Result.Content[0].Type != "text" ||
+			!strings.Contains(got.text(), "without repeating the action") {
+			t.Fatalf("missing completion or disclosed screen data: %+v", got.Result)
+		}
+	})
+}
+
+func TestMCPInputDuringHDMIPause(t *testing.T) {
+	useUsbDevices(t, usbgadget.Devices{Keyboard: true})
+	at := setupAPIAccessTest(t)
+	control := at.token("control", 0)
+	synctest.Test(t, func(t *testing.T) {
+		s, hdmi := fallbackScreenshotService(t)
+		hdmi.image, hdmi.err = nil, native.ErrSnapshotNoFrame
+		prev, hidden := videoPausedBy, videoPauseForHiddenTab
+		defer func() { videoPausedBy, videoPauseForHiddenTab = prev, hidden }()
+		videoPausedBy, videoPauseForHiddenTab = &Session{}, false
+		got := at.mcpTool(control, "press_key", `{"keys":"enter"}`)
+		if got.Result.IsError || !strings.Contains(got.text(), "Pressed enter") || !strings.Contains(got.text(), "No screenshot") {
+			t.Fatalf("press_key during an upload: %+v", got.Result)
+		}
+		if s.VideoWanted() || !screenshotUntil.IsZero() {
+			t.Fatal("keyboard input restarted capture during an upload")
+		}
+	})
+}
+
+func TestSnapshotWakesAllWaitersOnStatus(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := idleScreenshotService(t)
+		start := time.Now()
+		results := make(chan error, 2)
+		for range 2 {
+			go func() {
+				_, err := s.snapshotStream()
+				results <- err
+			}()
+		}
+		synctest.Wait()
+		if s.session.Source() != osservices.SourceSwitchingToGuest {
+			t.Fatal("request did not start capture before the first tick")
+		}
+		if len(results) != 0 {
+			t.Fatal("a request returned before the stream was ready")
+		}
+		s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
+		for range 2 {
+			if err := <-results; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if delay := time.Since(start); delay != 0 {
+			t.Fatalf("waited %v despite immediate status", delay)
+		}
+	})
+}
+
+func TestSnapshotReadyAtDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := idleScreenshotService(t)
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.snapshotStream()
+			done <- err
+		}()
+		synctest.Wait()
+		// The sender holds the session lock while the deadline expires.
+		// Its ready status must be visible when the waiter gets the lock.
+		s.do(func(session *osservices.Session) {
+			time.Sleep(screenshotStartTimeout)
+			status := le16s(1, 4, 32, 0) // video.status with a 32-byte payload
+			status = append(status, 1, 0, 0, 1)
+			status = append(status, le16s(1920, 0, 1080, 0, 60, 0)...)
+			status = append(status, make([]byte, 16)...)
+			if session.Receive(status) != len(status) {
+				t.Fatal("incomplete video status")
+			}
+		})
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestSnapshotWaitsForSlowIdleStop(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := pausingScreenshotService(t)
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.snapshotStream()
+			done <- err
+		}()
+		time.Sleep(12 * time.Second)
+		s.receive(t, 1, 4, make([]byte, 32))
+		synctest.Wait()
+		if s.session.Source() != osservices.SourceSwitchingToGuest {
+			t.Fatal("stop acknowledgment did not immediately start capture")
+		}
+		time.Sleep(5 * time.Second)
+		s.video.tick(s.session)
+		if s.session.Source() != osservices.SourceSwitchingToGuest {
+			t.Fatal("capture stopped before the sender could reply")
+		}
+		s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestMCPInputWaitsForIdleGuestVideo(t *testing.T) {
+	at := setupAPIAccessTest(t)
+	control := at.token("control", 0)
+	synctest.Test(t, func(t *testing.T) {
+		s := idleScreenshotService(t)
+		releaseHeldInput = func() { t.Fatal("input started before the first video status") }
+		// The sender never starts the stream. The caller must be able to
+		// retry without pressing Enter twice.
+		got := at.mcpTool(control, "press_key", `{"keys":"enter"}`)
+		if !got.Result.IsError || got.text() != errScreenshotSwitching.Error() {
+			t.Fatalf("press_key: %+v", got.Result)
+		}
+		time.Sleep(2 * time.Second)
+		if s.VideoWanted() {
+			t.Fatal("an abandoned action kept the stream running")
+		}
+	})
+}
+
+func TestScreenshotRevokedDuringHDMIHandoff(t *testing.T) {
+	token := screenshotToken(t)
+	previous := nativeInstance
+	defer func() { nativeInstance = previous }()
+	hdmi := &screenshotNative{image: &native.Snapshot{SourceWidth: 1920, SourceHeight: 1080}}
+	nativeInstance = hdmi
+	config.APIAccess.Tokens = nil
+	// The requested region still fits, even though its guest stream has
+	// been replaced by HDMI and the caller no longer has access.
+	if image, err := captureScreenshot(token, native.SnapshotOptions{CropWidth: 640, CropHeight: 480}); err == nil || image != nil {
+		t.Fatalf("revoked caller received an HDMI crop: image %+v, error %v", image, err)
+	}
+}
+
+func TestScreenshotRechecksAccessAfterWake(t *testing.T) {
+	at := setupAPIAccessTest(t)
+	view := at.token("view", 0)
+	synctest.Test(t, func(t *testing.T) {
+		s := idleScreenshotService(t)
+		go func() {
+			time.Sleep(time.Second)
+			s.do(func(session *osservices.Session) { s.video.tick(session) })
+			apiAccessMu.Lock()
+			config.APIAccess.Tokens = nil
+			apiAccessMu.Unlock()
+			s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
+		}()
+		got := at.mcpTool(view, "screenshot", "{}")
+		if !got.Result.IsError || got.text() != apiRevokedError().Error() || len(s.snapshotWaits) != 0 {
+			t.Fatalf("revoked while waking: %+v, requests %d", got.Result, len(s.snapshotWaits))
+		}
+	})
+}
+
+func TestScreenshotWakesIdleGuestVideo(t *testing.T) {
+	token := screenshotToken(t)
+	s := idleScreenshotService(t)
+	done := make(chan error, 1)
+	go func() {
+		_, err := osServicesScreenshot(token, native.SnapshotOptions{}, 0)
+		done <- err
+	}()
+	for deadline := time.Now().Add(time.Second); ; time.Sleep(time.Millisecond) {
+		var starting bool
+		s.do(func(session *osservices.Session) {
+			starting = session.Source() == osservices.SourceSwitchingToGuest
+		})
+		if starting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("snapshot did not wake the stream")
+		}
+	}
+	s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
+	s.waitForRequest(t, 1, true)
+	// A slow image keeps capture alive even after the initial hold expires.
+	s.do(func(session *osservices.Session) {
+		s.video.captureUntil = time.Time{}
+		s.video.tick(session)
+	})
+	frame := le16s(1920, 1080, 0, 0, 1920, 1080, 1280, 720)
+	s.receive(t, 1, 8, []byte{1, 0, 0, 0, 0, 0, 0, 0}, frame, testJPEG(t, 1280, 720))
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	s.video.tick(s.session)
+	if s.session.State().StreamStarted || len(s.video.ops) != 1 {
+		t.Fatal("snapshot left capture running or changed the display")
+	}
+}
+
 func TestOSServicesScreenshotTakesTheSnapshotAnswer(t *testing.T) {
+	token := screenshotToken(t)
 	s := testOSServices(t, osservices.Settings{})
-	if _, err := osServicesScreenshot(native.SnapshotOptions{}, 0); !errors.Is(err, errScreenshotServiceVideo) {
+	if _, err := osServicesScreenshot(token, native.SnapshotOptions{}, 0); !errors.Is(err, errScreenshotServiceVideo) {
 		t.Fatalf("without video: %v", err)
 	}
 	// video.capabilities with H.264 and bit 3.
@@ -113,7 +496,7 @@ func TestOSServicesScreenshotTakesTheSnapshotAnswer(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	take := func() {
-		snapshot, err := osServicesScreenshot(native.SnapshotOptions{CropX: 1280, CropY: 720, CropWidth: 640, CropHeight: 360}, 0)
+		snapshot, err := osServicesScreenshot(token, native.SnapshotOptions{CropX: 1280, CropY: 720, CropWidth: 640, CropHeight: 360}, 0)
 		done <- result{snapshot, err}
 	}
 	go take()

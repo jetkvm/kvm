@@ -53,6 +53,12 @@ type guestVideo struct {
 	ops               chan func()
 	restartGeneration uint64
 
+	// Guarded by link.Mu. Cover the gap between a closing viewer and its
+	// replacement, or between a screenshot size lookup and the request.
+	captureUntil time.Time
+	// Keep capture active through screenshot startup and long MCP actions.
+	screenActions atomic.Int32
+
 	frames   chan guestFrame
 	reserved atomic.Int32
 	slot     *[]byte
@@ -189,6 +195,21 @@ func (s *osServicesService) VideoStream(width, height, fps uint32, codec osservi
 	osServicesLogger.Info().Uint32("width", width).Uint32("height", height).Uint32("fps", fps).
 		Str("codec", codec.String()).Msg("service video stream")
 	return guestFrameCapacity
+}
+
+func (v *guestVideo) holdCapture() {
+	v.captureUntil = time.Now().Add(time.Second)
+}
+
+func (s *osServicesService) VideoWanted() bool {
+	activeSessionsMutex.Lock()
+	viewing := videoViewers > 0
+	activeSessionsMutex.Unlock()
+	if viewing || s.video.screenActions.Load() > 0 {
+		s.video.holdCapture()
+		return true
+	}
+	return time.Now().Before(s.video.captureUntil)
 }
 
 func (s *osServicesService) VideoStopped() {

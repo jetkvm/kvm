@@ -57,6 +57,12 @@ func (s *Session) SnapshotAvailable() bool {
 	return s.link == linkOpen && s.videoRegistered && s.videoCodecFlags&videoFlagSnapshot != 0 && s.snapshots != nil
 }
 
+// SnapshotRetry lets a screenshot request the same recovery as a viewer
+// when HDMI took over after an idle stop timed out.
+func (s *Session) SnapshotRetry() bool {
+	return s.videoIdleRetry != idleNoRetry && s.SnapshotAvailable()
+}
+
 // SnapshotRequest sends video.snapshot. It returns the request ID, or 0 and
 // why no request went out: Unavailable without a sender that answers, Busy
 // while a snapshot is open, Failed for an invalid area or a failed write.

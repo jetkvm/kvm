@@ -100,7 +100,10 @@ func mcpText(text string) *mcpResult {
 
 // mcpImage is a screenshot with a text, and the screen elements when there
 // are any.
-func mcpImage(snapshot *native.Snapshot, text, elements string) *mcpResult {
+func mcpImage(token *APIToken, snapshot *native.Snapshot, text, elements string) *mcpResult {
+	if apiErr := apiAccessError(token); apiErr != nil {
+		return mcpToolError(apiErr)
+	}
 	result := &mcpResult{Content: []mcpContent{
 		{Type: "text", Text: text},
 		{Type: "image", Data: base64.StdEncoding.EncodeToString(snapshot.JPEG), MimeType: "image/jpeg"},
@@ -138,17 +141,17 @@ func (s *screenView) point(args mcpArgs, xName, yName string) (mcpPoint, error) 
 	}, nil
 }
 
-func mcpSettledScreenshot() (*native.Snapshot, error) {
+func mcpSettledScreenshot(token *APIToken) (*native.Snapshot, error) {
 	if osServicesOwnsVideo() {
 		// The sender waits for a still picture itself, from the request on.
-		return osServicesScreenshot(native.SnapshotOptions{}, mcpSettleDelay+mcpSettleTimeout)
+		return osServicesScreenshot(token, native.SnapshotOptions{}, mcpSettleDelay+mcpSettleTimeout)
 	}
 	time.Sleep(mcpSettleDelay)
 	probe := native.SnapshotOptions{FingerprintOnly: true}
 	deadline := time.Now().Add(mcpSettleTimeout)
 	var last uint64
 	for seen := false; ; seen = true {
-		snapshot, err := captureScreenshot(probe)
+		snapshot, err := captureScreenshot(token, probe)
 		if err != nil {
 			return nil, err
 		}
@@ -158,15 +161,20 @@ func mcpSettledScreenshot() (*native.Snapshot, error) {
 		last = snapshot.Fingerprint
 		time.Sleep(mcpSettleInterval)
 	}
-	return captureScreenshot(native.SnapshotOptions{})
+	return captureScreenshot(token, native.SnapshotOptions{})
 }
 
-func mcpAfterAction(done string) (*mcpResult, error) {
-	snapshot, err := mcpSettledScreenshot()
+func mcpAfterAction(token *APIToken, done string) (*mcpResult, error) {
+	snapshot, err := mcpSettledScreenshot(token)
 	if err != nil {
-		return mcpText(fmt.Sprintf("%s No screenshot: %s.", done, err)), nil
+		return mcpText(fmt.Sprintf("%s No screenshot: %s. Call screenshot to check the result without repeating the action.", done, err)), nil
 	}
-	return mcpImage(snapshot, done, osServicesElements(snapshot.Width, snapshot.Height, [4]int{}, !snapshot.OSServices)), nil
+	result := mcpImage(token, snapshot, done, osServicesElements(snapshot.Width, snapshot.Height, [4]int{}, !snapshot.OSServices))
+	if result.IsError {
+		// Access ended while reading the screen. The input already ran.
+		return mcpText("The action completed. Access ended before the screenshot could be returned. Check the result without repeating the action."), nil
+	}
+	return result, nil
 }
 
 var mcpButtons = map[string]uint8{"left": 1, "right": 2, "middle": 4}
@@ -214,7 +222,7 @@ func mcpClick(token *APIToken, args mcpArgs) (*mcpResult, error) {
 			return nil, err
 		}
 	}
-	return mcpAfterAction(fmt.Sprintf("Clicked the %s button %d time(s) at %v,%v.", name, count, args["x"], args["y"]))
+	return mcpAfterAction(token, fmt.Sprintf("Clicked the %s button %d time(s) at %v,%v.", name, count, args["x"], args["y"]))
 }
 
 func mcpMove(token *APIToken, args mcpArgs) (*mcpResult, error) {
@@ -230,7 +238,7 @@ func mcpMove(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	if err := mcpPointer(token, at.hidX, at.hidY, 0); err != nil {
 		return nil, err
 	}
-	return mcpAfterAction(fmt.Sprintf("Moved the pointer to %v,%v.", args["x"], args["y"]))
+	return mcpAfterAction(token, fmt.Sprintf("Moved the pointer to %v,%v.", args["x"], args["y"]))
 }
 
 func mcpDrag(token *APIToken, args mcpArgs) (*mcpResult, error) {
@@ -271,7 +279,7 @@ func mcpDrag(token *APIToken, args mcpArgs) (*mcpResult, error) {
 		return nil, err
 	}
 	reportAPIDrag(token, fmt.Sprintf("Dragged to %d, %d", to.screenX, to.screenY), from.pointer, to.pointer)
-	return mcpAfterAction(fmt.Sprintf("Dragged from %v,%v to %v,%v.", args["from_x"], args["from_y"], args["to_x"], args["to_y"]))
+	return mcpAfterAction(token, fmt.Sprintf("Dragged from %v,%v to %v,%v.", args["from_x"], args["from_y"], args["to_x"], args["to_y"]))
 }
 
 func mcpScroll(token *APIToken, args mcpArgs) (*mcpResult, error) {
@@ -315,7 +323,7 @@ func mcpScroll(token *APIToken, args mcpArgs) (*mcpResult, error) {
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
-	return mcpAfterAction(fmt.Sprintf("Turned the wheel %s %d step(s) at %v,%v. If the content moved the wrong way or did not move, the computer has natural scrolling: use the opposite direction.", direction, amount, args["x"], args["y"]))
+	return mcpAfterAction(token, fmt.Sprintf("Turned the wheel %s %d step(s) at %v,%v. If the content moved the wrong way or did not move, the computer has natural scrolling: use the opposite direction.", direction, amount, args["x"], args["y"]))
 }
 
 func mcpRunKeys(token *APIToken, steps []keyboard.MacroStep) error {
@@ -361,7 +369,7 @@ func mcpTypeText(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	if err := executeTokenKeyboardMacro(token, layout.TextSteps(text, 0, mcpTypeDelayMs)); err != nil {
 		return nil, err
 	}
-	return mcpAfterAction(fmt.Sprintf("Typed %d character(s) with the %s.", len([]rune(text)), name))
+	return mcpAfterAction(token, fmt.Sprintf("Typed %d character(s) with the %s.", len([]rune(text)), name))
 }
 
 func mcpActionText(text string) string {
@@ -430,7 +438,7 @@ func mcpPasteText(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	if err := mcpRunKeys(token, []keyboard.MacroStep{step}); err != nil {
 		return nil, fmt.Errorf("%w The text is on the clipboard of the connected computer, and %s was not pressed", err, keys)
 	}
-	return mcpAfterAction(fmt.Sprintf("Pasted %d character(s) with %s. If the text is not in the screenshot, the program has a different paste shortcut, for example ctrl+shift+v in a terminal. The text is still on the clipboard.", utf8.RuneCountInString(text), keys))
+	return mcpAfterAction(token, fmt.Sprintf("Pasted %d character(s) with %s. If the text is not in the screenshot, the program has a different paste shortcut, for example ctrl+shift+v in a terminal. The text is still on the clipboard.", utf8.RuneCountInString(text), keys))
 }
 
 var mcpModifierNames = map[string]string{
@@ -494,7 +502,7 @@ func mcpPressKey(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	if err := mcpRunKeys(token, slices.Repeat([]keyboard.MacroStep{step}, repeat)); err != nil {
 		return nil, err
 	}
-	return mcpAfterAction(fmt.Sprintf("Pressed %s %d time(s).", combo, repeat))
+	return mcpAfterAction(token, fmt.Sprintf("Pressed %s %d time(s).", combo, repeat))
 }
 
 var mcpExtensionNames = map[string]string{
@@ -586,7 +594,7 @@ func mcpPower(token *APIToken, args mcpArgs) (*mcpResult, error) {
 		return nil, err
 	}
 	reportAPIActivity(token, action.activity, nil, false)
-	return mcpAfterAction(fmt.Sprintf("Did the power action %s.", name))
+	return mcpAfterAction(token, fmt.Sprintf("Did the power action %s.", name))
 }
 
 func mcpMountImage(token *APIToken, args mcpArgs) (*mcpResult, error) {
@@ -617,12 +625,12 @@ func mcpUnmountImage(token *APIToken, args mcpArgs) (*mcpResult, error) {
 }
 
 func mcpTakeScreenshot(token *APIToken, args mcpArgs) (*mcpResult, error) {
-	snapshot, err := captureScreenshot(native.SnapshotOptions{})
+	snapshot, err := captureScreenshot(token, native.SnapshotOptions{})
 	if err != nil {
 		return nil, err
 	}
 	reportAPIActivity(token, "Took a screenshot", nil, false)
-	return mcpImage(snapshot, fmt.Sprintf("The screen is %dx%d and this image is %dx%d. Give coordinates as pixels in this image.",
+	return mcpImage(token, snapshot, fmt.Sprintf("The screen is %dx%d and this image is %dx%d. Give coordinates as pixels in this image.",
 		snapshot.SourceWidth, snapshot.SourceHeight, snapshot.Width, snapshot.Height),
 		osServicesElements(snapshot.Width, snapshot.Height, [4]int{}, !snapshot.OSServices)), nil
 }
@@ -642,7 +650,7 @@ func mcpZoom(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	snapshot, err := captureScreenshot(opts)
+	snapshot, err := captureScreenshot(token, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -650,7 +658,7 @@ func mcpZoom(token *APIToken, args mcpArgs) (*mcpResult, error) {
 		return nil, err
 	}
 	reportAPIActivity(token, "Took a screenshot", nil, false)
-	return mcpImage(snapshot, fmt.Sprintf("The region %d,%d %dx%d in more detail. Do not take coordinates from this image.", region[0], region[1], region[2], region[3]),
+	return mcpImage(token, snapshot, fmt.Sprintf("The region %d,%d %dx%d in more detail. Do not take coordinates from this image.", region[0], region[1], region[2], region[3]),
 		// The image shows more than the region when the region is small or
 		// at an edge, and the elements are those of the image.
 		osServicesElements(screen.viewW, screen.viewH, screen.viewArea(opts), !snapshot.OSServices)), nil
@@ -877,6 +885,22 @@ func mcpCallTool(token *APIToken, params json.RawMessage) (*mcpResult, *apiError
 	}
 	if apiErr := refused(token); apiErr != nil {
 		return mcpToolError(apiErr), nil
+	}
+	if tool.Input && osServicesInputNeedsPicture() {
+		// Check HDMI first after a fallback. Older senders and manual
+		// video pauses still allow keyboard input with a text-only reply.
+		_, err := currentScreenView()
+		if err != nil && !errors.Is(err, errScreenshotServiceVideo) && !errors.Is(err, errScreenshotPaused) {
+			return mcpToolError(err), nil
+		}
+		if err == nil && osServicesOwnsVideo() {
+			osServices.video.screenActions.Add(1)
+			defer osServices.video.screenActions.Add(-1)
+		}
+		// A person may have taken control during the wait.
+		if apiErr := apiInputError(token); apiErr != nil {
+			return mcpToolError(apiErr), nil
+		}
 	}
 	if tool.Input {
 		releaseHeldInput()

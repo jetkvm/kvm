@@ -26,8 +26,10 @@ const (
 )
 
 var (
-	screenshotMu    sync.Mutex
-	screenshotUntil time.Time
+	errScreenshotPaused   = errors.New("a screenshot is not available while a person uploads a file or has the virtual media dialog open in the web UI. Try again when that is done")
+	errScreenshotNoSignal = errors.New("the connected computer sends no picture")
+	screenshotMu          sync.Mutex
+	screenshotUntil       time.Time
 )
 
 func startScreenshotVideo() bool {
@@ -85,11 +87,30 @@ func stopVideoUnlessBrowserWatches() bool {
 	return true
 }
 
-func captureScreenshot(opts native.SnapshotOptions) (*native.Snapshot, error) {
+func captureScreenshot(token *APIToken, opts native.SnapshotOptions) (*native.Snapshot, error) {
+	// A region lookup may have waited for guest capture and the display
+	// may have switched sources in the meantime.
+	if apiErr := apiAccessError(token); apiErr != nil {
+		return nil, apiErr
+	}
 	if osServicesOwnsVideo() {
-		return osServicesScreenshot(opts, 0)
+		return osServicesScreenshot(token, opts, 0)
 	}
 
+	// After an idle timeout use HDMI if it works. Recover guest capture
+	// only if the physical source cannot supply a frame.
+	snapshot, err := captureNativeScreenshot(opts)
+	if err != nil && retryGuestSnapshot(err) {
+		return osServicesScreenshot(token, opts, 0)
+	}
+	return snapshot, err
+}
+
+func retryGuestSnapshot(err error) bool {
+	return errors.Is(err, errScreenshotNoSignal) && osServicesSnapshotSource()
+}
+
+func captureNativeScreenshot(opts native.SnapshotOptions) (*native.Snapshot, error) {
 	extendScreenshotVideo()
 	opts.Timeout = screenshotFrameTimeout
 	snapshot, err := nativeInstance.VideoSnapshot(opts)
@@ -98,15 +119,15 @@ func captureScreenshot(opts native.SnapshotOptions) (*native.Snapshot, error) {
 	}
 
 	if !startScreenshotVideo() {
-		return nil, errors.New("a screenshot is not available while a person uploads a file or has the virtual media dialog open in the web UI. Try again when that is done")
+		return nil, errScreenshotPaused
 	}
 	opts.Timeout = screenshotStartTimeout
 	snapshot, err = nativeInstance.VideoSnapshot(opts)
 	if errors.Is(err, native.ErrSnapshotNoFrame) {
 		if state := lastVideoState; state.Error != "" {
-			return nil, fmt.Errorf("the connected computer sends no picture: %s", state.Error)
+			return nil, fmt.Errorf("%w: %s", errScreenshotNoSignal, state.Error)
 		}
-		return nil, errors.New("the connected computer sends no picture")
+		return nil, errScreenshotNoSignal
 	}
 	return snapshot, err
 }
@@ -120,8 +141,11 @@ func currentScreenView() (*screenView, error) {
 	if osServicesOwnsVideo() {
 		return osServicesScreenView()
 	}
-	snapshot, err := captureScreenshot(native.SnapshotOptions{FingerprintOnly: true})
+	snapshot, err := captureNativeScreenshot(native.SnapshotOptions{FingerprintOnly: true})
 	if err != nil {
+		if retryGuestSnapshot(err) {
+			return osServicesScreenView()
+		}
 		return nil, err
 	}
 	return &screenView{sourceW: snapshot.SourceWidth, sourceH: snapshot.SourceHeight, viewW: snapshot.Width, viewH: snapshot.Height}, nil
@@ -183,6 +207,11 @@ func handleAPIScreenshot(c *gin.Context) {
 		writeAPIError(c, nil, &apiError{Status: http.StatusBadRequest, Code: -32602, Message: err.Error()})
 	}
 	unavailable := func(err error) {
+		var denied *apiError
+		if errors.As(err, &denied) {
+			writeAPIError(c, nil, denied)
+			return
+		}
 		apiLogger.Warn().Err(err).Str("token", token.Name).Msg("screenshot failed")
 		writeAPIError(c, nil, &apiError{Status: http.StatusServiceUnavailable, Code: -32603, Message: err.Error()})
 	}
@@ -204,12 +233,16 @@ func handleAPIScreenshot(c *gin.Context) {
 			return
 		}
 	}
-	snapshot, err := captureScreenshot(opts)
+	snapshot, err := captureScreenshot(token, opts)
 	if err == nil && view != nil {
 		err = view.shows(snapshot)
 	}
 	if err != nil {
 		unavailable(err)
+		return
+	}
+	if apiErr := apiAccessError(token); apiErr != nil {
+		writeAPIError(c, nil, apiErr)
 		return
 	}
 	reportAPIActivity(token, "Took a screenshot", nil, false)

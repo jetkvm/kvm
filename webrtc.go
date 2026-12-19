@@ -108,22 +108,18 @@ func (s *Session) writeVideoFrame(source videoClockSource, frame []byte, pts tim
 
 var (
 	actionSessions      int = 0
-	activeSessionsMutex     = &sync.Mutex{}
+	videoViewers        int
+	activeSessionsMutex = &sync.Mutex{}
 )
 
-func incrActiveSessions() int {
+func changeActiveSessions(session *Session, delta int) int {
 	activeSessionsMutex.Lock()
 	defer activeSessionsMutex.Unlock()
 
-	actionSessions++
-	return actionSessions
-}
-
-func decrActiveSessions() int {
-	activeSessionsMutex.Lock()
-	defer activeSessionsMutex.Unlock()
-
-	actionSessions--
+	actionSessions += delta
+	if session.VideoTrack != nil {
+		videoViewers += delta
+	}
 	return actionSessions
 }
 
@@ -815,7 +811,7 @@ func newSession(config SessionConfig) (*Session, error) {
 			if !isConnected {
 				isConnected = true
 				onActiveSessionsChanged()
-				if incrActiveSessions() == 1 {
+				if changeActiveSessions(session, 1) == 1 {
 					onFirstSessionConnected(session)
 				}
 				onSessionConnected(session)
@@ -848,7 +844,7 @@ func newSession(config SessionConfig) (*Session, error) {
 			if isConnected {
 				isConnected = false
 				onActiveSessionsChanged()
-				if decrActiveSessions() == 0 {
+				if changeActiveSessions(session, -1) == 0 {
 					scopedLogger.Info().Msg("last session disconnected, stopping video stream")
 					onLastSessionDisconnected()
 				}

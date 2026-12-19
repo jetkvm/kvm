@@ -7,6 +7,16 @@ import (
 
 // --- Service video ----------------------------------------------------------
 
+// A timed-out idle stop gets one retry on demand. A late stop reply can
+// arrive before the viewer returns, while restoring HDMI, or during startup.
+type idleRetryState uint8
+
+const (
+	idleNoRetry idleRetryState = iota
+	idleReplyOutstanding
+	idleReplyReceived
+)
+
 func (s *Session) videoPlatform() bool { return s.video != nil }
 
 func (s *Session) videoSettingsFit() bool {
@@ -91,6 +101,7 @@ func (s *Session) videoRestore() {
 	}
 	s.videoStopStream()
 	s.videoDisablePending = false
+	s.videoIdleRetry = idleNoRetry
 	s.videoRestoring = true
 	s.video.DisplayRestore()
 	s.setSource(SourceSwitchingToPhysical)
@@ -99,6 +110,11 @@ func (s *Session) videoRestore() {
 // videoDisable: the KVM stops service video with video.config enabled 0,
 // and its display stays until the sender reports video disabled.
 func (s *Session) videoDisable() {
+	if s.videoDisablePending {
+		// The user turned video off while the sender was stopping for idle.
+		s.setSource(SourceSwitchingToPhysical)
+		return
+	}
 	if !s.videoSenderEnabled {
 		s.videoRestore()
 		return
@@ -163,6 +179,7 @@ func (s *Session) videoStartSwitch() {
 		s.VideoCounters.SwitchFailures++
 		refusal = videoNotPresented
 	}
+	s.videoIdleRetry = idleNoRetry
 	s.videoError = refusal
 	if s.videoAnswerPending {
 		s.sendVideoConfig(false)
@@ -211,6 +228,13 @@ func (s *Session) videoUpdate() {
 // its own means the display was lost.
 func (s *Session) DisplayStatus(presented, owned bool) {
 	switch s.videoSource {
+	case SourcePhysical:
+		// An idle timeout restored HDMI. Retry only on demand so a silent
+		// sender cannot put an unattended desktop in a hotplug loop.
+		if s.videoIdleRetry != idleNoRetry && s.video.VideoWanted() {
+			s.videoSwitchWanted = true
+			s.videoUpdate()
+		}
 	case SourceSwitchingToPhysical:
 		if s.videoRestoring && !owned {
 			s.videoRestoring = false
@@ -220,10 +244,47 @@ func (s *Session) DisplayStatus(presented, owned bool) {
 	case SourceSwitchingToGuest, SourceGuest:
 		if !owned {
 			s.faultService(ServiceVideo, videoNotPresented)
-		} else if presented && !s.videoConfigEnabled {
-			s.sendVideoConfig(true)
+		} else if presented && !s.videoDisablePending {
+			s.updateCapture()
 		}
 	}
+}
+
+// IdleStopRemainingMS is how long a new capture request may have to
+// wait before the sender can start again.
+func (s *Session) IdleStopRemainingMS() int64 {
+	if !s.videoDisablePending || s.videoSource != SourceGuest {
+		return 0
+	}
+	return max(0, videoDisableTimeoutMS-(s.nowMS()-s.videoSourceMS))
+}
+
+// Keep the display presented between viewers. Wait for the disabled status
+// before restarting, so a late acknowledgement cannot tear down a new stream.
+func (s *Session) updateCapture() {
+	// A caller can time out before the sender starts. Let an accepted
+	// restart reach its status or switch timeout before pausing again.
+	starting := s.videoSource == SourceSwitchingToGuest && (s.videoConfigEnabled || s.videoIdleRetry != idleNoRetry)
+	if s.video.VideoWanted() || s.snapshot.id != 0 || starting {
+		if !s.videoConfigEnabled {
+			if s.videoSource == SourceGuest && !s.videoSenderEnabled {
+				// Resume with the usual startup timeout, without a hotplug.
+				s.setSource(SourceSwitchingToGuest)
+			}
+			s.sendVideoConfig(true)
+		}
+		return
+	}
+	if !s.videoSenderEnabled && !s.videoAnswerPending && s.videoSource == SourceGuest {
+		return
+	}
+	if s.videoSenderEnabled {
+		s.videoStopStream()
+	}
+	s.videoIdleRetry = idleNoRetry
+	s.videoDisablePending = true
+	s.setSource(SourceGuest)
+	s.sendVideoConfig(false)
 }
 
 // A change of the capture display restarts the sender's stream, so +5 V from
@@ -288,6 +349,7 @@ func (s *Session) handleVideoCapabilities(payload []byte) {
 	}
 	s.serviceFaulted[ServiceVideo] = false
 	s.videoError = ""
+	s.videoIdleRetry = idleNoRetry
 	s.videoRegistered = !withdrawal
 	s.videoCodecFlags = flags
 	s.videoMaxWidth = width
@@ -366,6 +428,9 @@ func (s *Session) videoStartStream(width, height, fps uint32, codec Codec, reset
 }
 
 func (s *Session) handleEnabledStatus(payload []byte) {
+	if s.videoDisablePending {
+		return // Sent before the sender saw the stop request.
+	}
 	if s.videoCodecChanging {
 		if Codec(payload[2]) != s.settings.Codec {
 			// Sent before the sender had the new codec.
@@ -378,6 +443,7 @@ func (s *Session) handleEnabledStatus(payload []byte) {
 		return
 	}
 	if s.videoSource == SourceSwitchingToGuest && s.videoConfigEnabled {
+		s.videoIdleRetry = idleNoRetry
 		s.setSource(SourceGuest)
 	} else if s.videoSource != SourceGuest {
 		// Stale: the KVM has asked the sender to stop.
@@ -400,7 +466,21 @@ func (s *Session) handleEnabledStatus(payload []byte) {
 }
 
 func (s *Session) handleDisabledStatus(payload []byte) {
+	if s.videoIdleRetry == idleReplyOutstanding {
+		s.videoIdleRetry = idleReplyReceived
+		// The USB queue can still contain the previous stop reply. Ignore
+		// one such reply during startup, but always handle display errors.
+		if s.videoSource == SourceSwitchingToGuest && s.videoConfigEnabled && le.Uint32(payload[28:]) == 0 {
+			return
+		}
+	}
 	s.videoSenderEnabled = false
+	if s.videoDisablePending && s.videoSource == SourceGuest {
+		s.videoDisablePending = false
+		s.videoCodecChanging = false
+		s.notifyState() // A screenshot waiting for the stop can now resume capture.
+		return          // Idle. The display still belongs to OS Services.
+	}
 	if !s.videoDisablePending && s.videoSource != SourceGuest &&
 		(s.videoSource != SourceSwitchingToGuest || !s.videoConfigEnabled) {
 		return
@@ -461,6 +541,9 @@ func (s *Session) videoApplySettings(previous *Settings) {
 	showing := s.videoSource == SourceSwitchingToGuest || s.videoSource == SourceGuest
 	switch {
 	case !showing:
+		if !now.VideoEnabled || !s.videoCodecOffered() {
+			s.videoIdleRetry = idleNoRetry
+		}
 		s.videoSwitchWanted = now.VideoEnabled
 		if !now.VideoEnabled {
 			s.sendVideoConfig(false)
@@ -991,7 +1074,11 @@ func (s *Session) videoTick(now int64) {
 			s.sendVideoConfig(false)
 		}
 	case s.videoDisablePending && elapsed >= videoDisableTimeoutMS:
+		idle := s.videoSource == SourceGuest
 		s.videoRestore()
+		if idle {
+			s.videoIdleRetry = idleReplyOutstanding
+		}
 	case s.videoAccepting():
 		// A request not answered in time is given back, then taken and
 		// asked again.

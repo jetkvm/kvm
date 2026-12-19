@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strconv"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/usbgadget"
@@ -23,6 +25,35 @@ func (n *recordingNative) VideoSetCodecType(codecType int) error {
 func (n *recordingNative) VideoStart() error {
 	n.calls = append(n.calls, "start")
 	return nil
+}
+
+func TestGuestVideoOnlyCountsVideoSessions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &osServicesService{}
+		first := &Session{VideoTrack: &webrtc.TrackLocalStaticSample{}}
+		second := &Session{VideoTrack: &webrtc.TrackLocalStaticSample{}}
+		data := &Session{}
+		changeActiveSessions(data, 1)
+		defer changeActiveSessions(data, -1)
+		if s.VideoWanted() {
+			t.Fatal("a data-only connection started capture")
+		}
+		changeActiveSessions(first, 1)
+		changeActiveSessions(second, 1)
+		changeActiveSessions(first, -1)
+		if !s.VideoWanted() {
+			t.Error("teardown of an old session stopped its replacement")
+		}
+		changeActiveSessions(second, -1)
+		time.Sleep(500 * time.Millisecond)
+		if !s.VideoWanted() {
+			t.Error("capture stopped during a brief gap between viewers")
+		}
+		time.Sleep(time.Second)
+		if s.VideoWanted() {
+			t.Error("a data-only connection kept capture running")
+		}
+	})
 }
 
 func TestStartNativeVideoForSessionSetsCodecBeforeStart(t *testing.T) {
@@ -105,11 +136,11 @@ func TestLastSessionDisconnectedPreservesReplacementAudio(t *testing.T) {
 
 	// Reproduce the interleaving without scheduler timing: old teardown has
 	// already performed its owner-specific stop and decided it was last.
-	if remaining := decrActiveSessions(); remaining != 0 {
+	if remaining := changeActiveSessions(&Session{}, -1); remaining != 0 {
 		t.Fatalf("old session left %d sessions, want 0", remaining)
 	}
 	// Before that teardown resumes, a replacement connects and owns capture.
-	if active := incrActiveSessions(); active != 1 {
+	if active := changeActiveSessions(&Session{}, 1); active != 1 {
 		t.Fatalf("replacement has %d sessions, want 1", active)
 	}
 	canceled := false
