@@ -5,9 +5,11 @@ import (
 	"bytes"
 	"crypto/tls"
 	"errors"
+	"image"
 	"image/jpeg"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jetkvm/kvm/internal/keyboard"
@@ -25,6 +27,7 @@ const (
 	defaultQuality            = 6
 	h264QueueBytes            = 4 << 20
 	h264QueueFrames           = 120
+	h264SHMQueueLimit         = 8
 	h264Overflows             = 3
 	fallbackWidth             = 1280
 	fallbackHeight            = 720
@@ -81,11 +84,36 @@ type ClientInfo struct {
 }
 
 type jpegFrame struct {
+	buf         FrameBuffer
 	data        []byte
+	tightUpdate []byte // pre-framed [4B update][12B rect][2..4B tight][JPEG]
 	width       int
 	height      int
 	sequence    uint64
 	placeholder bool
+
+	decodeOnce sync.Once
+	decoded    *image.YCbCr
+	decodeErr  error
+}
+
+func (f *jpegFrame) retain() {
+	if f != nil && f.buf != nil {
+		f.buf.Retain()
+	}
+}
+
+func (f *jpegFrame) release() {
+	if f != nil && f.buf != nil {
+		f.buf.Release()
+	}
+}
+
+func (f *jpegFrame) decode() (*image.YCbCr, error) {
+	f.decodeOnce.Do(func() {
+		f.decoded, f.decodeErr = decodeFrame(f.data)
+	})
+	return f.decoded, f.decodeErr
 }
 
 type Server struct {
@@ -101,6 +129,11 @@ type Server struct {
 	closed   bool
 	revoked  [2]int
 
+	h264Clients atomic.Int32
+	ledsAtomic  atomic.Uint32
+	screenW     atomic.Int32
+	screenH     atomic.Int32
+
 	handlers sync.WaitGroup
 
 	demandMu     sync.Mutex
@@ -111,12 +144,25 @@ type Server struct {
 }
 
 func New(opts Options) *Server {
-	return &Server{
+	s := &Server{
 		opts:    opts,
 		clients: map[*client]struct{}{},
 		pending: map[net.Conn]string{},
 		screen:  Screen{Width: fallbackWidth, Height: fallbackHeight},
 	}
+	s.screenW.Store(fallbackWidth)
+	s.screenH.Store(fallbackHeight)
+	return s
+}
+
+func (s *Server) recountClientsLocked() {
+	var h264Count int32
+	for c := range s.clients {
+		if c.mode(s.screen) == ModeH264 {
+			h264Count++
+		}
+	}
+	s.h264Clients.Store(h264Count)
 }
 
 func (s *Server) Serve(listener net.Listener) error {
@@ -163,7 +209,10 @@ func (s *Server) Close() {
 	for c := range s.clients {
 		conns = append(conns, c.conn)
 	}
+	oldFrame := s.frame
+	s.frame = nil
 	s.mu.Unlock()
+	oldFrame.release()
 	for _, conn := range conns {
 		_ = conn.Close()
 	}
@@ -209,6 +258,7 @@ func (s *Server) SetLEDs(leds byte) {
 		return
 	}
 	s.leds = leds
+	s.ledsAtomic.Store(uint32(leds))
 	for c := range s.clients {
 		c.poke()
 	}
@@ -226,12 +276,18 @@ func (s *Server) SetScreen(screen Screen) {
 	modeChanged := false
 	for c := range s.clients {
 		modeChanged = modeChanged || c.mode(screen) != c.mode(s.screen)
-		c.queue, c.queueBytes, c.synced = nil, 0, false
+		c.clearQueueLocked()
+		c.synced = false
 		c.poke()
 	}
 	s.screen = screen
+	s.screenW.Store(int32(screen.Width))
+	s.screenH.Store(int32(screen.Height))
+	oldFrame := s.frame
 	s.frame = nil
+	s.recountClientsLocked()
 	s.mu.Unlock()
+	oldFrame.release()
 	s.showPlaceholder()
 	s.apply(false)
 	if modeChanged {
@@ -243,7 +299,8 @@ func (s *Server) RestartVideo() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for c := range s.clients {
-		c.queue, c.queueBytes, c.synced, c.resyncAt = nil, 0, false, time.Time{}
+		c.clearQueueLocked()
+		c.synced, c.resyncAt = false, time.Time{}
 	}
 }
 
@@ -257,17 +314,90 @@ func (s *Server) PushJPEG(data []byte) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if !s.screen.Signal || config.Width != s.screen.Width || config.Height != s.screen.Height {
+		s.mu.Unlock()
 		return
 	}
 	if s.frame != nil && bytes.Equal(s.frame.data, data) {
+		s.mu.Unlock()
 		return
 	}
-	s.publish(&jpegFrame{data: bytes.Clone(data), width: config.Width, height: config.Height})
+	old := s.publishLocked(&jpegFrame{data: bytes.Clone(data), width: config.Width, height: config.Height})
+	s.mu.Unlock()
+	old.release()
+}
+
+// PushJPEGFrame publishes a zero-copy reference-counted JPEG frame from the
+// native shared-memory ring, pre-framing the RFB Tight header once in headroom.
+func (s *Server) PushJPEGFrame(fb FrameBuffer) {
+	if fb == nil {
+		return
+	}
+	data := fb.FrameBytes()
+	if len(data) == 0 {
+		return
+	}
+	width, height := fb.FrameSize()
+	if width <= 0 || height <= 0 {
+		config, err := jpeg.DecodeConfig(bytes.NewReader(data))
+		if err != nil {
+			return
+		}
+		width, height = config.Width, config.Height
+	}
+	tightUpdate, _ := buildTightUpdatePrefix(fb, width, height)
+
+	s.mu.Lock()
+	if !s.screen.Signal || width != s.screen.Width || height != s.screen.Height {
+		s.mu.Unlock()
+		return
+	}
+	// The encoder sends a still screen again at intervals. A picture that
+	// equals the one on show is not published again.
+	if s.frame != nil && bytes.Equal(s.frame.data, data) {
+		s.mu.Unlock()
+		return
+	}
+	fb.Retain()
+	old := s.publishLocked(&jpegFrame{
+		buf:         fb,
+		data:        data,
+		tightUpdate: tightUpdate,
+		width:       width,
+		height:      height,
+	})
+	s.mu.Unlock()
+	old.release()
 }
 
 func (s *Server) PushH264(frame []byte) {
+	if s.h264Clients.Load() == 0 {
+		return
+	}
+	s.pushH264(nil, frame)
+}
+
+// PushH264Frame publishes a zero-copy reference-counted H.264 access unit.
+func (s *Server) PushH264Frame(fb FrameBuffer) {
+	if fb == nil || s.h264Clients.Load() == 0 {
+		return
+	}
+	s.pushH264(fb, fb.FrameBytes())
+}
+
+func (s *Server) pushH264(fb FrameBuffer, frame []byte) {
+	var framed []byte
+	var framedW, framedH int
+	if fb != nil {
+		w := int(s.screenW.Load())
+		h := int(s.screenH.Load())
+		if w > 0 && h > 0 {
+			if f, ok := buildH264UpdatePrefix(fb, w, h); ok {
+				framed, framedW, framedH = f, w, h
+			}
+		}
+	}
+
 	s.mu.Lock()
 	if !s.screen.Signal || !s.screen.H264 {
 		s.mu.Unlock()
@@ -289,18 +419,36 @@ func (s *Server) PushH264(frame []byte) {
 			}
 			c.synced, reset = true, true
 		}
-		if shared == nil {
-			shared = bytes.Clone(frame)
+		var item h264Frame
+		if fb != nil && len(c.queue) < h264SHMQueueLimit {
+			fb.Retain()
+			item = h264Frame{
+				buf:    fb,
+				data:   frame,
+				reset:  reset,
+				width:  framedW,
+				height: framedH,
+			}
+			if !reset && framedW == s.screen.Width && framedH == s.screen.Height {
+				item.framed = framed
+			}
+		} else {
+			if shared == nil {
+				shared = bytes.Clone(frame)
+			}
+			item = h264Frame{data: shared, reset: reset}
 		}
-		c.queue = append(c.queue, h264Frame{data: shared, reset: reset})
-		c.queueBytes += len(shared)
+		c.queue = append(c.queue, item)
+		c.queueBytes += len(item.data)
 		if len(c.queue) > h264QueueFrames || c.queueBytes > h264QueueBytes {
-			c.queue, c.queueBytes, c.synced = nil, 0, false
+			c.clearQueueLocked()
+			c.synced = false
 			c.resyncAt = now.Add(resyncInterval)
 			c.overflows++
 			if c.overflows == h264Overflows {
 				c.full = true
 				slow = !s.closed
+				s.recountClientsLocked()
 				c.poke()
 			}
 			continue
@@ -323,13 +471,15 @@ func (s *Server) PushH264(frame []byte) {
 	}
 }
 
-func (s *Server) publish(frame *jpegFrame) {
+func (s *Server) publishLocked(frame *jpegFrame) *jpegFrame {
 	s.sequence++
 	frame.sequence = s.sequence
+	old := s.frame
 	s.frame = frame
 	for c := range s.clients {
 		c.poke()
 	}
+	return old
 }
 
 func (s *Server) showPlaceholder() {
@@ -346,10 +496,12 @@ func (s *Server) showPlaceholder() {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	var old *jpegFrame
 	if s.screen == screen && s.frame == nil {
-		s.publish(&jpegFrame{data: data, width: screen.Width, height: screen.Height, placeholder: true})
+		old = s.publishLocked(&jpegFrame{data: data, width: screen.Width, height: screen.Height, placeholder: true})
 	}
+	s.mu.Unlock()
+	old.release()
 }
 
 func (s *Server) apply(force bool) {
@@ -444,7 +596,9 @@ func (s *Server) handle(conn net.Conn, ip string) {
 		height:         s.screen.Height,
 		encodings:      clientEncodings{quality: defaultQuality},
 	}
+	c.setDims(s.screen.Width, s.screen.Height)
 	s.clients[c] = struct{}{}
+	s.recountClientsLocked()
 	s.mu.Unlock()
 
 	logger.Info().Bool("encrypted", c.encrypted).Msg("VNC viewer connected")
@@ -455,7 +609,9 @@ func (s *Server) handle(conn net.Conn, ip string) {
 	err = c.run()
 
 	s.mu.Lock()
+	c.clearQueueLocked()
 	delete(s.clients, c)
+	s.recountClientsLocked()
 	s.mu.Unlock()
 	s.apply(false)
 	s.changed()

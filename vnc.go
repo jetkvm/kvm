@@ -245,6 +245,12 @@ func vncPushVideo(frame []byte, codec int) {
 	}
 }
 
+func vncPushVideoFrame(frame *native.FrameBuffer, codec int) {
+	if server := vncServer.Load(); server != nil && codec == videoCodecH264 {
+		server.PushH264Frame(frame)
+	}
+}
+
 func vncViewers() int {
 	if server := vncServer.Load(); server != nil {
 		return len(server.Clients())
