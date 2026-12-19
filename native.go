@@ -84,7 +84,7 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 				return
 			}
 			session := currentSession
-			if session == nil || session.VideoTrack == nil || int(nativeVideoCodec.Load()) != sessionVideoCodecType(session) {
+			if session == nil || session.VideoTrack == nil || codec != sessionVideoCodecType(session) {
 				return
 			}
 			if err := session.writeVideoFrame(videoClockHardware, frame, pts); err != nil {
