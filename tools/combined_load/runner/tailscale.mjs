@@ -1,5 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import net from 'node:net';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
@@ -156,7 +158,40 @@ export function tailscaleSwitch({
   };
 }
 
-async function verifyHostExitNodeRoute(address, runFn = run) {
+export function isPublicInternetIP(ip) {
+  const clean = ip.replace(/^::ffff:/i, '');
+  if (net.isIPv4(clean)) {
+    const [a, b] = clean.split('.').map(Number);
+    if (a === 0 || a === 10 || a === 127) return false;
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a >= 224) return false;
+    return true;
+  }
+  if (net.isIPv6(clean)) {
+    const lower = clean.toLowerCase();
+    if (lower === '::' || lower === '::1') return false;
+    const head = Number.parseInt(lower.split(':')[0] || '0', 16);
+    if ((head & 0xfe00) === 0xfc00) return false; // fc00::/7 ULA
+    if ((head & 0xffc0) === 0xfe80) return false; // fe80::/10 link-local
+    if ((head & 0xff00) === 0xff00) return false; // ff00::/8 multicast
+    return true;
+  }
+  return false;
+}
+
+export async function verifyHostExitNodeRoute(address, targetUrl, { runFn = run, lookupFn = dns.lookup } = {}) {
+  const parsed = new URL(targetUrl);
+  const host = parsed.hostname.replace(/^\[|\]$/g, '');
+  const resolved = net.isIP(host) ? [{ address: host }] : await lookupFn(host, { all: true });
+  if (!resolved.length || !resolved.every(r => isPublicInternetIP(r.address))) {
+    throw new Error(
+      `tailscaleExitNode without JETKVM_TAILSCALE_PEER_CONTAINER requires a public internet stream URL (got ${targetUrl} -> ${resolved.map(r => r.address).join(', ') || 'unresolved'}); LAN/private destinations bypass exit-node routing`,
+    );
+  }
+
   let stdout;
   try {
     ({ stdout } = await runFn('tailscale', ['status', '--json'], { timeout: 5000 }));
@@ -268,7 +303,7 @@ export function tailscaleExitNodeSwitch({
         }
         await new Promise(resolve => setTimeout(resolve, 1000));
       } else {
-        await verifyHostRoute(address);
+        await verifyHostRoute(address, streamUrl());
       }
       totalBytes = 0;
       errors = 0;

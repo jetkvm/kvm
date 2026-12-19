@@ -87,6 +87,7 @@ func TestKernelTSFilterEnforcesPolicy(t *testing.T) {
 	allowedPort := forwardEchoLocal(t)
 	blockedPort := forwardEchoLocal(t)
 
+	selfAddrs := []netip.Prefix{netip.MustParsePrefix("100.64.0.1/32")}
 	matches := []filter.Match{
 		{
 			IPProto: views.SliceOf([]ipproto.Proto{ipproto.TCP}),
@@ -96,21 +97,27 @@ func TestKernelTSFilterEnforcesPolicy(t *testing.T) {
 					Net:   netip.MustParsePrefix("100.64.0.1/32"),
 					Ports: filtertype.PortRange{First: uint16(allowedPort), Last: uint16(allowedPort)},
 				},
+				// Exit-node default-route permission must apply only to forward,
+				// never opening unlisted local ports on input.
+				{
+					Net:   netip.MustParsePrefix("0.0.0.0/0"),
+					Ports: filtertype.PortRange{First: 0, Last: 65535},
+				},
 			},
 		},
 	}
 
-	require.NoError(t, installTSFilterRules(forwardTun, false, matches, nil))
+	require.NoError(t, installTSFilterRules(forwardTun, false, matches, selfAddrs, nil))
 
 	seen, err := forwardDial(tailnet, "100.64.0.1", allowedPort)
 	require.NoError(t, err, "allowed peer and port must pass packet filter")
 	assert.Equal(t, "100.64.0.2", seen)
 
 	_, err = forwardDial(tailnet, "100.64.0.1", blockedPort)
-	assert.Error(t, err, "unlisted port must be blocked by packet filter")
+	assert.Error(t, err, "unlisted port must be blocked by packet filter even when 0.0.0.0/0 exit-node rule is present")
 
 	// Shields-up mode must block all new inbound connections on tun.
-	require.NoError(t, installTSFilterRules(forwardTun, true, matches, nil))
+	require.NoError(t, installTSFilterRules(forwardTun, true, matches, selfAddrs, nil))
 	_, err = forwardDial(tailnet, "100.64.0.1", allowedPort)
 	assert.Error(t, err, "shields-up must block even previously allowed ports")
 

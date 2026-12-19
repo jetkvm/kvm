@@ -6,7 +6,7 @@ import { validateList } from './driver.mjs';
 import { judge, metricsSummary, readJsonc, report, validateCriteria, validateKnown } from './judge.mjs';
 import { parsePrometheusMetrics } from './recorder.mjs';
 import { VARIABLES } from './switches.mjs';
-import { tailscaleExitNodeSwitch } from './tailscale.mjs';
+import { isPublicInternetIP, tailscaleExitNodeSwitch, verifyHostExitNodeRoute } from './tailscale.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -95,4 +95,26 @@ test('tailscaleExitNodeSwitch refuses unrouted host downloads when peerContainer
     },
   });
   await assert.rejects(() => sw.on(), /not using exit node 100\.64\.0\.10/);
+});
+
+test('verifyHostExitNodeRoute rejects private LAN stream URLs and requires matching ExitNodeStatus', async () => {
+  assert.equal(isPublicInternetIP('192.168.1.10'), false);
+  assert.equal(isPublicInternetIP('100.64.0.10'), false);
+  assert.equal(isPublicInternetIP('127.0.0.1'), false);
+  assert.equal(isPublicInternetIP('fd7a:115c:a1e0::1'), false);
+  assert.equal(isPublicInternetIP('1.1.1.1'), true);
+  assert.equal(isPublicInternetIP('2606:4700:4700::1111'), true);
+
+  await assert.rejects(
+    () => verifyHostExitNodeRoute('100.64.0.10', 'http://192.168.1.25:8080/stream', {
+      runFn: async () => ({ stdout: JSON.stringify({ ExitNodeStatus: { Online: true, TailscaleIPs: ['100.64.0.10'] } }) }),
+    }),
+    /public internet stream URL/,
+  );
+
+  await assert.doesNotReject(
+    () => verifyHostExitNodeRoute('100.64.0.10', 'https://1.1.1.1/stream', {
+      runFn: async () => ({ stdout: JSON.stringify({ ExitNodeStatus: { Online: true, TailscaleIPs: ['100.64.0.10'] } }) }),
+    }),
+  );
 });

@@ -62,7 +62,7 @@ const (
 	// While a peer has received direct UDP traffic within this window, ignore
 	// duplicate/stale DERP transport packets so the loopback proxy never
 	// hijacks an active direct kernel endpoint.
-	directDERPGrace = 10 * time.Second
+	directDERPGrace = 15 * time.Second
 
 	// Interval for pushing newly discovered magicsock direct endpoints into
 	// kernel WireGuard peers that have not yet established a direct path.
@@ -394,8 +394,12 @@ type derpPeerProxy struct {
 }
 
 type directPeerState struct {
-	lastRxBytes  int64
-	lastDirectAt time.Time
+	directActive  bool
+	lastDirectRx  int64
+	lastHandshake time.Time
+	lastDirectAt  time.Time
+	derpInjected  uint64
+	seenDERPCount uint64
 }
 
 // kernelWGEngine wraps Tailscale's userspace wgengine (keeping magicsock STUN,
@@ -410,10 +414,12 @@ type kernelWGEngine struct {
 	lb atomic.Pointer[ipnlocal.LocalBackend]
 
 	mu           sync.Mutex
+	filterMu     sync.Mutex
 	closed       bool
 	privateKey   key.NodePrivate
 	muxTSPort    uint16
 	shieldsUp    bool
+	filterGen    uint64
 	peerConfigFn func(key.NodePublic) ([]netip.Prefix, bool)
 	derpProxies  map[key.NodePublic]*derpPeerProxy
 	knownPeers   map[key.NodePublic]bool
@@ -451,6 +457,7 @@ func (e *kernelWGEngine) SetFilter(filt *filter.Filter) {
 	e.Engine.SetFilter(filt)
 	e.mu.Lock()
 	e.shieldsUp = filt == nil || filt.ShieldsUp()
+	e.filterGen++
 	closed := e.closed
 	e.mu.Unlock()
 	if !closed {
@@ -479,16 +486,23 @@ func (e *kernelWGEngine) applyPacketFilter() {
 		return
 	}
 	shieldsUp := e.shieldsUp
+	gen := e.filterGen
 	e.mu.Unlock()
 
 	var (
-		matches []filter.Match
-		peers   []tailcfg.NodeView
+		matches   []filter.Match
+		selfAddrs []netip.Prefix
+		peers     []tailcfg.NodeView
 	)
 	if !shieldsUp {
 		if lb := e.lb.Load(); lb != nil {
 			if nm := lb.NetMapWithPeers(); nm != nil {
 				matches = nm.PacketFilter
+				addrs := nm.GetAddresses()
+				selfAddrs = make([]netip.Prefix, addrs.Len())
+				for i := range addrs.Len() {
+					selfAddrs[i] = addrs.At(i)
+				}
 				peers = nm.Peers
 			} else {
 				shieldsUp = true
@@ -498,7 +512,17 @@ func (e *kernelWGEngine) applyPacketFilter() {
 		}
 	}
 
-	if err := installTSFilterRules(e.kwg.name, shieldsUp, matches, peers); err != nil && e.logf != nil {
+	e.filterMu.Lock()
+	defer e.filterMu.Unlock()
+
+	e.mu.Lock()
+	stale := e.closed || e.filterGen != gen
+	e.mu.Unlock()
+	if stale {
+		return
+	}
+
+	if err := installTSFilterRules(e.kwg.name, shieldsUp, matches, selfAddrs, peers); err != nil && e.logf != nil {
 		e.logf("kernel-wg: failed to apply nftables packet filter: %v", err)
 	}
 }
@@ -703,8 +727,39 @@ func (e *kernelWGEngine) refreshDiscoveredEndpoints() {
 		return
 	}
 
+	now := time.Now()
 	var updates []wgtypes.PeerConfig
 	for pk := range e.knownPeers {
+		wgPub := nodePublicToWGKey(pk)
+		kp, ok := kernelPeers[wgPub]
+		if !ok {
+			continue
+		}
+
+		// Update cached direct-path liveness using the single periodic dump so
+		// handleDERPRecv never performs per-packet netlink dumps and never
+		// counts DERP-injected packets as direct traffic.
+		st := e.directPeers[pk]
+		if st == nil {
+			st = &directPeerState{}
+			e.directPeers[pk] = st
+		}
+		isDirect := kp.Endpoint != nil && !kp.Endpoint.IP.IsLoopback() && !kp.LastHandshakeTime.IsZero()
+		if !isDirect {
+			st.directActive = false
+			st.lastDirectRx = kp.ReceiveBytes
+			st.lastHandshake = kp.LastHandshakeTime
+			st.seenDERPCount = st.derpInjected
+		} else {
+			if st.derpInjected == st.seenDERPCount && (kp.ReceiveBytes > st.lastDirectRx || kp.LastHandshakeTime.After(st.lastHandshake)) {
+				st.lastDirectAt = now
+			}
+			st.lastDirectRx = kp.ReceiveBytes
+			st.lastHandshake = kp.LastHandshakeTime
+			st.seenDERPCount = st.derpInjected
+			st.directActive = !st.lastDirectAt.IsZero() && now.Sub(st.lastDirectAt) < directDERPGrace
+		}
+
 		ps := peerStatuses[pk]
 		if ps == nil || ps.CurAddr == "" {
 			continue
@@ -713,15 +768,10 @@ func (e *kernelWGEngine) refreshDiscoveredEndpoints() {
 		if err != nil || ap.Addr().IsLoopback() {
 			continue
 		}
-		wgPub := nodePublicToWGKey(pk)
-		kp, ok := kernelPeers[wgPub]
-		if !ok {
-			continue
-		}
 		// Only seed or upgrade peers that have no endpoint or are currently
 		// pinned to the loopback DERP proxy; leave active direct endpoints
 		// managed by kernel WireGuard roaming.
-		if kp.Endpoint != nil && !kp.Endpoint.IP.IsLoopback() && !kp.LastHandshakeTime.IsZero() && time.Since(kp.LastHandshakeTime) < 3*time.Minute {
+		if isDirect && time.Since(kp.LastHandshakeTime) < 3*time.Minute {
 			continue
 		}
 		updates = append(updates, wgtypes.PeerConfig{
@@ -771,31 +821,27 @@ func (e *kernelWGEngine) ensureDERPProxyLocked(src key.NodePublic, regionID int)
 	return proxy, nil
 }
 
-// shouldSkipDERPForDirectLocked reports whether src currently has a live direct
-// kernel UDP path that would be hijacked if we injected pkt from the loopback
-// DERP proxy. Fresh WireGuard handshake initiations (type 1) and peers whose
-// direct path has been silent for directDERPGrace are allowed through so
-// direct-to-DERP failover remains seamless.
+// shouldSkipDERPForDirectLocked reports whether src currently has a verified
+// direct kernel UDP path (updated periodically by refreshDiscoveredEndpoints)
+// that would be hijacked if we injected pkt from the loopback DERP proxy.
+// Fresh WireGuard handshake initiations (type 1) and peers whose direct path
+// is inactive or stale are always allowed through.
 func (e *kernelWGEngine) shouldSkipDERPForDirectLocked(src key.NodePublic, pkt []byte, now time.Time) bool {
-	if len(pkt) > 0 && pkt[0] == 1 {
-		return false
-	}
-	kp := e.lookupKernelPeer(nodePublicToWGKey(src))
-	if kp == nil || kp.Endpoint == nil || kp.Endpoint.IP.IsLoopback() || kp.LastHandshakeTime.IsZero() {
-		return false
-	}
-
 	st := e.directPeers[src]
-	if st == nil {
-		st = &directPeerState{lastRxBytes: kp.ReceiveBytes, lastDirectAt: now}
-		e.directPeers[src] = st
-		return true
+	if len(pkt) > 0 && pkt[0] == 1 {
+		if st != nil {
+			st.directActive = false
+		}
+		return false
 	}
-	if kp.ReceiveBytes > st.lastRxBytes || (!kp.LastHandshakeTime.IsZero() && kp.LastHandshakeTime.After(st.lastDirectAt)) {
-		st.lastRxBytes = kp.ReceiveBytes
-		st.lastDirectAt = now
+	if st == nil || !st.directActive {
+		return false
 	}
-	return now.Sub(st.lastDirectAt) < directDERPGrace
+	if now.Sub(st.lastDirectAt) >= directDERPGrace {
+		st.directActive = false
+		return false
+	}
+	return true
 }
 
 // handleDERPRecv bridges DERP-relayed WireGuard packets from magicsock into
@@ -819,6 +865,13 @@ func (e *kernelWGEngine) handleDERPRecv(regionID int, src key.NodePublic, pkt []
 		}
 		return true
 	}
+	st := e.directPeers[src]
+	if st == nil {
+		st = &directPeerState{}
+		e.directPeers[src] = st
+	}
+	st.directActive = false
+	st.derpInjected++
 	e.mu.Unlock()
 
 	_, _ = proxy.conn.Write(pkt)
@@ -849,14 +902,21 @@ func (e *kernelWGEngine) ResetAndStop() (*wgengine.Status, error) {
 	e.knownPeers = make(map[key.NodePublic]bool)
 	e.directPeers = make(map[key.NodePublic]*directPeerState)
 	e.shieldsUp = true
+	e.filterGen++
 	var zeroKey wgtypes.Key
 	_ = e.kwg.wg.ConfigureDevice(e.kwg.name, wgtypes.Config{
 		PrivateKey:   &zeroKey,
 		ReplacePeers: true,
 	})
 	e.privateKey = key.NodePrivate{}
+	closed := e.closed
 	e.mu.Unlock()
-	_ = installTSFilterRules(e.kwg.name, true, nil, nil)
+
+	e.filterMu.Lock()
+	if !closed {
+		_ = installTSFilterRules(e.kwg.name, true, nil, nil, nil)
+	}
+	e.filterMu.Unlock()
 	return e.Engine.ResetAndStop()
 }
 
@@ -864,6 +924,7 @@ func (e *kernelWGEngine) Close() {
 	e.mu.Lock()
 	if !e.closed {
 		e.closed = true
+		e.filterGen++
 		e.stopOnce.Do(func() { close(e.stopCh) })
 		for pk, p := range e.derpProxies {
 			_ = p.conn.Close()
@@ -874,7 +935,9 @@ func (e *kernelWGEngine) Close() {
 	}
 	e.mu.Unlock()
 	_ = removeWGMuxRules()
+	e.filterMu.Lock()
 	_ = removeTSFilterRules()
+	e.filterMu.Unlock()
 	e.Engine.Close()
 }
 
@@ -940,7 +1003,7 @@ func startKernelNode(opts NodeOptions, kwg *KernelWGLink) (*local.Client, func()
 	sys.Tun.Get().Start()
 
 	// Fail closed on tailscale0 until LocalBackend loads the tailnet packet filter.
-	if err := installTSFilterRules(kwg.name, true, nil, nil); err != nil {
+	if err := installTSFilterRules(kwg.name, true, nil, nil, nil); err != nil {
 		kwgEng.Close()
 		_ = dialer.Close()
 		_ = netMon.Close()
