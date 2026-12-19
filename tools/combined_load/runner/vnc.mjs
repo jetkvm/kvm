@@ -227,6 +227,9 @@ export function vncServer({ rpc }) {
       if (users > 0) users--;
       if (users === 0) await restore();
     },
+    settle: async () => {
+      if (users === 0) await restore();
+    },
   };
 }
 
@@ -234,7 +237,7 @@ export function vncSwitch({ server, address, encodings, expects, connect = conne
   let viewer = null;
   let holdsServer = false;
   const release = async () => {
-    if (!holdsServer) return;
+    if (!holdsServer) return server.settle();
     await server.release();
     holdsServer = false;
   };

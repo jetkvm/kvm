@@ -881,6 +881,25 @@ func TestFailedJPEGStreamCallIsMadeAgain(t *testing.T) {
 	})
 }
 
+func TestJPEGStreamIsTurnedOffAfterAFailedCallWhenTheViewerLeaves(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	b.video.mu.Lock()
+	b.video.streamFails = 1
+	b.video.mu.Unlock()
+
+	v := b.connect(t, encodingTight, encodingQualityLow+9)
+	v.request(false)
+	eventually(t, "the call that fails was made", func() bool {
+		_, _, streams, _ := b.video.state()
+		return len(streams) == 1
+	})
+	_ = v.conn.Close()
+	eventually(t, "the stream is turned off, because the failed call can have reached the encoder", func() bool {
+		_, _, streams, _ := b.video.state()
+		return len(streams) == 2 && !streams[1].enabled
+	})
+}
+
 func TestTightViewerWith8BitPixelsGetsRawPixels(t *testing.T) {
 	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
 	v := b.connect(t, encodingTight, encodingQualityLow+6)

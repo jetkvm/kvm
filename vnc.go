@@ -310,7 +310,7 @@ func startVNCLocked() error {
 	vncServer.Store(server)
 	server.SetScreen(vncScreen())
 	if gadget != nil {
-		vncLEDsChanged(gadget.GetKeyboardState())
+		gadget.WithKeyboardState(vncLEDsChanged)
 	}
 	go func(listener net.Listener) {
 		if err := server.Serve(listener); err != nil && !errors.Is(err, net.ErrClosed) {

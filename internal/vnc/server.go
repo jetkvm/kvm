@@ -103,10 +103,11 @@ type Server struct {
 
 	handlers sync.WaitGroup
 
-	demandMu  sync.Mutex
-	held      bool
-	streaming bool
-	quality   int
+	demandMu     sync.Mutex
+	held         bool
+	streaming    bool
+	streamUnsure bool
+	quality      int
 }
 
 func New(opts Options) *Server {
@@ -361,8 +362,10 @@ func (s *Server) apply(force bool) {
 	if hold && (!s.held || force) {
 		s.opts.Video.Hold()
 	}
-	if stream != s.streaming || (stream && quality != s.quality) || (stream && force) {
-		if err := s.opts.Video.SetJPEGStream(stream, jpegStreamFPS, quality); err != nil {
+	if s.streamUnsure || stream != s.streaming || (stream && quality != s.quality) || (stream && force) {
+		err := s.opts.Video.SetJPEGStream(stream, jpegStreamFPS, quality)
+		s.streamUnsure = err != nil
+		if err != nil {
 			s.opts.Logger.Warn().Err(err).Bool("enabled", stream).Msg("failed to set the JPEG stream")
 		} else {
 			s.streaming, s.quality = stream, quality
