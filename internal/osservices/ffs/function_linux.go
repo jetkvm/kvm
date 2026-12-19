@@ -55,11 +55,12 @@ var ErrStopped = errors.New("ffs: stopped")
 // still waits for data, until the host sends some or the function is
 // disabled.
 type Function struct {
-	ep0  int
-	out  int
-	in   int
-	stop int
-	aio  *aioEndpoint
+	ep0    int
+	out    int
+	in     int
+	stop   int
+	aio    *aioEndpoint
+	reader *aioEndpoint
 }
 
 // Mounted reports whether a functionfs instance named name is mounted at
@@ -168,6 +169,9 @@ func Open(dir string, spareIN bool) (*Function, error) {
 		f.Close()
 		return nil, err
 	}
+	// Reading can still use the synchronous endpoint when the kernel
+	// cannot allocate a second AIO context.
+	f.reader, _ = newAIOReader(f.out)
 	return f, nil
 }
 
@@ -181,6 +185,10 @@ func (f *Function) Interrupt() {
 // With the last file closed, the instance takes new descriptors. With ep0
 // closed while the function is bound, the kernel unbinds the whole gadget.
 func (f *Function) Close() {
+	if f.reader != nil {
+		f.reader.close()
+		f.reader = nil
+	}
 	if f.aio != nil {
 		f.aio.close()
 		f.aio = nil
@@ -273,7 +281,12 @@ func (f *Function) Stall(setup Setup) error {
 // Read reads the OUT endpoint. While the function is disabled, the error is
 // EAGAIN.
 func (f *Function) Read(buf []byte) (int, error) {
-	n, err := retryEINTR(func() (int, error) { return unix.Read(f.out, buf) })
+	n, err := retryEINTR(func() (int, error) {
+		if f.reader != nil && len(buf) <= readCapacity {
+			return f.reader.transfer(iocbCmdPread, buf, -1)
+		}
+		return unix.Read(f.out, buf)
+	})
 	if err != nil {
 		return 0, err
 	}
