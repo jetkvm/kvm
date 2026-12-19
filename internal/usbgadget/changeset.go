@@ -325,7 +325,12 @@ func (fc *FileChange) getFileChangeResolvedAction() FileChangeResolvedAction {
 		// if the file is already a file with the expected content, do nothing
 		if fc.ActualState == FileStateFile {
 			looserMatch := baseName == "inquiry_string"
-			if compareFileContent(fc.ActualContent, fc.ExpectedContent, looserMatch) {
+			expected := fc.ExpectedContent
+			if baseName == "function_name" {
+				// UAC1 requires a newline on writes but omits it on reads.
+				expected = bytes.TrimSuffix(expected, []byte{'\n'})
+			}
+			if compareFileContent(fc.ActualContent, expected, looserMatch) {
 				return FileChangeResolvedActionDoNothing
 			}
 			// TODO: move this to somewhere else

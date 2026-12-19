@@ -41,3 +41,46 @@ func TestHasPendingChangesIgnoresMissingOptionalAttribute(t *testing.T) {
 		t.Fatal("an optional attribute with the wrong value was not reported as pending")
 	}
 }
+
+func TestAudioNameComparisonKeepsTheWriteNewline(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		actual  string
+		pending bool
+	}{
+		{"kernel readback", "USB Audio", false},
+		{"readback with newline", "USB Audio\n", false},
+		{"different name", "Old Name", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			file := filepath.Join(dir, "function_name")
+			if err := os.WriteFile(file, []byte(tc.actual), 0644); err != nil {
+				t.Fatal(err)
+			}
+			tx := &UsbGadgetTransaction{c: &ChangeSet{}, log: defaultLogger}
+			tx.mkdirAll("audio", dir, "audio function", nil)
+			tx.writeGadgetAttrs(dir, gadgetAttributes{"function_name": "USB Audio\n"}, "audio", nil)
+			pending, err := tx.HasPendingChanges()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pending != tc.pending {
+				t.Fatalf("pending=%v, want %v", pending, tc.pending)
+			}
+			if !pending {
+				return
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			written, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(written) != "USB Audio\n" {
+				t.Fatalf("write lost its newline: %q", written)
+			}
+		})
+	}
+}
