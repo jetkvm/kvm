@@ -84,7 +84,7 @@ func (vncVideo) Hold() {
 	defer videoPauseMu.Unlock()
 	vncVideoHeld.Store(true)
 	stopVideoSleepModeTicker()
-	_ = setHostDisplayAdvertised(true, "vnc_viewer", false)
+	_ = applyHostDisplayAdvertisement("vnc_viewer")
 	if getActiveSessions() == 0 || videoPausedBy != nil {
 		startVNCVideoLocked()
 	}
@@ -354,15 +354,17 @@ func rpcSetVNCPassword(password string) (VNCState, error) {
 			return vncStateLocked(), errVNCPasswordForm
 		}
 	}
-	previous := config.VNCPassword
+	previousPassword, previousEnabled := config.VNCPassword, config.VNCEnabled
 	config.VNCPassword = password
-	if password == "" && config.HashedPassword == "" && config.VNCEnabled {
+	if password == "" && config.HashedPassword == "" {
 		config.VNCEnabled = false
-		stopVNCLocked()
 	}
 	if err := SaveConfig(); err != nil {
-		config.VNCPassword = previous
+		config.VNCPassword, config.VNCEnabled = previousPassword, previousEnabled
 		return vncStateLocked(), fmt.Errorf("failed to save the VNC password: %w", err)
+	}
+	if !config.VNCEnabled {
+		stopVNCLocked()
 	}
 	return vncStateLocked(), nil
 }

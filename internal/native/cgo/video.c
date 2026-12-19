@@ -841,8 +841,8 @@ static uint32_t jpeg_stream_height = 0;
 static uint64_t jpeg_stream_sent_us = 0;
 static pthread_t jpeg_stream_thread;
 static volatile bool jpeg_stream_running = false;
-static volatile bool jpeg_stream_dirty = false;
-static volatile bool jpeg_stream_busy = false;
+static atomic_bool jpeg_stream_dirty = false;
+static atomic_bool jpeg_stream_busy = false;
 
 static uint32_t jpeg_full_range(uint32_t value, uint32_t range)
 {

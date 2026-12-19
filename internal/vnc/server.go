@@ -93,6 +93,8 @@ type Server struct {
 	leds     byte
 	closed   bool
 
+	handlers sync.WaitGroup
+
 	demandMu  sync.Mutex
 	held      bool
 	streaming bool
@@ -118,13 +120,17 @@ func (s *Server) Serve(listener net.Listener) error {
 		refuse := s.closed || len(s.pending) >= maxPending
 		if !refuse {
 			s.pending[conn] = struct{}{}
+			s.handlers.Add(1)
 		}
 		s.mu.Unlock()
 		if refuse {
 			_ = conn.Close()
 			continue
 		}
-		go s.handle(conn)
+		go func() {
+			defer s.handlers.Done()
+			s.handle(conn)
+		}()
 	}
 }
 
@@ -138,6 +144,7 @@ func (s *Server) Close() {
 		_ = c.conn.Close()
 	}
 	s.mu.Unlock()
+	s.handlers.Wait()
 }
 
 func (s *Server) Clients() []ClientInfo {

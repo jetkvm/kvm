@@ -206,3 +206,33 @@ func TestVNCReportsAPortThatIsTaken(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "RFB 003.008\n", greeting)
 }
+
+func TestVNCStaysOnWhenThePasswordRemovalIsNotSaved(t *testing.T) {
+	setupVNCTest(t)
+	_, err := rpcSetVNCPassword("s3cret!!")
+	require.NoError(t, err)
+	_, err = rpcSetVNCEnabled(true)
+	require.NoError(t, err)
+
+	blocker := filepath.Join(t.TempDir(), "file")
+	require.NoError(t, os.WriteFile(blocker, nil, 0o600))
+	configPath = filepath.Join(blocker, "kvm_config.json")
+
+	state, err := rpcSetVNCPassword("")
+	require.Error(t, err)
+	require.True(t, state.Enabled)
+	require.True(t, state.VNCPassword)
+	greeting, err := vncGreeting(t)
+	require.NoError(t, err)
+	require.Equal(t, "RFB 003.008\n", greeting)
+}
+
+func TestDisplayStaysAdvertisedForAVNCViewer(t *testing.T) {
+	setupVNCTest(t)
+	config.HideDisplayWhenIdle = true
+	t.Cleanup(func() { vncVideoHeld.Store(false) })
+
+	require.False(t, shouldAdvertiseHostDisplayLocked())
+	vncVideoHeld.Store(true)
+	require.True(t, shouldAdvertiseHostDisplayLocked())
+}

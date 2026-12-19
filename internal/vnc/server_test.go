@@ -854,3 +854,20 @@ func TestInputReachesTheTarget(t *testing.T) {
 		return reports[len(reports)-1] == Report{} && pointers[len(pointers)-1].buttons == 0
 	})
 }
+
+func TestCloseReleasesVideoBeforeItReturns(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: "secret"})
+	v := b.connect(t, encodingTight, encodingQualityLow+8)
+	v.request(false)
+	eventually(t, "the viewer holds video", func() bool {
+		holds, _, _, _ := b.video.state()
+		return holds == 1
+	})
+
+	b.server.Close()
+
+	holds, releases, _, _ := b.video.state()
+	if holds != 1 || releases != 1 {
+		t.Fatalf("after Close: %d holds and %d releases, want 1 and 1", holds, releases)
+	}
+}
