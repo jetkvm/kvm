@@ -98,6 +98,18 @@ func TestPushJPEGFrameSkipsARepeatedPicture(t *testing.T) {
 	}
 }
 
+func TestPushJPEGFrameAfterCloseHoldsNoFrame(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	b.server.Close()
+
+	frame := newTestFrameBuffer(picture(testWidth, testHeight, red, image.Rectangle{}, red), testWidth, testHeight, 32)
+	b.server.PushJPEGFrame(frame)
+	frame.Release()
+	if refs := frame.refs.Load(); refs != 0 {
+		t.Fatalf("a closed server holds %d references to a new picture, want 0", refs)
+	}
+}
+
 func TestPushH264FrameZeroCopyAndRefcounts(t *testing.T) {
 	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
 	b.server.SetScreen(Screen{Width: testWidth, Height: testHeight, Signal: true, H264: true})
