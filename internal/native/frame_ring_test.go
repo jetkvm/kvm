@@ -35,7 +35,7 @@ func TestSHMRingDescriptorRoundTrip(t *testing.T) {
 	ring.retain() // keep alive for our test assertions after proxy drops its ref
 
 	app, process := net.Pipe()
-	go proxy.handleVideoFrame(app)
+	go proxy.handleVideoFrame(app, proxy.retainVideoRing())
 	t.Cleanup(func() {
 		_ = process.Close()
 		proxy.setVideoRing(nil)
@@ -92,4 +92,76 @@ func TestSHMRingDescriptorRoundTrip(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatalf("slot refcount = %d, want 0", atomic.LoadUint32(ring.slotRefPtr(slot)))
+}
+
+func TestSHMDescriptorStaysInTheRingOfItsConnection(t *testing.T) {
+	oldRing, err := newSHMRing()
+	if err != nil {
+		t.Fatalf("newSHMRing: %v", err)
+	}
+	defer oldRing.release()
+	newRing, err := newSHMRing()
+	if err != nil {
+		t.Fatalf("newSHMRing: %v", err)
+	}
+	defer newRing.release()
+
+	got := make(chan []byte, 1)
+	logger := zerolog.Nop()
+	proxy := &NativeProxy{
+		logger: &logger,
+		options: &nativeProxyOptions{
+			OnJPEGFrameBuffer: func(fb *FrameBuffer, _ time.Duration) {
+				got <- bytes.Clone(fb.FrameBytes())
+			},
+		},
+	}
+	oldRing.retain()
+	proxy.setVideoRing(oldRing)
+	accepted := proxy.retainVideoRing()
+
+	// The native process restarts before the handler of the old connection runs.
+	newRing.retain()
+	proxy.setVideoRing(newRing)
+	t.Cleanup(func() { proxy.setVideoRing(nil) })
+
+	const slot = 0
+	oldPayload, newPayload := []byte("frame of the old process"), []byte("frame of the new process")
+	oldOffset, _, _ := oldRing.slotBounds(slot)
+	copy(oldRing.mem[oldOffset+ringHeadroom:], oldPayload)
+	atomic.StoreUint32(oldRing.slotRefPtr(slot), 1)
+	newOffset, _, _ := newRing.slotBounds(slot)
+	copy(newRing.mem[newOffset+ringHeadroom:], newPayload)
+	atomic.StoreUint32(newRing.slotRefPtr(slot), 1)
+
+	app, process := net.Pipe()
+	done := make(chan struct{})
+	go func() {
+		proxy.handleVideoFrame(app, accepted)
+		close(done)
+	}()
+
+	var msg [videoFrameHeaderSize + videoFrameSHMTrailer]byte
+	binary.LittleEndian.PutUint32(msg[0:4], uint32(len(oldPayload)))
+	msg[12] = videoFrameKindJPEG | videoFrameKindSHMMask
+	binary.LittleEndian.PutUint32(msg[13:17], slot)
+	if _, err := process.Write(msg[:]); err != nil {
+		t.Fatalf("write shm descriptor: %v", err)
+	}
+	select {
+	case frame := <-got:
+		if !bytes.Equal(frame, oldPayload) {
+			t.Fatalf("frame = %q, want the frame of the old process", frame)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for the frame")
+	}
+	_ = process.Close()
+	<-done
+	if refs := atomic.LoadUint32(newRing.slotRefPtr(slot)); refs != 1 {
+		t.Fatalf("the slot of the new process has %d references, want 1", refs)
+	}
+	if refs := atomic.LoadUint32(oldRing.slotRefPtr(slot)); refs != 0 {
+		t.Fatalf("the slot of the old process has %d references, want 0", refs)
+	}
 }

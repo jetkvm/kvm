@@ -211,7 +211,10 @@ func (p *NativeProxy) startVideoStreamListener() error {
 			}
 
 			logger.Info().Msg("video stream socket accepted")
-			go p.handleVideoFrame(conn)
+			// The slot numbers of a connection belong to the ring of the
+			// process that made it, so take the ring here: a handler that
+			// starts after a restart must not read them in the next ring.
+			go p.handleVideoFrame(conn, p.retainVideoRing())
 		}
 	}()
 
@@ -353,13 +356,12 @@ func (p *NativeProxy) dispatchFrameBuffer(kind byte, fb *FrameBuffer, pts time.D
 	}
 }
 
-func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
+// handleVideoFrame reads the frames of one connection. It takes over the
+// caller's reference to ring, the ring that was in use when the connection
+// was accepted.
+func (p *NativeProxy) handleVideoFrame(conn net.Conn, ring *shmRing) {
 	defer conn.Close()
-
-	ring := p.retainVideoRing()
-	if ring != nil {
-		defer ring.release()
-	}
+	defer ring.release()
 
 	reader := bufio.NewReaderSize(conn, 4096)
 	var inboundPacket []byte
