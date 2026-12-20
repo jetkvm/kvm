@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -457,4 +458,78 @@ func TestFramesOfAnotherCodecDoNotReachH264Viewers(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the viewer that lost its place in the stream did not ask for a keyframe")
 	}
+}
+
+type jpegStreamNative struct {
+	native.EmptyNativeInterface
+	mu     sync.Mutex
+	stream native.JPEGStream
+}
+
+func (n *jpegStreamNative) VideoSetJPEGStream(stream native.JPEGStream) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.stream = stream
+	return nil
+}
+
+// rate gives the frame rate of the JPEG stream, or 0 while the stream is off.
+func (n *jpegStreamNative) rate() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if !n.stream.Enabled {
+		return 0
+	}
+	return n.stream.FPS
+}
+
+func TestWebSessionLowersTheVNCStreamRate(t *testing.T) {
+	setupVNCTest(t)
+	encoder := &jpegStreamNative{}
+	nativeInstance = encoder
+	previousState := lastVideoState
+	activeSessionsMutex.Lock()
+	previousSessions := actionSessions
+	actionSessions = 0
+	activeSessionsMutex.Unlock()
+	t.Cleanup(func() {
+		vncScreenMu.Lock()
+		lastVideoState = previousState
+		vncScreenMu.Unlock()
+		activeSessionsMutex.Lock()
+		actionSessions = previousSessions
+		activeSessionsMutex.Unlock()
+	})
+	lastVideoState = native.VideoState{Ready: true, Width: 64, Height: 64}
+	_, err := rpcSetVNCPassword("s3cret!!")
+	require.NoError(t, err)
+	_, err = rpcSetVNCEnabled(true)
+	require.NoError(t, err)
+
+	const tight, quality = 7, -26
+	wantRate := func(want int, why string) {
+		t.Helper()
+		require.Eventually(t, func() bool { return encoder.rate() == want }, 2*time.Second, 5*time.Millisecond,
+			"%s: the JPEG stream runs at %d fps, want %d", why, encoder.rate(), want)
+	}
+	vncViewerRequest(t, vncSignIn(t, "s3cret!!"), tight, quality)
+	wantRate(60, "one viewer and no web session")
+
+	incrActiveSessions()
+	wantRate(25, "a web session started")
+	decrActiveSessions()
+	wantRate(60, "the web session ended")
+
+	// A server that starts during a web session has the limit from its start,
+	// and the end of the session reaches that server.
+	incrActiveSessions()
+	_, err = rpcSetVNCEnabled(false)
+	require.NoError(t, err)
+	wantRate(0, "VNC is off")
+	_, err = rpcSetVNCEnabled(true)
+	require.NoError(t, err)
+	vncViewerRequest(t, vncSignIn(t, "s3cret!!"), tight, quality)
+	wantRate(25, "VNC started during a web session")
+	decrActiveSessions()
+	wantRate(60, "the web session ended after the VNC start")
 }

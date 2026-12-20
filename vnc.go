@@ -264,20 +264,20 @@ func vncNativeRestarted() {
 	}
 }
 
-var vncCoexistenceLock sync.Mutex
-
 // vncSyncCoexistence tells the VNC server if a web session shares the device.
-// It reads the session count under its own lock, so that the last call to
-// finish reports the newest count.
+// The update holds vncMu, the lock of start and stop: it reads the session
+// count after a start that runs has made its own report, and it goes to the
+// server that runs then, never to one that stopped.
 func vncSyncCoexistence() {
-	server := vncServer.Load()
-	if server == nil {
+	if vncServer.Load() == nil {
 		return
 	}
 	go func() {
-		vncCoexistenceLock.Lock()
-		defer vncCoexistenceLock.Unlock()
-		server.SetCoexistence(getActiveSessions() > 0)
+		vncMu.Lock()
+		defer vncMu.Unlock()
+		if server := vncServer.Load(); server != nil {
+			server.SetCoexistence(getActiveSessions() > 0)
+		}
 	}()
 }
 
