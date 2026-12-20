@@ -9,8 +9,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// newSHMRing makes the ring with a close-on-exec descriptor. The native
+// process gets its copy through ExtraFiles; no other child process gets one.
 func newSHMRing() (*shmRing, error) {
-	fd, err := unix.MemfdCreate("jetkvm-vring", 0)
+	fd, err := unix.MemfdCreate("jetkvm-vring", unix.MFD_CLOEXEC)
 	if err != nil {
 		return nil, fmt.Errorf("memfd_create: %w", err)
 	}
