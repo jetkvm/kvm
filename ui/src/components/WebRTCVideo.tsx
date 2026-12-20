@@ -127,7 +127,8 @@ export default function WebRTCVideo({
   // Store hooks
   const settings = useSettingsStore();
   const mouseMode = useMouseMode();
-  const { handleKeyPress, resetKeyboardState, releaseHeldKeys, typeText } = useKeyboard();
+  const { handleKeyPress, resetKeyboardState, releaseHeldKey, releaseHeldKeys, typeText } =
+    useKeyboard();
   const watching = useAgentStore(agentWatching);
   const dragInProgressRef = useRef(false);
   const {
@@ -571,10 +572,8 @@ export default function WebRTCVideo({
       console.debug(`Key down: ${hidKey}`);
       handleKeyPress(hidKey, true);
 
-      if (!isKeyboardLockActive && hidKey === keys.MetaLeft) {
-        // If the left meta key was just pressed and we're not keyboard locked
-        // we'll never see the keyup event because the browser is going to lose
-        // focus so set a deferred keyup after a short delay
+      if (!isKeyboardLockActive && !isMacClient && hidKey === keys.MetaLeft) {
+        // outside macOS a system menu can take the focus and swallow this keyup
         setTimeout(() => {
           console.debug(`Forcing the left meta key release`);
           handleKeyPress(hidKey, false);
@@ -584,6 +583,7 @@ export default function WebRTCVideo({
     [
       handleKeyPress,
       isKeyboardLockActive,
+      isMacClient,
       isOcrMode,
       isWindowsClient,
       retryBlockedAudio,
@@ -638,10 +638,12 @@ export default function WebRTCVideo({
         }
       }
 
+      if (isMacClient && hidKey === keys.MetaLeft) return; // released by releaseLeftMeta
+
       console.debug(`Key up: ${hidKey}`);
       handleKeyPress(hidKey, false);
     },
-    [handleKeyPress, isOcrMode, isWindowsClient, typing],
+    [handleKeyPress, isMacClient, isOcrMode, isWindowsClient, typing],
   );
 
   const videoKeyUpHandler = useCallback((e: KeyboardEvent) => {
@@ -777,6 +779,20 @@ export default function WebRTCVideo({
 
       document.addEventListener("keydown", keyDownHandler, { signal });
       document.addEventListener("keyup", keyUpHandler, { signal });
+
+      // the paste panel and other local UI stop the keyup before it bubbles up to the document.
+      // macOS can swallow it for a system shortcut such as Cmd+Shift+4, without a window blur,
+      // so a later event without Command releases the key too.
+      const releaseLeftMeta = (e: KeyboardEvent | PointerEvent) => {
+        const isKeyUp = e.type === "keyup" && "code" in e && e.code === "MetaLeft";
+        if (isKeyUp || !e.metaKey) releaseHeldKey(keys.MetaLeft);
+      };
+      if (isMacClient) {
+        for (const type of ["keydown", "keyup", "pointerdown", "pointermove"] as const) {
+          document.addEventListener(type, releaseLeftMeta, { capture: true, signal });
+        }
+      }
+
       if (osServices || typingField) document.addEventListener("paste", pasteHandler, { signal });
 
       const resetKeyboard = () => {
@@ -789,7 +805,16 @@ export default function WebRTCVideo({
         abortController.abort();
       };
     },
-    [keyDownHandler, keyUpHandler, osServices, pasteHandler, resetKeyboardState, typingField],
+    [
+      isMacClient,
+      keyDownHandler,
+      keyUpHandler,
+      osServices,
+      pasteHandler,
+      releaseHeldKey,
+      resetKeyboardState,
+      typingField,
+    ],
   );
 
   // Setup Video Event Listeners
@@ -942,6 +967,13 @@ export default function WebRTCVideo({
       videoSource,
       watching,
     ],
+  );
+
+  useEffect(
+    function enterOcrMode() {
+      if (isOcrMode) releaseHeldKeys();
+    },
+    [isOcrMode, releaseHeldKeys],
   );
 
   useEffect(
