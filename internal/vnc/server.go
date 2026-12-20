@@ -368,7 +368,8 @@ func (s *Server) PushJPEGFrame(fb FrameBuffer) {
 	tightUpdate, _ := buildTightUpdatePrefix(fb, width, height)
 
 	s.mu.Lock()
-	if !s.screen.Signal || width != s.screen.Width || height != s.screen.Height {
+	// A closed server has released its picture and will not release another.
+	if s.closed || !s.screen.Signal || width != s.screen.Width || height != s.screen.Height {
 		s.mu.Unlock()
 		return
 	}
