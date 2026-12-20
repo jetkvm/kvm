@@ -16,8 +16,8 @@ const (
 )
 
 func tuneVNCConn(conn net.Conn) {
-	tcp, ok := conn.(*net.TCPConn)
-	if !ok {
+	tcp := tcpConn(conn)
+	if tcp == nil {
 		return
 	}
 	_ = tcp.SetNoDelay(true)
