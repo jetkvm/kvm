@@ -93,9 +93,8 @@ func TestPushJPEGFrameSkipsARepeatedPicture(t *testing.T) {
 	if refs := repeat.refs.Load(); refs != 0 {
 		t.Fatalf("the server kept %d references to a repeated picture, want 0", refs)
 	}
-	if refs := first.refs.Load(); refs != 1 {
-		t.Fatalf("the server holds %d references to the picture on show, want 1", refs)
-	}
+	// The writer drops its own reference after it has sent the bytes.
+	eventually(t, "only the server holds the picture on show", func() bool { return first.refs.Load() == 1 })
 }
 
 func TestPushJPEGFrameAfterCloseHoldsNoFrame(t *testing.T) {
