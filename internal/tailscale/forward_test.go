@@ -237,21 +237,26 @@ func forwardEcho(t *testing.T, ns netns.NsHandle) int {
 
 func forwardEchoLocal(t *testing.T) int {
 	t.Helper()
-	listener, err := net.Listen("tcp", ":0")
+	ipv4, err := net.Listen("tcp4", ":0")
 	require.NoError(t, err)
-	t.Cleanup(func() { listener.Close() })
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
+	port := ipv4.Addr().(*net.TCPAddr).Port
+	ipv6, err := net.Listen("tcp6", net.JoinHostPort("", strconv.Itoa(port)))
+	require.NoError(t, err)
+	for _, listener := range []net.Listener{ipv4, ipv6} {
+		t.Cleanup(func() { listener.Close() })
+		go func() {
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
+				_, _ = io.WriteString(conn, host)
+				conn.Close()
 			}
-			host, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
-			_, _ = io.WriteString(conn, host)
-			conn.Close()
-		}
-	}()
-	return listener.Addr().(*net.TCPAddr).Port
+		}()
+	}
+	return port
 }
 
 func forwardDial(ns netns.NsHandle, destination string, port int) (string, error) {
