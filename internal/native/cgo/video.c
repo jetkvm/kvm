@@ -184,7 +184,7 @@ static void configure_vui_video_signal(VENC_VUI_VIDEO_SIGNAL_S *video_signal, RK
     }
 }
 
-static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 max_bitrate, RK_U32 width, RK_U32 height, RK_U32 fps)
+static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, int codec, RK_U32 bitrate, RK_U32 max_bitrate, RK_U32 width, RK_U32 height, RK_U32 fps)
 {
     memset(stAttr, 0, sizeof(VENC_CHN_ATTR_S));
 
@@ -193,7 +193,7 @@ static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 m
 
     RK_U32 gop = (fps > 0 ? fps : 60) * KEYFRAME_INTERVAL_SECONDS;
 
-    if (codec_type == 1) {
+    if (codec == 1) {
         // H.265 (HEVC)
         stAttr->stRcAttr.enRcMode = VENC_RC_MODE_H265VBR;
         stAttr->stRcAttr.stH265Vbr.u32BitRate = bitrate;
@@ -233,11 +233,11 @@ static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 m
     stAttr->stVencAttr.enMirror = MIRROR_NONE;
 }
 
-static void venc_configure_limited_range_vui(RK_U32 height)
+static void venc_configure_limited_range_vui(int codec, RK_U32 height)
 {
     int32_t ret;
 
-    if (codec_type == 1)
+    if (codec == 1)
     {
         VENC_H265_VUI_S stH265Vui;
         memset(&stH265Vui, 0, sizeof(VENC_H265_VUI_S));
@@ -283,8 +283,9 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
 {
     int32_t ret;
     VENC_CHN_ATTR_S stAttr;
-    venc_codec_type = codec_type;
-    populate_venc_attr(&stAttr, bitrate, max_bitrate, width, height, fps);
+    int codec = codec_type;
+    venc_codec_type = codec;
+    populate_venc_attr(&stAttr, codec, bitrate, max_bitrate, width, height, fps);
 
     ret = RK_MPI_VENC_CreateChn(VENC_CHANNEL, &stAttr);
     if (ret < 0)
@@ -293,7 +294,7 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
         return ret;
     }
 
-    venc_configure_limited_range_vui(height);
+    venc_configure_limited_range_vui(codec, height);
 
     VENC_RECV_PIC_PARAM_S stRecvParam;
     memset(&stRecvParam, 0, sizeof(VENC_RECV_PIC_PARAM_S));
