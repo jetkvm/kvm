@@ -138,17 +138,55 @@ func rpcWheelReport(wheelY int8, wheelX int8) error {
 	})
 }
 
+// A suspended host takes no HID reports until it resumes the bus. A report
+// written before that times out and counts toward HID write recovery.
+const wakeResumeTimeout = 2 * time.Second
+
+type wakeTarget interface {
+	GetUsbState() string
+	WakeHost() error
+	TapShift() error
+}
+
 func rpcWakeHost() error {
 	if gadget == nil {
 		return fmt.Errorf("USB gadget is not initialized")
 	}
+	return wakeHost(gadget, wakeResumeTimeout)
+}
 
-	state := gadget.GetUsbState()
+func wakeHost(target wakeTarget, resumeTimeout time.Duration) error {
+	state := target.GetUsbState()
 	if !usbgadget.IsUSBStateAttached(state) {
 		return nil
 	}
 
-	return gadget.WakeHost()
+	if state != usbgadget.USBStateConfigured {
+		if err := target.WakeHost(); err != nil {
+			return err
+		}
+		if !waitForUsbConfigured(target, resumeTimeout) {
+			return nil
+		}
+	}
+
+	if err := target.TapShift(); err != nil && !usbgadget.IsHIDTemporarilyUnavailableError(err) {
+		return err
+	}
+	return nil
+}
+
+func waitForUsbConfigured(target wakeTarget, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if target.GetUsbState() == usbgadget.USBStateConfigured {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func rpcGetKeyboardLedState() (state usbgadget.KeyboardState) {

@@ -644,6 +644,32 @@ func (u *UsbGadget) KeypressReport(key byte, press bool) error {
 	return err
 }
 
+// TapShift writes a Shift press and a Shift release on top of the keys that
+// are down, and leaves the tracked keys-down state as it is.
+func (u *UsbGadget) TapShift() error {
+	defer u.resetUserInputTime()
+
+	keyboardMutex.Lock()
+	defer keyboardMutex.Unlock()
+
+	state := u.GetKeysDownState()
+	keys := make([]byte, hidKeyBufferSize)
+	copy(keys, state.Keys)
+
+	shift := byte(ModifierMaskLeftShift)
+	if state.Modifier&shift != 0 {
+		shift = ModifierMaskRightShift
+	}
+	if state.Modifier&shift != 0 {
+		return nil
+	}
+
+	if err := u.keyboardWriteHidFileLocked(state.Modifier|shift, keys); err != nil {
+		return err
+	}
+	return u.keyboardWriteHidFileLocked(state.Modifier, keys)
+}
+
 func (u *UsbGadget) KeyboardWriteTimeoutStreak() int {
 	u.keyboardLock.Lock()
 	file := u.keyboardHidFile
