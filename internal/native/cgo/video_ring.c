@@ -65,6 +65,14 @@ static inline uint8_t *ring_slot_ptr(uint32_t slot)
            (size_t)large_idx * JETKVM_RING_LARGE_STRIDE;
 }
 
+// A failed write leaves the app without video and can stop in the middle of a
+// frame. The process exits, so that the app starts it again with a new socket.
+static void ring_socket_failed(void)
+{
+    log_error("video ring: failed to write to the video socket: %s", strerror(errno));
+    _exit(1);
+}
+
 static int write_all_fd(int fd, const uint8_t *buf, size_t len)
 {
     size_t written = 0;
@@ -78,7 +86,10 @@ static int write_all_fd(int fd, const uint8_t *buf, size_t len)
             return -1;
         }
         if (n == 0)
+        {
+            errno = EIO;
             return -1;
+        }
         written += (size_t)n;
     }
     return 0;
@@ -97,7 +108,10 @@ static int writev_all_fd(int fd, struct iovec *iov, int iovcnt)
             return -1;
         }
         if (n == 0)
+        {
+            errno = EIO;
             return -1;
+        }
         size_t rem = (size_t)n;
         while (idx < iovcnt && rem >= iov[idx].iov_len)
         {
@@ -244,9 +258,7 @@ static int video_ring_send_common(uint8_t kind, const uint8_t *data, size_t len,
         int rc = write_all_fd(ring_sock_fd, desc, sizeof(desc));
         pthread_mutex_unlock(&ring_sock_mutex);
         if (rc != 0)
-        {
-            atomic_store_explicit(&ring_hdr->refcnt[slot], 0u, memory_order_release);
-        }
+            ring_socket_failed();
         return rc;
     }
 
@@ -265,6 +277,8 @@ static int video_ring_send_common(uint8_t kind, const uint8_t *data, size_t len,
     pthread_mutex_lock(&ring_sock_mutex);
     int rc = writev_all_fd(ring_sock_fd, iov, 2);
     pthread_mutex_unlock(&ring_sock_mutex);
+    if (rc != 0)
+        ring_socket_failed();
     return rc;
 }
 
