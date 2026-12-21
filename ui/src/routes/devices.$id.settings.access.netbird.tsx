@@ -95,7 +95,8 @@ export default function SettingsAccessNetbirdRoute() {
   const needsLogin = status.state === "needs-login" || requestingLogin;
   const address = status.ipv4 ?? status.ipv6;
   const connected = status.state === "connected";
-  const enrolled = connected || Boolean(address);
+  const enrolled = status.enabled && status.hasStoredState === true && !needsLogin;
+  const identityKnown = Boolean(status.dnsName || address || status.loginEndsAt);
 
   return (
     <>
@@ -267,7 +268,7 @@ export default function SettingsAccessNetbirdRoute() {
                 })}
               </InfoRow>
             )}
-            {connected && customServerActive && (
+            {((connected && customServerActive) || !identityKnown) && (
               <InfoRow label={m.netbird_server_title()}>{activeServerURL}</InfoRow>
             )}
           </div>
