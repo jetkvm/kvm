@@ -943,7 +943,11 @@ func onLastSessionDisconnected() {
 		videoPauseMu.Unlock()
 		return
 	}
-	_ = nativeInstance.VideoStop()
+	// The same holds without a viewer: the video of a replacement session
+	// must keep running.
+	if getActiveSessions() == 0 {
+		_ = nativeInstance.VideoStop()
+	}
 	videoPauseMu.Unlock()
 	_ = applyHostDisplayAdvertisement("last_session_disconnected")
 	startVideoSleepModeTicker()
