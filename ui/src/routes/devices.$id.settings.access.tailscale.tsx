@@ -46,6 +46,7 @@ export default function SettingsAccessTailscaleRoute() {
   const [authKeyOpen, setAuthKeyOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [serverSync, setServerSync] = useState(0);
   const [confirmSwitch, setConfirmSwitch] = useState(false);
   const isBusy = busy !== null;
 
@@ -54,7 +55,7 @@ export default function SettingsAccessTailscaleRoute() {
   useEffect(() => {
     setServer(customServerActive ? serverCustom : serverDefault);
     setServerURL(customServerActive ? activeServerURL : "");
-  }, [activeServerURL, customServerActive]);
+  }, [activeServerURL, customServerActive, serverSync]);
 
   const run = useCallback(
     async (method: string, params: object, onSuccess?: () => void, onError?: () => void) => {
@@ -71,7 +72,10 @@ export default function SettingsAccessTailscaleRoute() {
         }
         refresh();
       });
-      if (!sent) setBusy(null);
+      if (!sent) {
+        setBusy(null);
+        onError?.();
+      }
     },
     [refresh, send],
   );
@@ -88,7 +92,7 @@ export default function SettingsAccessTailscaleRoute() {
       "setTailscaleControlURL",
       { controlURL },
       () => notifications.success(m.tailscale_control_server_update_success()),
-      controlURL === "" ? () => setServer(serverCustom) : undefined,
+      controlURL === "" ? () => setServerSync(n => n + 1) : undefined,
     );
 
   if (status === null || !status.installed) {

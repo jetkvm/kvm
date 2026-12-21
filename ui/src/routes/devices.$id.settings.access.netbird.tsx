@@ -39,6 +39,7 @@ export default function SettingsAccessNetbirdRoute() {
   const [setupKeyOpen, setSetupKeyOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [serverSync, setServerSync] = useState(0);
   const isBusy = busy !== null;
 
   const activeServerURL = status?.managementURL ?? defaultNetbirdServerURL;
@@ -46,7 +47,7 @@ export default function SettingsAccessNetbirdRoute() {
   useEffect(() => {
     setServer(customServerActive ? serverCustom : serverDefault);
     setServerURL(customServerActive ? activeServerURL : "");
-  }, [activeServerURL, customServerActive]);
+  }, [activeServerURL, customServerActive, serverSync]);
 
   const run = useCallback(
     async (method: string, params: object, onSuccess?: () => void, onError?: () => void) => {
@@ -63,7 +64,10 @@ export default function SettingsAccessNetbirdRoute() {
         }
         refresh();
       });
-      if (!sent) setBusy(null);
+      if (!sent) {
+        setBusy(null);
+        onError?.();
+      }
     },
     [refresh, send],
   );
@@ -80,7 +84,7 @@ export default function SettingsAccessNetbirdRoute() {
       "setNetbirdManagementURL",
       { managementURL },
       () => notifications.success(m.netbird_server_updated()),
-      managementURL === "" ? () => setServer(serverCustom) : undefined,
+      managementURL === "" ? () => setServerSync(n => n + 1) : undefined,
     );
 
   if (status === null) {
@@ -90,7 +94,8 @@ export default function SettingsAccessNetbirdRoute() {
   const requestingLogin = busy === "loginNetbird" && status.state === "connecting";
   const needsLogin = status.state === "needs-login" || requestingLogin;
   const address = status.ipv4 ?? status.ipv6;
-  const enrolled = status.state === "connected" || Boolean(address);
+  const connected = status.state === "connected";
+  const enrolled = connected || Boolean(address);
 
   return (
     <>
@@ -123,7 +128,7 @@ export default function SettingsAccessNetbirdRoute() {
           />
         )}
 
-        {!enrolled && (
+        {!connected && (
           <SettingsItem
             title={m.netbird_server_title()}
             description={m.netbird_server_description()}
@@ -144,7 +149,7 @@ export default function SettingsAccessNetbirdRoute() {
           </SettingsItem>
         )}
 
-        {!enrolled && server === serverCustom && (
+        {!connected && server === serverCustom && (
           <div className="flex items-end gap-x-2">
             <InputFieldWithLabel
               size="SM"
@@ -258,7 +263,7 @@ export default function SettingsAccessNetbirdRoute() {
                 })}
               </InfoRow>
             )}
-            {customServerActive && (
+            {connected && customServerActive && (
               <InfoRow label={m.netbird_server_title()}>{activeServerURL}</InfoRow>
             )}
           </div>
