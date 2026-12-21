@@ -143,16 +143,34 @@ func TestPushH264FrameZeroCopyAndRefcounts(t *testing.T) {
 	})
 }
 
+// wantStreamRate waits for the viewers to ask for a picture, then checks the
+// rate that the server sets for them. The server sets the rate after a viewer
+// starts, so the check first has the server go through its viewers again:
+// without that, the rate of an earlier, smaller group could pass.
 func wantStreamRate(t *testing.T, b *bench, what string, viewers, fps int) {
 	t.Helper()
-	eventually(t, what, func() bool {
-		_, _, calls, _ := b.video.state()
-		if len(b.server.Clients()) != viewers || len(calls) == 0 {
-			return false
+	eventually(t, what+": viewers that watch", func() bool { return b.watching() == viewers })
+	b.server.apply(false)
+	_, _, calls, _ := b.video.state()
+	if len(calls) == 0 {
+		t.Fatalf("%s: the server did not set the JPEG stream", what)
+	}
+	if last := calls[len(calls)-1]; !last.enabled || last.fps != fps {
+		t.Fatalf("%s: the JPEG stream is %+v, want it on at %d fps", what, last, fps)
+	}
+}
+
+// watching counts the viewers that have asked for a picture.
+func (b *bench) watching() int {
+	b.server.mu.Lock()
+	defer b.server.mu.Unlock()
+	started := 0
+	for c := range b.server.clients {
+		if c.started {
+			started++
 		}
-		last := calls[len(calls)-1]
-		return last.enabled && last.fps == fps
-	})
+	}
+	return started
 }
 
 // watch connects a viewer that has asked for its first picture.
