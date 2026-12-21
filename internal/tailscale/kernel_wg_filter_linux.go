@@ -340,7 +340,8 @@ type tsFilterSets struct {
 func (s *tsFilterSets) get(hosts []netip.Addr) (*nftables.Set, error) {
 	sorted := slices.SortedFunc(slices.Values(hosts), netip.Addr.Compare)
 	sorted = slices.Compact(sorted)
-	key := make([]byte, 0, len(sorted)*sorted[0].BitLen()/8)
+	key := make([]byte, 1, 1+len(sorted)*sorted[0].BitLen()/8)
+	key[0] = byte(sorted[0].BitLen())
 	for _, h := range sorted {
 		key = append(key, h.AsSlice()...)
 	}

@@ -220,6 +220,24 @@ func TestKernelTSFilterHoldsALargeTailnet(t *testing.T) {
 		assert.Error(t, err, "%s: a peer that the policy does not list must not connect", f.name)
 	}
 
+	peer4 := netip.MustParseAddr(forwardFamilies[0].tailnetPeer)
+	peer6 := netip.MustParseAddr(forwardFamilies[1].tailnetPeer).As16()
+	var sameBytes []netip.Prefix
+	for _, first := range []netip.Addr{peer4, netip.AddrFrom4([4]byte(peer6[:4]))} {
+		var packed [16]byte
+		for i := range 4 {
+			sameBytes = append(sameBytes, netip.PrefixFrom(first, 32))
+			copy(packed[i*4:], first.AsSlice())
+			first = first.Next()
+		}
+		sameBytes = append(sameBytes, netip.PrefixFrom(netip.AddrFrom16(packed), 128))
+	}
+	require.NoError(t, installTSFilterRules(forwardTun, false, policy(sameBytes), selfAddrs, nil))
+	_, err := forwardDial(tailnet, forwardFamilies[0].routerOnTun, port)
+	assert.NoError(t, err, "IPv4: the listed peer must connect when an IPv6 source list has the same bytes")
+	_, err = forwardDial(tailnet, forwardFamilies[1].routerOnTun, port)
+	assert.Error(t, err, "IPv6: an unlisted peer must not connect because its first bytes are a listed IPv4 address")
+
 	require.NoError(t, removeTSFilterRules())
 }
 
