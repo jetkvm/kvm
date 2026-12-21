@@ -24,8 +24,9 @@ import (
 )
 
 const (
-	wgMuxTestEnv    = "JETKVM_WG_MUX_TEST_NAMESPACE"
-	tsFilterTestEnv = "JETKVM_TS_FILTER_TEST_NAMESPACE"
+	wgMuxTestEnv     = "JETKVM_WG_MUX_TEST_NAMESPACE"
+	tsFilterTestEnv  = "JETKVM_TS_FILTER_TEST_NAMESPACE"
+	tsFilterLargeEnv = "JETKVM_TS_FILTER_LARGE_TEST_NAMESPACE"
 )
 
 func TestOpenKernelWGFallsBackWhenUserspaceForced(t *testing.T) {
@@ -157,6 +158,69 @@ func TestKernelTSFilterEnforcesPolicy(t *testing.T) {
 
 	require.NoError(t, removeTSFilterRules())
 	require.NoError(t, removeTSFilterRules(), "removing twice must not fail")
+}
+
+func TestKernelTSFilterHoldsALargeTailnet(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root for a private network namespace: sudo go test ./internal/tailscale/ -run TestKernelTSFilterHoldsALargeTailnet")
+	}
+	if os.Getenv(tsFilterLargeEnv) == "" {
+		cmd := exec.Command("/proc/self/exe", "-test.run=^TestKernelTSFilterHoldsALargeTailnet$", "-test.v")
+		cmd.Env = append(os.Environ(), tsFilterLargeEnv+"=1")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Unshareflags: syscall.CLONE_NEWNET}
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+		return
+	}
+
+	tailnet := forwardNamespace(t, forwardTun, func(f forwardFamily) (string, string, string) {
+		return f.routerOnTun, f.tailnetPeer, f.routerOnTun
+	})
+	forwardStaticNeighbors(t, tailnet, forwardTun)
+	port := forwardEchoLocal(t)
+
+	selfAddrs := []netip.Prefix{
+		netip.MustParsePrefix("100.64.0.1/32"),
+		netip.MustParsePrefix("fd7a:115c:a1e0::1/128"),
+	}
+	others := make([]netip.Prefix, 0, 20000)
+	ipv4 := netip.MustParseAddr("100.100.0.0")
+	ipv6 := netip.MustParseAddr("fd7a:115c:a1e0:1::")
+	for range 10000 {
+		ipv4, ipv6 = ipv4.Next(), ipv6.Next()
+		others = append(others, netip.PrefixFrom(ipv4, 32), netip.PrefixFrom(ipv6, 128))
+	}
+	policy := func(srcs []netip.Prefix) []filter.Match {
+		allPorts := filtertype.PortRange{First: 0, Last: 65535}
+		return []filter.Match{{
+			IPProto: views.SliceOf([]ipproto.Proto{ipproto.TCP, ipproto.UDP, ipproto.ICMPv4, ipproto.ICMPv6}),
+			Srcs:    srcs,
+			Dsts: []filtertype.NetPortRange{
+				{Net: netip.MustParsePrefix("0.0.0.0/0"), Ports: allPorts},
+				{Net: netip.MustParsePrefix("::/0"), Ports: allPorts},
+			},
+		}}
+	}
+
+	withPeer := append([]netip.Prefix{}, others...)
+	for _, f := range forwardFamilies {
+		peer := netip.MustParseAddr(f.tailnetPeer)
+		withPeer = append(withPeer, netip.PrefixFrom(peer, peer.BitLen()))
+	}
+	require.NoError(t, installTSFilterRules(forwardTun, false, policy(withPeer), selfAddrs, nil))
+	for _, f := range forwardFamilies {
+		seen, err := forwardDial(tailnet, f.routerOnTun, port)
+		require.NoError(t, err, "%s: a peer that the policy lists among 20,000 others must connect", f.name)
+		assert.Equal(t, f.tailnetPeer, seen)
+	}
+
+	require.NoError(t, installTSFilterRules(forwardTun, false, policy(others), selfAddrs, nil))
+	for _, f := range forwardFamilies {
+		_, err := forwardDial(tailnet, f.routerOnTun, port)
+		assert.Error(t, err, "%s: a peer that the policy does not list must not connect", f.name)
+	}
+
+	require.NoError(t, removeTSFilterRules())
 }
 
 func forwardStaticNeighbors(t *testing.T, ns netns.NsHandle, name string) {

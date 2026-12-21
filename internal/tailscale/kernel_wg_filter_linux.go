@@ -4,11 +4,14 @@ package tailscale
 
 import (
 	"errors"
+	"fmt"
 	"net/netip"
+	"slices"
 
 	"github.com/google/nftables"
 	"github.com/google/nftables/binaryutil"
 	"github.com/google/nftables/expr"
+	"github.com/mdlayher/netlink"
 	"golang.org/x/sys/unix"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/ipproto"
@@ -31,7 +34,18 @@ type tsFilterRuleKey struct {
 // input and forwarded exit-node flows). Traffic arriving on all other
 // interfaces is accepted untouched; unmatched traffic on tun is dropped.
 func installTSFilterRules(tun string, shieldsUp bool, matches []filter.Match, selfAddrs []netip.Prefix, peers []tailcfg.NodeView) error {
-	conn, err := nftables.New()
+	var inputGroups, forwardGroups []tsFilterGroup
+	if !shieldsUp {
+		rules := compileTSFilterRules(matches, peers)
+		inputGroups = groupTSFilterRules(inputTSFilterRules(rules, selfAddrs))
+		forwardGroups = groupTSFilterRules(rules)
+	}
+	size := tsFilterBatchBase
+	for _, g := range slices.Concat(inputGroups, forwardGroups) {
+		size += tsFilterRuleBytes + len(g.hosts)*tsFilterElementBytes
+	}
+
+	conn, err := nftables.New(nftables.WithSockOptions(sendBuffer(size)))
 	if err != nil {
 		return err
 	}
@@ -101,20 +115,21 @@ func installTSFilterRules(tun string, shieldsUp bool, matches []filter.Match, se
 		},
 	})
 
-	if !shieldsUp {
-		rules := compileTSFilterRules(matches, peers)
-		for _, r := range inputTSFilterRules(rules, selfAddrs) {
+	sets := tsFilterSets{conn: conn, table: table, byHosts: make(map[string]*nftables.Set)}
+	for chain, groups := range map[*nftables.Chain][]tsFilterGroup{input: inputGroups, forward: forwardGroups} {
+		for _, g := range groups {
+			src := prefixMatchExprs(false, g.rule.src)
+			if len(g.hosts) > 0 {
+				set, err := sets.get(g.hosts)
+				if err != nil {
+					return err
+				}
+				src = setMatchExprs(set, g.hosts[0].Is4())
+			}
 			conn.AddRule(&nftables.Rule{
 				Table: table,
-				Chain: input,
-				Exprs: buildTSFilterRuleExprs(r),
-			})
-		}
-		for _, r := range rules {
-			conn.AddRule(&nftables.Rule{
-				Table: table,
-				Chain: forward,
-				Exprs: buildTSFilterRuleExprs(r),
+				Chain: chain,
+				Exprs: buildTSFilterRuleExprs(src, g.rule),
 			})
 		}
 	}
@@ -282,8 +297,112 @@ func inputTSFilterRules(rules []tsFilterRuleKey, selfAddrs []netip.Prefix) []tsF
 	return out
 }
 
-func buildTSFilterRuleExprs(r tsFilterRuleKey) []expr.Any {
-	exprs := prefixMatchExprs(false, r.src)
+const (
+	tsFilterBatchBase    = 64 << 10
+	tsFilterRuleBytes    = 512
+	tsFilterElementBytes = 64
+	tsFilterSetChunk     = 500
+)
+
+type tsFilterGroup struct {
+	rule  tsFilterRuleKey
+	hosts []netip.Addr
+}
+
+func groupTSFilterRules(rules []tsFilterRuleKey) []tsFilterGroup {
+	index := make(map[tsFilterRuleKey]int)
+	var out []tsFilterGroup
+	for _, r := range rules {
+		if !r.src.IsSingleIP() {
+			out = append(out, tsFilterGroup{rule: r})
+			continue
+		}
+		host := r.src.Addr().Unmap()
+		key := r
+		key.src = netip.PrefixFrom(netip.AddrFrom16([16]byte{}), host.BitLen())
+		i, ok := index[key]
+		if !ok {
+			i = len(out)
+			index[key] = i
+			out = append(out, tsFilterGroup{rule: r})
+		}
+		out[i].hosts = append(out[i].hosts, host)
+	}
+	return out
+}
+
+type tsFilterSets struct {
+	conn    *nftables.Conn
+	table   *nftables.Table
+	byHosts map[string]*nftables.Set
+}
+
+func (s *tsFilterSets) get(hosts []netip.Addr) (*nftables.Set, error) {
+	sorted := slices.SortedFunc(slices.Values(hosts), netip.Addr.Compare)
+	sorted = slices.Compact(sorted)
+	key := make([]byte, 0, len(sorted)*sorted[0].BitLen()/8)
+	for _, h := range sorted {
+		key = append(key, h.AsSlice()...)
+	}
+	if set, ok := s.byHosts[string(key)]; ok {
+		return set, nil
+	}
+
+	set := &nftables.Set{
+		Table:   s.table,
+		Name:    fmt.Sprintf("sources%d", len(s.byHosts)),
+		KeyType: nftables.TypeIPAddr,
+	}
+	if sorted[0].Is6() {
+		set.KeyType = nftables.TypeIP6Addr
+	}
+	if err := s.conn.AddSet(set, nil); err != nil {
+		return nil, err
+	}
+	for chunk := range slices.Chunk(sorted, tsFilterSetChunk) {
+		elements := make([]nftables.SetElement, len(chunk))
+		for i, h := range chunk {
+			elements[i] = nftables.SetElement{Key: h.AsSlice()}
+		}
+		if err := s.conn.SetAddElements(set, elements); err != nil {
+			return nil, err
+		}
+	}
+	s.byHosts[string(key)] = set
+	return set, nil
+}
+
+func setMatchExprs(set *nftables.Set, ipv4 bool) []expr.Any {
+	nfProto, offset, length := uint8(unix.NFPROTO_IPV6), uint32(8), uint32(16)
+	if ipv4 {
+		nfProto, offset, length = unix.NFPROTO_IPV4, 12, 4
+	}
+	return []expr.Any{
+		&expr.Meta{Key: expr.MetaKeyNFPROTO, Register: 1},
+		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{nfProto}},
+		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: offset, Len: length},
+		&expr.Lookup{SourceRegister: 1, SetName: set.Name, SetID: set.ID},
+	}
+}
+
+func sendBuffer(bytes int) nftables.SockOption {
+	return func(conn *netlink.Conn) error {
+		raw, err := conn.SyscallConn()
+		if err != nil {
+			return err
+		}
+		var sockErr error
+		if err := raw.Control(func(fd uintptr) {
+			sockErr = unix.SetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_SNDBUFFORCE, bytes)
+		}); err != nil {
+			return err
+		}
+		return sockErr
+	}
+}
+
+func buildTSFilterRuleExprs(src []expr.Any, r tsFilterRuleKey) []expr.Any {
+	exprs := slices.Clone(src)
 	// dst has the same address family as src; skip the duplicate nfproto check.
 	dstExprs := prefixMatchExprs(true, r.dst)
 	if len(dstExprs) > 2 {

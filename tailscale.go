@@ -78,6 +78,7 @@ func startTailscaleLocked(authKey string) error {
 		ExitNode:   config.TailscaleExitNode,
 		OpenLink:   tailscaleOpenLink,
 		Logf:       tailscaleLogf,
+		Errorf:     tailscaleErrorf,
 		Debugf:     tailscaleDebugf,
 		OnChange:   tailscaleStatusChanged,
 	})
@@ -114,6 +115,7 @@ func logoutTailscaleLocked(controlURL string) error {
 		Hostname:   tailscaleHostname(),
 		ControlURL: controlURL,
 		Logf:       tailscaleLogf,
+		Errorf:     tailscaleErrorf,
 		Debugf:     tailscaleDebugf,
 	})
 }
@@ -141,6 +143,10 @@ func tailscaleHostname() string {
 
 func tailscaleLogf(format string, args ...any) {
 	tailscaleLogger.Info().Msg(strings.TrimSpace(fmt.Sprintf(format, args...)))
+}
+
+func tailscaleErrorf(format string, args ...any) {
+	tailscaleLogger.Error().Msg(strings.TrimSpace(fmt.Sprintf(format, args...)))
 }
 
 func tailscaleDebugf(format string, args ...any) {

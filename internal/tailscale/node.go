@@ -46,6 +46,7 @@ type NodeOptions struct {
 	ExitNode   bool
 	OpenLink   func() (*Link, error)
 	Logf       func(format string, args ...any)
+	Errorf     func(format string, args ...any)
 	Debugf     func(format string, args ...any)
 	OnChange   func(status *Status)
 }
