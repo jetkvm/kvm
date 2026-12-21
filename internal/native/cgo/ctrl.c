@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <fcntl.h>
 #include "video.h"
+#include "video_ring.h"
 #include "screen.h"
 #include "edid.h"
 #include "ctrl.h"
@@ -20,6 +21,7 @@ jetkvm_video_state_t state;
 jetkvm_video_state_handler_t *video_state_handler = NULL;
 jetkvm_rpc_handler_t *rpc_handler = NULL;
 jetkvm_video_handler_t *video_handler = NULL;
+jetkvm_jpeg_handler_t *jpeg_handler = NULL;
 
 
 void jetkvm_set_log_handler(jetkvm_log_handler_t *handler) {
@@ -28,6 +30,10 @@ void jetkvm_set_log_handler(jetkvm_log_handler_t *handler) {
 
 void jetkvm_set_video_handler(jetkvm_video_handler_t *handler) {
     video_handler = handler;
+}
+
+void jetkvm_set_jpeg_handler(jetkvm_jpeg_handler_t *handler) {
+    jpeg_handler = handler;
 }
 
 static jetkvm_indev_handler_t *jetkvm_indev_handler = NULL;
@@ -77,12 +83,20 @@ void video_send_format_report() {
     }
 }
 
-int video_send_frame(const uint8_t *frame, ssize_t len, uint64_t pts_us)
+int video_send_frame(const uint8_t *frame, ssize_t len, uint64_t pts_us, int codec)
 {
     if (video_handler != NULL) {
-        (*video_handler)(frame, len, pts_us);
+        (*video_handler)(frame, len, pts_us, codec);
     } else {
         log_error("video handler is not set");
+    }
+    return 0;
+}
+
+int video_send_jpeg(const uint8_t *frame, ssize_t len, uint64_t pts_us)
+{
+    if (jpeg_handler != NULL) {
+        (*jpeg_handler)(frame, len, pts_us);
     }
     return 0;
 }
@@ -435,6 +449,14 @@ char *jetkvm_video_log_status() {
 
 int jetkvm_video_snapshot(const jetkvm_video_snapshot_request_t *request, jetkvm_video_snapshot_result_t *result) {
     return video_snapshot(request, result);
+}
+
+void jetkvm_video_set_jpeg_stream(bool enabled, uint32_t fps, uint32_t quality) {
+    video_set_jpeg_stream(enabled, fps, quality);
+}
+
+int jetkvm_video_set_transport(int sock_fd, int ring_fd) {
+    return video_ring_init(sock_fd, ring_fd);
 }
 
 int jetkvm_video_init(float factor) {

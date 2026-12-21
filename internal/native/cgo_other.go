@@ -96,6 +96,10 @@ func videoInit(factor float64) error {
 
 func videoShutdown() {}
 
+func videoSetTransport(sockFd, ringFd int) error {
+	return errNotSupported
+}
+
 func videoStart() {}
 
 func videoStop() {}
@@ -109,6 +113,8 @@ func videoGetStreamingStatus() VideoStreamingStatus {
 func videoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
 	return nil, errNotSupported
 }
+
+func videoSetJPEGStream(stream JPEGStream) {}
 
 func videoLogStatus() string {
 	return ""

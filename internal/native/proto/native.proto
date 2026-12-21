@@ -24,6 +24,7 @@ service NativeService {
   rpc VideoStart(Empty) returns (Empty);
   rpc VideoRequestKeyframe(Empty) returns (Empty);
   rpc VideoSnapshot(VideoSnapshotRequest) returns (VideoSnapshotResponse);
+  rpc VideoSetJPEGStream(VideoSetJPEGStreamRequest) returns (Empty);
 
   // UI methods
   rpc GetLVGLVersion(Empty) returns (GetLVGLVersionResponse);
@@ -128,6 +129,12 @@ message VideoSnapshotResponse {
   int32 width = 4;
   int32 height = 5;
   uint64 fingerprint = 6;
+}
+
+message VideoSetJPEGStreamRequest {
+  bool enabled = 1;
+  int32 fps = 2;
+  int32 quality = 3;
 }
 
 message GetLVGLVersionResponse {

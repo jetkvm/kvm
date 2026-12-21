@@ -11,10 +11,11 @@ import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import type { SettingsDestination } from "@components/SettingsSidebar";
 import type { Tone } from "@components/StateLine";
-import type { NetbirdStatus, TailscaleStatus } from "@hooks/stores";
+import type { NetbirdStatus, TailscaleStatus, VncState } from "@hooks/stores";
 import { useJsonRpc } from "@hooks/useJsonRpc";
 import { useNetbirdStatus } from "@hooks/useNetbirdStatus";
 import { useTailscaleStatus } from "@hooks/useTailscaleStatus";
+import { useVncState } from "@hooks/useVncState";
 import { m } from "@localizations/messages.js";
 import type { CloudState } from "@routes/adopt";
 
@@ -117,6 +118,16 @@ function wireguardConnection(settings: WireguardSettings, status: WireguardStatu
   return { summary, status: label, tone };
 }
 
+function vncConnection(vnc: VncState): Connection {
+  const summary = m.vnc_description();
+  if (!vnc.enabled) {
+    return vnc.vncPassword ? { summary, status: m.wireguard_status_off() } : { summary };
+  }
+  if (vnc.error) return { summary, status: m.vnc_status_failed(), tone: "error" };
+  if (vnc.viewers.length > 0) return { summary, status: m.vnc_status_in_use(), tone: "ok" };
+  return { summary, status: m.vnc_status_on(), tone: "ok" };
+}
+
 function ProviderRow({
   provider,
   connection,
@@ -178,18 +189,21 @@ export default function SettingsAccessRemoteRoute() {
   const nb = useNetbirdStatus();
   const settings = useSnapshot<WireguardSettings>(send, "getWireguardSettings");
   const wg = useSnapshot<WireguardStatus>(send, "getWireguardStatus");
+  const vnc = useVncState();
   const connections = {
     "access/cloud": cloud && cloudConnection(cloud),
     "access/tailscale": ts.status?.installed && tailscaleConnection(ts.status),
     "access/netbird": nb.status && netbirdConnection(nb.status),
     "access/wireguard": settings && wg && wireguardConnection(settings, wg),
+    "access/vnc": vnc.state && vncConnection(vnc.state),
   };
   const loading =
     cloud === undefined ||
     (!ts.status && !ts.unavailable) ||
     (!nb.status && !nb.unavailable) ||
     settings === undefined ||
-    wg === undefined;
+    wg === undefined ||
+    (!vnc.state && !vnc.unavailable);
   const rows = remoteAccessProviders().flatMap(provider => {
     const connection = connections[provider.to];
     return connection ? [{ provider, connection }] : [];

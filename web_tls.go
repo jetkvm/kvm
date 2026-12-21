@@ -33,22 +33,33 @@ type TLSState struct {
 	Tailscale   *TailscaleCertState `json:"tailscale,omitempty"`
 }
 
+var certStoreSetup sync.Mutex
+
+func ensureCertStore() {
+	certStoreSetup.Lock()
+	defer certStoreSetup.Unlock()
+	if certStore == nil {
+		initCertStore()
+	}
+}
+
 func initCertStore() {
 	if certStore != nil {
 		websecureLogger.Warn().Msg("TLS store already initialized, it should not be initialized again")
 		return
 	}
-	certStore = websecure.NewCertStore(tlsStorePath, websecureLogger)
-	certStore.LoadCertificates()
+	store := websecure.NewCertStore(tlsStorePath, websecureLogger)
+	store.LoadCertificates()
 
 	certSigner = websecure.NewSelfSigner(
-		certStore,
+		store,
 		websecureLogger,
 		webSecureSelfSignedDefaultDomain,
 		webSecureSelfSignedOrganization,
 		webSecureSelfSignedOU,
 		webSecureSelfSignedCAName,
 	)
+	certStore = store
 }
 
 func getCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
@@ -121,9 +132,7 @@ func setTLSState(s TLSState) error {
 			isChanged = true
 		}
 		// parse pem to cert and key
-		if certStore == nil {
-			initCertStore()
-		}
+		ensureCertStore()
 		err, _ := certStore.ValidateAndSaveCertificate(webSecureCustomCertificateName, s.Certificate, s.PrivateKey, true)
 		// warn doesn't matter as ... we don't know the hostname yet
 		if err != nil {
@@ -241,9 +250,7 @@ func startWebSecureServer() {
 func RunWebSecureServer() {
 	for listening := range startTLS {
 		websecureLogger.Info().Msg("Starting websecure server, as we have received a start signal")
-		if certStore == nil {
-			initCertStore()
-		}
+		ensureCertStore()
 		go runWebSecureServer(listening)
 	}
 }

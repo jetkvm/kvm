@@ -34,11 +34,16 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 		OnNativeRestart: func() {
 			configureDisplayOnNativeRestart()
 			_ = reapplyHostDisplayAdvertisement("native_restarted")
+			vncNativeRestarted()
 		},
 		OnVideoStateChange: func(state native.VideoState) {
+			// The VNC screen is made from this state under the same lock.
+			vncScreenMu.Lock()
 			lastVideoState = state
+			vncScreenMu.Unlock()
 			triggerVideoStateUpdate()
 			requestDisplayUpdate(false, "video_state_changed")
+			vncScreenChanged()
 		},
 		OnIndevEvent: func(event string) {
 			nativeLogger.Trace().Str("event", event).Msg("indev event received")
@@ -70,16 +75,22 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 				nativeLogger.Warn().Str("event", event).Msg("unknown rpc event received")
 			}
 		},
-		OnVideoFrameReceived: func(frame []byte, pts time.Duration) {
+		OnJPEGFrameBuffer: func(frame *native.FrameBuffer, _ time.Duration) {
+			if server := vncServer.Load(); server != nil {
+				server.PushJPEGFrame(frame)
+			}
+		},
+		OnVideoFrameBuffer: func(frame *native.FrameBuffer, pts time.Duration, codec int) {
+			vncPushVideoFrame(frame, codec)
 			// Service video owns the track while it shows.
 			if osServicesOwnsVideo() {
 				return
 			}
 			session := currentSession
-			if session == nil || session.VideoTrack == nil {
+			if session == nil || session.VideoTrack == nil || codec != sessionVideoCodecType(session) {
 				return
 			}
-			if err := session.writeVideoFrame(videoClockHardware, frame, pts); err != nil {
+			if err := session.writeVideoFrame(videoClockHardware, frame.Data, pts); err != nil {
 				nativeLogger.Warn().Err(err).Msg("error writing sample")
 			}
 		},

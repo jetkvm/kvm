@@ -34,9 +34,14 @@ static inline void jetkvm_cgo_setup_video_state_handler() {
     jetkvm_set_video_state_handler(&jetkvm_go_video_state_handler);
 }
 
-extern void jetkvm_go_video_handler(cuint8_t *frame, ssize_t len, uint64_t pts_us);
+extern void jetkvm_go_video_handler(cuint8_t *frame, ssize_t len, uint64_t pts_us, int codec);
 static inline void jetkvm_cgo_setup_video_handler() {
     jetkvm_set_video_handler(&jetkvm_go_video_handler);
+}
+
+extern void jetkvm_go_jpeg_handler(cuint8_t *frame, ssize_t len, uint64_t pts_us);
+static inline void jetkvm_cgo_setup_jpeg_handler() {
+    jetkvm_set_jpeg_handler(&jetkvm_go_jpeg_handler);
 }
 
 extern void jetkvm_go_indev_handler(int code);
@@ -82,10 +87,20 @@ func jetkvm_go_log_handler(level C.int, filename *C.cchar_t, funcname *C.cchar_t
 }
 
 //export jetkvm_go_video_handler
-func jetkvm_go_video_handler(frame *C.cuint8_t, len C.ssize_t, ptsUs C.uint64_t) {
+func jetkvm_go_video_handler(frame *C.cuint8_t, len C.ssize_t, ptsUs C.uint64_t, codec C.int) {
+	videoFrameChan <- videoFrame{
+		data:  C.GoBytes(unsafe.Pointer(frame), C.int(len)),
+		pts:   time.Duration(ptsUs) * time.Microsecond,
+		codec: int(codec),
+	}
+}
+
+//export jetkvm_go_jpeg_handler
+func jetkvm_go_jpeg_handler(frame *C.cuint8_t, len C.ssize_t, ptsUs C.uint64_t) {
 	videoFrameChan <- videoFrame{
 		data: C.GoBytes(unsafe.Pointer(frame), C.int(len)),
 		pts:  time.Duration(ptsUs) * time.Microsecond,
+		jpeg: true,
 	}
 }
 
@@ -120,6 +135,7 @@ func setUpNativeHandlers() error {
 	C.jetkvm_cgo_setup_log_handler()
 	C.jetkvm_cgo_setup_video_state_handler()
 	C.jetkvm_cgo_setup_video_handler()
+	C.jetkvm_cgo_setup_jpeg_handler()
 	C.jetkvm_cgo_setup_indev_handler()
 	C.jetkvm_cgo_setup_rpc_handler()
 	return nil
@@ -159,6 +175,16 @@ func videoShutdown() {
 	defer cgoLock.Unlock()
 
 	C.jetkvm_video_shutdown()
+}
+
+func videoSetTransport(sockFd, ringFd int) error {
+	cgoLock.Lock()
+	defer cgoLock.Unlock()
+
+	if ret := C.jetkvm_video_set_transport(C.int(sockFd), C.int(ringFd)); ret != 0 {
+		return fmt.Errorf("failed to initialize video transport: %d", int(ret))
+	}
+	return nil
 }
 
 func videoStart() {
@@ -226,6 +252,10 @@ func videoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
 		snapshot.JPEG = C.GoBytes(unsafe.Pointer(request.out), C.int(result.len))
 	}
 	return snapshot, nil
+}
+
+func videoSetJPEGStream(stream JPEGStream) {
+	C.jetkvm_video_set_jpeg_stream(C.bool(stream.Enabled), C.uint32_t(stream.FPS), C.uint32_t(stream.Quality))
 }
 
 func videoLogStatus() string {

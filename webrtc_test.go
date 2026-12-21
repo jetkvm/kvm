@@ -2,6 +2,7 @@ package kvm
 
 import (
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -22,6 +23,11 @@ func (n *recordingNative) VideoSetCodecType(codecType int) error {
 
 func (n *recordingNative) VideoStart() error {
 	n.calls = append(n.calls, "start")
+	return nil
+}
+
+func (n *recordingNative) VideoStop() error {
+	n.calls = append(n.calls, "stop")
 	return nil
 }
 
@@ -61,7 +67,7 @@ func TestStartNativeVideoForSessionSetsCodecBeforeStart(t *testing.T) {
 	}
 }
 
-func TestLastSessionDisconnectedPreservesReplacementAudio(t *testing.T) {
+func TestLastSessionDisconnectedPreservesReplacementAudioAndVideo(t *testing.T) {
 	// Do not run in parallel: this exercises the package's global session state.
 	track, err := webrtc.NewTrackLocalStaticSample(
 		webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypePCMU, ClockRate: 8000}, "audio", "replacement")
@@ -70,7 +76,8 @@ func TestLastSessionDisconnectedPreservesReplacementAudio(t *testing.T) {
 	}
 
 	originalNative, originalConfig := nativeInstance, config
-	nativeInstance = &recordingNative{} // EmptyNativeInterface disables sleep-mode support.
+	recorder := &recordingNative{} // EmptyNativeInterface disables sleep-mode support.
+	nativeInstance = recorder
 	config = &Config{VideoSleepAfterSec: -1}
 	hostDisplayAdvertiseLock.Lock()
 	originalAdvertised := hostDisplayAdvertised
@@ -123,6 +130,9 @@ func TestLastSessionDisconnectedPreservesReplacementAudio(t *testing.T) {
 
 	onLastSessionDisconnected()
 
+	if slices.Contains(recorder.calls, "stop") {
+		t.Error("stale last-session teardown stopped the video of the replacement")
+	}
 	audioMu.Lock()
 	if canceled {
 		t.Error("stale last-session teardown canceled replacement audio capture")

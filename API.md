@@ -369,6 +369,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getUpdateStatus` |  | object |
 | `getUsbConfig` |  | object |
 | `getUsbDevices` |  | object |
+| `getVNCState` |  | object |
 | `getVideoCodecPreference` |  | string |
 | `getVideoLogStatus` |  | string |
 | `getVideoSleepMode` |  | object |
@@ -420,6 +421,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setUsbConfig` | `usbConfig`: object |  |
 | `setUsbDevices` | `devices`: object |  |
 | `setUsbEmulationState` | `enabled`: boolean |  |
+| `setVNCEnabled` | `enabled`: boolean | object |
 | `setVideoCodecPreference` | `codec`: string |  |
 | `setVideoSleepMode` | `duration`: number |  |
 | `setWakeOnLanDevices` | `params`: object |  |
@@ -444,6 +446,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setLocalAccess` | `enabled`: boolean | object |
 | `setPersonControl` | `held`: boolean |  |
 | `setSSHKeyState` | `sshKey`: string |  |
+| `setVNCPassword` | `password`: string | object |
 | `setVideoStreamPaused` | `paused`: boolean, `hiddenTab`: boolean |  |
 | `startCloudAdoption` |  | string |
 
