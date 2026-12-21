@@ -100,7 +100,14 @@ export default function SettingsAccessVncRoute() {
         loading={busy === "save"}
         disabled={isBusy || password === ""}
       />
-      <Button size="SM" theme="blank" type="button" text={m.cancel()} onClick={closeForm} />
+      <Button
+        size="SM"
+        theme="blank"
+        type="button"
+        text={m.cancel()}
+        disabled={isBusy}
+        onClick={closeForm}
+      />
     </form>
   );
   const host = isOnDevice ? window.location.hostname : deviceAddress;
@@ -146,34 +153,29 @@ export default function SettingsAccessVncRoute() {
           />
         </SettingsItem>
         {form === "enable" && passwordForm}
-        {state.enabled && (
-          <>
-            {address && (
-              <SettingsItem title={m.vnc_address()}>
-                <CopyField value={address} testId="vnc-address-copy" />
-              </SettingsItem>
-            )}
-            {form === "change" ? (
-              passwordForm
-            ) : (
-              <SettingsItem title={m.vnc_password_title()}>
-                <div className="flex items-center gap-x-3">
-                  <span aria-hidden className={valueText}>
-                    {"•".repeat(passwordMaxLength)}
-                  </span>
-                  <Button
-                    size="SM"
-                    theme="light"
-                    type="button"
-                    text={m.vnc_change_password()}
-                    data-testid="vnc-change-password"
-                    disabled={isBusy}
-                    onClick={() => setForm("change")}
-                  />
-                </div>
-              </SettingsItem>
-            )}
-          </>
+        {state.enabled && address && (
+          <SettingsItem title={m.vnc_address()}>
+            <CopyField value={address} testId="vnc-address-copy" />
+          </SettingsItem>
+        )}
+        {form === "change" && passwordForm}
+        {form !== "change" && state.vncPassword && (
+          <SettingsItem title={m.vnc_password_title()}>
+            <div className="flex items-center gap-x-3">
+              <span aria-hidden className={valueText}>
+                {"•".repeat(passwordMaxLength)}
+              </span>
+              <Button
+                size="SM"
+                theme="light"
+                type="button"
+                text={m.vnc_change_password()}
+                data-testid="vnc-change-password"
+                disabled={isBusy}
+                onClick={() => setForm("change")}
+              />
+            </div>
+          </SettingsItem>
         )}
       </SettingsSection>
 

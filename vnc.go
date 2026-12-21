@@ -364,7 +364,12 @@ func initVNC() {
 	vncMu.Lock()
 	defer vncMu.Unlock()
 	if config.VNCPassword == "" {
+		// The setting is saved as off, so that an older app that accepts the
+		// device password does not turn VNC on again from this config.
 		config.VNCEnabled = false
+		if err := SaveConfig(); err != nil {
+			vncLogger.Warn().Err(err).Msg("failed to save the VNC setting")
+		}
 		return
 	}
 	if err := startVNCLocked(); err != nil {

@@ -139,18 +139,23 @@ test("a viewer signs in with the VNC password, gets the picture, and shows in th
   await expect(page.getByText("In use", { exact: true })).toBeHidden();
 });
 
-test("a changed password refuses the old password and accepts the new one", async ({ page }) => {
+test("the password can be changed while VNC is off, and the switch then needs no password", async ({
+  page,
+}) => {
   const newPassword = "e2enew34";
   await callJsonRpc(page, "setVNCPassword", { password: VNC_PASSWORD });
-  await callJsonRpc(page, "setVNCEnabled", { enabled: true });
   await openVncSettings(page);
 
   await page.getByTestId("vnc-change-password").click();
   await page.getByLabel(/VNC password/).fill(newPassword);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByTestId("vnc-change-password")).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Enable VNC" })).toBeChecked();
+  expect((await vncState(page)).enabled).toBe(false);
 
+  const toggle = page.getByRole("switch", { name: "Enable VNC" });
+  await toggle.click();
+  await expect.poll(async () => (await vncState(page)).enabled).toBe(true);
+  await expect(page.getByLabel(/VNC password/)).toBeHidden();
   await expect(connectViewer(VNC_PASSWORD)).rejects.toThrow();
   const viewer = await connectViewer(newPassword);
   await viewer.close();

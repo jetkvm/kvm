@@ -200,11 +200,17 @@ func TestVNCStaysOffAtStartWithoutAVNCPassword(t *testing.T) {
 	config.LocalAuthMode = "password"
 	config.VNCEnabled = true
 
+	require.NoError(t, SaveConfig())
+	enabled, _ := savedVNCConfig(t)
+	require.True(t, enabled)
+
 	initVNC()
 
 	require.False(t, rpcGetVNCState().Enabled)
 	_, err = vncGreeting(t)
 	require.Error(t, err, "nothing must listen on the VNC port")
+	enabled, _ = savedVNCConfig(t)
+	require.False(t, enabled, "the saved setting must be off too")
 }
 
 func TestADevicePasswordChangeKeepsVNCViewers(t *testing.T) {
