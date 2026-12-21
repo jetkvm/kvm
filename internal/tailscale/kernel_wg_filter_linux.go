@@ -387,7 +387,12 @@ func setMatchExprs(set *nftables.Set, ipv4 bool) []expr.Any {
 }
 
 func sendBuffer(bytes int) nftables.SockOption {
-	return func(conn *netlink.Conn) error {
+	return func(conn *netlink.Conn) (err error) {
+		defer func() {
+			if err != nil {
+				_ = conn.Close()
+			}
+		}()
 		raw, err := conn.SyscallConn()
 		if err != nil {
 			return err
