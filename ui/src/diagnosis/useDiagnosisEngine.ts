@@ -288,12 +288,13 @@ export function useDiagnosisEngine({
   const peerConnected = peerConnectionState === "connected";
 
   useEffect(() => {
-    autoWake({ rpcOpen, peerConnected, hdmiState }, () =>
+    autoWake({ deviceId, rpcOpen, peerConnected, paused, hdmiState }, () =>
       send("wakeHost", {}, (resp: JsonRpcResponse) => {
         if ("error" in resp) console.error("Failed to wake host", resp.error);
       }),
     );
-  }, [rpcOpen, peerConnected, hdmiState, send]);
+  }, [deviceId, rpcOpen, peerConnected, paused, hdmiState, send]);
+
   const iceWasConnected = useIceWasConnected(peerConnection);
   const httpReachable = useProbe(isOnDevice && !socketOpen, probeDeviceStatus, false);
   const probeCloud = useCallback(
