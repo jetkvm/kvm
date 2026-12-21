@@ -851,6 +851,7 @@ static uint32_t jpeg_stream_width = 0;
 static uint32_t jpeg_stream_height = 0;
 static uint64_t jpeg_stream_sent_us = 0;
 static uint64_t jpeg_stream_next_us = 0;
+static uint32_t jpeg_stream_paced_fps = 0;
 static uint64_t jpeg_stream_retry_us = 0;
 static uint64_t jpeg_stream_quality_retry_us = 0;
 static pthread_t jpeg_stream_thread;
@@ -1094,8 +1095,10 @@ static void jpeg_stream_serve(const VIDEO_FRAME_INFO_S *frame, uint32_t width, u
         return;
 
     uint64_t interval_us = 1000000u / fps;
-    if (jpeg_stream_next_us == 0 || now > jpeg_stream_next_us + interval_us * 2)
+    // A deadline from another rate is of no use: after 4 fps it can be 250 ms away.
+    if (fps != jpeg_stream_paced_fps || jpeg_stream_next_us == 0 || now > jpeg_stream_next_us + interval_us * 2)
         jpeg_stream_next_us = now;
+    jpeg_stream_paced_fps = fps;
     if (now + JPEG_STREAM_PACING_SLACK_US < jpeg_stream_next_us)
         return;
 
