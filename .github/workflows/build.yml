@@ -38,6 +38,9 @@ jobs:
         run: make frontend
       - name: Run UI unit tests
         run: npx playwright install firefox && npm run test:unit
+        env:
+          # Playwright 1.57 has no Firefox build for Ubuntu 26.04.
+          PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: ubuntu24.04-x64
         working-directory: ui
       - name: Build application
         run: ./scripts/ci_helper.sh make build_dev
