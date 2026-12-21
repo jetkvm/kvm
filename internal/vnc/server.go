@@ -148,6 +148,9 @@ type Server struct {
 	streamUnsure bool
 	streamFPS    int
 	quality      int
+	// retired is set when Close has ended. From then on, the video belongs
+	// to the next server, and this one must not set it.
+	retired bool
 }
 
 func New(opts Options) *Server {
@@ -225,6 +228,9 @@ func (s *Server) Close() {
 		_ = conn.Close()
 	}
 	s.handlers.Wait()
+	s.demandMu.Lock()
+	s.retired = true
+	s.demandMu.Unlock()
 }
 
 func credentialKind(devicePassword bool) int {
@@ -553,6 +559,9 @@ func targetJPEGStreamFPS(jpegClients, rawClients int, allEncrypted, coexist bool
 func (s *Server) apply(force bool) {
 	s.demandMu.Lock()
 	defer s.demandMu.Unlock()
+	if s.retired {
+		return
+	}
 
 	s.mu.Lock()
 	hold := len(s.clients) > 0

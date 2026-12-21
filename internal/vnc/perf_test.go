@@ -197,6 +197,30 @@ func TestJPEGStreamRateWithAWebSession(t *testing.T) {
 	wantStreamRate(t, b, "the rate goes back to 60 fps when the web session ends", 1, 60)
 }
 
+func TestAClosedServerLeavesTheJPEGStreamAlone(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "one JPEG viewer gets 60 fps", 1, 60)
+
+	// The request to stop the stream fails, so the server closes without
+	// knowledge of the state of the stream.
+	b.video.mu.Lock()
+	b.video.streamFails = 1
+	b.video.mu.Unlock()
+	b.server.Close()
+	_, _, atClose, _ := b.video.state()
+	if last := atClose[len(atClose)-1]; last.enabled {
+		t.Fatalf("the last request before the close was %+v, want a request to stop the stream", last)
+	}
+
+	// The video now belongs to the next server.
+	b.server.SetCoexistence(true)
+	b.server.Refresh()
+	if _, _, after, _ := b.video.state(); len(after) != len(atClose) {
+		t.Fatalf("a closed server set the JPEG stream again: %+v", after[len(atClose):])
+	}
+}
+
 func TestWriteRawMatchesColorYCbCrToRGB(t *testing.T) {
 	img := image.NewYCbCr(image.Rect(0, 0, 17, 11), image.YCbCrSubsampleRatio420)
 	for i := range img.Y {
