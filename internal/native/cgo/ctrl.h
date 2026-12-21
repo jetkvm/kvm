@@ -98,6 +98,7 @@ int jetkvm_video_snapshot(const jetkvm_video_snapshot_request_t *request, jetkvm
 #define JETKVM_VIDEO_JPEG_MAX_BYTES (1920 * 1080)
 
 void jetkvm_video_set_jpeg_stream(bool enabled, uint32_t fps, uint32_t quality);
+int jetkvm_video_set_transport(int sock_fd, int ring_fd);
 jetkvm_video_state_t *jetkvm_video_get_status();
 
 void video_report_format(bool ready, const char *error, u_int16_t width, u_int16_t height, double frame_per_second);

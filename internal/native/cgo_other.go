@@ -96,6 +96,10 @@ func videoInit(factor float64) error {
 
 func videoShutdown() {}
 
+func videoSetTransport(sockFd, ringFd int) error {
+	return errNotSupported
+}
+
 func videoStart() {}
 
 func videoStop() {}

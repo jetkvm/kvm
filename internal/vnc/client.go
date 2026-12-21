@@ -8,6 +8,7 @@ import (
 	"image"
 	"io"
 	"net"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,6 +26,7 @@ const (
 	maxEncodings    = 1024
 	tapInterval     = 10 * time.Millisecond
 	rawRestFactor   = 2
+	deadlineRefresh = time.Second
 
 	pointerButtons    = 0x07
 	pointerWheelUp    = 0x08
@@ -48,8 +50,21 @@ type clientEncodings struct {
 }
 
 type h264Frame struct {
-	data  []byte
-	reset bool
+	buf    FrameBuffer
+	data   []byte
+	framed []byte // optional pre-framed [4B update][12B rect][8B h264 hdr][data]
+	width  int
+	height int
+	reset  bool
+}
+
+func releaseH264Queue(queue []h264Frame) {
+	for i := range queue {
+		if queue[i].buf != nil {
+			queue[i].buf.Release()
+			queue[i].buf = nil
+		}
+	}
 }
 
 type client struct {
@@ -68,8 +83,10 @@ type client struct {
 	encodings       clientEncodings
 	width           int
 	height          int
+	dims            atomic.Uint64
 	started         bool
 	requested       bool
+	requestedFlag   atomic.Bool
 	full            bool
 	sequence        uint64
 	queue           []h264Frame
@@ -81,7 +98,9 @@ type client struct {
 	ledsSent        bool
 	leds            byte
 
-	previous *image.YCbCr
+	lastDeadline time.Time
+	previous     *image.YCbCr
+	rawScratch   []byte
 
 	keyboard Keyboard
 	buttons  byte
@@ -101,6 +120,30 @@ type update struct {
 	format      pixelFormat
 	frame       *jpegFrame
 	video       []h264Frame
+}
+
+func (u *update) release() {
+	u.frame.release()
+	u.frame = nil
+	releaseH264Queue(u.video)
+	u.video = nil
+}
+
+func (c *client) setDims(width, height int) {
+	c.dims.Store(uint64(uint32(width))<<32 | uint64(uint32(height)))
+}
+
+func (c *client) getDims() (int, int) {
+	v := c.dims.Load()
+	return int(uint32(v >> 32)), int(uint32(v))
+}
+
+func (c *client) clearQueueLocked() {
+	if len(c.queue) > 0 {
+		releaseH264Queue(c.queue)
+		c.queue = nil
+	}
+	c.queueBytes = 0
 }
 
 func parseEncodings(list []int32) clientEncodings {
@@ -144,6 +187,26 @@ func (c *client) poke() {
 	}
 }
 
+func (c *client) hasWorkLocked(server *Server) bool {
+	if !c.requested {
+		return false
+	}
+	screen := server.screen
+	if screen.Width != c.width || screen.Height != c.height {
+		return true
+	}
+	if c.encodings.extendedKey && !c.extendedKeySent {
+		return true
+	}
+	if c.encodings.ledState && (!c.ledsSent || c.leds != server.leds) {
+		return true
+	}
+	if c.mode(screen) == ModeH264 {
+		return len(c.queue) > 0
+	}
+	return server.frame != nil && (server.frame.sequence != c.sequence || c.full)
+}
+
 func (c *client) run() error {
 	if err := c.init(); err != nil {
 		_ = c.conn.Close()
@@ -177,8 +240,11 @@ func (c *client) run() error {
 
 func (c *client) init() error {
 	name := c.server.opts.Name()
-	_ = binary.Write(c.rw, binary.BigEndian, [2]uint16{uint16(c.width), uint16(c.height)})
-	_ = binary.Write(c.rw, binary.BigEndian, serverPixelFormat)
+	var hdr [20]byte
+	binary.BigEndian.PutUint16(hdr[0:2], uint16(c.width))
+	binary.BigEndian.PutUint16(hdr[2:4], uint16(c.height))
+	putPixelFormat(hdr[4:20], serverPixelFormat)
+	_, _ = c.rw.Write(hdr[:])
 	writeString(c.rw, name)
 	return c.rw.Flush()
 }
@@ -186,6 +252,8 @@ func (c *client) init() error {
 func (c *client) readLoop() error {
 	reader := c.rw.Reader
 	server := c.server
+	var buf [20]byte
+
 	for {
 		kind, err := reader.ReadByte()
 		if err != nil {
@@ -193,53 +261,59 @@ func (c *client) readLoop() error {
 		}
 		switch kind {
 		case messageSetPixelFormat:
-			var message struct {
-				_      [3]byte
-				Format pixelFormat
-			}
-			if err := binary.Read(reader, binary.BigEndian, &message); err != nil {
+			if _, err := io.ReadFull(reader, buf[:19]); err != nil {
 				return err
 			}
-			if !message.Format.valid() {
+			format := parsePixelFormat(buf[3:19])
+			if !format.valid() {
 				return errors.New("viewer asked for a pixel format that is not supported")
 			}
 			server.mu.Lock()
 			before := c.mode(server.screen)
-			c.format, c.full = message.Format, true
+			c.format, c.full = format, true
 			modeChanged := c.mode(server.screen) != before
 			if modeChanged {
-				c.queue, c.queueBytes, c.synced = nil, 0, false
+				c.clearQueueLocked()
+				c.synced = false
+				server.recountClientsLocked()
 			}
+			wake := c.hasWorkLocked(server)
 			server.mu.Unlock()
 			if modeChanged {
 				server.apply(false)
 				server.changed()
 			}
-			c.poke()
+			if wake {
+				c.poke()
+			}
 
 		case messageSetEncodings:
-			var header struct {
-				_     byte
-				Count uint16
-			}
-			if err := binary.Read(reader, binary.BigEndian, &header); err != nil {
+			if _, err := io.ReadFull(reader, buf[:3]); err != nil {
 				return err
 			}
-			if header.Count > maxEncodings {
+			count := int(binary.BigEndian.Uint16(buf[1:3]))
+			if count > maxEncodings {
 				return errors.New("viewer sent too many encodings")
 			}
-			list := make([]int32, header.Count)
-			if err := binary.Read(reader, binary.BigEndian, list); err != nil {
+			raw := make([]byte, count*4)
+			if _, err := io.ReadFull(reader, raw); err != nil {
 				return err
+			}
+			list := make([]int32, count)
+			for i := 0; i < count; i++ {
+				list[i] = int32(binary.BigEndian.Uint32(raw[i*4 : i*4+4]))
 			}
 			server.mu.Lock()
 			before, quality := c.mode(server.screen), c.encodings.quality
 			c.encodings = parseEncodings(list)
 			modeChanged := c.mode(server.screen) != before
 			if modeChanged {
-				c.queue, c.queueBytes, c.synced, c.full = nil, 0, false, true
+				c.clearQueueLocked()
+				c.synced, c.full = false, true
+				server.recountClientsLocked()
 			}
 			qualityChanged := c.encodings.quality != quality
+			wake := c.hasWorkLocked(server)
 			server.mu.Unlock()
 			if modeChanged || qualityChanged {
 				server.apply(false)
@@ -247,56 +321,51 @@ func (c *client) readLoop() error {
 			if modeChanged {
 				server.changed()
 			}
-			c.poke()
+			if wake {
+				c.poke()
+			}
 
 		case messageUpdateRequest:
-			var request struct {
-				Incremental         uint8
-				X, Y, Width, Height uint16
-			}
-			if err := binary.Read(reader, binary.BigEndian, &request); err != nil {
+			if _, err := io.ReadFull(reader, buf[:9]); err != nil {
 				return err
 			}
+			incremental := buf[0]
 			server.mu.Lock()
 			first := !c.started
 			c.started, c.requested = true, true
-			c.full = c.full || request.Incremental == 0
+			c.requestedFlag.Store(true)
+			c.full = c.full || incremental == 0
+			wake := c.hasWorkLocked(server)
 			server.mu.Unlock()
 			if first {
 				server.apply(false)
 			}
-			c.poke()
+			if wake {
+				c.poke()
+			}
 
 		case messageKeyEvent:
-			var event struct {
-				Down   uint8
-				_      uint16
-				Keysym uint32
-			}
-			if err := binary.Read(reader, binary.BigEndian, &event); err != nil {
+			if _, err := io.ReadFull(reader, buf[:7]); err != nil {
 				return err
 			}
-			c.key(event.Down != 0, event.Keysym, 0)
+			down := buf[0] != 0
+			keysym := binary.BigEndian.Uint32(buf[3:7])
+			c.key(down, keysym, 0)
 
 		case messagePointerEvent:
-			var event struct {
-				Mask uint8
-				X, Y uint16
-			}
-			if err := binary.Read(reader, binary.BigEndian, &event); err != nil {
+			if _, err := io.ReadFull(reader, buf[:5]); err != nil {
 				return err
 			}
-			c.pointer(event.Mask, int(event.X), int(event.Y))
+			mask := buf[0]
+			x := int(binary.BigEndian.Uint16(buf[1:3]))
+			y := int(binary.BigEndian.Uint16(buf[3:5]))
+			c.pointer(mask, x, y)
 
 		case messageCutText:
-			var header struct {
-				_      [3]byte
-				Length int32
-			}
-			if err := binary.Read(reader, binary.BigEndian, &header); err != nil {
+			if _, err := io.ReadFull(reader, buf[:7]); err != nil {
 				return err
 			}
-			length := int64(header.Length)
+			length := int64(int32(binary.BigEndian.Uint32(buf[3:7])))
 			if length < 0 {
 				length = -length
 			}
@@ -308,19 +377,17 @@ func (c *client) readLoop() error {
 			}
 
 		case messageQEMU:
-			var event struct {
-				Kind     uint8
-				Down     uint16
-				Keysym   uint32
-				Scancode uint32
-			}
-			if err := binary.Read(reader, binary.BigEndian, &event); err != nil {
+			if _, err := io.ReadFull(reader, buf[:11]); err != nil {
 				return err
 			}
-			if event.Kind != qemuExtendedKey {
-				return fmt.Errorf("unknown QEMU message %d", event.Kind)
+			subkind := buf[0]
+			if subkind != qemuExtendedKey {
+				return fmt.Errorf("unknown QEMU message %d", subkind)
 			}
-			c.key(event.Down != 0, event.Keysym, event.Scancode)
+			down := binary.BigEndian.Uint16(buf[1:3]) != 0
+			keysym := binary.BigEndian.Uint32(buf[3:7])
+			scancode := binary.BigEndian.Uint32(buf[7:11])
+			c.key(down, keysym, scancode)
 
 		default:
 			return fmt.Errorf("unknown message %d", kind)
@@ -336,9 +403,7 @@ func (c *client) key(down bool, keysym, scancode uint32) {
 		reports, handled = c.keyboard.Scancode(down, scancode)
 	}
 	if !handled {
-		server.mu.Lock()
-		capsLock := server.leds&ledCapsLock != 0
-		server.mu.Unlock()
+		capsLock := byte(server.ledsAtomic.Load())&ledCapsLock != 0
 		reports = c.keyboard.Keysym(down, keysym, server.opts.Input.Layout(), capsLock)
 	}
 	for i, report := range reports {
@@ -351,9 +416,7 @@ func (c *client) key(down bool, keysym, scancode uint32) {
 
 func (c *client) pointer(mask byte, x, y int) {
 	server := c.server
-	server.mu.Lock()
-	width, height := c.width, c.height
-	server.mu.Unlock()
+	width, height := c.getDims()
 
 	c.pointerX = absolute(x, width)
 	c.pointerY = absolute(y, height)
@@ -391,23 +454,27 @@ func (c *client) writeLoop() error {
 			return nil
 		case <-c.wake:
 		}
-		for {
+		for c.requestedFlag.Load() {
 			started := time.Now()
 			plan, ok, err := c.plan()
 			if err != nil {
+				plan.release()
 				return err
 			}
 			if !ok {
+				plan.release()
 				break
 			}
 			sent, err := c.send(plan)
+			isRaw := plan.mode == ModeRaw && plan.frame != nil
+			plan.release()
 			if err != nil {
 				return err
 			}
 			if !sent {
 				break
 			}
-			if plan.mode == ModeRaw && plan.frame != nil {
+			if isRaw {
 				select {
 				case <-c.done:
 					return nil
@@ -426,6 +493,7 @@ func (c *client) plan() (update, bool, error) {
 	screen := server.screen
 	plan := update{width: screen.Width, height: screen.Height, mode: c.mode(screen), format: c.format}
 	if !c.requested {
+		c.requestedFlag.Store(false)
 		return plan, false, nil
 	}
 	if screen.Width != c.width || screen.Height != c.height {
@@ -433,8 +501,11 @@ func (c *client) plan() (update, bool, error) {
 			return plan, false, errSizeChanged
 		}
 		c.width, c.height = screen.Width, screen.Height
-		c.queue, c.queueBytes, c.synced, c.full = nil, 0, false, true
+		c.setDims(screen.Width, screen.Height)
+		c.clearQueueLocked()
+		c.synced, c.full = false, true
 		c.requested = false
+		c.requestedFlag.Store(false)
 		plan.resize = true
 		return plan, true, nil
 	}
@@ -456,8 +527,15 @@ func (c *client) plan() (update, bool, error) {
 
 	plan.full = c.full
 	c.requested, c.full = false, false
-	c.queue, c.queueBytes = nil, 0
+	c.requestedFlag.Store(false)
+	if plan.mode == ModeH264 {
+		// The plan owns the queued frames from here.
+		c.queue, c.queueBytes = nil, 0
+	} else {
+		c.clearQueueLocked()
+	}
 	if plan.frame != nil {
+		plan.frame.retain()
 		c.sequence = plan.frame.sequence
 	}
 	if plan.extendedKey {
@@ -469,7 +547,49 @@ func (c *client) plan() (update, bool, error) {
 	return plan, true, nil
 }
 
+func (c *client) refreshWriteDeadline() {
+	now := time.Now()
+	if c.lastDeadline.IsZero() || now.Sub(c.lastDeadline) >= deadlineRefresh {
+		c.lastDeadline = now
+		_ = c.conn.SetWriteDeadline(now.Add(writeTimeout))
+	}
+}
+
 func (c *client) send(plan update) (bool, error) {
+	// Zero-copy single-syscall fast path for steady-state Tight JPEG frames.
+	if plan.frame != nil && plan.mode == ModeJPEG && len(plan.frame.tightUpdate) > 0 &&
+		!plan.resize && !plan.extendedKey && !plan.leds {
+		c.previous = nil
+		c.refreshWriteDeadline()
+		_, err := c.conn.Write(plan.frame.tightUpdate)
+		return true, err
+	}
+
+	// Zero-copy single-syscall fast path for steady-state H.264 frames.
+	if len(plan.video) == 1 && !plan.resize && !plan.extendedKey && !plan.leds {
+		c.previous = nil
+		v := plan.video[0]
+		c.refreshWriteDeadline()
+		if !v.reset && len(v.framed) > 0 && v.width == plan.width && v.height == plan.height {
+			_, err := c.conn.Write(v.framed)
+			return true, err
+		}
+		if !c.encrypted {
+			var hdr [24]byte
+			putUpdateHeader(hdr[0:4], 1)
+			putRectangle(hdr[4:16], 0, 0, plan.width, plan.height, encodingH264)
+			binary.BigEndian.PutUint32(hdr[16:20], uint32(len(v.data)))
+			var flags uint32
+			if v.reset {
+				flags = h264ResetContext
+			}
+			binary.BigEndian.PutUint32(hdr[20:24], flags)
+			bufs := net.Buffers{hdr[:], v.data}
+			_, err := bufs.WriteTo(c.conn)
+			return true, err
+		}
+	}
+
 	w := c.rw.Writer
 	rectangles := len(plan.video)
 	if plan.resize || plan.extendedKey {
@@ -489,7 +609,7 @@ func (c *client) send(plan update) (bool, error) {
 	case plan.mode == ModeJPEG:
 		rectangles++
 	default:
-		decoded, err := decodeFrame(plan.frame.data)
+		decoded, err := plan.frame.decode()
 		if err != nil {
 			return false, err
 		}
@@ -502,13 +622,20 @@ func (c *client) send(plan update) (bool, error) {
 		rectangles += len(areas)
 	}
 	if rectangles == 0 {
+		// The request is open again. A change that came while it was taken,
+		// such as new encodings, found no open request and woke nobody.
 		c.server.mu.Lock()
 		c.requested = true
+		c.requestedFlag.Store(true)
+		wake := c.hasWorkLocked(c.server)
 		c.server.mu.Unlock()
+		if wake {
+			c.poke()
+		}
 		return false, nil
 	}
 
-	_ = c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+	c.refreshWriteDeadline()
 	writeUpdateHeader(w, rectangles)
 	if plan.resize {
 		writeRectangle(w, 0, 0, plan.width, plan.height, encodingDesktopSize)
@@ -531,7 +658,9 @@ func (c *client) send(plan update) (bool, error) {
 		}
 	}
 	for _, area := range areas {
-		if err := writeRaw(w, frame, area, plan.format); err != nil {
+		var err error
+		c.rawScratch, err = writeRaw(w, frame, area, plan.format, c.rawScratch)
+		if err != nil {
 			return false, err
 		}
 	}

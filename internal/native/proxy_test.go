@@ -25,7 +25,7 @@ func TestVideoFramesKeepTheirCodecOnTheWayToTheApp(t *testing.T) {
 		},
 	}}
 	app, process := net.Pipe()
-	go proxy.handleVideoFrame(app)
+	go proxy.handleVideoFrame(app, proxy.retainVideoRing())
 	t.Cleanup(func() { _ = process.Close() })
 
 	sent := []received{

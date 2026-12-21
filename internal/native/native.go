@@ -38,7 +38,9 @@ type NativeOptions struct {
 	MaxRestartAttempts   uint
 	OnVideoStateChange   func(state VideoState)
 	OnVideoFrameReceived func(frame []byte, pts time.Duration, codec int)
+	OnVideoFrameBuffer   func(frame *FrameBuffer, pts time.Duration, codec int)
 	OnJPEGFrameReceived  func(frame []byte, pts time.Duration)
+	OnJPEGFrameBuffer    func(frame *FrameBuffer, pts time.Duration)
 	OnIndevEvent         func(event string)
 	OnRpcEvent           func(event string)
 	OnNativeRestart      func()
