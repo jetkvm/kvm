@@ -850,12 +850,14 @@ static uint32_t jpeg_stream_quality = 0;
 static uint32_t jpeg_stream_width = 0;
 static uint32_t jpeg_stream_height = 0;
 static uint64_t jpeg_stream_sent_us = 0;
+static uint64_t jpeg_stream_next_us = 0;
+static uint32_t jpeg_stream_paced_fps = 0;
 static uint64_t jpeg_stream_retry_us = 0;
 static uint64_t jpeg_stream_quality_retry_us = 0;
 static pthread_t jpeg_stream_thread;
 static atomic_bool jpeg_stream_running = false;
 static atomic_bool jpeg_stream_dirty = false;
-static atomic_bool jpeg_stream_busy = false;
+static atomic_int jpeg_stream_inflight = 0;
 
 static uint32_t jpeg_full_range(uint32_t value, uint32_t range)
 {
@@ -926,7 +928,7 @@ static void *jpeg_stream_read(void *arg)
         if (ret != RK_SUCCESS)
         {
             log_error("jpeg stream: RK_MPI_VENC_GetStream failed: %#x", ret);
-            jpeg_stream_busy = false;
+            atomic_store(&jpeg_stream_inflight, 0);
             usleep(100000);
             continue;
         }
@@ -945,7 +947,9 @@ static void *jpeg_stream_read(void *arg)
             }
         }
         RK_MPI_VENC_ReleaseStream(JPEG_STREAM_VENC_CHANNEL, &stream);
-        jpeg_stream_busy = false;
+        int prev = atomic_fetch_sub(&jpeg_stream_inflight, 1);
+        if (prev <= 0)
+            atomic_store(&jpeg_stream_inflight, 0);
     }
     return NULL;
 }
@@ -959,7 +963,8 @@ static void jpeg_stream_close(void)
     RK_MPI_VENC_StopRecvFrame(JPEG_STREAM_VENC_CHANNEL);
     RK_MPI_VENC_DestroyChn(JPEG_STREAM_VENC_CHANNEL);
     jpeg_stream_open = false;
-    jpeg_stream_busy = false;
+    atomic_store(&jpeg_stream_inflight, 0);
+    jpeg_stream_next_us = 0;
     log_info("jpeg stream: closed");
 }
 
@@ -995,7 +1000,7 @@ static bool jpeg_stream_start(uint32_t width, uint32_t height, uint32_t quality)
     attr.stVencAttr.u32PicHeight = height;
     attr.stVencAttr.u32VirWidth = venc_vir_width(width);
     attr.stVencAttr.u32VirHeight = RK_ALIGN_16(height);
-    attr.stVencAttr.u32StreamBufCnt = 1;
+    attr.stVencAttr.u32StreamBufCnt = 2;
     attr.stVencAttr.u32BufSize = JETKVM_VIDEO_JPEG_MAX_BYTES;
     attr.stVencAttr.enMirror = MIRROR_NONE;
     attr.stVencAttr.stAttrJpege.enReceiveMode = VENC_PIC_RECEIVE_MULTI;
@@ -1022,21 +1027,24 @@ static bool jpeg_stream_start(uint32_t width, uint32_t height, uint32_t quality)
         return false;
     }
 
+    jpeg_stream_open = true;
+    jpeg_stream_width = width;
+    jpeg_stream_height = height;
+    jpeg_stream_sent_us = 0;
+    jpeg_stream_next_us = 0;
+    atomic_store(&jpeg_stream_inflight, 0);
+    jpeg_stream_dirty = true;
+
     jpeg_stream_running = true;
     if (pthread_create(&jpeg_stream_thread, NULL, jpeg_stream_read, NULL) != 0)
     {
         log_error("jpeg stream: failed to start the reader thread");
         jpeg_stream_running = false;
+        jpeg_stream_open = false;
         RK_MPI_VENC_StopRecvFrame(JPEG_STREAM_VENC_CHANNEL);
         RK_MPI_VENC_DestroyChn(JPEG_STREAM_VENC_CHANNEL);
         return false;
     }
-    jpeg_stream_open = true;
-    jpeg_stream_width = width;
-    jpeg_stream_height = height;
-    jpeg_stream_sent_us = 0;
-    jpeg_stream_busy = false;
-    jpeg_stream_dirty = true;
     log_info("jpeg stream: started at %ux%u, quality %u", width, height, quality);
     return true;
 }
@@ -1065,12 +1073,13 @@ static void jpeg_stream_serve(const VIDEO_FRAME_INFO_S *frame, uint32_t width, u
             return;
         }
     }
-    if (jpeg_stream_busy)
+    int inflight = atomic_load(&jpeg_stream_inflight);
+    if (inflight >= 2)
     {
         if (now - jpeg_stream_sent_us < JPEG_STREAM_STUCK_US)
             return;
         log_warn("jpeg stream: no picture from the encoder for %llu ms", (now - jpeg_stream_sent_us) / 1000);
-        jpeg_stream_busy = false;
+        atomic_store(&jpeg_stream_inflight, 0);
         jpeg_stream_dirty = true;
     }
     if (quality != jpeg_stream_quality && now >= jpeg_stream_quality_retry_us)
@@ -1082,16 +1091,27 @@ static void jpeg_stream_serve(const VIDEO_FRAME_INFO_S *frame, uint32_t width, u
     }
     if (now - jpeg_stream_sent_us >= JPEG_STREAM_REFRESH_US)
         jpeg_stream_dirty = true;
-    if (!jpeg_stream_dirty || now - jpeg_stream_sent_us + JPEG_STREAM_PACING_SLACK_US < 1000000 / fps)
+    if (!jpeg_stream_dirty)
+        return;
+
+    uint64_t interval_us = 1000000u / fps;
+    // A deadline from another rate is of no use: after 4 fps it can be 250 ms away.
+    if (fps != jpeg_stream_paced_fps || jpeg_stream_next_us == 0 || now > jpeg_stream_next_us + interval_us * 2)
+        jpeg_stream_next_us = now;
+    jpeg_stream_paced_fps = fps;
+    if (now + JPEG_STREAM_PACING_SLACK_US < jpeg_stream_next_us)
         return;
 
     jpeg_stream_dirty = false;
-    jpeg_stream_busy = true;
+    atomic_fetch_add(&jpeg_stream_inflight, 1);
     jpeg_stream_sent_us = now;
+    jpeg_stream_next_us += interval_us;
     RK_S32 ret = RK_MPI_VENC_SendFrame(JPEG_STREAM_VENC_CHANNEL, frame, 0);
     if (ret != RK_SUCCESS)
     {
-        jpeg_stream_busy = false;
+        int prev = atomic_fetch_sub(&jpeg_stream_inflight, 1);
+        if (prev <= 0)
+            atomic_store(&jpeg_stream_inflight, 0);
         jpeg_stream_dirty = true;
     }
 }

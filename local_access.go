@@ -82,6 +82,10 @@ func (l *gatedListener) Accept() (net.Conn, error) {
 	}
 }
 
+// NetConn returns the connection under the gate, so that a server can set
+// socket options on it.
+func (c *webConn) NetConn() net.Conn { return c.Conn }
+
 func (c *webConn) Close() error {
 	c.gate.mu.Lock()
 	delete(c.gate.conns, c)

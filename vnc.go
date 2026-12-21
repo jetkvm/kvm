@@ -264,6 +264,25 @@ func vncNativeRestarted() {
 	}
 }
 
+var vncCoexistenceLock sync.Mutex
+
+// vncSyncCoexistence tells the VNC server if a web session shares the device.
+// Each report reads the session count and the server under its own lock, so
+// the last report to finish gives the newest count to the server that runs
+// then. The report can wait for the native process, so it does not hold vncMu.
+func vncSyncCoexistence() {
+	if vncServer.Load() == nil {
+		return
+	}
+	go func() {
+		vncCoexistenceLock.Lock()
+		defer vncCoexistenceLock.Unlock()
+		if server := vncServer.Load(); server != nil {
+			server.SetCoexistence(getActiveSessions() > 0)
+		}
+	}()
+}
+
 func currentVNCState() VNCState {
 	state := VNCState{
 		Enabled:        config.VNCEnabled,
@@ -321,7 +340,12 @@ func startVNCLocked() error {
 		Changed: broadcastVNCState,
 		Logger:  vncLogger,
 	})
+	// The server has the web session state before a viewer can connect. A
+	// session that starts or ends from here on sends its own report, and the
+	// report below covers one that changed during these lines.
+	server.SetCoexistence(getActiveSessions() > 0)
 	vncServer.Store(server)
+	vncSyncCoexistence()
 	// The screen is set under the screen lock, so that a video state change
 	// during these lines cannot be overwritten by an older state.
 	vncScreenChanged()

@@ -143,6 +143,102 @@ func TestPushH264FrameZeroCopyAndRefcounts(t *testing.T) {
 	})
 }
 
+// wantStreamRate waits for the viewers to ask for a picture, then checks the
+// rate that the server sets for them. The server sets the rate after a viewer
+// starts, so the check first has the server go through its viewers again:
+// without that, the rate of an earlier, smaller group could pass.
+func wantStreamRate(t *testing.T, b *bench, what string, viewers, fps int) {
+	t.Helper()
+	eventually(t, what+": viewers that watch", func() bool { return b.watching() == viewers })
+	b.server.apply(false)
+	_, _, calls, _ := b.video.state()
+	if len(calls) == 0 {
+		t.Fatalf("%s: the server did not set the JPEG stream", what)
+	}
+	if last := calls[len(calls)-1]; !last.enabled || last.fps != fps {
+		t.Fatalf("%s: the JPEG stream is %+v, want it on at %d fps", what, last, fps)
+	}
+}
+
+// watching counts the viewers that have asked for a picture.
+func (b *bench) watching() int {
+	b.server.mu.Lock()
+	defer b.server.mu.Unlock()
+	started := 0
+	for c := range b.server.clients {
+		if c.started {
+			started++
+		}
+	}
+	return started
+}
+
+// watch connects a viewer that has asked for its first picture.
+func (b *bench) watch(t *testing.T, encodings ...int32) *viewer {
+	t.Helper()
+	v := b.connect(t, encodings...)
+	v.request(false)
+	return v
+}
+
+func TestJPEGStreamRateDropsAsViewersJoin(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "one JPEG viewer gets 60 fps", 1, 60)
+	b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "two JPEG viewers get 60 fps", 2, 60)
+	third := b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "three JPEG viewers get 24 fps", 3, 24)
+	b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "four JPEG viewers get 18 fps", 4, 18)
+
+	_ = third.conn.Close()
+	wantStreamRate(t, b, "the rate goes back to 24 fps when a viewer leaves", 3, 24)
+}
+
+func TestJPEGStreamRateForARawViewer(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	b.watch(t, encodingRaw)
+	wantStreamRate(t, b, "a raw viewer alone gets 4 fps", 1, 4)
+	b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "a JPEG viewer raises the rate to 60 fps", 2, 60)
+}
+
+func TestJPEGStreamRateWithAWebSession(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "one JPEG viewer gets 60 fps", 1, 60)
+
+	b.server.SetCoexistence(true)
+	wantStreamRate(t, b, "a web session holds the rate at 25 fps", 1, 25)
+	b.server.SetCoexistence(false)
+	wantStreamRate(t, b, "the rate goes back to 60 fps when the web session ends", 1, 60)
+}
+
+func TestAClosedServerLeavesTheJPEGStreamAlone(t *testing.T) {
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
+	b.watch(t, encodingTight, encodingQualityLow+6)
+	wantStreamRate(t, b, "one JPEG viewer gets 60 fps", 1, 60)
+
+	// The request to stop the stream fails, so the server closes without
+	// knowledge of the state of the stream.
+	b.video.mu.Lock()
+	b.video.streamFails = 1
+	b.video.mu.Unlock()
+	b.server.Close()
+	_, _, atClose, _ := b.video.state()
+	if last := atClose[len(atClose)-1]; last.enabled {
+		t.Fatalf("the last request before the close was %+v, want a request to stop the stream", last)
+	}
+
+	// The video now belongs to the next server.
+	b.server.SetCoexistence(true)
+	b.server.Refresh()
+	if _, _, after, _ := b.video.state(); len(after) != len(atClose) {
+		t.Fatalf("a closed server set the JPEG stream again: %+v", after[len(atClose):])
+	}
+}
+
 func TestWriteRawMatchesColorYCbCrToRGB(t *testing.T) {
 	img := image.NewYCbCr(image.Rect(0, 0, 17, 11), image.YCbCrSubsampleRatio420)
 	for i := range img.Y {
@@ -187,4 +283,20 @@ func TestWriteRawMatchesColorYCbCrToRGB(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestJPEGStreamRateForATLSViewer(t *testing.T) {
+	b := startBench(t, &fakeAuth{password: testPassword})
+	v := b.dial(t)
+	v.securityTypes()
+	v.vencrypt(vencryptX509Plain)
+	v.send(uint32(0), uint32(len(testPassword)))
+	v.write([]byte(testPassword))
+	if result := v.u32(); result != 0 {
+		t.Fatalf("security result %d", result)
+	}
+	v.init()
+	v.setEncodings(encodingTight, encodingQualityLow+6)
+	v.request(false)
+	wantStreamRate(t, b, "a JPEG viewer on TLS gets 35 fps", 1, 35)
 }
