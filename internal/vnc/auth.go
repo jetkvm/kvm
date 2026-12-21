@@ -34,10 +34,8 @@ var (
 
 type Authenticator interface {
 	Locked(ip string) bool
-	HasPassword() bool
-	CheckPassword(password string) bool
 	VNCPassword() string
-	Record(ip string, ok bool)
+	RecordFailure(ip string)
 }
 
 type handshake struct {
@@ -48,8 +46,6 @@ type handshake struct {
 	tls     *tls.Config
 	ip      string
 	refusal error
-
-	devicePassword bool
 }
 
 func vncAuthResponse(password string, challenge [16]byte) ([16]byte, error) {
@@ -87,13 +83,10 @@ func (h *handshake) run() (net.Conn, *bufio.ReadWriter, error) {
 
 	err := h.authenticate()
 	if err == nil {
-		if h.devicePassword {
-			h.auth.Record(h.ip, true)
-		}
 		return h.conn, h.rw, h.result(nil)
 	}
 	if errors.Is(err, errAuthFailed) {
-		h.auth.Record(h.ip, false)
+		h.auth.RecordFailure(h.ip)
 		_ = h.result(err)
 	}
 	if errors.Is(err, errLocked) {
@@ -133,21 +126,16 @@ func (h *handshake) authenticate() error {
 		return h.refuse(errLocked)
 	}
 	vncPassword := h.auth.VNCPassword()
-	var types []byte
-	if h.tls != nil && (h.auth.HasPassword() || vncPassword != "") {
-		types = append(types, securityVeNCrypt)
-	}
-	if vncPassword != "" {
-		types = append(types, securityVNCAuth)
-	}
-	if len(types) == 0 {
+	if vncPassword == "" {
 		return h.refuse(errNoMethod)
 	}
+	var types []byte
+	if h.tls != nil {
+		types = append(types, securityVeNCrypt)
+	}
+	types = append(types, securityVNCAuth)
 
 	if h.minor < 7 {
-		if vncPassword == "" {
-			return h.refuse(errNoMethod)
-		}
 		if err := binary.Write(h.rw, binary.BigEndian, uint32(securityVNCAuth)); err != nil {
 			return err
 		}
@@ -166,7 +154,7 @@ func (h *handshake) authenticate() error {
 		return err
 	}
 	switch {
-	case chosen == securityVNCAuth && vncPassword != "":
+	case chosen == securityVNCAuth:
 		return h.vncAuth(vncPassword)
 	case chosen == securityVeNCrypt && types[0] == securityVeNCrypt:
 		return h.vencrypt(vncPassword)
@@ -218,13 +206,9 @@ func (h *handshake) vencrypt(vncPassword string) error {
 		return fmt.Errorf("unsupported VeNCrypt version %d.%d", version[0], version[1])
 	}
 
-	var subtypes []uint32
-	if h.auth.HasPassword() {
-		subtypes = append(subtypes, vencryptX509Plain)
-	}
-	if vncPassword != "" {
-		subtypes = append(subtypes, vencryptX509VNC)
-	}
+	// A viewer that takes the first subtype it knows asks for the password
+	// only. The plain subtype also asks for a user name, which is not used.
+	subtypes := []uint32{vencryptX509VNC, vencryptX509Plain}
 	_ = h.rw.WriteByte(0)
 	_ = h.rw.WriteByte(byte(len(subtypes)))
 	if err := binary.Write(h.rw, binary.BigEndian, subtypes); err != nil {
@@ -278,10 +262,9 @@ func (h *handshake) vencrypt(vncPassword string) error {
 	if h.auth.Locked(h.ip) {
 		return errLocked
 	}
-	if !h.auth.CheckPassword(string(credentials[lengths[0]:])) {
+	if subtle.ConstantTimeCompare(credentials[lengths[0]:], []byte(vncPassword)) != 1 {
 		return errAuthFailed
 	}
-	h.devicePassword = true
 	return nil
 }
 

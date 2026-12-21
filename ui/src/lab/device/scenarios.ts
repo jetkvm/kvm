@@ -198,7 +198,7 @@ export const scenarios: Record<string, (state: DeviceState) => void> = {
       { name: "Home", endpoint: "silent.example.com:51820" },
       { name: "Laptop" },
     ]),
-  "vnc-no-password": state => merge(state, "getVNCState", { devicePassword: false }),
+  "vnc-off": state => merge(state, "getVNCState", { vncPassword: true }),
   "vnc-on": state => merge(state, "getVNCState", { enabled: true, vncPassword: true }),
   "vnc-in-use": state =>
     merge(state, "getVNCState", {

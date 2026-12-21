@@ -952,7 +952,6 @@ export interface VncViewer {
 export interface VncState {
   enabled: boolean;
   port: number;
-  devicePassword: boolean;
   vncPassword: boolean;
   maxViewers: number;
   viewers: VncViewer[];

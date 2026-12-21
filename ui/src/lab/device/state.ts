@@ -478,7 +478,6 @@ export function createDeviceState() {
       getVNCState: {
         enabled: false,
         port: 5900,
-        devicePassword: true,
         vncPassword: false,
         maxViewers: 4,
         viewers: [] as Record<string, unknown>[],

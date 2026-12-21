@@ -74,8 +74,6 @@ type client struct {
 	ip        string
 	encrypted bool
 
-	devicePassword bool
-
 	wake chan struct{}
 	done chan struct{}
 

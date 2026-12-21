@@ -30,35 +30,29 @@ import (
 )
 
 const (
-	testWidth    = 256
-	testHeight   = 192
-	testPassword = "device password"
-	testVNCKey   = "jetkvm12"
+	testWidth  = 256
+	testHeight = 192
+	testVNCKey = "jetkvm12"
 )
 
 type fakeAuth struct {
 	mu          sync.Mutex
 	locked      bool
-	password    string
 	vncPassword string
-	records     []bool
+	failures    int
 }
 
-func (a *fakeAuth) Locked(string) bool { a.mu.Lock(); defer a.mu.Unlock(); return a.locked }
-func (a *fakeAuth) HasPassword() bool  { return a.password != "" }
-func (a *fakeAuth) CheckPassword(password string) bool {
-	return a.password != "" && password == a.password
-}
+func (a *fakeAuth) Locked(string) bool  { a.mu.Lock(); defer a.mu.Unlock(); return a.locked }
 func (a *fakeAuth) VNCPassword() string { return a.vncPassword }
-func (a *fakeAuth) Record(_ string, ok bool) {
+func (a *fakeAuth) RecordFailure(string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.records = append(a.records, ok)
+	a.failures++
 }
-func (a *fakeAuth) recorded() []bool {
+func (a *fakeAuth) recorded() int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return slices.Clone(a.records)
+	return a.failures
 }
 
 type streamCall struct {
@@ -490,35 +484,28 @@ func TestVNCAuthentication(t *testing.T) {
 	if width != testWidth || height != testHeight || name != "JetKVM test" {
 		t.Errorf("server init %dx%d %q", width, height, name)
 	}
-	if got := auth.recorded(); !slices.Equal(got, []bool{false}) {
-		t.Errorf("recorded attempts %v: a VNC password sign-in must not clear the failures of the address", got)
+	if got := auth.recorded(); got != 1 {
+		t.Errorf("recorded %d failed attempts, want the one with the wrong password", got)
 	}
 }
 
-func TestDevicePasswordOverTLS(t *testing.T) {
-	auth := &fakeAuth{password: testPassword}
+func TestVNCPasswordOverTLS(t *testing.T) {
+	auth := &fakeAuth{vncPassword: testVNCKey}
 	b := startBench(t, auth)
 
 	v := b.dial(t)
-	if types := v.securityTypes(); !slices.Equal(types, []byte{securityVeNCrypt}) {
-		t.Fatalf("security types %v, want VeNCrypt only when no VNC password is set", types)
+	if types := v.securityTypes(); !slices.Equal(types, []byte{securityVeNCrypt, securityVNCAuth}) {
+		t.Fatalf("security types %v, want VeNCrypt before VNC authentication", types)
 	}
-	if offered := v.vencrypt(vencryptX509Plain); !slices.Equal(offered, []uint32{vencryptX509Plain}) {
+	// A viewer such as TigerVNC takes the first subtype that it knows. The
+	// subtype without a user name must come first, so that the viewer asks
+	// for the password only.
+	if offered := v.vencrypt(vencryptX509VNC); !slices.Equal(offered, []uint32{vencryptX509VNC, vencryptX509Plain}) {
 		t.Fatalf("VeNCrypt subtypes %v", offered)
 	}
-	v.send(uint32(4), uint32(len("guess")))
-	v.write([]byte("userguess"))
-	if result := v.u32(); result != 1 {
-		t.Fatalf("wrong device password gave security result %d", result)
-	}
-
-	v = b.dial(t)
-	v.securityTypes()
-	v.vencrypt(vencryptX509Plain)
-	v.send(uint32(0), uint32(len(testPassword)))
-	v.write([]byte(testPassword))
+	v.answerChallenge(testVNCKey)
 	if result := v.u32(); result != 0 {
-		t.Fatalf("correct device password gave security result %d", result)
+		t.Fatalf("the VNC password over TLS gave security result %d", result)
 	}
 	if width, height, _ := v.init(); width != testWidth || height != testHeight {
 		t.Errorf("server init %dx%d", width, height)
@@ -527,8 +514,25 @@ func TestDevicePasswordOverTLS(t *testing.T) {
 		clients := b.server.Clients()
 		return len(clients) == 1 && clients[0].Encrypted
 	})
-	if got := auth.recorded(); !slices.Equal(got, []bool{false, true}) {
-		t.Errorf("recorded attempts %v, want one failure then one success", got)
+
+	plain := func(userName, password string) uint32 {
+		v := b.dial(t)
+		v.securityTypes()
+		v.vencrypt(vencryptX509Plain)
+		v.send(uint32(len(userName)), uint32(len(password)))
+		v.write([]byte(userName + password))
+		return v.u32()
+	}
+	if result := plain("", "wrongkey"); result != 1 {
+		t.Fatalf("a wrong password gave security result %d", result)
+	}
+	if got := auth.recorded(); got != 1 {
+		t.Errorf("recorded %d failed attempts, want the one with the wrong password", got)
+	}
+	for _, userName := range []string{"", "admin"} {
+		if result := plain(userName, testVNCKey); result != 0 {
+			t.Errorf("user name %q with the VNC password gave security result %d", userName, result)
+		}
 	}
 }
 
@@ -550,8 +554,8 @@ func TestLockoutAppliesToConnectionsThatWereAlreadyOpen(t *testing.T) {
 	if reason := v.text(); reason != errLocked.Error() {
 		t.Errorf("reason %q", reason)
 	}
-	if got := auth.recorded(); len(got) != 0 {
-		t.Errorf("recorded attempts %v, want none", got)
+	if got := auth.recorded(); got != 0 {
+		t.Errorf("recorded %d failed attempts, want none", got)
 	}
 }
 
@@ -632,37 +636,6 @@ func TestOneAddressCanSignInAllViewersAtTheSameTime(t *testing.T) {
 	eventually(t, "all viewers are registered", func() bool { return len(b.server.Clients()) == MaxClients })
 }
 
-func TestDisconnectBySignInMethod(t *testing.T) {
-	auth := &fakeAuth{password: testPassword, vncPassword: testVNCKey}
-	b := startBench(t, auth)
-	withVNCPassword := b.connect(t)
-	withDevicePassword := b.dial(t)
-	withDevicePassword.securityTypes()
-	withDevicePassword.vencrypt(vencryptX509Plain)
-	withDevicePassword.send(uint32(0), uint32(len(testPassword)))
-	withDevicePassword.write([]byte(testPassword))
-	if result := withDevicePassword.u32(); result != 0 {
-		t.Fatalf("security result %d", result)
-	}
-	withDevicePassword.init()
-	eventually(t, "both viewers are registered", func() bool { return len(b.server.Clients()) == 2 })
-
-	b.server.Disconnect(true)
-
-	if !withDevicePassword.closedByServer() {
-		t.Error("the viewer that used the device password is still connected")
-	}
-	eventually(t, "one viewer is left", func() bool { return len(b.server.Clients()) == 1 })
-	if clients := b.server.Clients(); clients[0].Encrypted {
-		t.Error("the viewer that used the VNC password was disconnected")
-	}
-	withVNCPassword.request(false)
-	b.server.PushJPEG(picture(testWidth, testHeight, gray, image.Rectangle{}, gray))
-	if rectangles := withVNCPassword.update(); len(rectangles) != 1 {
-		t.Errorf("the remaining viewer got %d rectangles", len(rectangles))
-	}
-}
-
 func TestPasswordChangeEndsSignInsThatAreInProgress(t *testing.T) {
 	auth := &fakeAuth{vncPassword: testVNCKey}
 	b := startBench(t, auth)
@@ -679,7 +652,7 @@ func TestPasswordChangeEndsSignInsThatAreInProgress(t *testing.T) {
 	challenged.write([]byte{securityVNCAuth})
 	challenge := challenged.read(16)
 
-	b.server.Disconnect(false)
+	b.server.Disconnect()
 
 	signedIn.write([]byte{1})
 	if !signedIn.closedByServer() {
@@ -767,8 +740,8 @@ func TestConnectionRefusals(t *testing.T) {
 		if reason := v.text(); reason != errLocked.Error() {
 			t.Errorf("reason %q", reason)
 		}
-		if got := auth.recorded(); len(got) != 0 {
-			t.Errorf("a refused connection was recorded as an attempt: %v", got)
+		if got := auth.recorded(); got != 0 {
+			t.Errorf("a refused connection was recorded as %d failed attempts", got)
 		}
 	})
 	t.Run("viewer limit", func(t *testing.T) {

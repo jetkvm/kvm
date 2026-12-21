@@ -125,8 +125,12 @@ func savedVNCConfig(t *testing.T) (enabled bool, password string) {
 	return saved.Enabled, saved.Password
 }
 
-func TestVNCNeedsACredentialToTurnOn(t *testing.T) {
+func TestVNCNeedsAVNCPasswordToTurnOn(t *testing.T) {
 	setupVNCTest(t)
+	hashed, err := bcrypt.GenerateFromPassword([]byte("device-password"), bcrypt.MinCost)
+	require.NoError(t, err)
+	config.HashedPassword = string(hashed)
+	config.LocalAuthMode = "password"
 
 	state, err := rpcSetVNCEnabled(true)
 	require.ErrorIs(t, err, errVNCNeedsPassword)
@@ -140,7 +144,6 @@ func TestVNCNeedsACredentialToTurnOn(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, state.Enabled)
 	require.True(t, state.VNCPassword)
-	require.False(t, state.DevicePassword)
 	greeting, err := vncGreeting(t)
 	require.NoError(t, err)
 	require.Equal(t, "RFB 003.008\n", greeting)
@@ -172,78 +175,63 @@ func TestVNCPasswordForm(t *testing.T) {
 	require.Equal(t, "a b~!8ch", config.VNCPassword)
 }
 
-func TestVNCTurnsOffWhenTheLastCredentialGoes(t *testing.T) {
+func TestVNCTurnsOffWhenThePasswordIsRemoved(t *testing.T) {
+	setupVNCTest(t)
+	_, err := rpcSetVNCPassword("s3cret!!")
+	require.NoError(t, err)
+	_, err = rpcSetVNCEnabled(true)
+	require.NoError(t, err)
+
+	state, err := rpcSetVNCPassword("")
+	require.NoError(t, err)
+	require.False(t, state.Enabled)
+	_, err = vncGreeting(t)
+	require.Error(t, err, "the VNC port must be closed")
+	enabled, password := savedVNCConfig(t)
+	require.False(t, enabled)
+	require.Empty(t, password)
+}
+
+func TestVNCStaysOffAtStartWithoutAVNCPassword(t *testing.T) {
+	setupVNCTest(t)
+	hashed, err := bcrypt.GenerateFromPassword([]byte("device-password"), bcrypt.MinCost)
+	require.NoError(t, err)
+	config.HashedPassword = string(hashed)
+	config.LocalAuthMode = "password"
+	config.VNCEnabled = true
+
+	initVNC()
+
+	require.False(t, rpcGetVNCState().Enabled)
+	_, err = vncGreeting(t)
+	require.Error(t, err, "nothing must listen on the VNC port")
+}
+
+func TestADevicePasswordChangeKeepsVNCViewers(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	setupVNCTest(t)
+	hashed, err := bcrypt.GenerateFromPassword([]byte("device-password"), bcrypt.MinCost)
+	require.NoError(t, err)
+	config.HashedPassword = string(hashed)
+	config.LocalAuthMode = "password"
+	_, err = rpcSetVNCPassword("s3cret!!")
+	require.NoError(t, err)
+	_, err = rpcSetVNCEnabled(true)
+	require.NoError(t, err)
+	vncSignIn(t, "s3cret!!")
+	require.Eventually(t, func() bool { return len(rpcGetVNCState().Viewers) == 1 }, 2*time.Second, 10*time.Millisecond)
 
-	t.Run("VNC password removed", func(t *testing.T) {
-		setupVNCTest(t)
-		_, err := rpcSetVNCPassword("s3cret!!")
-		require.NoError(t, err)
-		_, err = rpcSetVNCEnabled(true)
-		require.NoError(t, err)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodDelete, "/auth/local-password",
+		bytes.NewBufferString(`{"password":"device-password"}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	handleDeletePassword(c)
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 
-		state, err := rpcSetVNCPassword("")
-		require.NoError(t, err)
-		require.False(t, state.Enabled)
-		_, err = vncGreeting(t)
-		require.Error(t, err, "the VNC port must be closed")
-		enabled, password := savedVNCConfig(t)
-		require.False(t, enabled)
-		require.Empty(t, password)
-	})
-
-	t.Run("device password removed", func(t *testing.T) {
-		setupVNCTest(t)
-		hashed, err := bcrypt.GenerateFromPassword([]byte("device-password"), bcrypt.MinCost)
-		require.NoError(t, err)
-		config.HashedPassword = string(hashed)
-		config.LocalAuthMode = "password"
-		_, err = rpcSetVNCEnabled(true)
-		require.NoError(t, err)
-		_, err = vncGreeting(t)
-		require.NoError(t, err)
-
-		recorder := httptest.NewRecorder()
-		c, _ := gin.CreateTestContext(recorder)
-		c.Request = httptest.NewRequest(http.MethodDelete, "/auth/local-password",
-			bytes.NewBufferString(`{"password":"device-password"}`))
-		c.Request.Header.Set("Content-Type", "application/json")
-		handleDeletePassword(c)
-		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
-
-		require.False(t, rpcGetVNCState().Enabled)
-		_, err = vncGreeting(t)
-		require.Error(t, err, "the VNC port must be closed")
-		enabled, _ := savedVNCConfig(t)
-		require.False(t, enabled)
-	})
-
-	t.Run("device password removed, VNC password stays", func(t *testing.T) {
-		setupVNCTest(t)
-		hashed, err := bcrypt.GenerateFromPassword([]byte("device-password"), bcrypt.MinCost)
-		require.NoError(t, err)
-		config.HashedPassword = string(hashed)
-		config.LocalAuthMode = "password"
-		_, err = rpcSetVNCPassword("s3cret!!")
-		require.NoError(t, err)
-		_, err = rpcSetVNCEnabled(true)
-		require.NoError(t, err)
-
-		recorder := httptest.NewRecorder()
-		c, _ := gin.CreateTestContext(recorder)
-		c.Request = httptest.NewRequest(http.MethodDelete, "/auth/local-password",
-			bytes.NewBufferString(`{"password":"device-password"}`))
-		c.Request.Header.Set("Content-Type", "application/json")
-		handleDeletePassword(c)
-		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
-
-		state := rpcGetVNCState()
-		require.True(t, state.Enabled)
-		require.False(t, state.DevicePassword)
-		greeting, err := vncGreeting(t)
-		require.NoError(t, err)
-		require.Equal(t, "RFB 003.008\n", greeting)
-	})
+	state := rpcGetVNCState()
+	require.True(t, state.Enabled)
+	require.Len(t, state.Viewers, 1)
 }
 
 func TestVNCReportsAPortThatIsTaken(t *testing.T) {
