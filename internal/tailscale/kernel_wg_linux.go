@@ -437,6 +437,7 @@ type kernelWGEngine struct {
 	kwg       *KernelWGLink
 	magicConn *magicsock.Conn
 	logf      func(format string, args ...any)
+	errorf    func(format string, args ...any)
 
 	lb atomic.Pointer[ipnlocal.LocalBackend]
 
@@ -549,8 +550,8 @@ func (e *kernelWGEngine) applyPacketFilter() {
 		return
 	}
 
-	if err := installTSFilterRules(e.kwg.name, shieldsUp, matches, selfAddrs, peers); err != nil && e.logf != nil {
-		e.logf("kernel-wg: failed to apply nftables packet filter: %v", err)
+	if err := installTSFilterRules(e.kwg.name, shieldsUp, matches, selfAddrs, peers); err != nil && e.errorf != nil {
+		e.errorf("kernel-wg: failed to apply nftables packet filter, the tailnet cannot reach this device: %v", err)
 	}
 }
 
@@ -964,6 +965,7 @@ func startKernelNode(opts NodeOptions, kwg *KernelWGLink) (*local.Client, func()
 		kwg:          kwg,
 		magicConn:    magicConn,
 		logf:         opts.Logf,
+		errorf:       opts.Errorf,
 		shieldsUp:    true,
 		derpProxies:  make(map[key.NodePublic]*derpPeerProxy),
 		knownPeers:   make(map[key.NodePublic]bool),
