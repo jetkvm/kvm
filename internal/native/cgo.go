@@ -4,7 +4,7 @@ var (
 	_ func() error                       = setUpNativeHandlers
 	_ func()                             = crash
 	_ func(uint16)                       = uiInit
-	_ func()                             = uiTick
+	_ func() uint32                      = uiTick
 	_ func(string, string)               = uiSetVar
 	_ func(string) string                = uiGetVar
 	_ func(string)                       = uiSwitchToScreen

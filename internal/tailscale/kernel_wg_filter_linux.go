@@ -30,9 +30,6 @@ type tsFilterRuleKey struct {
 // control-plane packet filter on inbound traffic arriving on tun (both local
 // input and forwarded exit-node flows). Traffic arriving on all other
 // interfaces is accepted untouched; unmatched traffic on tun is dropped.
-//
-// Default-route (/0) exit-node rules are installed only on the forward chain so
-// exit-node permission never opens local services on the input chain.
 func installTSFilterRules(tun string, shieldsUp bool, matches []filter.Match, selfAddrs []netip.Prefix, peers []tailcfg.NodeView) error {
 	conn, err := nftables.New()
 	if err != nil {
@@ -106,21 +103,18 @@ func installTSFilterRules(tun string, shieldsUp bool, matches []filter.Match, se
 
 	if !shieldsUp {
 		rules := compileTSFilterRules(matches, peers)
+		for _, r := range inputTSFilterRules(rules, selfAddrs) {
+			conn.AddRule(&nftables.Rule{
+				Table: table,
+				Chain: input,
+				Exprs: buildTSFilterRuleExprs(r),
+			})
+		}
 		for _, r := range rules {
-			exprs := buildTSFilterRuleExprs(r)
-			// Only install non-default rules that overlap a local address on input;
-			// exit-node default routes (0.0.0.0/0, ::/0) apply to forward only.
-			if ruleAppliesToInput(r.dst, selfAddrs) {
-				conn.AddRule(&nftables.Rule{
-					Table: table,
-					Chain: input,
-					Exprs: exprs,
-				})
-			}
 			conn.AddRule(&nftables.Rule{
 				Table: table,
 				Chain: forward,
-				Exprs: exprs,
+				Exprs: buildTSFilterRuleExprs(r),
 			})
 		}
 	}
@@ -267,23 +261,25 @@ func protoHasPorts(p ipproto.Proto) bool {
 	return p == ipproto.TCP || p == ipproto.UDP || p == ipproto.SCTP
 }
 
-// ruleAppliesToInput reports whether a filter rule targeting dst should be
-// installed on the host's input chain. Default routes (0.0.0.0/0, ::/0) are
-// exit-node forwarding rules and must never open local input ports. When
-// selfAddrs is provided, dst must also overlap at least one local address.
-func ruleAppliesToInput(dst netip.Prefix, selfAddrs []netip.Prefix) bool {
-	if !dst.IsValid() || dst.Bits() == 0 {
-		return false
-	}
-	if len(selfAddrs) == 0 {
-		return true
-	}
-	for _, self := range selfAddrs {
-		if self.IsValid() && dst.Overlaps(self) {
-			return true
+func inputTSFilterRules(rules []tsFilterRuleKey, selfAddrs []netip.Prefix) []tsFilterRuleKey {
+	seen := make(map[tsFilterRuleKey]bool)
+	var out []tsFilterRuleKey
+	for _, r := range rules {
+		for _, self := range selfAddrs {
+			addr := self.Addr().Unmap()
+			if !addr.IsValid() || !r.dst.Contains(addr) {
+				continue
+			}
+			local := r
+			local.dst = netip.PrefixFrom(addr, addr.BitLen())
+			if seen[local] {
+				continue
+			}
+			seen[local] = true
+			out = append(out, local)
 		}
 	}
-	return false
+	return out
 }
 
 func buildTSFilterRuleExprs(r tsFilterRuleKey) []expr.Any {

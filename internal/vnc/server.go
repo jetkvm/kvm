@@ -21,6 +21,8 @@ const (
 	maxPending                = 8
 	maxPendingPerAddress      = MaxClients
 	handshakeTimeout          = 2 * time.Minute
+	acceptRetryMin            = 5 * time.Millisecond
+	acceptRetryMax            = time.Second
 	writeTimeout              = 15 * time.Second
 	resyncInterval            = 2 * time.Second
 	jpegStreamFPS             = 15
@@ -165,12 +167,23 @@ func (s *Server) recountClientsLocked() {
 	s.h264Clients.Store(h264Count)
 }
 
+// Serve accepts viewers until the listener is closed. A failed accept, for
+// example when the process has no free file descriptor, does not end it: the
+// listening socket stays open, so viewers that connect later must get an answer.
 func (s *Server) Serve(listener net.Listener) error {
+	var retryDelay time.Duration
 	for {
 		conn, err := listener.Accept()
 		if err != nil {
-			return err
+			if errors.Is(err, net.ErrClosed) {
+				return err
+			}
+			retryDelay = min(max(2*retryDelay, acceptRetryMin), acceptRetryMax)
+			s.opts.Logger.Warn().Err(err).Dur("retryIn", retryDelay).Msg("failed to accept a VNC connection")
+			time.Sleep(retryDelay)
+			continue
 		}
+		retryDelay = 0
 		ip, _, err := net.SplitHostPort(conn.RemoteAddr().String())
 		if err != nil {
 			ip = conn.RemoteAddr().String()

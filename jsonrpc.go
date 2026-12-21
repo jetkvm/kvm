@@ -1625,7 +1625,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"absMouseReport":             {Func: rpcAbsMouseReport, Params: []string{"x", "y", "buttons"}, Input: true, Role: APIRoleControl},
 	"relMouseReport":             {Func: rpcRelMouseReport, Params: []string{"dx", "dy", "buttons"}, Input: true, Role: APIRoleControl},
 	"wheelReport":                {Func: rpcWheelReport, Params: []string{"wheelY", "wheelX"}, Input: true, Role: APIRoleControl},
-	"wakeHost":                   {Func: rpcWakeHost, Role: APIRoleControl},
+	"wakeHost":                   {Func: rpcWakeHost, Input: true, Role: APIRoleControl},
 	"getVideoState":              {Func: rpcGetVideoState, Role: APIRoleView},
 	"getOsServicesSettings":      {Func: rpcGetOsServicesSettings},
 	"setOsServicesSettings":      {Func: rpcSetOsServicesSettings, Params: []string{"settings"}},

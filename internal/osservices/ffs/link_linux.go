@@ -328,6 +328,9 @@ func (l *Link) reading() bool {
 
 func (l *Link) reader() {
 	buf := make([]byte, readCapacity)
+	wakeTimer := time.NewTimer(time.Hour)
+	wakeTimer.Stop()
+	defer wakeTimer.Stop()
 	for {
 		// A session that ended stops reading until the next RESET: the
 		// sender's writes then stall and it starts again.
@@ -335,7 +338,7 @@ func (l *Link) reader() {
 			if l.stopping.Load() {
 				return
 			}
-			l.waitWake(50 * time.Millisecond)
+			l.waitWakeTimer(wakeTimer, 50*time.Millisecond)
 		}
 		l.Mu.Lock()
 		length := l.framer.nextLength()
@@ -347,20 +350,20 @@ func (l *Link) reader() {
 		if err != nil {
 			// EAGAIN: the function is disabled. ESHUTDOWN and the like: it
 			// was disabled during the read. The events report both.
-			l.waitWake(disabledWait)
+			l.waitWakeTimer(wakeTimer, disabledWait)
 			continue
 		}
 		l.Mu.Lock()
 		l.framer.completed(buf[:n], length)
 		l.Mu.Unlock()
-		l.feed(buf[:n])
+		l.feed(buf[:n], wakeTimer)
 	}
 }
 
 // feed hands a read to the session. While a frame waits for a slot or
 // output for the browser, the rest of the read stays here, and the bus with
 // it.
-func (l *Link) feed(data []byte) {
+func (l *Link) feed(data []byte, wakeTimer *time.Timer) {
 	for len(data) > 0 && !l.stopping.Load() {
 		l.Mu.Lock()
 		if !l.session.Reading() {
@@ -376,16 +379,21 @@ func (l *Link) feed(data []byte) {
 			return
 		}
 		if holding || used == 0 {
-			l.waitWake(20 * time.Millisecond)
+			l.waitWakeTimer(wakeTimer, 20*time.Millisecond)
 		}
 	}
 }
 
-func (l *Link) waitWake(timeout time.Duration) {
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
+func (l *Link) waitWakeTimer(timer *time.Timer, timeout time.Duration) {
+	timer.Reset(timeout)
 	select {
 	case <-l.wake:
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
 	case <-timer.C:
 	}
 }

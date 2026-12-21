@@ -431,17 +431,24 @@ var keyboardMutex sync.Mutex
 // keyboardWriteHidFileLocked writes a keyboard HID report to the device.
 // Caller MUST hold keyboardMutex.
 func (u *UsbGadget) keyboardWriteHidFileLocked(modifier byte, keys []byte) error {
+	_, err := u.keyboardWriteReportLocked(modifier, keys)
+	return err
+}
+
+// keyboardWriteReportLocked is keyboardWriteHidFileLocked that also tells
+// whether the host took the report. Caller MUST hold keyboardMutex.
+func (u *UsbGadget) keyboardWriteReportLocked(modifier byte, keys []byte) (bool, error) {
 	u.hidLifecycle.RLock()
 	defer u.hidLifecycle.RUnlock()
 	u.keyboardLock.Lock()
 	defer unlockWithLog(&u.keyboardLock, u.log, "keyboardHidFile wrote")
 
 	if !u.enabledDevices.Keyboard {
-		return nil
+		return false, nil
 	}
 
 	if err := u.openKeyboardHidFileLocked(false); err != nil {
-		return err
+		return false, err
 	}
 
 	report := append([]byte{modifier, 0x00}, keys[:hidKeyBufferSize]...)
@@ -449,15 +456,16 @@ func (u *UsbGadget) keyboardWriteHidFileLocked(modifier byte, keys []byte) error
 	if err != nil {
 		u.logWithSuppression("keyboardWriteHidFile", 100, u.log, err, "failed to write to the keyboard")
 		u.closeKeyboardHidFileLocked()
-		return err
+		return false, err
 	}
 	// A write that timed out has no error and wrote no report.
-	if n == len(report) {
+	written := n == len(report)
+	if written {
 		timinglog.Key(keys[0], time.Now())
 		u.keyboardReportWritten()
 	}
 	u.resetLogSuppressionCounter("keyboardWriteHidFile")
-	return nil
+	return written, nil
 }
 
 func (u *UsbGadget) UpdateKeysDown(modifier byte, keys []byte) KeysDownState {
@@ -551,10 +559,10 @@ var KeyCodeToMaskMap = map[byte]byte{
 func (u *UsbGadget) keypressReport(key byte, press bool) (KeysDownState, error) {
 	defer u.resetUserInputTime()
 
-	l := u.log.With().Uint8("key", key).Bool("press", press).Logger()
-	if l.GetLevel() <= zerolog.DebugLevel {
-		requestID := xid.New()
-		l = l.With().Str("requestID", requestID.String()).Logger()
+	var requestID string
+	traceEnabled := u.log.GetLevel() <= zerolog.TraceLevel
+	if u.log.GetLevel() <= zerolog.DebugLevel {
+		requestID = xid.New().String()
 	}
 
 	// Hold keyboardMutex for the entire read-compute-write-update sequence.
@@ -568,10 +576,14 @@ func (u *UsbGadget) keypressReport(key byte, press bool) (KeysDownState, error) 
 	// in the client/browser-side code in useKeyboard.ts so make sure to keep
 	// them in sync.
 	var state = u.GetKeysDownState()
-	l.Trace().Interface("state", state).Msg("got keys down state")
+	if traceEnabled {
+		u.log.Trace().Uint8("key", key).Bool("press", press).Str("requestID", requestID).Interface("state", state).Msg("got keys down state")
+	}
 
 	modifier := state.Modifier
-	keys := append([]byte(nil), state.Keys...)
+	var keysBuf [hidKeyBufferSize]byte
+	copy(keysBuf[:], state.Keys)
+	keys := keysBuf[:]
 
 	if mask, exists := KeyCodeToMaskMap[key]; exists {
 		// If the key is a modifier key, we update the keyboardModifier state
@@ -609,14 +621,14 @@ func (u *UsbGadget) keypressReport(key byte, press bool) (KeysDownState, error) 
 		// If we reach here it means we didn't find an empty slot or the key in the buffer
 		if overrun {
 			if press {
-				l.Error().Msg("keyboard buffer overflow, key not added")
+				u.log.Error().Uint8("key", key).Bool("press", press).Str("requestID", requestID).Msg("keyboard buffer overflow, key not added")
 				// Fill all key slots with ErrorRollOver (0x01) to indicate overflow
 				for i := range keys {
 					keys[i] = hidErrorRollOver
 				}
 			} else {
 				// If we are releasing a key, and we didn't find it in a slot, who cares?
-				l.Warn().Msg("key not found in buffer, nothing to release")
+				u.log.Warn().Uint8("key", key).Bool("press", press).Str("requestID", requestID).Msg("key not found in buffer, nothing to release")
 			}
 		}
 	}
@@ -649,6 +661,51 @@ func (u *UsbGadget) KeypressReport(key byte, press bool) error {
 	}
 
 	return err
+}
+
+const tapShiftReleaseAttempts = 3
+
+// TapShift writes a Shift press and a Shift release on top of the keys that
+// are down, and leaves the tracked keys-down state as it is.
+func (u *UsbGadget) TapShift() error {
+	if !u.HasKeyboard() {
+		return fmt.Errorf("the USB keyboard is turned off")
+	}
+	defer u.resetUserInputTime()
+
+	keyboardMutex.Lock()
+	defer keyboardMutex.Unlock()
+
+	state := u.GetKeysDownState()
+	keys := make([]byte, hidKeyBufferSize)
+	copy(keys, state.Keys)
+
+	shift := byte(ModifierMaskLeftShift)
+	if state.Modifier&shift != 0 {
+		shift = ModifierMaskRightShift
+	}
+	if state.Modifier&shift != 0 {
+		return nil
+	}
+
+	written, err := u.keyboardWriteReportLocked(state.Modifier|shift, keys)
+	if err != nil {
+		return err
+	}
+	if !written {
+		return fmt.Errorf("the host did not take the Shift press")
+	}
+
+	for range tapShiftReleaseAttempts {
+		written, err = u.keyboardWriteReportLocked(state.Modifier, keys)
+		if written {
+			return nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("the host did not take the Shift release")
 }
 
 func (u *UsbGadget) KeyboardWriteTimeoutStreak() int {

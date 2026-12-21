@@ -227,8 +227,8 @@ void jetkvm_ui_init(u_int16_t rotation) {
     lvgl_init(rotation);
 }
 
-void jetkvm_ui_tick() {
-    lvgl_tick();
+uint32_t jetkvm_ui_tick() {
+    return lvgl_tick();
 }
 
 void jetkvm_set_video_state_handler(jetkvm_video_state_handler_t *handler) {
