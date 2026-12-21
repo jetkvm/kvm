@@ -768,7 +768,7 @@ export default function KvmIdRoute() {
     failsafeReason,
   ]);
 
-  const typingTextField = !isPhone && typeByCharacter && <TypingField ref={setTypingField} />;
+  const typingTextField = <TypingField ref={setTypingField} />;
 
   const account = (
     <NavbarUser
@@ -840,7 +840,8 @@ export default function KvmIdRoute() {
                 deviceName={deviceName ?? displayHostname}
                 barLead={<NavbarBrand />}
                 barTrail={account}
-                typingField={typingTextField ? typingField : null}
+                typingField={typeByCharacter && !isPhone ? typingField : null}
+                pasteField={typingField}
               />
             )}
             {statsInSheet ? (

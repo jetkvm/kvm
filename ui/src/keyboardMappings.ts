@@ -324,6 +324,18 @@ export function isEditableTarget(target: EventTarget | null) {
   );
 }
 
+// Firefox fires `paste` for Ctrl+Shift+V only while a text field has the focus.
+export function lendFocus(field: HTMLElement | null) {
+  const owner = document.activeElement;
+  if (!field || isEditableTarget(owner)) return () => {};
+  field.focus({ preventScroll: true });
+  return () => {
+    if (document.activeElement !== field) return;
+    if (owner instanceof HTMLElement) owner.focus({ preventScroll: true });
+    if (document.activeElement === field) field.blur();
+  };
+}
+
 export function isTypingField(target: EventTarget | null) {
   return (target as HTMLElement | null)?.dataset?.typingField !== undefined;
 }
