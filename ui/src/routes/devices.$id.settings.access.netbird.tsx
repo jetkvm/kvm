@@ -104,7 +104,11 @@ export default function SettingsAccessNetbirdRoute() {
       <SettingsSection>
         <SettingsItem
           title={m.netbird_title()}
-          description={<StateLine testId="netbird" {...connectionState(status)} />}
+          description={
+            <span role="status">
+              <StateLine testId="netbird" {...connectionState(status)} />
+            </span>
+          }
         >
           <Switch
             aria-label={m.netbird_enable_title()}
