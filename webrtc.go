@@ -935,7 +935,11 @@ func onLastSessionDisconnected() {
 	// may have connected since the zero-session decision, so do not stop its audio.
 	videoPauseMu.Lock()
 	if vncVideoHeld.Load() {
-		startVNCVideoLocked()
+		// A replacement session that connected after the zero-session decision
+		// owns the video and has set its own codec.
+		if getActiveSessions() == 0 {
+			startVNCVideoLocked()
+		}
 		videoPauseMu.Unlock()
 		return
 	}

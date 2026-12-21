@@ -474,3 +474,28 @@ func TestAVNCPointerMoveAloneDoesNotHoldTokenInput(t *testing.T) {
 	vncInput{}.Pointer(11, 10, 0)
 	require.NotSame(t, pressed, lastHumanInput.Load(), "a move during the hold extends it")
 }
+
+func TestALateSessionEndKeepsTheCodecOfTheNextSession(t *testing.T) {
+	setupVNCTest(t)
+	previousCodec := nativeVideoCodec.Load()
+	vncVideoHeld.Store(true)
+	nativeVideoCodec.Store(int32(native.VideoCodecH265))
+	sessions := incrActiveSessions()
+	t.Cleanup(func() {
+		for ; sessions > 0; sessions-- {
+			decrActiveSessions()
+		}
+		vncVideoHeld.Store(false)
+		nativeVideoCodec.Store(previousCodec)
+	})
+
+	// The end of the old session runs after an H.265 session has connected.
+	onLastSessionDisconnected()
+	require.Equal(t, int32(native.VideoCodecH265), nativeVideoCodec.Load(),
+		"the session that replaced the old one keeps its codec")
+
+	sessions = decrActiveSessions()
+	onLastSessionDisconnected()
+	require.Equal(t, int32(videoCodecH264), nativeVideoCodec.Load(),
+		"with no web session, the viewers get H.264 again")
+}

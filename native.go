@@ -37,7 +37,10 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 			vncNativeRestarted()
 		},
 		OnVideoStateChange: func(state native.VideoState) {
+			// The VNC screen is made from this state under the same lock.
+			vncScreenMu.Lock()
 			lastVideoState = state
+			vncScreenMu.Unlock()
 			triggerVideoStateUpdate()
 			requestDisplayUpdate(false, "video_state_changed")
 			vncScreenChanged()
