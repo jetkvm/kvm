@@ -46,11 +46,28 @@ func serialConsoleEnabled() bool {
 	return config != nil && config.UsbDevices != nil && config.UsbDevices.SerialConsole
 }
 
+func effectiveAudioSource() string {
+	if config != nil && config.AudioSource == AudioSourceHDMI {
+		return AudioSourceHDMI
+	}
+	return AudioSourceUSB
+}
+
+func effectiveAudioGainDB() float64 {
+	if config == nil {
+		return 0
+	}
+	return config.AudioGainDB
+}
+
 func effectiveAudioEnabled() bool {
-	return config != nil &&
-		config.UsbDevices != nil &&
-		config.AudioEnabled &&
-		config.UsbDevices.Audio
+	if config == nil || !config.AudioEnabled {
+		return false
+	}
+	if effectiveAudioSource() == AudioSourceHDMI {
+		return true
+	}
+	return config.UsbDevices != nil && config.UsbDevices.Audio
 }
 
 // initUsbGadget initializes the USB gadget.

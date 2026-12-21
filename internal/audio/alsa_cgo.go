@@ -555,14 +555,10 @@ func (p *alsaPlayback) Close() {
 const captureIdleWait = 100 * time.Millisecond
 
 type ALSACapture struct {
-	handle      unsafe.Pointer
-	ready       *os.File
-	readyConn   syscall.RawConn
-	pcm16       []int16
-	pcmu        []byte
-	g722        []byte
-	mono16k     []int16
-	g722Encoder *G722Encoder
+	handle    unsafe.Pointer
+	ready     *os.File
+	readyConn syscall.RawConn
+	enc       pcmEncoder
 }
 
 func OpenALSACapture(device string) (*ALSACapture, error) {
@@ -591,14 +587,10 @@ func OpenALSACapture(device string) (*ALSACapture, error) {
 	}
 
 	capture := &ALSACapture{
-		handle:      unsafe.Pointer(handle),
-		ready:       ready,
-		readyConn:   conn,
-		pcmu:        make([]byte, PCMUFrameSize),
-		g722:        make([]byte, G722EncodedFrameSize),
-		mono16k:     make([]int16, G722InputFrameSize),
-		g722Encoder: NewG722Encoder(),
-		pcm16:       make([]int16, CaptureFrameSize*CaptureChannels),
+		handle:    unsafe.Pointer(handle),
+		ready:     ready,
+		readyConn: conn,
+		enc:       newPCMEncoder(),
 	}
 	return capture, nil
 }
@@ -608,14 +600,7 @@ func (c *ALSACapture) ReadEncoded(codec Codec) ([]byte, error) {
 		return nil, err
 	}
 
-	switch codec {
-	case CodecG722:
-		return c.encodeG722(), nil
-	case CodecPCMU:
-		return c.encodePCMU(), nil
-	default:
-		return nil, fmt.Errorf("unsupported audio codec: %s", codec)
-	}
+	return c.enc.encode(codec)
 }
 
 // readPCM fills c.pcm16 with exactly CaptureFrameSize stereo frames from ALSA.
@@ -629,7 +614,7 @@ func (c *ALSACapture) readPCM() error {
 	err := c.readyConn.Read(func(uintptr) bool {
 		rc = C.jk_alsa_capture_read(
 			(*C.jk_alsa_capture)(c.handle),
-			unsafe.Pointer(&c.pcm16[0]),
+			unsafe.Pointer(&c.enc.pcm16[0]),
 			C.ulong(CaptureFrameSize),
 		)
 		return rc != 0
@@ -672,39 +657,6 @@ func pollablePCM(pcmFD int) (*os.File, syscall.RawConn, error) {
 		return nil, nil, fmt.Errorf("pcm descriptor is not pollable: %w", err)
 	}
 	return ready, conn, nil
-}
-
-// encodePCMU downsamples 48 kHz stereo to 8 kHz mono (6 stereo pairs → 1
-// sample) and mu-law encodes each. Sum across all source samples before the
-// single divide keeps every LSB of precision.
-func (c *ALSACapture) encodePCMU() []byte {
-	const pairsPerSample = 6
-	for i := 0; i < PCMUFrameSize; i++ {
-		base := i * pairsPerSample * CaptureChannels
-		var sum int32
-		for j := 0; j < pairsPerSample*CaptureChannels; j++ {
-			sum += int32(c.pcm16[base+j])
-		}
-		c.pcmu[i] = LinearToPCMU(int16(sum / (pairsPerSample * CaptureChannels)))
-	}
-	return c.pcmu
-}
-
-// encodeG722 downsamples 48 kHz stereo to 16 kHz mono (3 stereo pairs → 1
-// sample) then runs the G.722 encoder.
-func (c *ALSACapture) encodeG722() []byte {
-	const pairsPerSample = 3
-	for i := 0; i < G722InputFrameSize; i++ {
-		base := i * pairsPerSample * CaptureChannels
-		var sum int32
-		for j := 0; j < pairsPerSample*CaptureChannels; j++ {
-			sum += int32(c.pcm16[base+j])
-		}
-		c.mono16k[i] = int16(sum / (pairsPerSample * CaptureChannels))
-	}
-
-	n := c.g722Encoder.Encode(c.g722, c.mono16k)
-	return c.g722[:n]
 }
 
 func (c *ALSACapture) Close() error {

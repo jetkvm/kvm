@@ -95,6 +95,7 @@ export function createDeviceState() {
       },
       getAudioConfig: {
         enabled: true,
+        source: "usb",
       },
       getAutoUpdateState: true,
       getBacklightSettings: {

@@ -19,6 +19,7 @@ import (
 	"github.com/pion/webrtc/v4"
 	"github.com/rs/zerolog"
 
+	"github.com/jetkvm/kvm/internal/audio"
 	"github.com/jetkvm/kvm/internal/hidrpc"
 	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/logging"
@@ -58,7 +59,9 @@ type BacklightSettings struct {
 }
 
 type AudioConfig struct {
-	Enabled bool `json:"enabled"`
+	Enabled bool     `json:"enabled"`
+	Source  string   `json:"source,omitempty"`
+	GainDB  *float64 `json:"gain_db,omitempty"`
 }
 
 func writeJSONRPCResponse(response JSONRPCResponse, session *Session) {
@@ -399,18 +402,47 @@ func rpcGetBacklightSettings() (*BacklightSettings, error) {
 }
 
 func rpcGetAudioConfig() (*AudioConfig, error) {
-	return &AudioConfig{Enabled: effectiveAudioEnabled()}, nil
+	gain := audio.ClampGainDB(effectiveAudioGainDB())
+	return &AudioConfig{
+		Enabled: effectiveAudioEnabled(),
+		Source:  effectiveAudioSource(),
+		GainDB:  &gain,
+	}, nil
 }
 
 func rpcSetAudioConfig(params AudioConfig) error {
+	source := effectiveAudioSource()
+	if params.Source != "" {
+		switch params.Source {
+		case AudioSourceUSB, AudioSourceHDMI:
+			source = params.Source
+		default:
+			return fmt.Errorf("invalid audio source: %s (must be usb or hdmi)", params.Source)
+		}
+	}
+
+	gainDB := config.AudioGainDB
+	if params.GainDB != nil {
+		gainDB = audio.ClampGainDB(*params.GainDB)
+	}
+
 	enabled := params.Enabled
-	if enabled && (config.UsbDevices == nil || !config.UsbDevices.Audio) {
+	if enabled && source == AudioSourceUSB && (config.UsbDevices == nil || !config.UsbDevices.Audio) {
 		enabled = false
 	}
-	if config.AudioEnabled == enabled {
+
+	sourceChanged := config.AudioSource != source
+	gainChanged := config.AudioGainDB != gainDB
+	if config.AudioEnabled == enabled && !sourceChanged && !gainChanged {
 		return nil
 	}
+
 	config.AudioEnabled = enabled
+	config.AudioSource = source
+	config.AudioGainDB = gainDB
+	if sourceChanged || gainChanged {
+		stopAudio()
+	}
 	syncAudioCapture()
 	if err := SaveConfig(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
@@ -1086,7 +1118,7 @@ func applyUsbDevices(devices usbgadget.Devices) error {
 		camera.clearFault()
 	}
 	osServicesNoteKVMRestart()
-	if !devices.Audio {
+	if !devices.Audio && effectiveAudioSource() != AudioSourceHDMI {
 		config.AudioEnabled = false
 	}
 	config.UsbDevices = &devices

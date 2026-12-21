@@ -141,6 +141,8 @@ type Config struct {
 	MqttConfig           *MQTTConfig          `json:"mqtt_config"`
 	WireguardConfig      *wireguard.Config    `json:"wireguard_config"`
 	AudioEnabled         bool                 `json:"audio_enabled"`
+	AudioSource          string               `json:"audio_source"`
+	AudioGainDB          float64              `json:"audio_gain_db"`
 	OSServices           *OSServicesConfig    `json:"os_services"`
 	APIAccess            APIAccessConfig      `json:"api_access"`
 }
@@ -234,6 +236,7 @@ func getDefaultConfig() Config {
 		DefaultLogLevel:      "WARN",
 		VideoQualityFactor:   1.0,
 		VideoCodecPreference: "auto",
+		AudioSource:          AudioSourceUSB,
 		MqttConfig: &MQTTConfig{
 			Enabled:           false,
 			Port:              1883,
@@ -314,7 +317,11 @@ func LoadConfig() {
 		applyLegacyUSBDefaults(rawConfig, loadedConfig.UsbDevices)
 	}
 
-	if !loadedConfig.UsbDevices.Audio {
+	if loadedConfig.AudioSource != AudioSourceHDMI {
+		loadedConfig.AudioSource = AudioSourceUSB
+	}
+
+	if !loadedConfig.UsbDevices.Audio && loadedConfig.AudioSource != AudioSourceHDMI {
 		loadedConfig.AudioEnabled = false
 	}
 

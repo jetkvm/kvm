@@ -16,6 +16,15 @@ import (
 	"github.com/pion/webrtc/v4/pkg/media"
 )
 
+const (
+	AudioSourceUSB  = "usb"
+	AudioSourceHDMI = "hdmi"
+
+	hdmiCardID        = "tc358743"
+	hdmiDefaultDevice = "/dev/snd/pcmC0D0c"
+	sysSoundDir       = "/sys/class/sound"
+)
+
 var (
 	audioCancel  context.CancelFunc
 	audioStopped chan struct{}
@@ -89,7 +98,7 @@ func runAudioCapture(ctx context.Context, track *webrtc.TrackLocalStaticSample, 
 		codec = audio.CodecG722
 	}
 
-	capture, err := openCaptureWithBackoff(ctx)
+	capture, err := openCaptureWithBackoff(ctx, effectiveAudioSource(), effectiveAudioGainDB())
 	if err != nil {
 		return
 	}
@@ -118,7 +127,7 @@ func runAudioCapture(ctx context.Context, track *webrtc.TrackLocalStaticSample, 
 			audioLogger.Warn().Err(err).Int("errs", consecutiveErrors).Msg("audio capture read failed")
 			if consecutiveErrors >= reopenThreshold {
 				capture.Close()
-				next, err := openCaptureWithBackoff(ctx)
+				next, err := openCaptureWithBackoff(ctx, effectiveAudioSource(), effectiveAudioGainDB())
 				if err != nil {
 					return
 				}
@@ -151,20 +160,30 @@ func runAudioCapture(ctx context.Context, track *webrtc.TrackLocalStaticSample, 
 	}
 }
 
-// openCaptureWithBackoff opens the ALSA capture device, retrying with
-// exponential backoff (capped at 2 s) until success or ctx cancellation.
-// Re-resolves the card on every attempt so a USB re-enumeration that hands
-// the gadget a new card number is picked up automatically.
-func openCaptureWithBackoff(ctx context.Context) (*audio.ALSACapture, error) {
+// openCaptureWithBackoff opens the ALSA capture device for the configured source,
+// retrying with exponential backoff (capped at 2 s) until success or ctx cancellation.
+// Re-resolves the card on every attempt so a USB re-enumeration or HDMI card
+// detection is picked up automatically.
+func openCaptureWithBackoff(ctx context.Context, source string, gainDB float64) (audio.Capture, error) {
 	backoff := 100 * time.Millisecond
 	for {
-		device := alsaCaptureDevice()
-		capture, err := audio.OpenALSACapture(device)
+		var (
+			device  string
+			capture audio.Capture
+			err     error
+		)
+		if source == AudioSourceHDMI {
+			device = alsaHDMIDevice()
+			capture, err = audio.OpenDirectALSACapture(device, gainDB)
+		} else {
+			device = alsaCaptureDevice()
+			capture, err = audio.OpenALSACapture(device)
+		}
 		if err == nil {
-			audioLogger.Info().Str("device", device).Msg("audio capture opened")
+			audioLogger.Info().Str("source", source).Str("device", device).Msg("audio capture opened")
 			return capture, nil
 		}
-		audioLogger.Warn().Err(err).Str("device", device).Dur("retry_in", backoff).Msg("audio capture open failed")
+		audioLogger.Warn().Err(err).Str("source", source).Str("device", device).Dur("retry_in", backoff).Msg("audio capture open failed")
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
@@ -174,6 +193,10 @@ func openCaptureWithBackoff(ctx context.Context) (*audio.ALSACapture, error) {
 			backoff = 2 * time.Second
 		}
 	}
+}
+
+func alsaHDMIDevice() string {
+	return audio.ResolveALSACaptureDevice(sysSoundDir, hdmiCardID, hdmiDefaultDevice)
 }
 
 // alsaCaptureDevice returns the ALSA device for the UAC1 gadget card.
