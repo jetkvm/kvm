@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/jetkvm/kvm/internal/usbgadget"
@@ -8,7 +9,12 @@ import (
 
 func TestAudioSourceConfigAndEffectiveEnabled(t *testing.T) {
 	origConfig := config
-	defer func() { config = origConfig }()
+	origConfigPath := configPath
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	defer func() {
+		config = origConfig
+		configPath = origConfigPath
+	}()
 
 	config = &Config{
 		AudioEnabled: true,
