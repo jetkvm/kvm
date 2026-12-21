@@ -59,6 +59,7 @@ const wireguard = (
 };
 
 export const netbirdConnected = () => ({
+  hasStoredState: true,
   state: "connected",
   loginURL: undefined,
   dnsName: "jetkvm.netbird.cloud",
@@ -219,6 +220,7 @@ export const scenarios: Record<string, (state: DeviceState) => void> = {
   "netbird-no-answer": state =>
     merge(state, "getNetbirdStatus", {
       enabled: true,
+      hasStoredState: true,
       state: "connecting",
       managementURL: "https://netbird.example.com",
       error: "the server netbird.example.com:443 does not answer",

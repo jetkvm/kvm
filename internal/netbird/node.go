@@ -67,9 +67,10 @@ func StartNode(opts Options, login *BrowserLogin) *Node {
 		cancel: cancel,
 		done:   make(chan struct{}),
 		status: Status{
-			Enabled:       true,
-			State:         StateConnecting,
-			ManagementURL: EffectiveManagementURL(opts.ManagementURL),
+			HasStoredState: HasStoredState(opts.StateDir),
+			Enabled:        true,
+			State:          StateConnecting,
+			ManagementURL:  EffectiveManagementURL(opts.ManagementURL),
 		},
 	}
 	if login != nil {
@@ -187,6 +188,7 @@ func (n *Node) update(ctx context.Context, next Status) {
 	if ctx.Err() != nil {
 		return
 	}
+	next.HasStoredState = HasStoredState(n.opts.StateDir)
 	next.Enabled = true
 	next.ManagementURL = EffectiveManagementURL(n.opts.ManagementURL)
 

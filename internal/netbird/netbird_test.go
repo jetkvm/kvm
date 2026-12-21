@@ -91,6 +91,27 @@ func TestNodeWithoutLoginAsksForOne(t *testing.T) {
 
 	assert.Equal(t, StateNeedsLogin, (<-changes).State)
 	assert.Equal(t, StateNeedsLogin, node.Status().State)
+	assert.False(t, node.Status().HasStoredState)
+}
+
+func TestNodeReportsItsStoredLoginWhileItCannotConnect(t *testing.T) {
+	changes := make(chan Status, 8)
+	opts := testOptions(t, "http://[")
+	opts.OnChange = func(status Status) { changes <- status }
+	require.NoError(t, os.WriteFile(configPath(opts.StateDir), []byte(storedLogin), 0o600))
+
+	node := StartNode(opts, nil)
+	defer node.Close()
+	assert.True(t, node.Status().HasStoredState, "before the first attempt ends")
+
+	select {
+	case failed := <-changes:
+		assert.Equal(t, StateConnecting, failed.State)
+		assert.NotEmpty(t, failed.Error)
+		assert.True(t, failed.HasStoredState, "after a failed attempt")
+	case <-time.After(5 * time.Second):
+		t.Fatal("the node did not report the failed attempt")
+	}
 }
 
 func TestNodeAsksForALoginWhenTheStoredOneIsDamaged(t *testing.T) {
