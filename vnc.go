@@ -125,7 +125,7 @@ func (vncInput) Keyboard(modifier byte, keys []byte) {
 }
 
 func (vncInput) Pointer(x, y int, buttons byte) {
-	recordHumanInput()
+	recordHumanMouseReport(buttons)
 	_ = rpcAbsMouseReport(x, y, buttons)
 }
 
@@ -346,12 +346,14 @@ func startVNCLocked() error {
 	server.SetCoexistence(getActiveSessions() > 0)
 	vncServer.Store(server)
 	vncSyncCoexistence()
-	server.SetScreen(vncScreen())
+	// The screen is set under the screen lock, so that a video state change
+	// during these lines cannot be overwritten by an older state.
+	vncScreenChanged()
 	if gadget != nil {
 		gadget.WithKeyboardState(vncLEDsChanged)
 	}
 	go func(listener net.Listener) {
-		if err := server.Serve(listener); err != nil && !errors.Is(err, net.ErrClosed) {
+		if err := server.Serve(listener); !errors.Is(err, net.ErrClosed) {
 			vncLogger.Warn().Err(err).Msg("VNC listener stopped")
 		}
 	}(vncListener)

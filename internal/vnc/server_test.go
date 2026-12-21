@@ -1207,3 +1207,55 @@ func TestCloseReleasesVideoBeforeItReturns(t *testing.T) {
 		t.Fatalf("after Close: %d holds and %d releases, want 1 and 1", holds, releases)
 	}
 }
+
+type failingListener struct {
+	net.Listener
+	failures atomic.Int32
+}
+
+func (l *failingListener) Accept() (net.Conn, error) {
+	if l.failures.Add(-1) >= 0 {
+		return nil, errors.New("accept: too many open files")
+	}
+	return l.Listener.Accept()
+}
+
+func TestServeAcceptsViewersAfterAFailedAccept(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failing := &failingListener{Listener: listener}
+	failing.failures.Store(2)
+	logger := zerolog.Nop()
+	server := New(Options{
+		Name:    func() string { return "JetKVM test" },
+		Auth:    &fakeAuth{vncPassword: testVNCKey},
+		Video:   &fakeVideo{},
+		Input:   &fakeInput{layout: layoutFor(t, "en-US")},
+		Changed: func() {},
+		Logger:  &logger,
+	})
+	served := make(chan error, 1)
+	go func() { served <- server.Serve(failing) }()
+	t.Cleanup(func() {
+		_ = listener.Close()
+		server.Close()
+	})
+
+	// dial reads the protocol version, which only an accepted connection gets.
+	(&bench{address: listener.Addr().String()}).dial(t)
+	if left := failing.failures.Load(); left >= 0 {
+		t.Fatalf("the viewer was served before the accepts failed, %d failures left", left+1)
+	}
+
+	_ = listener.Close()
+	select {
+	case err := <-served:
+		if !errors.Is(err, net.ErrClosed) {
+			t.Errorf("Serve ended with %v, want the closed listener error", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve did not end when the listener closed")
+	}
+}

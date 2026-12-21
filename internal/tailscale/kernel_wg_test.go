@@ -14,6 +14,8 @@ import (
 	"github.com/google/nftables"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/vishvananda/netlink"
+	"github.com/vishvananda/netns"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 	"tailscale.com/types/ipproto"
 	"tailscale.com/types/views"
@@ -87,10 +89,18 @@ func TestKernelTSFilterEnforcesPolicy(t *testing.T) {
 	tailnet := forwardNamespace(t, forwardTun, func(f forwardFamily) (string, string, string) {
 		return f.routerOnTun, f.tailnetPeer, f.routerOnTun
 	})
+	forwardNamespace(t, forwardWan, func(f forwardFamily) (string, string, string) {
+		return f.routerOnWan, f.wanGateway, f.routerOnWan
+	})
+	forwardStaticNeighbors(t, tailnet, forwardTun)
 	allowedPort := forwardEchoLocal(t)
 	blockedPort := forwardEchoLocal(t)
 
-	selfAddrs := []netip.Prefix{netip.MustParsePrefix("100.64.0.1/32")}
+	selfAddrs := []netip.Prefix{
+		netip.MustParsePrefix("100.64.0.1/32"),
+		netip.MustParsePrefix("fd7a:115c:a1e0::1/128"),
+	}
+	allPorts := filtertype.PortRange{First: 0, Last: 65535}
 	matches := []filter.Match{
 		{
 			IPProto: views.SliceOf([]ipproto.Proto{ipproto.TCP}),
@@ -100,12 +110,7 @@ func TestKernelTSFilterEnforcesPolicy(t *testing.T) {
 					Net:   netip.MustParsePrefix("100.64.0.1/32"),
 					Ports: filtertype.PortRange{First: uint16(allowedPort), Last: uint16(allowedPort)},
 				},
-				// Exit-node default-route permission must apply only to forward,
-				// never opening unlisted local ports on input.
-				{
-					Net:   netip.MustParsePrefix("0.0.0.0/0"),
-					Ports: filtertype.PortRange{First: 0, Last: 65535},
-				},
+				{Net: netip.MustParsePrefix("203.0.113.0/24"), Ports: allPorts},
 			},
 		},
 	}
@@ -117,7 +122,33 @@ func TestKernelTSFilterEnforcesPolicy(t *testing.T) {
 	assert.Equal(t, "100.64.0.2", seen)
 
 	_, err = forwardDial(tailnet, "100.64.0.1", blockedPort)
-	assert.Error(t, err, "unlisted port must be blocked by packet filter even when 0.0.0.0/0 exit-node rule is present")
+	assert.Error(t, err, "a port that the policy does not list must be blocked")
+
+	_, err = forwardDial(tailnet, "203.0.113.1", allowedPort)
+	assert.Error(t, err, "permission for an internet range must not open the device's own address in that range")
+
+	allowAll := []filter.Match{
+		{
+			IPProto: views.SliceOf([]ipproto.Proto{ipproto.TCP, ipproto.UDP, ipproto.ICMPv4, ipproto.ICMPv6}),
+			Srcs:    []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")},
+			Dsts: []filtertype.NetPortRange{
+				{Net: netip.MustParsePrefix("0.0.0.0/0"), Ports: allPorts},
+				{Net: netip.MustParsePrefix("::/0"), Ports: allPorts},
+			},
+		},
+	}
+	require.NoError(t, installTSFilterRules(forwardTun, false, allowAll, selfAddrs, nil))
+
+	for _, f := range forwardFamilies {
+		seen, err := forwardDial(tailnet, f.routerOnTun, blockedPort)
+		require.NoError(t, err, "%s: the allow-all policy must open the device's tailnet address", f.name)
+		assert.Equal(t, f.tailnetPeer, seen)
+
+		_, err = forwardDial(tailnet, f.routerOnWan, blockedPort)
+		assert.Error(t, err, "%s: the allow-all policy must not open the device's other addresses to the tunnel", f.name)
+	}
+
+	require.NoError(t, installTSFilterRules(forwardTun, false, matches, selfAddrs, nil))
 
 	// Shields-up mode must block all new inbound connections on tun.
 	require.NoError(t, installTSFilterRules(forwardTun, true, matches, selfAddrs, nil))
@@ -126,6 +157,31 @@ func TestKernelTSFilterEnforcesPolicy(t *testing.T) {
 
 	require.NoError(t, removeTSFilterRules())
 	require.NoError(t, removeTSFilterRules(), "removing twice must not fail")
+}
+
+func forwardStaticNeighbors(t *testing.T, ns netns.NsHandle, name string) {
+	t.Helper()
+	routerLink, err := netlink.LinkByName(name)
+	require.NoError(t, err)
+	inside, err := netlink.NewHandleAt(ns)
+	require.NoError(t, err)
+	t.Cleanup(inside.Close)
+	peerLink, err := inside.LinkByName(name + "peer")
+	require.NoError(t, err)
+	for _, f := range forwardFamilies {
+		require.NoError(t, netlink.NeighSet(&netlink.Neigh{
+			LinkIndex:    routerLink.Attrs().Index,
+			State:        netlink.NUD_PERMANENT,
+			IP:           net.ParseIP(f.tailnetPeer),
+			HardwareAddr: peerLink.Attrs().HardwareAddr,
+		}))
+		require.NoError(t, inside.NeighSet(&netlink.Neigh{
+			LinkIndex:    peerLink.Attrs().Index,
+			State:        netlink.NUD_PERMANENT,
+			IP:           net.ParseIP(f.routerOnTun),
+			HardwareAddr: routerLink.Attrs().HardwareAddr,
+		}))
+	}
 }
 
 func TestUpdatePeerPathState(t *testing.T) {

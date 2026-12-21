@@ -156,6 +156,13 @@ export default function useKeyboard() {
     [sendKeypressEventHidRpc, scheduleKeepAlive, cancelKeepAlive],
   );
 
+  const releaseHeldKey = useCallback(
+    (key: number) => {
+      if (heldKeysRef.current.has(key)) sendKeypress(key, false);
+    },
+    [sendKeypress],
+  );
+
   const handleKeyPress = useCallback(
     async (key: number, press: boolean) => {
       if (!rpcHidReady || !key) return;
@@ -268,6 +275,7 @@ export default function useKeyboard() {
   return {
     handleKeyPress,
     resetKeyboardState,
+    releaseHeldKey,
     releaseHeldKeys,
     executeMacro,
     pasteText,

@@ -533,3 +533,19 @@ func TestWebSessionLowersTheVNCStreamRate(t *testing.T) {
 	decrActiveSessions()
 	wantRate(60, "the web session ended after the VNC start")
 }
+
+func TestAVNCPointerMoveAloneDoesNotHoldTokenInput(t *testing.T) {
+	previous := lastHumanInput.Load()
+	lastHumanInput.Store(nil)
+	t.Cleanup(func() { lastHumanInput.Store(previous) })
+
+	vncInput{}.Pointer(10, 10, 0)
+	require.Nil(t, lastHumanInput.Load(), "a pointer move with no button down must not start the hold")
+
+	vncInput{}.Pointer(10, 10, 1)
+	pressed := lastHumanInput.Load()
+	require.NotNil(t, pressed, "a button press starts the hold")
+
+	vncInput{}.Pointer(11, 10, 0)
+	require.NotSame(t, pressed, lastHumanInput.Load(), "a move during the hold extends it")
+}
