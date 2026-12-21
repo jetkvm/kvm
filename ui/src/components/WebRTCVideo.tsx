@@ -772,6 +772,8 @@ export default function WebRTCVideo({
         e.target === typingField || e.target === fullscreenField || e.target === pasteField;
       if (isOcrMode || (isEditableTarget(e.target) && !typingTarget)) return;
       e.preventDefault();
+      returnPasteFocus.current?.();
+      returnPasteFocus.current = null;
       if (agentWatching(useAgentStore.getState())) return;
       const text = e.clipboardData?.getData("text/plain") ?? "";
       if (!text) {
