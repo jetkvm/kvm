@@ -213,6 +213,8 @@ func apiInputActivity(method string, params map[string]any) (string, *APIPointer
 		return "Moved the mouse", nil, false
 	case "wheelReport":
 		return "Scrolled", nil, false
+	case "wakeHost":
+		return "Sent a wake signal", nil, false
 	default:
 		return "Pressed keys", nil, false
 	}
