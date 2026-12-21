@@ -37,7 +37,7 @@ jobs:
       - name: Build frontend
         run: make frontend
       - name: Run UI unit tests
-        run: npm run test:unit
+        run: npx playwright install firefox && npm run test:unit
         working-directory: ui
       - name: Build application
         run: ./scripts/ci_helper.sh make build_dev
