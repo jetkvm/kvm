@@ -9,6 +9,7 @@ import { isLinuxDesktop } from "@/utils";
 import { useHidStore, useRTCStore, useVideoStore } from "@hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 
+import { createAutoWake } from "./autoWake";
 import { diagnose, WAIT_LIMIT_MS, type Browser, type Facts } from "./diagnose";
 import { runSelfTest, type SelfTestResult } from "./selfTest";
 import { useDiagnosisStore } from "./store";
@@ -19,6 +20,8 @@ const RESUME_GRACE_MS = RATE_WINDOW_MS + POLL_MS;
 const FIRST_STATS_QUESTION = 7;
 const PROBE_TIMEOUT_MS = 2000;
 const PROBE_INTERVAL_MS = 3000;
+
+const autoWake = createAutoWake();
 
 function detectBrowser(): Browser {
   const ua = navigator.userAgent;
@@ -279,9 +282,19 @@ export function useDiagnosisEngine({
   const kvmHostAddresses = useDiagnosisStore(state => state.kvmHostAddresses);
   const held = useDiagnosisStore(state => state.held);
   const publish = useDiagnosisStore(state => state.publish);
+  const { send } = useJsonRpc();
 
   const [environment] = useState(readEnvironment);
   const peerConnected = peerConnectionState === "connected";
+
+  useEffect(() => {
+    autoWake({ deviceId, rpcOpen, peerConnected, paused, hdmiState }, () =>
+      send("wakeHost", {}, (resp: JsonRpcResponse) => {
+        if ("error" in resp) console.error("Failed to wake host", resp.error);
+      }),
+    );
+  }, [deviceId, rpcOpen, peerConnected, paused, hdmiState, send]);
+
   const iceWasConnected = useIceWasConnected(peerConnection);
   const httpReachable = useProbe(isOnDevice && !socketOpen, probeDeviceStatus, false);
   const probeCloud = useCallback(

@@ -18,7 +18,9 @@ func crash() {
 
 func uiInit(rotation uint16) {}
 
-func uiTick() {}
+func uiTick() uint32 {
+	return 33
+}
 
 func uiSetVar(name string, value string) {}
 

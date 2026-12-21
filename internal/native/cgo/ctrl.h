@@ -35,7 +35,7 @@ void jetkvm_ui_set_var(const char *name, const char *value);
 const char *jetkvm_ui_get_var(const char *name);
 
 void jetkvm_ui_init(u_int16_t rotation);
-void jetkvm_ui_tick();
+uint32_t jetkvm_ui_tick();
 
 
 void jetkvm_ui_set_rotation(u_int16_t rotation);
