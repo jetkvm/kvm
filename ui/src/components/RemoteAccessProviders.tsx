@@ -1,4 +1,6 @@
+import { MonitorIcon as VncOpenIcon } from "@solar-icons/react/bold/monitor";
 import { ShieldNetworkIcon as WireguardOpenIcon } from "@solar-icons/react/bold/shield-network";
+import { MonitorIcon as VncIcon } from "@solar-icons/react/linear/monitor";
 import { ShieldNetworkIcon as WireguardIcon } from "@solar-icons/react/linear/shield-network";
 
 import { cx } from "@/cva.config";
@@ -20,5 +22,6 @@ export function remoteAccessProviders() {
       icon: WireguardIcon,
       openIcon: WireguardOpenIcon,
     },
+    { to: "access/vnc", label: m.vnc_title(), icon: VncIcon, openIcon: VncOpenIcon },
   ] as const;
 }

@@ -60,6 +60,7 @@ bool sleep_mode_available = false;
 bool should_exit = false;
 float quality_factor = 1.0f;
 int codec_type = 0;
+static atomic_int venc_codec_type = 0;
 
 static void *venc_read_stream(void *arg);
 
@@ -183,7 +184,7 @@ static void configure_vui_video_signal(VENC_VUI_VIDEO_SIGNAL_S *video_signal, RK
     }
 }
 
-static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 max_bitrate, RK_U32 width, RK_U32 height, RK_U32 fps)
+static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, int codec, RK_U32 bitrate, RK_U32 max_bitrate, RK_U32 width, RK_U32 height, RK_U32 fps)
 {
     memset(stAttr, 0, sizeof(VENC_CHN_ATTR_S));
 
@@ -192,7 +193,7 @@ static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 m
 
     RK_U32 gop = (fps > 0 ? fps : 60) * KEYFRAME_INTERVAL_SECONDS;
 
-    if (codec_type == 1) {
+    if (codec == 1) {
         // H.265 (HEVC)
         stAttr->stRcAttr.enRcMode = VENC_RC_MODE_H265VBR;
         stAttr->stRcAttr.stH265Vbr.u32BitRate = bitrate;
@@ -232,11 +233,11 @@ static void populate_venc_attr(VENC_CHN_ATTR_S *stAttr, RK_U32 bitrate, RK_U32 m
     stAttr->stVencAttr.enMirror = MIRROR_NONE;
 }
 
-static void venc_configure_limited_range_vui(RK_U32 height)
+static void venc_configure_limited_range_vui(int codec, RK_U32 height)
 {
     int32_t ret;
 
-    if (codec_type == 1)
+    if (codec == 1)
     {
         VENC_H265_VUI_S stH265Vui;
         memset(&stH265Vui, 0, sizeof(VENC_H265_VUI_S));
@@ -282,7 +283,9 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
 {
     int32_t ret;
     VENC_CHN_ATTR_S stAttr;
-    populate_venc_attr(&stAttr, bitrate, max_bitrate, width, height, fps);
+    int codec = codec_type;
+    venc_codec_type = codec;
+    populate_venc_attr(&stAttr, codec, bitrate, max_bitrate, width, height, fps);
 
     ret = RK_MPI_VENC_CreateChn(VENC_CHANNEL, &stAttr);
     if (ret < 0)
@@ -291,7 +294,7 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
         return ret;
     }
 
-    venc_configure_limited_range_vui(height);
+    venc_configure_limited_range_vui(codec, height);
 
     VENC_RECV_PIC_PARAM_S stRecvParam;
     memset(&stRecvParam, 0, sizeof(VENC_RECV_PIC_PARAM_S));
@@ -799,6 +802,307 @@ int video_snapshot(const jetkvm_video_snapshot_request_t *request, jetkvm_video_
     return status;
 }
 
+#define JPEG_STREAM_VENC_CHANNEL 2
+#define JPEG_STREAM_CHANGE_MARGIN 8
+#define JPEG_STREAM_REFRESH_US 1000000
+#define JPEG_STREAM_PACING_SLACK_US 4000
+#define JPEG_STREAM_STUCK_US 1000000
+#define JPEG_STREAM_RETRY_US 1000000
+#define JPEG_STREAM_MIN_FPS 1
+#define JPEG_STREAM_MAX_FPS 60
+#define JPEG_STREAM_MIN_QUALITY 10
+#define JPEG_STREAM_MAX_QUALITY 95
+#define JPEG_LUMA_RANGE 219
+#define JPEG_CHROMA_RANGE 224
+
+static const uint8_t jpeg_base_luma[64] = {
+    16, 11, 10, 16, 24, 40, 51, 61,
+    12, 12, 14, 19, 26, 58, 60, 55,
+    14, 13, 16, 24, 40, 57, 69, 56,
+    14, 17, 22, 29, 51, 87, 80, 62,
+    18, 22, 37, 56, 68, 109, 103, 77,
+    24, 35, 55, 64, 81, 104, 113, 92,
+    49, 64, 78, 87, 103, 121, 120, 101,
+    72, 92, 95, 98, 112, 100, 103, 99};
+
+static const uint8_t jpeg_base_chroma[64] = {
+    17, 18, 24, 47, 99, 99, 99, 99,
+    18, 21, 26, 66, 99, 99, 99, 99,
+    24, 26, 56, 99, 99, 99, 99, 99,
+    47, 66, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99,
+    99, 99, 99, 99, 99, 99, 99, 99};
+
+static pthread_mutex_t jpeg_stream_mutex = PTHREAD_MUTEX_INITIALIZER;
+static bool jpeg_stream_wanted = false;
+static uint32_t jpeg_stream_wanted_fps = 0;
+static uint32_t jpeg_stream_wanted_quality = 0;
+
+static bool jpeg_stream_open = false;
+static uint32_t jpeg_stream_quality = 0;
+static uint32_t jpeg_stream_width = 0;
+static uint32_t jpeg_stream_height = 0;
+static uint64_t jpeg_stream_sent_us = 0;
+static uint64_t jpeg_stream_retry_us = 0;
+static uint64_t jpeg_stream_quality_retry_us = 0;
+static pthread_t jpeg_stream_thread;
+static atomic_bool jpeg_stream_running = false;
+static atomic_bool jpeg_stream_dirty = false;
+static atomic_bool jpeg_stream_busy = false;
+
+static uint32_t jpeg_full_range(uint32_t value, uint32_t range)
+{
+    uint32_t full = (value * 255 + range / 2) / range;
+    return full > 255 ? 255 : full;
+}
+
+static uint8_t jpeg_range_step(uint32_t value, uint32_t range)
+{
+    for (; value < range; value++)
+    {
+        int32_t error = (int32_t)(jpeg_full_range(value, range) * range) - (int32_t)(value * 255);
+        if (error < 0)
+            error = -error;
+        if ((uint32_t)error * 64 <= value * 255)
+            break;
+    }
+    return value > range ? range : value;
+}
+
+static void jpeg_quantization_table(uint8_t *table, const uint8_t *base, uint32_t quality, uint32_t range)
+{
+    uint32_t scale = quality < 50 ? 5000 / quality : 200 - quality * 2;
+    for (int i = 0; i < 64; i++)
+    {
+        uint32_t value = (base[i] * scale + 50) / 100;
+        table[i] = jpeg_range_step(value < 1 ? 1 : value, range);
+    }
+}
+
+static void jpeg_expand_range(uint8_t *jpeg, uint32_t len)
+{
+    uint32_t pos = 2;
+    while (pos + 4 <= len && jpeg[pos] == 0xFF && jpeg[pos + 1] != 0xDA)
+    {
+        uint32_t segment = ((uint32_t)jpeg[pos + 2] << 8) | jpeg[pos + 3];
+        uint32_t end = pos + 2 + segment;
+        if (segment < 2 || end > len)
+            return;
+        if (jpeg[pos + 1] == 0xDB)
+        {
+            uint32_t p = pos + 4;
+            while (p + 65 <= end && (jpeg[p] >> 4) == 0)
+            {
+                uint32_t range = (jpeg[p] & 0x0F) == 0 ? JPEG_LUMA_RANGE : JPEG_CHROMA_RANGE;
+                for (uint32_t i = 1; i <= 64; i++)
+                    jpeg[p + i] = jpeg_full_range(jpeg[p + i], range);
+                p += 65;
+            }
+        }
+        pos = end;
+    }
+}
+
+static void *jpeg_stream_read(void *arg)
+{
+    (void)arg;
+    VENC_PACK_S pack;
+    VENC_STREAM_S stream;
+    while (jpeg_stream_running)
+    {
+        memset(&pack, 0, sizeof(pack));
+        memset(&stream, 0, sizeof(stream));
+        stream.pstPack = &pack;
+        RK_S32 ret = RK_MPI_VENC_GetStream(JPEG_STREAM_VENC_CHANNEL, &stream, 200);
+        if (ret == RK_ERR_VENC_BUF_EMPTY)
+            continue;
+        if (ret != RK_SUCCESS)
+        {
+            log_error("jpeg stream: RK_MPI_VENC_GetStream failed: %#x", ret);
+            jpeg_stream_busy = false;
+            usleep(100000);
+            continue;
+        }
+        uint8_t *data = RK_MPI_MB_Handle2VirAddr(pack.pMbBlk);
+        if (data != NULL && pack.u32Len > 4)
+        {
+            jpeg_expand_range(data, pack.u32Len);
+            video_send_jpeg(data, (ssize_t)pack.u32Len, pack.u64PTS);
+        }
+        RK_MPI_VENC_ReleaseStream(JPEG_STREAM_VENC_CHANNEL, &stream);
+        jpeg_stream_busy = false;
+    }
+    return NULL;
+}
+
+static void jpeg_stream_close(void)
+{
+    if (!jpeg_stream_open)
+        return;
+    jpeg_stream_running = false;
+    pthread_join(jpeg_stream_thread, NULL);
+    RK_MPI_VENC_StopRecvFrame(JPEG_STREAM_VENC_CHANNEL);
+    RK_MPI_VENC_DestroyChn(JPEG_STREAM_VENC_CHANNEL);
+    jpeg_stream_open = false;
+    jpeg_stream_busy = false;
+    log_info("jpeg stream: closed");
+}
+
+static bool jpeg_stream_set_quality(uint32_t quality)
+{
+    VENC_JPEG_PARAM_S jpeg;
+    memset(&jpeg, 0, sizeof(jpeg));
+    RK_S32 ret = RK_MPI_VENC_GetJpegParam(JPEG_STREAM_VENC_CHANNEL, &jpeg);
+    if (ret == RK_SUCCESS)
+    {
+        jpeg.u32Qfactor = 0;
+        jpeg_quantization_table(jpeg.u8YQt, jpeg_base_luma, quality, JPEG_LUMA_RANGE);
+        jpeg_quantization_table(jpeg.u8CbQt, jpeg_base_chroma, quality, JPEG_CHROMA_RANGE);
+        memcpy(jpeg.u8CrQt, jpeg.u8CbQt, sizeof(jpeg.u8CrQt));
+        ret = RK_MPI_VENC_SetJpegParam(JPEG_STREAM_VENC_CHANNEL, &jpeg);
+    }
+    if (ret != RK_SUCCESS)
+    {
+        log_warn("jpeg stream: setting the quantization tables failed: %#x", ret);
+        return false;
+    }
+    jpeg_stream_quality = quality;
+    return true;
+}
+
+static bool jpeg_stream_start(uint32_t width, uint32_t height, uint32_t quality)
+{
+    VENC_CHN_ATTR_S attr;
+    memset(&attr, 0, sizeof(attr));
+    attr.stVencAttr.enType = RK_VIDEO_ID_JPEG;
+    attr.stVencAttr.enPixelFormat = RK_FMT_YUV422_YUYV;
+    attr.stVencAttr.u32PicWidth = width;
+    attr.stVencAttr.u32PicHeight = height;
+    attr.stVencAttr.u32VirWidth = venc_vir_width(width);
+    attr.stVencAttr.u32VirHeight = RK_ALIGN_16(height);
+    attr.stVencAttr.u32StreamBufCnt = 1;
+    attr.stVencAttr.u32BufSize = JETKVM_VIDEO_JPEG_MAX_BYTES;
+    attr.stVencAttr.enMirror = MIRROR_NONE;
+    attr.stVencAttr.stAttrJpege.enReceiveMode = VENC_PIC_RECEIVE_MULTI;
+
+    RK_S32 ret = RK_MPI_VENC_CreateChn(JPEG_STREAM_VENC_CHANNEL, &attr);
+    if (ret != RK_SUCCESS)
+    {
+        log_error("jpeg stream: RK_MPI_VENC_CreateChn failed: %#x", ret);
+        return false;
+    }
+
+    jpeg_stream_quality = 0;
+    jpeg_stream_quality_retry_us = 0;
+    jpeg_stream_set_quality(quality);
+
+    VENC_RECV_PIC_PARAM_S recv;
+    memset(&recv, 0, sizeof(recv));
+    recv.s32RecvPicNum = -1;
+    ret = RK_MPI_VENC_StartRecvFrame(JPEG_STREAM_VENC_CHANNEL, &recv);
+    if (ret != RK_SUCCESS)
+    {
+        log_error("jpeg stream: RK_MPI_VENC_StartRecvFrame failed: %#x", ret);
+        RK_MPI_VENC_DestroyChn(JPEG_STREAM_VENC_CHANNEL);
+        return false;
+    }
+
+    jpeg_stream_running = true;
+    if (pthread_create(&jpeg_stream_thread, NULL, jpeg_stream_read, NULL) != 0)
+    {
+        log_error("jpeg stream: failed to start the reader thread");
+        jpeg_stream_running = false;
+        RK_MPI_VENC_StopRecvFrame(JPEG_STREAM_VENC_CHANNEL);
+        RK_MPI_VENC_DestroyChn(JPEG_STREAM_VENC_CHANNEL);
+        return false;
+    }
+    jpeg_stream_open = true;
+    jpeg_stream_width = width;
+    jpeg_stream_height = height;
+    jpeg_stream_sent_us = 0;
+    jpeg_stream_busy = false;
+    jpeg_stream_dirty = true;
+    log_info("jpeg stream: started at %ux%u, quality %u", width, height, quality);
+    return true;
+}
+
+static void jpeg_stream_serve(const VIDEO_FRAME_INFO_S *frame, uint32_t width, uint32_t height)
+{
+    pthread_mutex_lock(&jpeg_stream_mutex);
+    bool wanted = jpeg_stream_wanted;
+    uint32_t fps = jpeg_stream_wanted_fps;
+    uint32_t quality = jpeg_stream_wanted_quality;
+    pthread_mutex_unlock(&jpeg_stream_mutex);
+
+    if (jpeg_stream_open && (!wanted || width != jpeg_stream_width || height != jpeg_stream_height))
+        jpeg_stream_close();
+    if (!wanted)
+        return;
+
+    uint64_t now = frame->stVFrame.u64PTS;
+    if (!jpeg_stream_open)
+    {
+        if (now < jpeg_stream_retry_us)
+            return;
+        if (!jpeg_stream_start(width, height, quality))
+        {
+            jpeg_stream_retry_us = now + JPEG_STREAM_RETRY_US;
+            return;
+        }
+    }
+    if (jpeg_stream_busy)
+    {
+        if (now - jpeg_stream_sent_us < JPEG_STREAM_STUCK_US)
+            return;
+        log_warn("jpeg stream: no picture from the encoder for %llu ms", (now - jpeg_stream_sent_us) / 1000);
+        jpeg_stream_busy = false;
+        jpeg_stream_dirty = true;
+    }
+    if (quality != jpeg_stream_quality && now >= jpeg_stream_quality_retry_us)
+    {
+        if (jpeg_stream_set_quality(quality))
+            jpeg_stream_dirty = true;
+        else
+            jpeg_stream_quality_retry_us = now + JPEG_STREAM_RETRY_US;
+    }
+    if (now - jpeg_stream_sent_us >= JPEG_STREAM_REFRESH_US)
+        jpeg_stream_dirty = true;
+    if (!jpeg_stream_dirty || now - jpeg_stream_sent_us + JPEG_STREAM_PACING_SLACK_US < 1000000 / fps)
+        return;
+
+    jpeg_stream_dirty = false;
+    jpeg_stream_busy = true;
+    jpeg_stream_sent_us = now;
+    RK_S32 ret = RK_MPI_VENC_SendFrame(JPEG_STREAM_VENC_CHANNEL, frame, 0);
+    if (ret != RK_SUCCESS)
+    {
+        jpeg_stream_busy = false;
+        jpeg_stream_dirty = true;
+    }
+}
+
+void video_set_jpeg_stream(bool enabled, uint32_t fps, uint32_t quality)
+{
+    if (fps < JPEG_STREAM_MIN_FPS)
+        fps = JPEG_STREAM_MIN_FPS;
+    if (fps > JPEG_STREAM_MAX_FPS)
+        fps = JPEG_STREAM_MAX_FPS;
+    if (quality < JPEG_STREAM_MIN_QUALITY)
+        quality = JPEG_STREAM_MIN_QUALITY;
+    if (quality > JPEG_STREAM_MAX_QUALITY)
+        quality = JPEG_STREAM_MAX_QUALITY;
+
+    pthread_mutex_lock(&jpeg_stream_mutex);
+    if (enabled && !jpeg_stream_wanted)
+        jpeg_stream_dirty = true;
+    jpeg_stream_wanted = enabled;
+    jpeg_stream_wanted_fps = fps;
+    jpeg_stream_wanted_quality = quality;
+    pthread_mutex_unlock(&jpeg_stream_mutex);
+}
+
 pthread_t *format_thread = NULL;
 
 int video_init(float factor)
@@ -884,6 +1188,7 @@ static void *venc_read_stream(void *arg)
 
     VENC_STREAM_S stFrame;
     stFrame.pstPack = malloc(sizeof(VENC_PACK_S));
+    RK_U32 still_bytes = UINT32_MAX;
     while (venc_running)
     {
         log_trace("RK_MPI_VENC_GetStream");
@@ -895,7 +1200,12 @@ static void *venc_read_stream(void *arg)
                    loopCount, stFrame.u32Seq, stFrame.pstPack->u32Len,
                    stFrame.pstPack->u64PTS, nowUs - stFrame.pstPack->u64PTS);
             pData = RK_MPI_MB_Handle2VirAddr(stFrame.pstPack->pMbBlk);
-            video_send_frame(pData, (ssize_t)stFrame.pstPack->u32Len, stFrame.pstPack->u64PTS);
+            video_send_frame(pData, (ssize_t)stFrame.pstPack->u32Len, stFrame.pstPack->u64PTS, venc_codec_type);
+            RK_U32 bytes = stFrame.pstPack->u32Len;
+            if (bytes < still_bytes)
+                still_bytes = bytes;
+            if (bytes > still_bytes + still_bytes / 8 + JPEG_STREAM_CHANGE_MARGIN)
+                jpeg_stream_dirty = true;
             s32Ret = RK_MPI_VENC_ReleaseStream(VENC_CHANNEL, &stFrame);
             if (s32Ret != RK_SUCCESS)
             {
@@ -1243,6 +1553,8 @@ static void *run_video_stream_body(void *arg)
                 }
             }
 
+            jpeg_stream_serve(&stFrame, width, height);
+
             num++;
 
             if (ioctl(video_dev_fd, VIDIOC_QBUF, &buf) < 0)
@@ -1271,6 +1583,7 @@ static void *run_video_stream_body(void *arg)
         snapshot_stream_active = false;
         snapshot_close_channel();
         pthread_mutex_unlock(&snapshot_encode_mutex);
+        jpeg_stream_close();
         venc_stop();
 
         for (int i = 0; i < input_buffer_count; i++)

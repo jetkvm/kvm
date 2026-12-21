@@ -16,6 +16,22 @@
       "holdSeconds": 10 }
   ],
 
+  // A/B check of the VNC server: video and HID load without and with VNC viewers.
+  "vnc": [
+    { "state": { "video": true, "hid": true },
+      "holdSeconds": 20 },
+    { "state": { "video": true, "hid": true, "vnc": true },
+      "holdSeconds": 30 },
+    { "state": { "video": true, "hid": true, "vncH264": true },
+      "holdSeconds": 30 },
+    { "state": { "video": true, "hid": true, "vnc": true, "vncH264": true },
+      "holdSeconds": 30 },
+    { "state": { "video": true, "hid": true, "vnc": true, "vncH264": true, "noisePicture": true },
+      "holdSeconds": 30 },
+    { "state": { "video": true, "hid": true },
+      "holdSeconds": 15 }
+  ],
+
   // Default fast check across key JetKVM features including Tailscale exit node.
   "short": [
     { "state": { "video": true, "hid": true, "httpMountCdrom": true },
@@ -28,6 +44,8 @@
       "holdSeconds": 30 },
     { "state": { "video": true, "hid": true, "takeover": true },
       "holdSeconds": 10 },
+    { "state": { "video": true, "hid": true, "vnc": true },
+      "holdSeconds": 15 },
     { "state": { "video": true },
       "holdSeconds": 5 }
   ],
@@ -63,6 +81,14 @@
     { "state": { "video": true, "tailscale": true, "tailscaleExitNode": true, "hid": true, "noisePicture": true },
       "holdSeconds": 20 },
     { "state": { "video": true, "mqtt": true, "hid": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true, "hid": true, "vnc": true },
+      "holdSeconds": 20 },
+    { "state": { "video": true, "hid": true, "vncH264": true },
+      "holdSeconds": 20 },
+    { "state": { "video": true, "hid": true, "vnc": true, "upload": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true, "tailscale": true, "hid": true, "vnc": true },
       "holdSeconds": 15 }
   ]
 }

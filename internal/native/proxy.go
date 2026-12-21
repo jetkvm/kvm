@@ -24,8 +24,11 @@ import (
 )
 
 const (
-	maxFrameSize                   = 1920 * 1080 / 2
-	videoFrameHeaderSize           = 4 + 8
+	maxFrameSize                   = 1920 * 1080
+	videoFrameHeaderSize           = 4 + 8 + 1
+	videoFrameKindH264        byte = 0
+	videoFrameKindJPEG        byte = 1
+	videoFrameKindH265        byte = 2
 	defaultMaxRestartAttempts uint = 5
 )
 
@@ -42,7 +45,8 @@ type nativeProxyOptions struct {
 	HandshakeMessage      string          `env:"JETKVM_NATIVE_HANDSHAKE_MESSAGE"`
 	MaxRestartAttempts    uint
 
-	OnVideoFrameReceived func(frame []byte, pts time.Duration)
+	OnVideoFrameReceived func(frame []byte, pts time.Duration, codec int)
+	OnJPEGFrameReceived  func(frame []byte, pts time.Duration)
 	OnIndevEvent         func(event string)
 	OnRpcEvent           func(event string)
 	OnVideoStateChange   func(state VideoState)
@@ -73,6 +77,7 @@ func (n *NativeOptions) toProxyOptions() *nativeProxyOptions {
 		DisplayRotation:      n.DisplayRotation,
 		DefaultQualityFactor: n.DefaultQualityFactor,
 		OnVideoFrameReceived: n.OnVideoFrameReceived,
+		OnJPEGFrameReceived:  n.OnJPEGFrameReceived,
 		OnIndevEvent:         n.OnIndevEvent,
 		OnRpcEvent:           n.OnRpcEvent,
 		OnVideoStateChange:   n.OnVideoStateChange,
@@ -263,6 +268,25 @@ func (p *NativeProxy) toProcessCommand() (*cmdWrapper, error) {
 	return cmd, nil
 }
 
+func videoFrameKind(codec int) byte {
+	if codec == VideoCodecH265 {
+		return videoFrameKindH265
+	}
+	return videoFrameKindH264
+}
+
+func writeVideoFrame(w io.Writer, kind byte, frame []byte, pts time.Duration) error {
+	var header [videoFrameHeaderSize]byte
+	binary.LittleEndian.PutUint32(header[:4], uint32(len(frame)))
+	binary.LittleEndian.PutUint64(header[4:12], uint64(pts/time.Microsecond))
+	header[12] = kind
+	if _, err := w.Write(header[:]); err != nil {
+		return err
+	}
+	_, err := w.Write(frame)
+	return err
+}
+
 func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
 	defer conn.Close()
 
@@ -293,7 +317,16 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
 			break
 		}
 
-		p.options.OnVideoFrameReceived(inboundPacket[:frameSize], pts)
+		switch header[12] {
+		case videoFrameKindJPEG:
+			if p.options.OnJPEGFrameReceived != nil {
+				p.options.OnJPEGFrameReceived(inboundPacket[:frameSize], pts)
+			}
+		case videoFrameKindH265:
+			p.options.OnVideoFrameReceived(inboundPacket[:frameSize], pts, VideoCodecH265)
+		default:
+			p.options.OnVideoFrameReceived(inboundPacket[:frameSize], pts, VideoCodecH264)
+		}
 	}
 }
 
@@ -600,6 +633,12 @@ func (p *NativeProxy) VideoStop() error {
 func (p *NativeProxy) VideoRequestKeyframe() error {
 	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
 		return client.VideoRequestKeyframe()
+	})
+}
+
+func (p *NativeProxy) VideoSetJPEGStream(stream JPEGStream) error {
+	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
+		return client.VideoSetJPEGStream(stream)
 	})
 }
 

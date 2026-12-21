@@ -78,7 +78,7 @@ func releaseScreenshotVideo() {
 func stopVideoUnlessBrowserWatches() bool {
 	videoPauseMu.Lock()
 	defer videoPauseMu.Unlock()
-	if getActiveSessions() > 0 && videoPausedBy == nil {
+	if vncVideoHeld.Load() || (getActiveSessions() > 0 && videoPausedBy == nil) {
 		return false
 	}
 	_ = nativeInstance.VideoStop()

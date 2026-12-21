@@ -475,6 +475,14 @@ export function createDeviceState() {
         addresses: [] as string[],
         peers: [] as Record<string, unknown>[],
       },
+      getVNCState: {
+        enabled: false,
+        port: 5900,
+        devicePassword: true,
+        vncPassword: false,
+        maxViewers: 4,
+        viewers: [] as Record<string, unknown>[],
+      },
       getNetbirdStatus: {
         hasStoredState: false,
         enabled: false,

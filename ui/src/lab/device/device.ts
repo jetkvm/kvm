@@ -171,6 +171,16 @@ export function createLabDevice(scenario: string) {
         emit("tailscaleStatus", after);
       }, 5000);
     },
+    setVNCEnabled: ({ enabled }) => {
+      merge("getVNCState", { enabled, error: undefined });
+      return values.getVNCState;
+    },
+    setVNCPassword: ({ password }) => {
+      const { devicePassword, enabled } = values.getVNCState as Params;
+      const vncPassword = password !== "";
+      merge("getVNCState", { vncPassword, enabled: enabled && (devicePassword || vncPassword) });
+      return values.getVNCState;
+    },
     setNetbirdEnabled: ({ enabled }) => {
       const current = values.getNetbirdStatus as Params;
       const hasStoredState = current.state === "connected" || Boolean(current.hasStoredState);

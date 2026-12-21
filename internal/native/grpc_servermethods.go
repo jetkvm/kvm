@@ -100,6 +100,13 @@ func (s *grpcServer) VideoRequestKeyframe(ctx context.Context, req *pb.Empty) (*
 	return &pb.Empty{}, nil
 }
 
+func (s *grpcServer) VideoSetJPEGStream(ctx context.Context, req *pb.VideoSetJPEGStreamRequest) (*pb.Empty, error) {
+	if err := s.native.VideoSetJPEGStream(JPEGStream{Enabled: req.Enabled, FPS: int(req.Fps), Quality: int(req.Quality)}); err != nil {
+		return nil, status.Error(codes.Internal, err.Error())
+	}
+	return &pb.Empty{}, nil
+}
+
 func (s *grpcServer) VideoSnapshot(ctx context.Context, req *pb.VideoSnapshotRequest) (*pb.VideoSnapshotResponse, error) {
 	snapshot, err := s.native.VideoSnapshot(SnapshotOptions{
 		CropX:           int(req.CropX),

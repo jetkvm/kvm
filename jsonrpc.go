@@ -490,6 +490,9 @@ func rpcSetVideoStreamPaused(session *Session, paused bool, hiddenTab bool) erro
 	if paused {
 		videoPausedBy = session
 		videoPauseForHiddenTab = hiddenTab
+		if hiddenTab && vncVideoHeld.Load() {
+			return nil
+		}
 		return nativeInstance.VideoStop()
 	}
 	if videoPausedBy != nil && videoPausedBy != session {
@@ -1736,6 +1739,9 @@ var rpcHandlers = map[string]RPCHandler{
 	"emitTestLog":                {Func: rpcEmitTestLog, Params: []string{"level"}, Role: APIRoleWebUI},
 	"getPublicIPAddresses":       {Func: rpcGetPublicIPAddresses, Params: []string{"refresh"}},
 	"getTailscaleStatus":         {Func: rpcGetTailscaleStatus},
+	"getVNCState":                {Func: rpcGetVNCState},
+	"setVNCEnabled":              {Func: rpcSetVNCEnabled, Params: []string{"enabled"}},
+	"setVNCPassword":             {Func: rpcSetVNCPassword, Params: []string{"password"}, Role: APIRoleWebUI},
 	"setTailscaleEnabled":        {Func: rpcSetTailscaleEnabled, Params: []string{"enabled"}},
 	"setTailscaleExitNode":       {Func: rpcSetTailscaleExitNode, Params: []string{"enabled"}},
 	"loginTailscale":             {Func: rpcLoginTailscale, Params: []string{"authKey"}},
