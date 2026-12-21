@@ -29,10 +29,7 @@ async function openNetbirdSettings(page: Page) {
 }
 
 function netbirdBadge(page: Page, text: string) {
-  return page
-    .getByRole("heading", { name: "NetBird", exact: true, level: 1 })
-    .locator("xpath=ancestor::header")
-    .getByText(text, { exact: true });
+  return page.getByTestId("netbird-status").getByText(text, { exact: true });
 }
 
 async function netbirdStatus(page: Page) {
