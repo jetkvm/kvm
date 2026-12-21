@@ -24,12 +24,9 @@ import { m } from "@localizations/messages.js";
 const serverDefault = "default";
 const serverCustom = "custom";
 
-function connectionState(
-  status: NetbirdStatus,
-  needsLogin: boolean,
-): { tone: Tone; label: string } {
+function connectionState(status: NetbirdStatus): { tone: Tone; label: string } {
   if (!status.enabled) return { tone: "idle", label: m.netbird_off() };
-  if (needsLogin) return { tone: "attention", label: m.netbird_needs_login() };
+  if (status.state === "needs-login") return { tone: "attention", label: m.netbird_needs_login() };
   if (status.state === "connected") return { tone: "ok", label: m.netbird_connected() };
   return { tone: status.error ? "error" : "busy", label: m.netbird_connecting() };
 }
@@ -52,7 +49,7 @@ export default function SettingsAccessNetbirdRoute() {
   }, [activeServerURL, customServerActive]);
 
   const run = useCallback(
-    async (method: string, params: object, onSuccess?: () => void) => {
+    async (method: string, params: object, onSuccess?: () => void, onError?: () => void) => {
       setBusy(method);
       setError("");
       const sent = await send(method, params, resp => {
@@ -60,6 +57,7 @@ export default function SettingsAccessNetbirdRoute() {
         if ("error" in resp) {
           const { data, message } = resp.error;
           setError(m.netbird_update_failed({ error: typeof data === "string" ? data : message }));
+          onError?.();
         } else {
           onSuccess?.();
         }
@@ -78,8 +76,11 @@ export default function SettingsAccessNetbirdRoute() {
   };
 
   const saveServer = (managementURL: string) =>
-    run("setNetbirdManagementURL", { managementURL }, () =>
-      notifications.success(m.netbird_server_updated()),
+    run(
+      "setNetbirdManagementURL",
+      { managementURL },
+      () => notifications.success(m.netbird_server_updated()),
+      managementURL === "" ? () => setServer(serverCustom) : undefined,
     );
 
   if (status === null) {
@@ -88,8 +89,8 @@ export default function SettingsAccessNetbirdRoute() {
 
   const requestingLogin = busy === "loginNetbird" && status.state === "connecting";
   const needsLogin = status.state === "needs-login" || requestingLogin;
-  const connected = status.state === "connected";
   const address = status.ipv4 ?? status.ipv6;
+  const enrolled = status.state === "connected" || Boolean(address);
 
   return (
     <>
@@ -98,7 +99,7 @@ export default function SettingsAccessNetbirdRoute() {
       <SettingsSection>
         <SettingsItem
           title={m.netbird_title()}
-          description={<StateLine testId="netbird" {...connectionState(status, needsLogin)} />}
+          description={<StateLine testId="netbird" {...connectionState(status)} />}
         >
           <Switch
             aria-label={m.netbird_enable_title()}
@@ -110,7 +111,7 @@ export default function SettingsAccessNetbirdRoute() {
 
         {status.error && <InlineError text={m.netbird_connect_failed({ error: status.error })} />}
 
-        {connected && address && (
+        {address && (
           <SettingsItem
             title={m.netbird_address_title()}
             description={m.netbird_address_description()}
@@ -122,7 +123,7 @@ export default function SettingsAccessNetbirdRoute() {
           />
         )}
 
-        {!connected && (
+        {!enrolled && (
           <SettingsItem
             title={m.netbird_server_title()}
             description={m.netbird_server_description()}
@@ -143,7 +144,7 @@ export default function SettingsAccessNetbirdRoute() {
           </SettingsItem>
         )}
 
-        {!connected && server === serverCustom && (
+        {!enrolled && server === serverCustom && (
           <div className="flex items-end gap-x-2">
             <InputFieldWithLabel
               size="SM"
@@ -234,7 +235,7 @@ export default function SettingsAccessNetbirdRoute() {
         </SettingsSection>
       )}
 
-      {connected && (
+      {enrolled && (
         <SettingsSection
           title={m.netbird_information()}
           action={{

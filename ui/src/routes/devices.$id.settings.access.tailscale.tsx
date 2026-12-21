@@ -57,7 +57,7 @@ export default function SettingsAccessTailscaleRoute() {
   }, [activeServerURL, customServerActive]);
 
   const run = useCallback(
-    async (method: string, params: object, onSuccess?: () => void) => {
+    async (method: string, params: object, onSuccess?: () => void, onError?: () => void) => {
       setBusy(method);
       setError("");
       const sent = await send(method, params, resp => {
@@ -65,6 +65,7 @@ export default function SettingsAccessTailscaleRoute() {
         if ("error" in resp) {
           const { data, message } = resp.error;
           setError(m.tailscale_update_failed({ error: typeof data === "string" ? data : message }));
+          onError?.();
         } else {
           onSuccess?.();
         }
@@ -83,8 +84,11 @@ export default function SettingsAccessTailscaleRoute() {
   };
 
   const saveServer = (controlURL: string) =>
-    run("setTailscaleControlURL", { controlURL }, () =>
-      notifications.success(m.tailscale_control_server_update_success()),
+    run(
+      "setTailscaleControlURL",
+      { controlURL },
+      () => notifications.success(m.tailscale_control_server_update_success()),
+      controlURL === "" ? () => setServer(serverCustom) : undefined,
     );
 
   if (status === null || !status.installed) {

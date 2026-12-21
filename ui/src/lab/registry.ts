@@ -138,6 +138,7 @@ const devicePages = [
   page("Settings: NetBird waiting for confirmation", "/settings/access/netbird", "netbird-waiting"),
   page("Settings: NetBird connecting", "/settings/access/netbird", "netbird-connecting"),
   page("Settings: NetBird no answer", "/settings/access/netbird", "netbird-no-answer"),
+  page("Settings: NetBird reconnecting", "/settings/access/netbird", "netbird-reconnecting"),
   page("Settings: NetBird connected", "/settings/access/netbird", "netbird-connected"),
   page("Settings: NetBird custom server", "/settings/access/netbird", "netbird-custom-server"),
   page("Settings: WireGuard", "/settings/access/wireguard"),

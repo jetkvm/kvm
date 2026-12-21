@@ -215,6 +215,13 @@ export const scenarios: Record<string, (state: DeviceState) => void> = {
     }),
   "netbird-connecting": state =>
     merge(state, "getNetbirdStatus", { enabled: true, hasStoredState: true, state: "connecting" }),
+  "netbird-reconnecting": state =>
+    merge(state, "getNetbirdStatus", {
+      enabled: true,
+      ...netbirdConnected(),
+      state: "connecting",
+      error: "the server api.netbird.io:443 does not answer",
+    }),
   "netbird-connected": state =>
     merge(state, "getNetbirdStatus", { enabled: true, ...netbirdConnected() }),
   "netbird-custom-server": state =>
