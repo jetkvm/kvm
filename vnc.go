@@ -340,6 +340,10 @@ func startVNCLocked() error {
 		Changed: broadcastVNCState,
 		Logger:  vncLogger,
 	})
+	// The server has the web session state before a viewer can connect. A
+	// session that starts or ends from here on sends its own report, and the
+	// report below covers one that changed during these lines.
+	server.SetCoexistence(getActiveSessions() > 0)
 	vncServer.Store(server)
 	vncSyncCoexistence()
 	server.SetScreen(vncScreen())
