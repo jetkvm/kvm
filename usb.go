@@ -148,14 +148,23 @@ type wakeTarget interface {
 	TapShift() error
 }
 
-func rpcWakeHost() error {
+func rpcWakeHost(_ *Session, token *APIToken) error {
 	if gadget == nil {
 		return fmt.Errorf("USB gadget is not initialized")
 	}
-	return wakeHost(gadget, wakeResumeTimeout)
+	admit := func() error { return nil }
+	if token != nil {
+		admit = func() error {
+			if apiErr := apiInputError(token); apiErr != nil {
+				return apiErr
+			}
+			return nil
+		}
+	}
+	return wakeHost(gadget, wakeResumeTimeout, admit)
 }
 
-func wakeHost(target wakeTarget, resumeTimeout time.Duration) error {
+func wakeHost(target wakeTarget, resumeTimeout time.Duration, admit func() error) error {
 	state := target.GetUsbState()
 	if !usbgadget.IsUSBStateAttached(state) {
 		return nil
@@ -167,6 +176,9 @@ func wakeHost(target wakeTarget, resumeTimeout time.Duration) error {
 		}
 		if !waitForUsbConfigured(target, resumeTimeout) {
 			return nil
+		}
+		if err := admit(); err != nil {
+			return err
 		}
 	}
 

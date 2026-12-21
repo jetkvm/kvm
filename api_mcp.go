@@ -521,7 +521,7 @@ var mcpPowerActions = map[string]struct {
 	"press_reset": {"atx-power", "Pressed the reset button", func() error { return rpcSetATXPowerAction("reset") }},
 	"dc_on":       {"dc-power", "Switched the DC power on", func() error { return rpcSetDCPowerState(true) }},
 	"dc_off":      {"dc-power", "Switched the DC power off", func() error { return rpcSetDCPowerState(false) }},
-	"wake":        {"", "Sent a wake signal", rpcWakeHost},
+	"wake":        {"", "Sent a wake signal", nil},
 }
 
 func mcpPowerState() (string, error) {
@@ -572,10 +572,12 @@ func mcpPower(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	if !ok {
 		return nil, errors.New("action must be press_power, hold_power, press_reset, dc_on, dc_off, wake or state")
 	}
+	run := action.run
 	if name == "wake" {
 		if apiErr := apiInputError(token); apiErr != nil {
 			return mcpToolError(apiErr), nil
 		}
+		run = func() error { return rpcWakeHost(nil, token) }
 	}
 	if action.extension != "" {
 		active, err := rpcGetActiveExtension()
@@ -587,7 +589,7 @@ func mcpPower(token *APIToken, args mcpArgs) (*mcpResult, error) {
 				name, mcpExtensionName(action.extension), mcpExtensionName(active))
 		}
 	}
-	if err := action.run(); err != nil {
+	if err := run(); err != nil {
 		return nil, err
 	}
 	reportAPIActivity(token, action.activity, nil, false)
