@@ -16,7 +16,6 @@ import (
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/jetkvm/kvm/internal/vnc"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const (
@@ -42,18 +41,17 @@ var (
 	nativeVideoCodec atomic.Int32
 	vncScreenMu      sync.Mutex
 
-	errVNCNeedsPassword = errors.New("set a device password or a VNC password first")
+	errVNCNeedsPassword = errors.New("set a VNC password first")
 	errVNCPasswordForm  = fmt.Errorf("the VNC password must have 1 to %d printable ASCII characters", vncPasswordMaxLength)
 )
 
 type VNCState struct {
-	Enabled        bool             `json:"enabled"`
-	Port           int              `json:"port"`
-	DevicePassword bool             `json:"devicePassword"`
-	VNCPassword    bool             `json:"vncPassword"`
-	MaxViewers     int              `json:"maxViewers"`
-	Viewers        []vnc.ClientInfo `json:"viewers"`
-	Error          string           `json:"error,omitempty"`
+	Enabled     bool             `json:"enabled"`
+	Port        int              `json:"port"`
+	VNCPassword bool             `json:"vncPassword"`
+	MaxViewers  int              `json:"maxViewers"`
+	Viewers     []vnc.ClientInfo `json:"viewers"`
+	Error       string           `json:"error,omitempty"`
 }
 
 type vncAuth struct{}
@@ -63,22 +61,9 @@ func (vncAuth) Locked(ip string) bool {
 	return !allowed
 }
 
-func (vncAuth) HasPassword() bool { return config.HashedPassword != "" }
-
-func (vncAuth) CheckPassword(password string) bool {
-	hashed := config.HashedPassword
-	return hashed != "" && bcrypt.CompareHashAndPassword([]byte(hashed), []byte(password)) == nil
-}
-
 func (vncAuth) VNCPassword() string { return config.VNCPassword }
 
-func (vncAuth) Record(ip string, ok bool) {
-	if ok {
-		passwordRateLimiter.RecordSuccess(ip)
-	} else {
-		passwordRateLimiter.RecordFailure(ip)
-	}
-}
+func (vncAuth) RecordFailure(ip string) { passwordRateLimiter.RecordFailure(ip) }
 
 type vncVideo struct{}
 
@@ -285,13 +270,12 @@ func vncSyncCoexistence() {
 
 func currentVNCState() VNCState {
 	state := VNCState{
-		Enabled:        config.VNCEnabled,
-		Port:           vncPort,
-		DevicePassword: config.HashedPassword != "",
-		VNCPassword:    config.VNCPassword != "",
-		MaxViewers:     vnc.MaxClients,
-		Viewers:        []vnc.ClientInfo{},
-		Error:          vncStartError(),
+		Enabled:     config.VNCEnabled,
+		Port:        vncPort,
+		VNCPassword: config.VNCPassword != "",
+		MaxViewers:  vnc.MaxClients,
+		Viewers:     []vnc.ClientInfo{},
+		Error:       vncStartError(),
 	}
 	if server := vncServer.Load(); server != nil {
 		state.Viewers = server.Clients()
@@ -379,22 +363,18 @@ func initVNC() {
 	}
 	vncMu.Lock()
 	defer vncMu.Unlock()
+	if config.VNCPassword == "" {
+		// The setting is saved as off, so that an older app that accepts the
+		// device password does not turn VNC on again from this config.
+		config.VNCEnabled = false
+		if err := SaveConfig(); err != nil {
+			vncLogger.Warn().Err(err).Msg("failed to save the VNC setting")
+		}
+		return
+	}
 	if err := startVNCLocked(); err != nil {
 		vncLogger.Warn().Err(err).Msg("failed to start the VNC server")
 	}
-}
-
-func vncDevicePasswordChanged() {
-	vncMu.Lock()
-	if config.HashedPassword == "" && config.VNCPassword == "" && config.VNCEnabled {
-		config.VNCEnabled = false
-		stopVNCLocked()
-	}
-	if server := vncServer.Load(); server != nil {
-		server.Disconnect(true)
-	}
-	vncMu.Unlock()
-	broadcastVNCState()
 }
 
 func rpcGetVNCState() VNCState {
@@ -406,7 +386,7 @@ func rpcGetVNCState() VNCState {
 func rpcSetVNCEnabled(enabled bool) (VNCState, error) {
 	vncMu.Lock()
 	defer vncMu.Unlock()
-	if enabled && config.HashedPassword == "" && config.VNCPassword == "" {
+	if enabled && config.VNCPassword == "" {
 		return currentVNCState(), errVNCNeedsPassword
 	}
 	if enabled != config.VNCEnabled {
@@ -437,7 +417,7 @@ func rpcSetVNCPassword(password string) (VNCState, error) {
 	}
 	previousPassword, previousEnabled := config.VNCPassword, config.VNCEnabled
 	config.VNCPassword = password
-	if password == "" && config.HashedPassword == "" {
+	if password == "" {
 		config.VNCEnabled = false
 	}
 	if err := SaveConfig(); err != nil {
@@ -448,7 +428,7 @@ func rpcSetVNCPassword(password string) (VNCState, error) {
 		stopVNCLocked()
 	}
 	if server := vncServer.Load(); server != nil && password != previousPassword {
-		server.Disconnect(false)
+		server.Disconnect()
 	}
 	return currentVNCState(), nil
 }

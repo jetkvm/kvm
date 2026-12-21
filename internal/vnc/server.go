@@ -134,7 +134,7 @@ type Server struct {
 	sequence uint64
 	leds     byte
 	closed   bool
-	revoked  [2]int
+	revoked  int
 	coexist  bool
 
 	h264Clients atomic.Int32
@@ -246,21 +246,12 @@ func (s *Server) Close() {
 	s.demandMu.Unlock()
 }
 
-func credentialKind(devicePassword bool) int {
-	if devicePassword {
-		return 1
-	}
-	return 0
-}
-
-func (s *Server) Disconnect(devicePassword bool) {
+func (s *Server) Disconnect() {
 	s.mu.Lock()
-	s.revoked[credentialKind(devicePassword)]++
+	s.revoked++
 	var conns []net.Conn
 	for c := range s.clients {
-		if c.devicePassword == devicePassword {
-			conns = append(conns, c.conn)
-		}
+		conns = append(conns, c.conn)
 	}
 	s.mu.Unlock()
 	for _, conn := range conns {
@@ -654,7 +645,7 @@ func (s *Server) handle(conn net.Conn, ip string) {
 	if err == nil && (s.closed || len(s.clients) >= MaxClients) {
 		err = errTooManyViewers
 	}
-	if kind := credentialKind(shake.devicePassword); err == nil && s.revoked[kind] != revoked[kind] {
+	if err == nil && s.revoked != revoked {
 		err = errPasswordChanged
 	}
 	if err != nil {
@@ -670,13 +661,12 @@ func (s *Server) handle(conn net.Conn, ip string) {
 		ip:        ip,
 		encrypted: secured != conn,
 
-		devicePassword: shake.devicePassword,
-		wake:           make(chan struct{}, 1),
-		done:           make(chan struct{}),
-		format:         serverPixelFormat,
-		width:          s.screen.Width,
-		height:         s.screen.Height,
-		encodings:      clientEncodings{quality: defaultQuality},
+		wake:      make(chan struct{}, 1),
+		done:      make(chan struct{}),
+		format:    serverPixelFormat,
+		width:     s.screen.Width,
+		height:    s.screen.Height,
+		encodings: clientEncodings{quality: defaultQuality},
 	}
 	c.setDims(s.screen.Width, s.screen.Height)
 	s.clients[c] = struct{}{}

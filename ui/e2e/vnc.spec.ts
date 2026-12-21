@@ -84,31 +84,37 @@ test.afterAll(async ({ browser }) => {
   });
 });
 
-test("VNC cannot be turned on before a password is set", async ({ page }) => {
+test("the switch asks for a password when none is set, and Save turns VNC on", async ({ page }) => {
   await openVncSettings(page);
   const toggle = page.getByRole("switch", { name: "Enable VNC" });
-  await expect(toggle).toBeDisabled();
-  await expect(page.getByText("Needs a password")).toBeVisible();
+  await expect(toggle).toBeEnabled();
   await expect(
     callJsonRpc(page, "setVNCEnabled", { enabled: true }),
-    "the device refuses too, not only the page",
+    "the device does not turn VNC on without a VNC password",
   ).rejects.toThrow(/password/i);
   await expect(connectViewer(VNC_PASSWORD)).rejects.toThrow();
 
-  await page.getByTestId("vnc-set-password").click();
+  await toggle.click();
   await page.getByLabel(/VNC password/).fill(VNC_PASSWORD);
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(toggle).toBeEnabled();
-  await toggle.click();
+  await expect.poll(async () => (await vncState(page)).enabled).toBe(true);
   await expect(toggle).toBeChecked();
-  expect((await vncState(page)).enabled).toBe(true);
   await expect(page.getByText(`${new URL(process.env.JETKVM_URL!).hostname}:5900`)).toBeVisible();
+  const viewer = await connectViewer(VNC_PASSWORD);
+  await viewer.close();
 });
 
-test("the device password button opens the form that sets a device password", async ({ page }) => {
+test("Cancel in the password form leaves VNC off and sets no password", async ({ page }) => {
   await openVncSettings(page);
-  await page.getByTestId("vnc-set-device-password").click();
-  await expect(page.getByLabel("New password", { exact: true })).toBeVisible();
+  const toggle = page.getByRole("switch", { name: "Enable VNC" });
+  await toggle.click();
+  await page.getByLabel(/VNC password/).fill(VNC_PASSWORD);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByLabel(/VNC password/)).toBeHidden();
+  const state = await vncState(page);
+  expect(state.enabled).toBe(false);
+  expect(state.vncPassword).toBe(false);
 });
 
 test("a viewer signs in with the VNC password, gets the picture, and shows in the list", async ({
@@ -133,17 +139,24 @@ test("a viewer signs in with the VNC password, gets the picture, and shows in th
   await expect(page.getByText("In use", { exact: true })).toBeHidden();
 });
 
-test("removing the only password turns VNC off and closes the port", async ({ page }) => {
+test("the password can be changed while VNC is off, and the switch then needs no password", async ({
+  page,
+}) => {
+  const newPassword = "e2enew34";
   await callJsonRpc(page, "setVNCPassword", { password: VNC_PASSWORD });
-  await callJsonRpc(page, "setVNCEnabled", { enabled: true });
   await openVncSettings(page);
 
-  await page
-    .getByRole("button")
-    .filter({ hasText: /^Remove$/ })
-    .click();
-  await expect(page.getByRole("switch", { name: "Enable VNC" })).not.toBeChecked();
-  await expect(page.getByRole("switch", { name: "Enable VNC" })).toBeDisabled();
+  await page.getByTestId("vnc-change-password").click();
+  await page.getByLabel(/VNC password/).fill(newPassword);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByTestId("vnc-change-password")).toBeVisible();
   expect((await vncState(page)).enabled).toBe(false);
+
+  const toggle = page.getByRole("switch", { name: "Enable VNC" });
+  await toggle.click();
+  await expect.poll(async () => (await vncState(page)).enabled).toBe(true);
+  await expect(page.getByLabel(/VNC password/)).toBeHidden();
   await expect(connectViewer(VNC_PASSWORD)).rejects.toThrow();
+  const viewer = await connectViewer(newPassword);
+  await viewer.close();
 });

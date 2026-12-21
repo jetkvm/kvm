@@ -9,14 +9,13 @@ import { InputFieldWithLabel } from "@components/InputField";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
-import { StateLine } from "@components/StateLine";
 import Switch from "@components/Switch";
 import { useNetworkStateStore, type VncState, type VncViewer } from "@hooks/stores";
-import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { useVncState } from "@hooks/useVncState";
 import { m } from "@localizations/messages.js";
 
 const passwordMaxLength = 8;
+const valueText = "text-sm leading-5 text-ink-muted md:text-[13px]";
 
 function viewerDetail(viewer: VncViewer) {
   const picture = { h264: "H.264", jpeg: "JPEG", raw: m.vnc_viewer_uncompressed() }[viewer.mode];
@@ -25,11 +24,11 @@ function viewerDetail(viewer: VncViewer) {
 
 export default function SettingsAccessVncRoute() {
   const { state, refresh, apply, send } = useVncState();
-  const { navigateTo } = useDeviceUiNavigation();
   const deviceAddress = useNetworkStateStore(network => network.ipv4_address);
   const [busy, setBusy] = useState<string | null>(null);
   const [password, setPassword] = useState("");
-  const [passwordOpen, setPasswordOpen] = useState(false);
+  // "enable" is the form that the switch opens when no password is set yet.
+  const [form, setForm] = useState<"enable" | "change" | null>(null);
   const isBusy = busy !== null;
 
   const run = useCallback(
@@ -56,16 +55,61 @@ export default function SettingsAccessVncRoute() {
 
   useEffect(() => setBusy(null), [refresh]);
 
-  const closePassword = () => {
+  const closeForm = () => {
     setPassword("");
-    setPasswordOpen(false);
+    setForm(null);
   };
 
   if (state === null) {
     return <SettingsPageHeader title={m.vnc_title()} description={m.vnc_description()} />;
   }
 
-  const hasPassword = state.devicePassword || state.vncPassword;
+  const setEnabled = (enabled: boolean) => run("enable", "setVNCEnabled", { enabled });
+  const savePassword = () =>
+    run("save", "setVNCPassword", { password }, () => {
+      const turnOn = form === "enable";
+      closeForm();
+      if (turnOn) void setEnabled(true);
+      else notifications.success(m.vnc_password_saved());
+    });
+  const passwordForm = (
+    <form
+      className="flex items-end gap-x-2"
+      onSubmit={e => {
+        e.preventDefault();
+        void savePassword();
+      }}
+    >
+      <InputFieldWithLabel
+        id="vnc-password"
+        size="SM"
+        type="password"
+        autoComplete="off"
+        autoFocus
+        maxLength={passwordMaxLength}
+        pattern="[ -~]*"
+        label={m.vnc_password_label({ max: passwordMaxLength })}
+        value={password}
+        onChange={e => setPassword(e.target.value)}
+      />
+      <Button
+        size="SM"
+        theme="primary"
+        type="submit"
+        text={m.vnc_save_password()}
+        loading={busy === "save"}
+        disabled={isBusy || password === ""}
+      />
+      <Button
+        size="SM"
+        theme="blank"
+        type="button"
+        text={m.cancel()}
+        disabled={isBusy}
+        onClick={closeForm}
+      />
+    </form>
+  );
   const host = isOnDevice ? window.location.hostname : deviceAddress;
   const address =
     host &&
@@ -80,9 +124,10 @@ export default function SettingsAccessVncRoute() {
         description={m.vnc_description()}
         action={
           state.enabled &&
-          !state.error && (
+          !state.error &&
+          state.viewers.length > 0 && (
             <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">
-              {state.viewers.length > 0 ? m.vnc_status_in_use() : m.vnc_status_on()}
+              {m.vnc_status_in_use()}
             </span>
           )
         }
@@ -95,14 +140,41 @@ export default function SettingsAccessVncRoute() {
         >
           <Switch
             aria-label={m.vnc_enable_title()}
-            checked={state.enabled}
-            disabled={isBusy || (!state.enabled && !hasPassword)}
-            onChange={e => run("enable", "setVNCEnabled", { enabled: e.target.checked })}
+            checked={state.enabled || form === "enable"}
+            disabled={isBusy}
+            onChange={e => {
+              if (form === "enable") closeForm();
+              else if (e.target.checked && !state.vncPassword) setForm("enable");
+              else {
+                closeForm();
+                void setEnabled(e.target.checked);
+              }
+            }}
           />
         </SettingsItem>
+        {form === "enable" && passwordForm}
         {state.enabled && address && (
           <SettingsItem title={m.vnc_address()}>
             <CopyField value={address} testId="vnc-address-copy" />
+          </SettingsItem>
+        )}
+        {form === "change" && passwordForm}
+        {form !== "change" && state.vncPassword && (
+          <SettingsItem title={m.vnc_password_title()}>
+            <div className="flex items-center gap-x-3">
+              <span aria-hidden className={valueText}>
+                {"•".repeat(passwordMaxLength)}
+              </span>
+              <Button
+                size="SM"
+                theme="light"
+                type="button"
+                text={m.vnc_change_password()}
+                data-testid="vnc-change-password"
+                disabled={isBusy}
+                onClick={() => setForm("change")}
+              />
+            </div>
           </SettingsItem>
         )}
       </SettingsSection>
@@ -112,103 +184,6 @@ export default function SettingsAccessVncRoute() {
           {m.vnc_start_failed({ error: state.error })}
         </p>
       )}
-
-      <SettingsSection
-        title={m.vnc_sign_in()}
-        status={hasPassword ? undefined : m.vnc_needs_password()}
-      >
-        <SettingsItem
-          title={m.vnc_device_password_title()}
-          description={m.vnc_device_password_description()}
-        >
-          {state.devicePassword ? (
-            <span className="text-[13px] leading-5">
-              <StateLine tone="ok" label={m.vnc_ready()} testId="vnc-device-password" />
-            </span>
-          ) : (
-            <Button
-              size="SM"
-              theme="light"
-              type="button"
-              text={m.vnc_set_password()}
-              data-testid="vnc-set-device-password"
-              onClick={() => navigateTo("../local-auth", { state: { init: "createPassword" } })}
-            />
-          )}
-        </SettingsItem>
-
-        <SettingsItem title={m.vnc_password_title()} description={m.vnc_password_description()}>
-          {!passwordOpen && (
-            <div className="flex items-center gap-x-2">
-              {state.vncPassword && (
-                <Button
-                  size="SM"
-                  theme="blank"
-                  type="button"
-                  text={m.vnc_remove_password()}
-                  loading={busy === "remove"}
-                  disabled={isBusy}
-                  onClick={() =>
-                    run("remove", "setVNCPassword", { password: "" }, () =>
-                      notifications.success(m.vnc_password_removed()),
-                    )
-                  }
-                />
-              )}
-              <Button
-                size="SM"
-                theme="light"
-                type="button"
-                text={state.vncPassword ? m.vnc_change_password() : m.vnc_set_password()}
-                data-testid="vnc-set-password"
-                disabled={isBusy}
-                onClick={() => setPasswordOpen(true)}
-              />
-            </div>
-          )}
-        </SettingsItem>
-
-        {passwordOpen && (
-          <form
-            className="flex items-end gap-x-2"
-            onSubmit={e => {
-              e.preventDefault();
-              void run("save", "setVNCPassword", { password }, () => {
-                closePassword();
-                notifications.success(m.vnc_password_saved());
-              });
-            }}
-          >
-            <InputFieldWithLabel
-              id="vnc-password"
-              size="SM"
-              type="password"
-              autoComplete="off"
-              autoFocus
-              maxLength={passwordMaxLength}
-              pattern="[ -~]*"
-              label={m.vnc_password_label({ max: passwordMaxLength })}
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-            />
-            <Button
-              size="SM"
-              theme="primary"
-              type="submit"
-              text={m.vnc_save_password()}
-              loading={busy === "save"}
-              disabled={isBusy || password === ""}
-            />
-            <Button
-              size="SM"
-              theme="blank"
-              type="button"
-              text={m.cancel()}
-              onClick={closePassword}
-            />
-          </form>
-        )}
-      </SettingsSection>
 
       {state.viewers.length > 0 && (
         <SettingsSection

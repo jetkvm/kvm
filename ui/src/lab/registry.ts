@@ -142,7 +142,7 @@ const devicePages = [
   page("Settings: NetBird connected", "/settings/access/netbird", "netbird-connected"),
   page("Settings: NetBird custom server", "/settings/access/netbird", "netbird-custom-server"),
   page("Settings: VNC", "/settings/access/vnc"),
-  page("Settings: VNC no password", "/settings/access/vnc", "vnc-no-password"),
+  page("Settings: VNC off with a password", "/settings/access/vnc", "vnc-off"),
   page("Settings: VNC on", "/settings/access/vnc", "vnc-on"),
   page("Settings: VNC in use", "/settings/access/vnc", "vnc-in-use"),
   page("Settings: VNC port taken", "/settings/access/vnc", "vnc-port-taken"),

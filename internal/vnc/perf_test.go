@@ -286,12 +286,11 @@ func TestWriteRawMatchesColorYCbCrToRGB(t *testing.T) {
 }
 
 func TestJPEGStreamRateForATLSViewer(t *testing.T) {
-	b := startBench(t, &fakeAuth{password: testPassword})
+	b := startBench(t, &fakeAuth{vncPassword: testVNCKey})
 	v := b.dial(t)
 	v.securityTypes()
-	v.vencrypt(vencryptX509Plain)
-	v.send(uint32(0), uint32(len(testPassword)))
-	v.write([]byte(testPassword))
+	v.vencrypt(vencryptX509VNC)
+	v.answerChallenge(testVNCKey)
 	if result := v.u32(); result != 0 {
 		t.Fatalf("security result %d", result)
 	}

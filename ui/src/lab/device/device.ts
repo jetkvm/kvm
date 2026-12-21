@@ -172,13 +172,14 @@ export function createLabDevice(scenario: string) {
       }, 5000);
     },
     setVNCEnabled: ({ enabled }) => {
-      merge("getVNCState", { enabled, error: undefined });
+      const { vncPassword } = values.getVNCState as Params;
+      merge("getVNCState", { enabled: enabled && vncPassword, error: undefined });
       return values.getVNCState;
     },
     setVNCPassword: ({ password }) => {
-      const { devicePassword, enabled } = values.getVNCState as Params;
+      const { enabled } = values.getVNCState as Params;
       const vncPassword = password !== "";
-      merge("getVNCState", { vncPassword, enabled: enabled && (devicePassword || vncPassword) });
+      merge("getVNCState", { vncPassword, enabled: enabled && vncPassword });
       return values.getVNCState;
     },
     setNetbirdEnabled: ({ enabled }) => {
