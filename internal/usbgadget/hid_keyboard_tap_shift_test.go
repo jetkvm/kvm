@@ -84,3 +84,18 @@ func TestTapShift(t *testing.T) {
 		})
 	}
 }
+
+func TestTapShiftFailsWhenTheHostTakesNoPress(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	u := newTestGadgetWithKeyboard(t, w)
+	fillPipeBuffer(t, w)
+
+	if err := u.TapShift(); err == nil {
+		t.Fatal("TapShift reported success for a press that the host did not take")
+	}
+}

@@ -572,6 +572,11 @@ func mcpPower(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	if !ok {
 		return nil, errors.New("action must be press_power, hold_power, press_reset, dc_on, dc_off, wake or state")
 	}
+	if name == "wake" {
+		if apiErr := apiInputError(token); apiErr != nil {
+			return mcpToolError(apiErr), nil
+		}
+	}
 	if action.extension != "" {
 		active, err := rpcGetActiveExtension()
 		if err != nil {

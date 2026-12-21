@@ -424,17 +424,24 @@ var keyboardMutex sync.Mutex
 // keyboardWriteHidFileLocked writes a keyboard HID report to the device.
 // Caller MUST hold keyboardMutex.
 func (u *UsbGadget) keyboardWriteHidFileLocked(modifier byte, keys []byte) error {
+	_, err := u.keyboardWriteReportLocked(modifier, keys)
+	return err
+}
+
+// keyboardWriteReportLocked is keyboardWriteHidFileLocked that also tells
+// whether the host took the report. Caller MUST hold keyboardMutex.
+func (u *UsbGadget) keyboardWriteReportLocked(modifier byte, keys []byte) (bool, error) {
 	u.hidLifecycle.RLock()
 	defer u.hidLifecycle.RUnlock()
 	u.keyboardLock.Lock()
 	defer unlockWithLog(&u.keyboardLock, u.log, "keyboardHidFile wrote")
 
 	if !u.enabledDevices.Keyboard {
-		return nil
+		return false, nil
 	}
 
 	if err := u.openKeyboardHidFileLocked(false); err != nil {
-		return err
+		return false, err
 	}
 
 	report := append([]byte{modifier, 0x00}, keys[:hidKeyBufferSize]...)
@@ -442,15 +449,16 @@ func (u *UsbGadget) keyboardWriteHidFileLocked(modifier byte, keys []byte) error
 	if err != nil {
 		u.logWithSuppression("keyboardWriteHidFile", 100, u.log, err, "failed to write to the keyboard")
 		u.closeKeyboardHidFileLocked()
-		return err
+		return false, err
 	}
 	// A write that timed out has no error and wrote no report.
-	if n == len(report) {
+	written := n == len(report)
+	if written {
 		timinglog.Key(keys[0], time.Now())
 		u.keyboardReportWritten()
 	}
 	u.resetLogSuppressionCounter("keyboardWriteHidFile")
-	return nil
+	return written, nil
 }
 
 func (u *UsbGadget) UpdateKeysDown(modifier byte, keys []byte) KeysDownState {
@@ -644,9 +652,14 @@ func (u *UsbGadget) KeypressReport(key byte, press bool) error {
 	return err
 }
 
+const tapShiftReleaseAttempts = 3
+
 // TapShift writes a Shift press and a Shift release on top of the keys that
 // are down, and leaves the tracked keys-down state as it is.
 func (u *UsbGadget) TapShift() error {
+	if !u.HasKeyboard() {
+		return fmt.Errorf("the USB keyboard is turned off")
+	}
 	defer u.resetUserInputTime()
 
 	keyboardMutex.Lock()
@@ -664,10 +677,24 @@ func (u *UsbGadget) TapShift() error {
 		return nil
 	}
 
-	if err := u.keyboardWriteHidFileLocked(state.Modifier|shift, keys); err != nil {
+	written, err := u.keyboardWriteReportLocked(state.Modifier|shift, keys)
+	if err != nil {
 		return err
 	}
-	return u.keyboardWriteHidFileLocked(state.Modifier, keys)
+	if !written {
+		return fmt.Errorf("the host did not take the Shift press")
+	}
+
+	for range tapShiftReleaseAttempts {
+		written, err = u.keyboardWriteReportLocked(state.Modifier, keys)
+		if written {
+			return nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("the host did not take the Shift release")
 }
 
 func (u *UsbGadget) KeyboardWriteTimeoutStreak() int {

@@ -123,6 +123,7 @@ func TestMCPPersonControlBlocksInputToolsAndKeepsReads(t *testing.T) {
 	for tool, arguments := range map[string]string{
 		"press_key":   `{"keys":"enter"}`,
 		"call_method": `{"method":"probeInput"}`,
+		"power":       `{"action":"wake"}`,
 	} {
 		got := at.mcpTool(admin, tool, arguments)
 		if !got.Result.IsError || !strings.Contains(got.text(), "A person has control") || *inputs != 0 {
