@@ -552,10 +552,10 @@ var KeyCodeToMaskMap = map[byte]byte{
 func (u *UsbGadget) keypressReport(key byte, press bool) (KeysDownState, error) {
 	defer u.resetUserInputTime()
 
-	l := u.log.With().Uint8("key", key).Bool("press", press).Logger()
-	if l.GetLevel() <= zerolog.DebugLevel {
-		requestID := xid.New()
-		l = l.With().Str("requestID", requestID.String()).Logger()
+	var requestID string
+	traceEnabled := u.log.GetLevel() <= zerolog.TraceLevel
+	if u.log.GetLevel() <= zerolog.DebugLevel {
+		requestID = xid.New().String()
 	}
 
 	// Hold keyboardMutex for the entire read-compute-write-update sequence.
@@ -569,10 +569,14 @@ func (u *UsbGadget) keypressReport(key byte, press bool) (KeysDownState, error) 
 	// in the client/browser-side code in useKeyboard.ts so make sure to keep
 	// them in sync.
 	var state = u.GetKeysDownState()
-	l.Trace().Interface("state", state).Msg("got keys down state")
+	if traceEnabled {
+		u.log.Trace().Uint8("key", key).Bool("press", press).Str("requestID", requestID).Interface("state", state).Msg("got keys down state")
+	}
 
 	modifier := state.Modifier
-	keys := append([]byte(nil), state.Keys...)
+	var keysBuf [hidKeyBufferSize]byte
+	copy(keysBuf[:], state.Keys)
+	keys := keysBuf[:]
 
 	if mask, exists := KeyCodeToMaskMap[key]; exists {
 		// If the key is a modifier key, we update the keyboardModifier state
@@ -610,14 +614,14 @@ func (u *UsbGadget) keypressReport(key byte, press bool) (KeysDownState, error) 
 		// If we reach here it means we didn't find an empty slot or the key in the buffer
 		if overrun {
 			if press {
-				l.Error().Msg("keyboard buffer overflow, key not added")
+				u.log.Error().Uint8("key", key).Bool("press", press).Str("requestID", requestID).Msg("keyboard buffer overflow, key not added")
 				// Fill all key slots with ErrorRollOver (0x01) to indicate overflow
 				for i := range keys {
 					keys[i] = hidErrorRollOver
 				}
 			} else {
 				// If we are releasing a key, and we didn't find it in a slot, who cares?
-				l.Warn().Msg("key not found in buffer, nothing to release")
+				u.log.Warn().Uint8("key", key).Bool("press", press).Str("requestID", requestID).Msg("key not found in buffer, nothing to release")
 			}
 		}
 	}
