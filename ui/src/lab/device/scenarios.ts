@@ -206,8 +206,25 @@ export const scenarios: Record<string, (state: DeviceState) => void> = {
       managementURL: "https://netbird.example.com",
       error: "the server netbird.example.com:443 does not answer",
     }),
+  "netbird-waiting": state =>
+    merge(state, "getNetbirdStatus", {
+      enabled: true,
+      state: "needs-login",
+      loginURL: "https://login.netbird.io/activate?user_code=WDJB-MJHT",
+      loginCode: "WDJB-MJHT",
+    }),
+  "netbird-connecting": state =>
+    merge(state, "getNetbirdStatus", { enabled: true, hasStoredState: true, state: "connecting" }),
   "netbird-connected": state =>
     merge(state, "getNetbirdStatus", { enabled: true, ...netbirdConnected() }),
+  "netbird-custom-server": state =>
+    merge(state, "getNetbirdStatus", {
+      enabled: true,
+      ...netbirdConnected(),
+      dnsName: "jetkvm.netbird.example.com",
+      managementURL: "https://netbird.example.com",
+      loginEndsAt: undefined,
+    }),
   "tailscale-login": state => merge(state, "getTailscaleStatus", tailscaleLoggedOut("NeedsLogin")),
   "tailscale-off": state =>
     merge(state, "getTailscaleStatus", {

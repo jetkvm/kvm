@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import notifications from "@/notifications";
 import { formatters } from "@/utils";
 import { Button } from "@components/Button";
+import { CopyField } from "@components/CopyField";
 import { InfoRow } from "@components/InfoRow";
+import { InlineError } from "@components/InlineError";
 import { InputFieldWithLabel } from "@components/InputField";
 import { LinkCard, LinkCards } from "@components/LinkCard";
 import { NetbirdArt } from "@components/LinkCardArt";
@@ -13,6 +15,7 @@ import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
+import { StateLine, type Tone } from "@components/StateLine";
 import Switch from "@components/Switch";
 import type { NetbirdStatus } from "@hooks/stores";
 import { defaultNetbirdServerURL, useNetbirdStatus } from "@hooks/useNetbirdStatus";
@@ -21,6 +24,16 @@ import { m } from "@localizations/messages.js";
 const serverDefault = "default";
 const serverCustom = "custom";
 
+function connectionState(
+  status: NetbirdStatus,
+  needsLogin: boolean,
+): { tone: Tone; label: string } {
+  if (!status.enabled) return { tone: "idle", label: m.netbird_off() };
+  if (needsLogin) return { tone: "attention", label: m.netbird_needs_login() };
+  if (status.state === "connected") return { tone: "ok", label: m.netbird_connected() };
+  return { tone: status.error ? "error" : "busy", label: m.netbird_connecting() };
+}
+
 export default function SettingsAccessNetbirdRoute() {
   const { status, refresh, send } = useNetbirdStatus();
   const [server, setServer] = useState(serverDefault);
@@ -28,6 +41,7 @@ export default function SettingsAccessNetbirdRoute() {
   const [setupKey, setSetupKey] = useState("");
   const [setupKeyOpen, setSetupKeyOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState("");
   const isBusy = busy !== null;
 
   const activeServerURL = status?.managementURL ?? defaultNetbirdServerURL;
@@ -40,13 +54,12 @@ export default function SettingsAccessNetbirdRoute() {
   const run = useCallback(
     async (method: string, params: object, onSuccess?: () => void) => {
       setBusy(method);
+      setError("");
       const sent = await send(method, params, resp => {
         setBusy(null);
         if ("error" in resp) {
           const { data, message } = resp.error;
-          notifications.error(
-            m.netbird_update_failed({ error: typeof data === "string" ? data : message }),
-          );
+          setError(m.netbird_update_failed({ error: typeof data === "string" ? data : message }));
         } else {
           onSuccess?.();
         }
@@ -64,24 +77,29 @@ export default function SettingsAccessNetbirdRoute() {
     setSetupKeyOpen(false);
   };
 
+  const saveServer = (managementURL: string) =>
+    run("setNetbirdManagementURL", { managementURL }, () =>
+      notifications.success(m.netbird_server_updated()),
+    );
+
   if (status === null) {
     return <SettingsPageHeader title={m.netbird_title()} description={m.netbird_description()} />;
   }
 
   const requestingLogin = busy === "loginNetbird" && status.state === "connecting";
   const needsLogin = status.state === "needs-login" || requestingLogin;
-  const connecting = status.state === "connecting" && !requestingLogin && !status.error;
+  const connected = status.state === "connected";
+  const address = status.ipv4 ?? status.ipv6;
 
   return (
     <>
-      <SettingsPageHeader
-        title={m.netbird_title()}
-        description={m.netbird_description()}
-        action={status.enabled && !status.loginURL && statusBadge(status.state)}
-      />
+      <SettingsPageHeader title={m.netbird_title()} description={m.netbird_description()} />
 
       <SettingsSection>
-        <SettingsItem title={m.netbird_enable_title()} description={m.netbird_enable_description()}>
+        <SettingsItem
+          title={m.netbird_title()}
+          description={<StateLine testId="netbird" {...connectionState(status, needsLogin)} />}
+        >
           <Switch
             aria-label={m.netbird_enable_title()}
             checked={status.enabled}
@@ -90,57 +108,66 @@ export default function SettingsAccessNetbirdRoute() {
           />
         </SettingsItem>
 
-        <SettingsItem title={m.netbird_server_title()} description={m.netbird_server_description()}>
-          <Select
-            size="SM"
-            value={server}
-            onChange={setServer}
-            options={[
-              { value: serverDefault, label: m.netbird_server_default() },
-              { value: serverCustom, label: m.netbird_server_custom() },
-            ]}
-          />
-        </SettingsItem>
+        {status.error && <InlineError text={m.netbird_connect_failed({ error: status.error })} />}
 
-        {(server === serverCustom || customServerActive) && (
+        {connected && address && (
+          <SettingsItem
+            title={m.netbird_address_title()}
+            description={m.netbird_address_description()}
+            action={
+              <div className="w-48 max-w-full">
+                <CopyField value={address} testId="netbird-copy-address" />
+              </div>
+            }
+          />
+        )}
+
+        {!connected && (
+          <SettingsItem
+            title={m.netbird_server_title()}
+            description={m.netbird_server_description()}
+          >
+            <Select
+              size="SM"
+              value={server}
+              disabled={isBusy}
+              onChange={next => {
+                setServer(next);
+                if (next === serverDefault && customServerActive) void saveServer("");
+              }}
+              options={[
+                { value: serverDefault, label: m.netbird_server_default() },
+                { value: serverCustom, label: m.netbird_server_custom() },
+              ]}
+            />
+          </SettingsItem>
+        )}
+
+        {!connected && server === serverCustom && (
           <div className="flex items-end gap-x-2">
-            {server === serverCustom && (
-              <InputFieldWithLabel
-                size="SM"
-                label={m.netbird_server_url_label()}
-                placeholder="https://netbird.example.com"
-                value={serverURL}
-                onChange={e => setServerURL(e.target.value)}
-              />
-            )}
+            <InputFieldWithLabel
+              size="SM"
+              label={m.netbird_server_url_label()}
+              placeholder="https://netbird.example.com"
+              value={serverURL}
+              onChange={e => setServerURL(e.target.value)}
+            />
             <Button
               size="SM"
               theme="primary"
               type="button"
               text={m.netbird_save()}
               loading={busy === "setNetbirdManagementURL"}
-              disabled={isBusy || (server === serverCustom && serverURL.trim() === "")}
-              onClick={() =>
-                run(
-                  "setNetbirdManagementURL",
-                  { managementURL: server === serverCustom ? serverURL.trim() : "" },
-                  () => notifications.success(m.netbird_server_updated()),
-                )
-              }
+              disabled={isBusy || serverURL.trim() === "" || serverURL.trim() === activeServerURL}
+              onClick={() => saveServer(serverURL.trim())}
             />
           </div>
         )}
       </SettingsSection>
 
-      {status.error && (
-        <p role="alert" className="px-1 text-[13px] leading-5 text-danger-ink">
-          {m.netbird_connect_failed({ error: status.error })}
-        </p>
-      )}
-
-      {connecting && (
-        <div role="status">
-          <LinkCard state="waiting" title={m.netbird_connecting_title()} />
+      {error && (
+        <div data-testid="netbird-error" className="px-1">
+          <InlineError text={error} />
         </div>
       )}
 
@@ -207,7 +234,7 @@ export default function SettingsAccessNetbirdRoute() {
         </SettingsSection>
       )}
 
-      {status.ipv4 && (
+      {connected && (
         <SettingsSection
           title={m.netbird_information()}
           action={{
@@ -217,37 +244,25 @@ export default function SettingsAccessNetbirdRoute() {
             onClick: () => void run("logoutNetbird", {}),
           }}
         >
-          {status.dnsName && <InfoRow label={m.netbird_dns_name()}>{status.dnsName}</InfoRow>}
-          <InfoRow label={m.netbird_ipv4()}>{status.ipv4}</InfoRow>
-          {status.ipv6 && <InfoRow label={m.netbird_ipv6()}>{status.ipv6}</InfoRow>}
-          {status.loginEndsAt && (
-            <InfoRow label={m.netbird_login_ends()}>
-              {formatters.date(new Date(status.loginEndsAt), {
-                hour: "numeric",
-                minute: "2-digit",
-              })}
-            </InfoRow>
-          )}
+          <div className="space-y-2.5">
+            {status.dnsName && <InfoRow label={m.netbird_dns_name()}>{status.dnsName}</InfoRow>}
+            {status.ipv4 && status.ipv6 && (
+              <InfoRow label={m.netbird_ipv6()}>{status.ipv6}</InfoRow>
+            )}
+            {status.loginEndsAt && (
+              <InfoRow label={m.netbird_login_ends()}>
+                {formatters.date(new Date(status.loginEndsAt), {
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}
+              </InfoRow>
+            )}
+            {customServerActive && (
+              <InfoRow label={m.netbird_server_title()}>{activeServerURL}</InfoRow>
+            )}
+          </div>
         </SettingsSection>
       )}
     </>
   );
-}
-
-function statusBadge(state: NetbirdStatus["state"]) {
-  if (state === "connected") {
-    return (
-      <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">
-        {m.netbird_connected()}
-      </span>
-    );
-  }
-  if (state === "needs-login") {
-    return (
-      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400">
-        {m.netbird_needs_login()}
-      </span>
-    );
-  }
-  return null;
 }
