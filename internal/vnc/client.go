@@ -622,10 +622,16 @@ func (c *client) send(plan update) (bool, error) {
 		rectangles += len(areas)
 	}
 	if rectangles == 0 {
+		// The request is open again. A change that came while it was taken,
+		// such as new encodings, found no open request and woke nobody.
 		c.server.mu.Lock()
 		c.requested = true
 		c.requestedFlag.Store(true)
+		wake := c.hasWorkLocked(c.server)
 		c.server.mu.Unlock()
+		if wake {
+			c.poke()
+		}
 		return false, nil
 	}
 
