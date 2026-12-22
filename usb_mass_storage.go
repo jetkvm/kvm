@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -20,7 +21,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/pion/webrtc/v4"
-	"github.com/psanford/httpreadat"
 )
 
 // rebindAndRecoverHID performs a corrective USB rebind with recovery poller
@@ -262,7 +262,16 @@ func unmountImageLocked() error {
 	virtualMediaStateMutex.Lock()
 	defer virtualMediaStateMutex.Unlock()
 
+	// The eject waits for a read in progress, so a stalled read must end first.
+	reader := httpRangeReader.Load()
+	if reader != nil {
+		reader.Close()
+	}
+
 	if err := ejectMassStorageImage(); err != nil {
+		if reader != nil && currentVirtualMediaState != nil {
+			httpRangeReader.Store(newHTTPMediaReader(currentVirtualMediaState.URL, currentVirtualMediaState.Size))
+		}
 		return fmt.Errorf("failed to unmount image: %w", err)
 	}
 
@@ -271,6 +280,7 @@ func unmountImageLocked() error {
 		nbdDevice.Close()
 		nbdDevice = nil
 	}
+	httpRangeReader.Store(nil)
 	currentVirtualMediaState = nil
 	return nil
 }
@@ -285,7 +295,7 @@ func rpcUnmountImage() error {
 	return nil
 }
 
-var httpRangeReader *httpreadat.RangeReader
+var httpRangeReader atomic.Pointer[httpMediaReader]
 
 func getInitialVirtualMediaState() (*VirtualMediaState, error) {
 	cdromEnabled, err := getMassStorageCDROMEnabled()
@@ -367,7 +377,6 @@ func prepareHTTPMount(url string, mode VirtualMediaMode) error {
 	if currentVirtualMediaState != nil {
 		return fmt.Errorf("another virtual media is already mounted")
 	}
-	httpRangeReader = httpreadat.New(url)
 	logger.Info().Str("url", url).Int64("size", urlInfo.Size).Msg("using remote url")
 
 	// f_mass_storage refuses cdrom and ro while the LUN holds an open medium,
@@ -381,6 +390,7 @@ func prepareHTTPMount(url string, mode VirtualMediaMode) error {
 		return fmt.Errorf("failed to set mass storage mode: %w", err)
 	}
 
+	httpRangeReader.Store(newHTTPMediaReader(url, urlInfo.Size))
 	currentVirtualMediaState = &VirtualMediaState{
 		Source: HTTP,
 		Mode:   mode,

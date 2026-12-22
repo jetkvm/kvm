@@ -1,11 +1,11 @@
 package kvm
 
 import (
-	"context"
 	"errors"
 	"net"
 	"os"
-	"time"
+
+	"github.com/jetkvm/kvm/internal/sync"
 
 	"github.com/pojntfx/go-nbd/pkg/server"
 	"github.com/rs/zerolog"
@@ -14,26 +14,15 @@ import (
 type remoteImageBackend struct {
 }
 
+// ReadAt must not take virtualMediaStateMutex: an unmount holds it while the
+// eject waits for the reads in progress.
 func (r remoteImageBackend) ReadAt(p []byte, off int64) (n int, err error) {
-	virtualMediaStateMutex.RLock()
-	logger.Debug().Interface("currentVirtualMediaState", currentVirtualMediaState).Msg("currentVirtualMediaState")
 	logger.Debug().Int64("read size", int64(len(p))).Int64("off", off).Msg("read size and off")
-	if currentVirtualMediaState == nil {
-		virtualMediaStateMutex.RUnlock()
+	reader := httpRangeReader.Load()
+	if reader == nil {
 		return 0, errors.New("image not mounted")
 	}
-	source := currentVirtualMediaState.Source
-	virtualMediaStateMutex.RUnlock()
-
-	_, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	switch source {
-	case HTTP:
-		return httpRangeReader.ReadAt(p, off)
-	default:
-		return 0, errors.New("unknown image source")
-	}
+	return reader.ReadAt(p, off)
 }
 
 func (r remoteImageBackend) WriteAt(p []byte, off int64) (n int, err error) {
@@ -61,6 +50,7 @@ type NBDDevice struct {
 	serverConn net.Conn
 	clientConn net.Conn
 	dev        *os.File
+	client     sync.WaitGroup
 
 	l *zerolog.Logger
 }
@@ -112,7 +102,11 @@ func (d *NBDDevice) Start() error {
 		return err
 	}
 	go d.runServerConn()
-	go d.runClientConn()
+	d.client.Add(1)
+	go func() {
+		defer d.client.Done()
+		d.runClientConn()
+	}()
 	return nil
 }
 
@@ -135,4 +129,8 @@ func (d *NBDDevice) runServerConn() {
 		})
 
 	d.l.Info().Err(err).Msg("nbd server exited")
+
+	// A failed read ends the server without a reply. The open socket would keep
+	// the kernel client connected.
+	_ = d.serverConn.Close()
 }
