@@ -138,4 +138,8 @@ func (d *NBDDevice) runServerConn() {
 		})
 
 	d.l.Info().Err(err).Msg("nbd server exited")
+
+	// A failed read ends the server without a reply. The open socket would keep
+	// the kernel client connected.
+	_ = d.serverConn.Close()
 }

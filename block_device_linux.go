@@ -12,6 +12,12 @@ func (d *NBDDevice) runClientConn() {
 		BlockSize:  uint32(4 * 1024),
 	})
 	d.l.Info().Err(err).Msg("nbd client exited")
+
+	// The kernel holds the unanswered reads until the connection is cleared,
+	// and the USB gadget cannot eject the image before they end.
+	if err := client.Disconnect(d.dev); err != nil {
+		d.l.Debug().Err(err).Msg("nbd device already disconnected")
+	}
 }
 
 func (d *NBDDevice) Close() {

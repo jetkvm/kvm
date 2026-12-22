@@ -261,6 +261,11 @@ func unmountImageLocked() error {
 	virtualMediaStateMutex.Lock()
 	defer virtualMediaStateMutex.Unlock()
 
+	// The eject waits for a read in progress, so a stalled read must end first.
+	if httpRangeReader != nil {
+		httpRangeReader.Close()
+	}
+
 	if err := ejectMassStorageImage(); err != nil {
 		return fmt.Errorf("failed to unmount image: %w", err)
 	}
@@ -270,10 +275,7 @@ func unmountImageLocked() error {
 		nbdDevice.Close()
 		nbdDevice = nil
 	}
-	if httpRangeReader != nil {
-		httpRangeReader.Close()
-		httpRangeReader = nil
-	}
+	httpRangeReader = nil
 	currentVirtualMediaState = nil
 	return nil
 }
