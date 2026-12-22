@@ -108,6 +108,7 @@ type Config struct {
 	VNCEnabled           bool                 `json:"vnc_enabled,omitempty"`
 	VNCPassword          string               `json:"vnc_password,omitempty"`
 	GoogleIdentity       string               `json:"google_identity"`
+	CloudOIDCIssuer      string               `json:"cloud_oidc_issuer"` // empty means Google
 	JigglerEnabled       bool                 `json:"jiggler_enabled"`
 	JigglerConfig        *JigglerConfig       `json:"jiggler_config"`
 	AutoUpdateEnabled    bool                 `json:"auto_update_enabled"`
