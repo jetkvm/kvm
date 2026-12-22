@@ -5,18 +5,25 @@ import (
 	"os"
 	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/jetkvm/kvm/internal/sync"
 	"go.bug.st/serial"
 	"golang.org/x/sys/unix"
 )
 
-var errSerialPortClosed = errors.New("serial port is not open")
+var (
+	errSerialPortClosed = errors.New("serial port is not open")
+	errNotSerialConsole = errors.New("the serial console extension doesn't own the serial port")
+)
 
 type consoleSettings struct {
 	mode *serial.Mode
 	echo bool
 	norm NormalizationOptions
+	// keepLineMode stores mode without applying it, so reading the saved
+	// settings doesn't undo line settings an RFC 2217 client changed.
+	keepLineMode bool
 }
 
 type extensionPort struct {
@@ -32,6 +39,10 @@ type extensionPort struct {
 	broker     *ConsoleBroker
 	sink       Sink
 	settings   consoleSettings
+	// lineModeFailed is set when applying the saved line settings to the UART
+	// failed, on a save or when restoring them after a client's session, so
+	// that saving the same settings again tries again.
+	lineModeFailed bool
 }
 
 func newExtensionPort(open func(mode *serial.Mode) (serial.Port, error)) *extensionPort {
@@ -104,6 +115,8 @@ func (e *extensionPort) start(extension string) error {
 	}
 	e.port = port
 	e.extension = extension
+	e.lineModeFailed = false
+	serialPortTracker.Opened(*mode)
 
 	stop := make(chan struct{})
 	e.stop = stop
@@ -143,6 +156,7 @@ func (e *extensionPort) deactivate() {
 		e.broker.Close()
 	}
 	e.port.Close()
+	serialPortTracker.Closed()
 	if e.readerDone != nil {
 		<-e.readerDone
 	}
@@ -173,23 +187,99 @@ func (e *extensionPort) write(data []byte) error {
 	return err
 }
 
+// configuredMode is the line settings of the saved Serial Console settings.
+func (e *extensionPort) configuredMode() serial.Mode {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return *e.settings.mode
+}
+
+// consolePortLocked is the port while the Serial Console extension owns it.
+// Network clients get no further than this: after another extension takes the
+// UART they must not change its line settings or send it a break.
+func (e *extensionPort) consolePortLocked() (serial.Port, error) {
+	if e.port == nil {
+		return nil, errSerialPortClosed
+	}
+	if e.extension != "serial-console" {
+		return nil, errNotSerialConsole
+	}
+	return e.port, nil
+}
+
+// setLineMode changes the UART line settings without touching the saved
+// Serial Console settings, e.g. for an RFC 2217 client's session.
+func (e *extensionPort) setLineMode(mode *serial.Mode) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if _, err := e.consolePortLocked(); err != nil {
+		return err
+	}
+	if err := e.port.SetMode(mode); err != nil {
+		// A client's session is over and the saved settings didn't come back.
+		if e.settings.mode != nil && *mode == *e.settings.mode {
+			e.lineModeFailed = true
+		}
+		return err
+	}
+	// The UART took a mode since the last failure, so nothing is pending: a
+	// client's override must not be undone by a later, unrelated save.
+	e.lineModeFailed = false
+	serialPortTracker.SetMode(*mode)
+	return nil
+}
+
+// sendBreak holds the TX line low for d.
+func (e *extensionPort) sendBreak(d time.Duration) error {
+	e.mu.Lock()
+	port, err := e.consolePortLocked()
+	e.mu.Unlock()
+
+	if err != nil {
+		return err
+	}
+	return port.Break(d)
+}
+
 func (e *extensionPort) console() (*SerialMux, *ConsoleBroker) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.mux, e.broker
 }
 
-func (e *extensionPort) setConsoleSettings(settings consoleSettings) {
+// setConsoleSettings stores the settings, and applies them to the running
+// console. It returns the error of applying the line settings to the UART;
+// the rest of the settings are applied either way.
+func (e *extensionPort) setConsoleSettings(settings consoleSettings) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
 	e.settings = settings
+	e.settings.keepLineMode = false
 	if e.mux == nil {
-		return
+		return nil
 	}
-	_ = e.port.SetMode(settings.mode)
+	var err error
+	if !settings.keepLineMode {
+		if err = e.port.SetMode(settings.mode); err == nil {
+			serialPortTracker.SetMode(*settings.mode)
+		} else {
+			serialLogger.Warn().Err(err).Interface("mode", settings.mode).Msg("failed to apply the serial line settings")
+		}
+		e.lineModeFailed = err != nil
+	}
 	e.mux.SetEchoEnabled(settings.echo)
 	e.broker.SetNormOptions(settings.norm)
+	return err
+}
+
+// lineModeNotApplied reports whether the last attempt to apply the saved line
+// settings to the UART failed.
+func (e *extensionPort) lineModeNotApplied() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.lineModeFailed
 }
 
 func (e *extensionPort) attachSink(sink Sink) {

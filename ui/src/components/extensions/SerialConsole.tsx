@@ -1,13 +1,15 @@
 import { ArrowDownIcon } from "@phosphor-icons/react/ArrowDown";
+import { ArrowSquareOutIcon } from "@phosphor-icons/react/ArrowSquareOut";
 import { ArrowUpIcon } from "@phosphor-icons/react/ArrowUp";
 import { PencilSimpleIcon } from "@phosphor-icons/react/PencilSimple";
 import { PlusIcon } from "@phosphor-icons/react/Plus";
 import { SlidersHorizontalIcon } from "@phosphor-icons/react/SlidersHorizontal";
 import { TerminalIcon } from "@phosphor-icons/react/Terminal";
 import { TrashIcon } from "@phosphor-icons/react/Trash";
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useRTCStore, useUiStore, useTerminalStore } from "@/hooks/stores";
+import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import { InputFieldWithLabel } from "@components/InputField";
@@ -46,7 +48,31 @@ interface SerialSettings {
   preserveANSI: boolean;
   showNLTag: boolean;
   buttons: QuickButton[];
+  networkMode: "disabled" | "ser2net" | "web";
+  ser2netPort: number;
+  ser2netProtocol: "raw" | "rfc2217";
+  networkMaxClients: number;
 }
+
+interface SerialNetworkStatus {
+  mode: string;
+  protocol?: string;
+  running: boolean;
+  listenAddress?: string;
+  maxClients: number;
+  clients: { transport: string; remote: string; connectedAt: string }[];
+  error?: string;
+}
+
+const SERIAL_NETWORK_STATUS_POLL_MS = 3000;
+
+// Ports the device already serves on; the device refuses them too.
+const RESERVED_SER2NET_PORTS: Record<number, string> = {
+  22: "SSH",
+  80: "HTTP",
+  443: "HTTPS",
+  5900: "VNC",
+};
 
 type View = { name: "main" } | { name: "settings" } | { name: "command"; id?: string };
 
@@ -91,6 +117,12 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
   const [draftLabel, setDraftLabel] = useState("");
   const [draftCommand, setDraftCommand] = useState("");
   const [draftTerminator, setDraftTerminator] = useState<Terminator>(lineFeed);
+  const [networkStatus, setNetworkStatus] = useState<SerialNetworkStatus | null>(null);
+  const [portDraft, setPortDraft] = useState("2217");
+  const [recovery, setRecovery] = useState(0);
+  // Counts edits, so a recovery read that started before the latest one can't
+  // replace it.
+  const editCount = useRef(0);
 
   // Failsafe notifications can change send while an edit is in flight.
   // Reload only on a new channel or an explicit retry.
@@ -113,6 +145,7 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
       const loaded = resp.result as SerialSettings;
       setSettings(loaded);
       setTerminator(loaded.terminator.value);
+      setPortDraft(String(loaded.ser2netPort));
     }).then(sent => {
       if (current && !sent)
         setLoadError(m.serial_console_get_settings_error({ error: m.unknown_error() }));
@@ -121,6 +154,47 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
       current = false;
     };
   }, [channel, setTerminator, attempt]);
+
+  // After the device refuses a save, show what it kept, not the refused value.
+  useEffect(() => {
+    if (recovery === 0) return;
+    let current = true;
+    const startedAtEdit = editCount.current;
+    requestSettings(resp => {
+      if (!current || "error" in resp) return;
+      // Edited again while this read was in flight: it returned older state
+      // than what is on screen.
+      if (editCount.current !== startedAtEdit) return;
+      const kept = resp.result as SerialSettings;
+      setSettings(kept);
+      setTerminator(kept.terminator.value);
+      setPortDraft(String(kept.ser2netPort));
+    });
+    return () => {
+      current = false;
+    };
+  }, [recovery, setTerminator]);
+
+  const requestNetworkStatus = useEffectEvent((receive: (resp: JsonRpcResponse) => void) =>
+    send("getSerialNetworkStatus", {}, receive),
+  );
+
+  // The status only matters on the settings page, where it is shown.
+  const onSettingsPage = view.name === "settings";
+  useEffect(() => {
+    if (!onSettingsPage) return;
+    let current = true;
+    const refresh = () =>
+      requestNetworkStatus(resp => {
+        if (current && !("error" in resp)) setNetworkStatus(resp.result as SerialNetworkStatus);
+      });
+    refresh();
+    const timer = setInterval(refresh, SERIAL_NETWORK_STATUS_POLL_MS);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [channel, onSettingsPage]);
 
   const openConsole = (
     <Button
@@ -156,6 +230,7 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
   }
 
   const change = (key: keyof SerialSettings, value: unknown) => {
+    editCount.current += 1;
     const next = { ...settings, [key]: value };
     send("setSerialSettings", { settings: next }, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
@@ -165,10 +240,32 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
             error: resp.error.data || m.unknown_error(),
           }),
         );
+        setRecovery(n => n + 1);
       }
     });
     setSettings(next);
   };
+
+  const commitPort = () => {
+    const port = Number(portDraft);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      setPortDraft(String(settings.ser2netPort));
+      return;
+    }
+    const reservedBy = RESERVED_SER2NET_PORTS[port];
+    if (reservedBy) {
+      notifications.error(m.serial_console_network_port_reserved({ port, service: reservedBy }));
+      setPortDraft(String(settings.ser2netPort));
+      return;
+    }
+    if (port !== settings.ser2netPort) change("ser2netPort", port);
+  };
+
+  const deviceHost = isOnDevice ? window.location.hostname : "<device-ip>";
+  const ser2netCommand =
+    settings.ser2netProtocol === "rfc2217"
+      ? `telnet ${deviceHost} ${settings.ser2netPort}`
+      : `socat -,raw,echo=0 tcp:${deviceHost}:${settings.ser2netPort}`;
 
   const sendCommand = (button: QuickButton) => {
     const command = button.command + button.terminator.value;
@@ -381,6 +478,103 @@ export function SerialConsole({ footer }: { footer?: ReactNode }) {
               onChange={e => change("tabRender", e.target.value)}
             />
           </div>
+        </SettingsSection>
+
+        <SettingsSection
+          title={m.serial_console_network_access()}
+          description={m.serial_console_network_access_description()}
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <Select
+              size="SM"
+              fullWidth
+              label={m.serial_console_network_mode()}
+              options={[
+                { label: m.serial_console_network_mode_disabled(), value: "disabled" },
+                { label: m.serial_console_network_mode_ser2net(), value: "ser2net" },
+                { label: m.serial_console_network_mode_web(), value: "web" },
+              ]}
+              value={settings.networkMode}
+              onChange={next => change("networkMode", next)}
+            />
+            {settings.networkMode !== "disabled" && (
+              <Select
+                size="SM"
+                fullWidth
+                label={m.serial_console_network_max_clients()}
+                options={[1, 2, 3, 4, 5, 6, 7, 8].map(n => ({
+                  label: String(n),
+                  value: String(n),
+                }))}
+                value={String(settings.networkMaxClients)}
+                onChange={next => change("networkMaxClients", Number(next))}
+              />
+            )}
+            {settings.networkMode === "ser2net" && (
+              <>
+                <Select
+                  size="SM"
+                  fullWidth
+                  label={m.serial_console_network_protocol()}
+                  options={[
+                    { label: m.serial_console_network_protocol_raw(), value: "raw" },
+                    { label: m.serial_console_network_protocol_rfc2217(), value: "rfc2217" },
+                  ]}
+                  value={settings.ser2netProtocol}
+                  onChange={next => change("ser2netProtocol", next)}
+                />
+                <InputFieldWithLabel
+                  size="SM"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  label={m.serial_console_network_port()}
+                  value={portDraft}
+                  onChange={e => setPortDraft(e.target.value)}
+                  onBlur={commitPort}
+                  onKeyDown={e => {
+                    if (e.key === "Enter") commitPort();
+                  }}
+                />
+              </>
+            )}
+          </div>
+          {settings.networkMode === "ser2net" && (
+            <div className="space-y-1 text-[13px] leading-5">
+              <p className="text-ink-subtle">
+                {m.serial_console_network_ser2net_hint({ command: ser2netCommand })}
+              </p>
+              <p className="text-danger-ink">{m.serial_console_network_ser2net_warning()}</p>
+            </div>
+          )}
+          {settings.networkMode === "web" && (
+            <div className="flex items-center justify-between gap-x-3">
+              <p className="text-[13px] leading-5 text-ink-subtle">
+                {m.serial_console_network_web_hint()}
+              </p>
+              {isOnDevice && (
+                <Button
+                  size="XS"
+                  theme="light"
+                  LeadingIcon={ArrowSquareOutIcon}
+                  text={m.serial_console_network_open_web_console()}
+                  onClick={() => window.open("/serial", "_blank", "noopener")}
+                />
+              )}
+            </div>
+          )}
+          {settings.networkMode !== "disabled" && networkStatus && (
+            <p className="text-[13px] leading-5 text-ink-subtle">
+              {networkStatus.error
+                ? m.serial_console_network_status_error({ error: networkStatus.error })
+                : networkStatus.running
+                  ? m.serial_console_network_status_running({
+                      clients: networkStatus.clients.length,
+                      max: networkStatus.maxClients,
+                    })
+                  : m.serial_console_network_status_stopped()}
+            </p>
+          )}
         </SettingsSection>
       </div>
     );
