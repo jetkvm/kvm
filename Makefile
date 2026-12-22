@@ -158,7 +158,7 @@ lint:
 check: lint test
 
 build_native:
-	@if [ "$(SKIP_NATIVE_IF_EXISTS)" = "1" ] && [ -f "internal/native/cgo/lib/libjknative.a" ]; then \
+	@if [ "$(SKIP_NATIVE_IF_EXISTS)" = "1" ] && [ -f "internal/native/cgo/lib/libjknative.a" ] && [ -f "internal/native/cgo/lib/libboringcrypto.a" ]; then \
 		echo "libjknative.a already exists, skipping native build..."; \
 	else \
 		echo "Building native..."; \
