@@ -145,6 +145,8 @@ type Config struct {
 	AudioEnabled         bool                 `json:"audio_enabled"`
 	OSServices           *OSServicesConfig    `json:"os_services"`
 	APIAccess            APIAccessConfig      `json:"api_access"`
+
+	UsbPointerType usbgadget.PointerType `json:"usb_pointer_type"`
 }
 
 // GetUpdateAPIURL returns the update API URL
@@ -245,6 +247,8 @@ func getDefaultConfig() Config {
 			DebounceMs:        500,
 		},
 		WireguardConfig: defaultWireguardConfig(),
+
+		UsbPointerType: usbgadget.PointerMouse,
 	}
 }
 
@@ -310,6 +314,9 @@ func LoadConfig() {
 		loadedConfig.UsbConfig = getDefaultConfig().UsbConfig
 	}
 
+	if !loadedConfig.UsbPointerType.Valid() {
+		loadedConfig.UsbPointerType = usbgadget.PointerMouse
+	}
 	if loadedConfig.UsbDevices == nil {
 		loadedConfig.UsbDevices = getDefaultConfig().UsbDevices
 	} else {

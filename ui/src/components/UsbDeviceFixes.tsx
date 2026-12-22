@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import type { UsbDeviceConfig } from "@components/UsbDeviceSetting";
-import { useMouseStore } from "@hooks/stores";
+import { type PointerType, useMouseStore } from "@hooks/stores";
 import { useHostMediaStore } from "@hooks/useHostMedia";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
@@ -51,6 +51,35 @@ export function syncUsbDevices(
   useMouseStore
     .getState()
     .setMice({ absolute: devices.absolute_mouse, relative: devices.relative_mouse });
+}
+
+export function parsePointerType(value: unknown): PointerType | null {
+  return value === "mouse" || value === "pen" || value === "touch" ? value : null;
+}
+
+export function usePointerTypeSwitch() {
+  const { send } = useJsonRpc();
+  const [busy, setBusy] = useState(false);
+  const setPointerType = useCallback(
+    (type: PointerType, onSet: () => void) => {
+      setBusy(true);
+      void send("setUsbPointerType", { type }, (resp: JsonRpcResponse) => {
+        setBusy(false);
+        if ("error" in resp) {
+          notifications.error(
+            m.usb_device_failed_set({ error: String(resp.error.data || m.unknown_error()) }),
+          );
+          return;
+        }
+        useMouseStore.getState().setPointerType(type);
+        onSet();
+      }).then(sent => {
+        if (!sent) setBusy(false);
+      });
+    },
+    [send],
+  );
+  return { busy, setPointerType };
 }
 
 export function useUsbDeviceSwitch(onApplied?: (set: UsbDeviceSet) => void) {

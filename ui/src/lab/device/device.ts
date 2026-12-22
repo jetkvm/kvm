@@ -267,6 +267,9 @@ export function createLabDevice(scenario: string) {
       merge("getCameraState", { enabled: usb.camera, active: usb.camera });
       merge("getMicrophoneState", { enabled: usb.microphone, active: usb.microphone });
     },
+    setUsbPointerType: ({ type }) => {
+      values.getUsbPointerType = type;
+    },
     mountWithStorage: ({ filename, mode }) => {
       values.getVirtualMediaState = {
         source: "Storage",

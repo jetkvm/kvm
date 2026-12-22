@@ -120,6 +120,10 @@ The role of the token sets the tools that the agent gets.
 - All coordinates are pixels in the image from `screenshot`.
 - `click`, `move_mouse`, `drag`, and `scroll` need the absolute mouse. When it is
   off in **Settings > Hardware**, they return an error.
+- As a pen tablet, the JetKVM has no middle button, and `scroll` needs the
+  relative mouse. As a touch screen, it has only the left button and no wheel.
+  `click` and `scroll` return an error for input that the pointer does not
+  have. Use `drag` to swipe.
 - Each tool that changes the screen returns a new screenshot. The JetKVM waits
   until the screen stops changing, for a maximum of 1.2 seconds.
 - With **Screen elements for agents** on in the OS Services settings, each
@@ -369,6 +373,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getUpdateStatus` |  | object |
 | `getUsbConfig` |  | object |
 | `getUsbDevices` |  | object |
+| `getUsbPointerType` |  | string |
 | `getVNCState` |  | object |
 | `getVideoCodecPreference` |  | string |
 | `getVideoLogStatus` |  | string |
@@ -421,6 +426,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setUsbConfig` | `usbConfig`: object |  |
 | `setUsbDevices` | `devices`: object |  |
 | `setUsbEmulationState` | `enabled`: boolean |  |
+| `setUsbPointerType` | `type`: string |  |
 | `setVNCEnabled` | `enabled`: boolean | object |
 | `setVideoCodecPreference` | `codec`: string |  |
 | `setVideoSleepMode` | `duration`: number |  |

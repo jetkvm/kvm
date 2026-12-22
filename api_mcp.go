@@ -20,6 +20,7 @@ import (
 	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/osservices"
+	"github.com/jetkvm/kvm/internal/usbgadget"
 )
 
 const (
@@ -171,6 +172,26 @@ func mcpAfterAction(done string) (*mcpResult, error) {
 
 var mcpButtons = map[string]uint8{"left": 1, "right": 2, "middle": 4}
 
+func mcpButtonMissing(name string) error {
+	switch t := config.UsbPointerType; {
+	case t == usbgadget.PointerTouch && name != "left":
+		return fmt.Errorf("the JetKVM is a touch screen to the computer, which has no %s button", name)
+	case t == usbgadget.PointerPen && name == "middle":
+		return errors.New("the JetKVM is a pen tablet to the computer, which has no middle button")
+	}
+	return nil
+}
+
+func mcpWheelMissing() error {
+	switch t := config.UsbPointerType; {
+	case t == usbgadget.PointerTouch:
+		return errors.New("the JetKVM is a touch screen to the computer, which has no wheel. Use drag to swipe")
+	case t == usbgadget.PointerPen && !config.UsbDevices.RelativeMouse:
+		return errors.New("the JetKVM is a pen tablet to the computer, which has no wheel. Use drag to swipe")
+	}
+	return nil
+}
+
 func mcpClick(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	screen, err := currentScreenView()
 	if err != nil {
@@ -188,6 +209,9 @@ func mcpClick(token *APIToken, args mcpArgs) (*mcpResult, error) {
 	count, err := args.numberOr("count", 1)
 	if err != nil || count < 1 || count > 3 {
 		return nil, errors.New("count must be 1, 2 or 3")
+	}
+	if err := mcpButtonMissing(name); err != nil {
+		return nil, err
 	}
 	verb := map[string]string{"left": "Clicked", "right": "Right-clicked", "middle": "Middle-clicked"}[name]
 	if count > 1 {
@@ -300,6 +324,9 @@ func mcpScroll(token *APIToken, args mcpArgs) (*mcpResult, error) {
 		wheelX = -1
 	default:
 		return nil, errors.New("direction must be up, down, left or right")
+	}
+	if err := mcpWheelMissing(); err != nil {
+		return nil, err
 	}
 	reportAPIActivity(token, "Scrolled "+direction, at.pointer, false)
 	if err := mcpPointer(token, at.hidX, at.hidY, 0); err != nil {

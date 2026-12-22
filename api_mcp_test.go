@@ -192,6 +192,42 @@ func TestMCPPointerNeedsTheAbsoluteMouse(t *testing.T) {
 	}
 }
 
+func TestMCPClickRefusesAButtonThatThePointerHasNot(t *testing.T) {
+	setupAPIAccessTest(t)
+	refused := map[usbgadget.PointerType]string{}
+	for _, pointerType := range []usbgadget.PointerType{usbgadget.PointerMouse, usbgadget.PointerPen, usbgadget.PointerTouch} {
+		config.UsbPointerType = pointerType
+		for _, button := range []string{"left", "right", "middle"} {
+			if mcpButtonMissing(button) != nil {
+				refused[pointerType] += button + " "
+			}
+		}
+	}
+	if refused[usbgadget.PointerMouse] != "" || refused[usbgadget.PointerPen] != "middle " || refused[usbgadget.PointerTouch] != "right middle " {
+		t.Errorf("refused buttons: %v", refused)
+	}
+}
+
+func TestMCPScrollNeedsAWheel(t *testing.T) {
+	setupAPIAccessTest(t)
+	for _, c := range []struct {
+		pointerType usbgadget.PointerType
+		relative    bool
+		wheel       bool
+	}{
+		{usbgadget.PointerMouse, false, true},
+		{usbgadget.PointerPen, true, true},
+		{usbgadget.PointerPen, false, false},
+		{usbgadget.PointerTouch, true, false},
+	} {
+		config.UsbPointerType = c.pointerType
+		config.UsbDevices = &usbgadget.Devices{AbsoluteMouse: true, RelativeMouse: c.relative}
+		if err := mcpWheelMissing(); (err == nil) != c.wheel {
+			t.Errorf("%s with relative mouse %t: %v", c.pointerType, c.relative, err)
+		}
+	}
+}
+
 func TestMCPClipboardToolsSayWhatToUseWithoutOSServices(t *testing.T) {
 	at := setupAPIAccessTest(t)
 	control := at.token("control", 0)

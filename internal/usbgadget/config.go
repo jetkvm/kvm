@@ -237,6 +237,7 @@ func (u *UsbGadget) configureUsbGadget(resetUsb bool, forceRebind bool) (bool, e
 }
 
 func (u *UsbGadget) configureUsbGadgetLocked(resetUsb bool, forceRebind bool) (bool, error) {
+	u.applyPointerType()
 	u.applyEndpointLayout()
 	u.externalReady = u.prepareExternalFunction()
 	u.setExternalDeviceRevision()

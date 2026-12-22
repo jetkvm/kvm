@@ -551,6 +551,7 @@ export function createDeviceState() {
         camera: true,
         microphone: true,
       },
+      getUsbPointerType: "mouse",
       getUsbEmulationState: true,
       getVideoCodecPreference: "auto",
       getVideoLogStatus:

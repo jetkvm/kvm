@@ -130,3 +130,22 @@ func TestSetUsbDevicesRefusesASetThatDoesNotFit(t *testing.T) {
 		t.Fatalf("stored devices %+v, want %+v", *config.UsbDevices, current)
 	}
 }
+
+func TestSetUsbPointerTypeRefusesWhenTheAbsoluteMouseDoesNotFit(t *testing.T) {
+	current := usbgadget.Devices{RelativeMouse: true, Keyboard: true, MassStorage: true, Camera: true}
+	useUsbDevices(t, current)
+	config.UsbPointerType = usbgadget.PointerMouse
+	if err := gadget.CheckDeviceSet(current, false); err != nil {
+		t.Fatalf("the starting set does not fit: %v", err)
+	}
+
+	if err := rpcSetUsbPointerType("touch"); !errors.Is(err, usbgadget.ErrEndpointLayout) {
+		t.Fatalf("got %v, want ErrEndpointLayout", err)
+	}
+	if err := rpcSetUsbPointerType("finger"); err == nil {
+		t.Error("an unknown type was accepted")
+	}
+	if config.UsbPointerType != usbgadget.PointerMouse || *config.UsbDevices != current {
+		t.Errorf("a refused type changed the config: %q %+v", config.UsbPointerType, *config.UsbDevices)
+	}
+}

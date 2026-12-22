@@ -10,6 +10,8 @@ import (
 	"github.com/guregu/null/v6"
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/network/types"
+
+	"github.com/jetkvm/kvm/internal/usbgadget"
 )
 
 func TestRedactConfigForDiagnosticsLeavesOutSecrets(t *testing.T) {
@@ -182,6 +184,29 @@ func TestLoadConfigReplacesAnUnknownKeyboardLayout(t *testing.T) {
 		LoadConfig()
 		if config.KeyboardLayout != want {
 			t.Errorf("saved layout %q loaded as %q, want %q", saved, config.KeyboardLayout, want)
+		}
+	}
+}
+
+func TestLoadConfigPointerType(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
+	for saved, want := range map[string]usbgadget.PointerType{
+		`{}`:                             usbgadget.PointerMouse,
+		`{"usb_pointer_type":"touch"}`:   usbgadget.PointerTouch,
+		`{"usb_pointer_type":"gamepad"}`: usbgadget.PointerMouse,
+	} {
+		configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+		if err := os.WriteFile(configPath, []byte(saved), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		config = nil
+		LoadConfig()
+		if config.UsbPointerType != want {
+			t.Errorf("%s: pointer type %q, want %q", saved, config.UsbPointerType, want)
+		}
+		if got := effectiveUsbDevices().PointerType; got != want {
+			t.Errorf("%s: the gadget gets %q, want %q", saved, got, want)
 		}
 	}
 }

@@ -119,7 +119,11 @@ func (u *UsbGadget) mouseReportsTimeOut() bool {
 	}
 	if u.enabledDevices.AbsoluteMouse {
 		u.absMouseLock.Lock()
-		timedOut := u.twoReportsTimeOut(&u.absMouseHidFile, "absolute_mouse", []byte{2, 0, 0})
+		report := []byte{2, 0, 0}
+		if !u.hasAbsoluteWheel() {
+			report, _ = encodePointer(u.pointerType, u.absMouseX, u.absMouseY, u.absMouseButtons, u.absMousePressed)
+		}
+		timedOut := u.twoReportsTimeOut(&u.absMouseHidFile, "absolute_mouse", report)
 		u.absMouseLock.Unlock()
 		if !timedOut {
 			return false

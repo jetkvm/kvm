@@ -1114,6 +1114,27 @@ func rpcSetUsbDevices(set usbDeviceSet) error {
 	return applyUsbDevices(set.Devices)
 }
 
+func rpcGetUsbPointerType() (usbgadget.PointerType, error) {
+	return config.UsbPointerType, nil
+}
+
+func rpcSetUsbPointerType(pointerType string) error {
+	t := usbgadget.PointerType(pointerType)
+	if !t.Valid() {
+		return errors.New("type must be mouse, pen or touch")
+	}
+	devices := *config.UsbDevices
+	if config.UsbPointerType == t && devices.AbsoluteMouse {
+		return nil
+	}
+	devices.AbsoluteMouse = true
+	if err := gadget.CheckDeviceSet(devices, osServicesEnabled()); err != nil {
+		return err
+	}
+	config.UsbPointerType = t
+	return applyUsbDevices(devices)
+}
+
 func rpcSetCloudUrl(apiUrl string, appUrl string) error {
 	localAccessMu.Lock()
 	defer localAccessMu.Unlock()
@@ -1714,6 +1735,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"setTerminalPaused":          {Func: rpcSetTerminalPaused, Params: []string{"terminalPaused"}},
 	"getUsbDevices":              {Func: rpcGetUsbDevices},
 	"setUsbDevices":              {Func: rpcSetUsbDevices, Params: []string{"devices"}},
+	"getUsbPointerType":          {Func: rpcGetUsbPointerType},
+	"setUsbPointerType":          {Func: rpcSetUsbPointerType, Params: []string{"type"}},
 	"checkUsbDevices":            {Func: rpcCheckUsbDevices, Params: []string{"devices"}, OptionalParams: []string{"keep"}},
 	"getCameraState":             {Func: rpcGetCameraState},
 	"getMicrophoneState":         {Func: rpcGetMicrophoneState},
