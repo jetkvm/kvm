@@ -26,24 +26,14 @@ import (
 )
 
 const (
-	// maxFrameSize is the largest encoded H.264/H.265 frame we deliver: the VENC
-	// stream buffer size at 1080p (u32BufSize in cgo/video.c), which bounds one
-	// encoder packet. The w*h*3/2 is that buffer's sizing, not the wire format.
-	maxFrameSize = 1920 * 1080 * 3 / 2
-	// maxDiscardSize is the protocol safety ceiling for skipping a frame above
-	// maxFrameSize. Larger lengths mean a corrupt header and close the stream.
-	maxDiscardSize                 = 2 * maxFrameSize
+	// maxFrameSize fits a full 1920x1200 frame at 1.5 bytes per pixel.
+	maxFrameSize                   = 1920 * 1200 * 3 / 2
 	videoFrameHeaderSize           = 4 + 8 + 1
 	videoFrameKindH264        byte = 0
 	videoFrameKindJPEG        byte = 1
 	videoFrameKindH265        byte = 2
-	minFrameBufferSize             = 64 << 10
 	defaultMaxRestartAttempts uint = 5
 )
-
-// videoFrameDiscardTimeout bounds how long skipping one oversized frame may take,
-// so a peer that stalls mid-frame cannot pin the reader.
-var videoFrameDiscardTimeout = 5 * time.Second
 
 type nativeProxyOptions struct {
 	Disable               bool            `env:"JETKVM_NATIVE_DISABLE"`
@@ -375,11 +365,9 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn, ring *shmRing) {
 	defer ring.release()
 
 	reader := bufio.NewReaderSize(conn, 4096)
-	// Grown on demand: encoded frames are usually tens of KB.
 	var inboundPacket []byte
 	var header [videoFrameHeaderSize]byte
 	var shmTrailer [videoFrameSHMTrailer]byte
-	emptyLogger := p.logger.Sample(&zerolog.BurstSampler{Burst: 1, Period: 10 * time.Second})
 
 	for {
 		_, err := io.ReadFull(reader, header[:])
@@ -392,31 +380,13 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn, ring *shmRing) {
 
 		frameSize := binary.LittleEndian.Uint32(header[:4])
 		pts := time.Duration(binary.LittleEndian.Uint64(header[4:])) * time.Microsecond
-		if frameSize == 0 {
-			// The header keeps framing intact and there is nothing to decode.
-			emptyLogger.Warn().Dur("pts", pts).Msg("skipping empty video frame")
-			continue
-		}
-		if frameSize > maxDiscardSize {
-			p.logger.Error().Uint32("frameSize", frameSize).Msg("video frame exceeds discard limit")
+		if frameSize == 0 || frameSize > maxFrameSize {
+			p.logger.Error().Uint32("frameSize", frameSize).Uint32("maxFrameSize", maxFrameSize).
+				Msg("received invalid frame size")
 			break
 		}
-		rawKind := header[12]
-		if frameSize > maxFrameSize {
-			p.logger.Warn().Uint32("frameSize", frameSize).Uint32("maxFrameSize", maxFrameSize).
-				Msg("discarding oversized video frame")
-			// A shared-memory frame carries only its trailer on the socket.
-			discardSize := int64(frameSize)
-			if rawKind&videoFrameKindSHMMask != 0 {
-				discardSize = videoFrameSHMTrailer
-			}
-			if err := discardVideoFrame(conn, reader, discardSize); err != nil {
-				p.logger.Warn().Err(err).Msg("failed to discard oversized video frame")
-				break
-			}
-			continue
-		}
 
+		rawKind := header[12]
 		if rawKind&videoFrameKindSHMMask != 0 {
 			if _, err := io.ReadFull(reader, shmTrailer[:]); err != nil {
 				p.logger.Warn().Err(err).Msg("failed to read shm video trailer from socket")
@@ -436,8 +406,8 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn, ring *shmRing) {
 		}
 
 		// Legacy inline payload path (also used as fallback for >512KB frames and unit tests).
-		if int(frameSize) > cap(inboundPacket) {
-			inboundPacket = make([]byte, min(max(int(frameSize), 2*cap(inboundPacket), minFrameBufferSize), maxFrameSize))
+		if inboundPacket == nil {
+			inboundPacket = make([]byte, maxFrameSize)
 		}
 		_, err = io.ReadFull(reader, inboundPacket[:frameSize])
 		if err != nil {
@@ -472,18 +442,6 @@ func (p *NativeProxy) handleVideoFrame(conn net.Conn, ring *shmRing) {
 			}
 		}
 	}
-}
-
-// discardVideoFrame drops discardSize bytes of the current frame from reader,
-// which reads conn, and gives up if the peer stalls past videoFrameDiscardTimeout.
-func discardVideoFrame(conn net.Conn, reader io.Reader, discardSize int64) error {
-	if err := conn.SetReadDeadline(time.Now().Add(videoFrameDiscardTimeout)); err != nil {
-		return err
-	}
-	if _, err := io.CopyN(io.Discard, reader, discardSize); err != nil {
-		return err
-	}
-	return conn.SetReadDeadline(time.Time{})
 }
 
 // it should be only called by start() method, as it isn't thread-safe
