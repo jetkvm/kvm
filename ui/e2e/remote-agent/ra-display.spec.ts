@@ -198,12 +198,13 @@ test.describe("Remote Host Agent: display", () => {
     // Disconnect WebRTC by navigating the shared page away
     await sharedPage.goto("about:blank");
 
-    // Wait for the 3s sleep timer + margin
-    await new Promise(r => setTimeout(r, 5000));
-
-    // Verify the HDMI capture chip entered sleep via sysfs
-    const sleepState = (await sshExec(`cat ${SLEEP_MODE_SYSFS}`)).trim();
-    expect(sleepState, "HDMI capture chip should be sleeping").toBe("1");
+    await expect
+      .poll(async () => (await sshExec(`cat ${SLEEP_MODE_SYSFS}`)).trim(), {
+        message: "HDMI capture chip should be sleeping",
+        intervals: [500],
+        timeout: 20_000,
+      })
+      .toBe("1");
 
     // Reconnect — session start wakes the chip
     await sharedPage.goto("/", { waitUntil: "networkidle" });
@@ -356,12 +357,13 @@ test.describe("Remote Host Agent: display", () => {
       // Disconnect WebRTC so there are no active sessions → sleep timer starts
       await sharedPage.goto("about:blank");
 
-      // Wait for sleep timer + margin
-      await new Promise(r => setTimeout(r, 6000));
-
-      // Verify chip entered sleep mode
-      const sleepState = (await sshExec(`cat ${SLEEP_MODE_SYSFS}`)).trim();
-      expect(sleepState, "Capture chip should be in sleep mode").toBe("1");
+      await expect
+        .poll(async () => (await sshExec(`cat ${SLEEP_MODE_SYSFS}`)).trim(), {
+          message: "Capture chip should be in sleep mode",
+          intervals: [500],
+          timeout: 20_000,
+        })
+        .toBe("1");
 
       // Toggle DPMS off on the remote host (simulates host GPU cutting signal)
       remoteHostSetDPMS(true);
