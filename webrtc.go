@@ -1071,9 +1071,11 @@ func stopVideoWhenIdle() {
 		defer screenshotMu.Unlock()
 		videoPauseMu.Lock()
 		defer videoPauseMu.Unlock()
-		if videoIdleTimer == timer && getActiveSessions() == 0 {
-			releaseVideoLocked("video_idle")
+		if videoIdleTimer != timer {
+			return
 		}
+		videoIdleTimer = nil
+		releaseVideoLocked("video_idle")
 	})
 	videoIdleTimer = timer
 }
@@ -1087,9 +1089,11 @@ func releaseVideo(reason string) {
 }
 
 func releaseVideoLocked(reason string) {
-	if !screenshotUntil.IsZero() || !stopVideoUnlessBrowserWatchesLocked() {
+	if !screenshotUntil.IsZero() || videoIdleTimer != nil || vncVideoHeld.Load() ||
+		(getActiveSessions() > 0 && videoPausedBy == nil) {
 		return
 	}
+	_ = nativeInstance.VideoStop()
 	if getActiveSessions() == 0 {
 		_ = applyHostDisplayAdvertisement(reason)
 		startVideoSleepModeTicker()
