@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -270,9 +271,18 @@ func TestRecordReportsInterruptionOnlyFromItsOwnWindow(t *testing.T) {
 	if _, err := m.Record(context.Background(), &bytes.Buffer{}, 50*time.Millisecond); err != nil {
 		t.Fatalf("earlier interruption blamed on a later recording: %v", err)
 	}
-	// Bumped while it records.
-	go func() { time.Sleep(20 * time.Millisecond); n.Add(1) }()
-	if _, err := m.Record(context.Background(), &bytes.Buffer{}, 100*time.Millisecond); !errors.Is(err, ErrInterrupted) {
+	// Bumped while it records: from its first write, which is after it sampled
+	// the counter, so the order does not depend on timing.
+	once := sync.Once{}
+	w := writerFunc(func(p []byte) (int, error) {
+		once.Do(func() { n.Add(1) })
+		return len(p), nil
+	})
+	if _, err := m.Record(context.Background(), w, 100*time.Millisecond); !errors.Is(err, ErrInterrupted) {
 		t.Fatalf("err = %v, want ErrInterrupted", err)
 	}
 }
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

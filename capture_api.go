@@ -83,14 +83,64 @@ const nativeCallTimeout = 15 * time.Second
 var captureInterruptions atomic.Uint64
 
 func withTimeout(name string, fn func() error) error {
+	_, err := callBounded(name, fn)
+	return err
+}
+
+// callBounded runs fn and gives up waiting after nativeCallTimeout. On a timeout
+// the call is still running, and late receives its result when it finishes, so
+// the caller can reconcile whatever it does after the caller has moved on. late
+// is nil when fn finished in time.
+func callBounded(name string, fn func() error) (late <-chan error, err error) {
 	done := make(chan error, 1)
 	go func() { done <- fn() }()
 	select {
 	case err := <-done:
-		return err
+		return nil, err
 	case <-time.After(nativeCallTimeout):
-		return fmt.Errorf("%s timed out after %s", name, nativeCallTimeout)
+		return done, fmt.Errorf("%s timed out after %s", name, nativeCallTimeout)
 	}
+}
+
+// settleAfterAbandonedStart reconciles the pipeline after a start that timed out
+// and finished later. Acquisition had already failed and released everything,
+// so nothing else would notice that the start went through.
+func settleAfterAbandonedStart(late <-chan error) {
+	if late == nil {
+		return
+	}
+	go func() {
+		<-late
+		screenshotMu.Lock()
+		defer screenshotMu.Unlock()
+		videoPauseMu.Lock()
+		defer videoPauseMu.Unlock()
+		settleVideoLocked("capture_failed")
+	}()
+}
+
+// settleVideoLocked puts the pipeline in the state it should have when nothing
+// is recording: stopped if no viewer is connected and no screenshot hold needs
+// it, or stopped for a viewer whose tab is hidden. It stops nothing that
+// another owner needs. The caller holds screenshotMu and videoPauseMu, in that
+// order, and every native call is bounded.
+func settleVideoLocked(reason string) {
+	if captureHoldsVideo() || !screenshotUntil.IsZero() {
+		return
+	}
+	if getActiveSessions() > 0 {
+		// A viewer is connected. If its tab is hidden, its pause was set aside
+		// while recording; apply it now.
+		if videoPausedBy != nil && videoPauseForHiddenTab {
+			_ = withTimeout("stopping video", nativeInstance.VideoStop)
+		}
+		return
+	}
+	_ = withTimeout("stopping video", nativeInstance.VideoStop)
+	_ = withTimeout("restoring the display", func() error {
+		return applyHostDisplayAdvertisement(reason)
+	})
+	startVideoSleepModeTicker()
 }
 
 // nativeVideoSource makes sure the native pipeline runs for a recording.
@@ -124,7 +174,8 @@ func (nativeVideoSource) Acquire(_ context.Context) (capture.Codec, func(), erro
 			if !videoPauseForHiddenTab {
 				return "", nil, errors.New("video is paused while a person uploads a file or has the virtual media dialog open in the web UI")
 			}
-			if err := withTimeout("starting video", nativeInstance.VideoStart); err != nil {
+			if late, err := callBounded("starting video", nativeInstance.VideoStart); err != nil {
+				settleAfterAbandonedStart(late)
 				return "", nil, err
 			}
 		}
@@ -155,7 +206,7 @@ func startNativeVideoForCaptureLocked() error {
 		undo()
 		return err
 	}
-	_ = nativeInstance.VideoSetSleepMode(false)
+	_ = withTimeout("waking the capture chip", func() error { return nativeInstance.VideoSetSleepMode(false) })
 	// The codec setter only changes the setting, and starting an encoder that is
 	// already running is a no-op. After an H.265 viewer leaves, a screenshot can
 	// have started the encoder with the retained H.265 setting, so stop it first
@@ -178,8 +229,9 @@ func startNativeVideoForCaptureLocked() error {
 		undo()
 		return err
 	}
-	if err := withTimeout("starting video", nativeInstance.VideoStart); err != nil {
+	if late, err := callBounded("starting video", nativeInstance.VideoStart); err != nil {
 		undo()
+		settleAfterAbandonedStart(late)
 		return err
 	}
 	return nil
@@ -198,22 +250,10 @@ func releaseCaptureLease() {
 	videoPauseMu.Lock()
 	defer videoPauseMu.Unlock()
 
-	if captureLeases.Add(-1) > 0 || !screenshotUntil.IsZero() {
+	if captureLeases.Add(-1) > 0 {
 		return
 	}
-	if getActiveSessions() > 0 {
-		// A viewer is connected. If its tab is hidden, its pause was set aside
-		// while recording; apply it now.
-		if videoPausedBy != nil && videoPauseForHiddenTab {
-			_ = withTimeout("stopping video", nativeInstance.VideoStop)
-		}
-		return
-	}
-	_ = withTimeout("stopping video", nativeInstance.VideoStop)
-	_ = withTimeout("restoring the display", func() error {
-		return applyHostDisplayAdvertisement("capture_done")
-	})
-	startVideoSleepModeTicker()
+	settleVideoLocked("capture_done")
 }
 
 func captureAPIError(err error) *apiError {
