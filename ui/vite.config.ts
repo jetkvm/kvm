@@ -175,6 +175,7 @@ export default defineConfig(({ mode, command }) => {
             "/storage": deviceProxy,
             "/cloud": deviceProxy,
             "/developer": deviceProxy,
+            "/serial/ws": { ...deviceProxy, ws: true },
           }
         : undefined,
     },
