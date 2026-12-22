@@ -1,7 +1,10 @@
+import { lazy, Suspense } from "react";
+
 import { series, type Metric as MetricName, type Point } from "@/connection/quality";
 import Card from "@components/Card";
-import MetricsChart from "@components/MetricsChart";
 import { m } from "@localizations/messages.js";
+
+const MetricsChart = lazy(() => import("@components/MetricsChart"));
 
 function mean(values: number[]) {
   if (values.length === 0) return undefined;
@@ -38,7 +41,9 @@ export function Metric({
           {values.length === 0 ? (
             <p>{m.metric_waiting_for_data()}</p>
           ) : (
-            <MetricsChart data={data} minTop={minTop} unit={unit} referenceValue={mean(values)} />
+            <Suspense>
+              <MetricsChart data={data} minTop={minTop} unit={unit} referenceValue={mean(values)} />
+            </Suspense>
           )}
         </div>
       </Card>

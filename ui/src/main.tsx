@@ -1,8 +1,6 @@
 import { WarningIcon } from "@phosphor-icons/react/Warning";
 import { lazy } from "react";
 import ReactDOM from "react-dom/client";
-
-import "./index.css";
 import {
   createBrowserRouter,
   isRouteErrorResponse,
@@ -451,9 +449,7 @@ if (isOnDevice) {
   });
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  ReactDOM.createRoot(document.getElementById("root")!).render(<RouterProvider router={router} />);
-});
+ReactDOM.createRoot(document.getElementById("root")!).render(<RouterProvider router={router} />);
 
 // eslint-disable-next-line react-refresh/only-export-components
 function ErrorBoundary() {
