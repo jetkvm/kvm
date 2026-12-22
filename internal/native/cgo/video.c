@@ -296,6 +296,7 @@ static void venc_configure_limited_range_vui(int codec, RK_U32 height)
 
 pthread_t *venc_read_thread = NULL;
 volatile bool venc_running = false;
+static pthread_mutex_t venc_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 #define ENCODE_LEAD_WINDOW 64
 #define ENCODE_LEAD_GUARD_US 1000
@@ -452,7 +453,9 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
     }
 
     atomic_store(&encode_min_us, 0);
+    pthread_mutex_lock(&venc_mutex);
     venc_running = true;
+    pthread_mutex_unlock(&venc_mutex);
     venc_read_thread = malloc(sizeof(pthread_t));
     if (pthread_create(venc_read_thread, NULL, venc_read_stream, NULL) != 0)
     {
@@ -465,6 +468,12 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
 
 static bool venc_update_bitrate(void)
 {
+    pthread_mutex_lock(&venc_mutex);
+    if (!venc_running)
+    {
+        pthread_mutex_unlock(&venc_mutex);
+        return true;
+    }
     VENC_CHN_ATTR_S attr;
     int32_t ret = RK_MPI_VENC_GetChnAttr(VENC_CHANNEL, &attr);
     if (ret == RK_SUCCESS)
@@ -473,6 +482,7 @@ static bool venc_update_bitrate(void)
         set_venc_bitrate(&attr, bitrate, bitrate * 3 / 2);
         ret = RK_MPI_VENC_SetChnAttr(VENC_CHANNEL, &attr);
     }
+    pthread_mutex_unlock(&venc_mutex);
     if (ret != RK_SUCCESS)
         log_warn("cannot change the bitrate of the running encoder: %#x", ret);
     return ret == RK_SUCCESS;
@@ -493,7 +503,9 @@ void video_request_keyframe()
 
 static int32_t venc_stop()
 {
+    pthread_mutex_lock(&venc_mutex);
     venc_running = false;
+    pthread_mutex_unlock(&venc_mutex);
 
     int32_t ret;
     ret = RK_MPI_VENC_StopRecvFrame(VENC_CHANNEL);
@@ -2009,6 +2021,22 @@ void video_restart_streaming()
 
 static pthread_mutex_t detect_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+static double timings_fps(const struct v4l2_bt_timings *bt)
+{
+    return (double)bt->pixelclock / ((bt->height + bt->vfrontporch + bt->vsync + bt->vbackporch) *
+                                     (bt->width + bt->hfrontporch + bt->hsync + bt->hbackporch));
+}
+
+static uint32_t rounded_fps(double fps)
+{
+    return fps < 1 ? 1 : (uint32_t)(fps + 0.5);
+}
+
+static bool is_detected_fps(uint32_t fps)
+{
+    return fps <= detected_fps + 1 && fps + 1 >= detected_fps;
+}
+
 static bool detect_format(void)
 {
     struct v4l2_dv_timings dv_timings;
@@ -2061,21 +2089,16 @@ static bool detect_format(void)
     {
         log_info("Active width: %d", dv_timings.bt.width);
         log_info("Active height: %d", dv_timings.bt.height);
-        double frames_per_second = (double)dv_timings.bt.pixelclock /
-                                   ((dv_timings.bt.height + dv_timings.bt.vfrontporch + dv_timings.bt.vsync +
-                                     dv_timings.bt.vbackporch) *
-                                    (dv_timings.bt.width + dv_timings.bt.hfrontporch + dv_timings.bt.hsync +
-                                     dv_timings.bt.hbackporch));
+        double frames_per_second = timings_fps(&dv_timings.bt);
         log_info("Frames per second: %.2f fps", frames_per_second);
 
         // Round to nearest integer for the encoder rate control. CVT-RB
         // sources land a touch under (e.g. 119.91); rounding keeps the
         // encoder sized for the nominal rate.
-        uint32_t fps_int = (uint32_t)(frames_per_second + 0.5);
-        if (fps_int < 1) fps_int = 1;
+        uint32_t fps_int = rounded_fps(frames_per_second);
         // Tolerate ±1 fps wobble between SOURCE_CHANGE events without
         // tearing down the pipeline.
-        bool fps_changed = fps_int > detected_fps + 1 || fps_int + 1 < detected_fps;
+        bool fps_changed = !is_detected_fps(fps_int);
         bool should_restart = dv_timings.bt.width != detected_width || dv_timings.bt.height != detected_height || fps_changed || !detected_signal;
 
         detected_width = dv_timings.bt.width;
@@ -2108,7 +2131,8 @@ static void take_new_signal(void)
     usleep(STALL_POLL_MS * 1000);
     if (ioctl(sub_dev_fd, VIDIOC_QUERY_DV_TIMINGS, &timings) != 0 || !same_mode(&timings.bt, &previous.bt))
         return;
-    if (detected_signal && timings.bt.width == detected_width && timings.bt.height == detected_height)
+    if (detected_signal && timings.bt.width == detected_width && timings.bt.height == detected_height &&
+        is_detected_fps(rounded_fps(timings_fps(&timings.bt))))
         return;
     if (ioctl(sub_dev_fd, VIDIOC_S_DV_TIMINGS, &timings) != 0)
     {
@@ -2186,7 +2210,7 @@ void video_set_quality_factor(float factor)
 {
     quality_factor = factor;
 
-    if (venc_running && !venc_update_bitrate())
+    if (!venc_update_bitrate())
         video_restart_streaming();
 }
 
