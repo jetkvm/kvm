@@ -9,7 +9,9 @@ const source = readFileSync(new URL("../src/cloudVersion.ts", import.meta.url), 
 );
 const outputText = stripTypeScriptTypes(source);
 const cloudVersionModule = `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`;
-const { selectCloudUiVersion, versionedCloudPath } = await import(cloudVersionModule);
+const { selectCloudUiVersion, unversionedCloudPath, versionedCloudPath } = await import(
+  cloudVersionModule
+);
 
 const floor = "0.5.0";
 const pathFor = (pathname, deviceVersion) =>
@@ -44,6 +46,22 @@ assert.equal(
 for (const deviceVersion of ["0.5.11", "0.4.8", "not-a-version", "0.5.11-mini"]) {
   const moved = pathFor("/v/0.5.10/devices/abc", deviceVersion);
   assert.equal(pathFor(moved, deviceVersion), null, `${deviceVersion}: the new address stays`);
+}
+
+const unversionedAddress = page => new URL(unversionedCloudPath(page), "https://cloud.test").href;
+
+assert.equal(
+  unversionedAddress("devices/abc/settings/mouse"),
+  "https://cloud.test/devices/abc/settings/mouse",
+  "an address with a version keeps the page",
+);
+assert.equal(unversionedAddress(""), "https://cloud.test/", "a version without a page");
+for (const prefix of ["/", "//", "\\", "/\\", "\t/", "\n/", "\r\\", "/\t/", "\t\n\r//"]) {
+  assert.equal(
+    unversionedAddress(`${prefix}other.test/page`),
+    "https://cloud.test/other.test/page",
+    `${JSON.stringify(prefix)} before the page stays on the cloud address`,
+  );
 }
 
 async function loadDeviceVersion({ versionedUi }) {

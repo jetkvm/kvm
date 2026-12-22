@@ -24,3 +24,7 @@ export function versionedCloudPath(pathname: string, version: string): string | 
   if (versioned?.[1] === version) return null;
   return `/v/${version}${versioned ? (versioned[2] ?? "/") : pathname}`;
 }
+
+export function unversionedCloudPath(page = ""): string {
+  return `/${page.replace(/^[/\\\s]+/, "")}`;
+}
