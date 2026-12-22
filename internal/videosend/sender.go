@@ -1,6 +1,7 @@
 package videosend
 
 import (
+	"errors"
 	"math/rand/v2"
 	"strings"
 	"sync"
@@ -20,7 +21,10 @@ import (
 const (
 	pionInterval = time.Second
 	lastIndex    = 1<<32 - 1<<16
+	pacedBatch   = 16
 )
+
+var errInterrupted = errors.New("the connection changed before the whole frame was sent")
 
 type stream struct {
 	ssrc           uint32
@@ -35,6 +39,10 @@ type Sender struct {
 
 	net    *routeNet
 	stream atomic.Pointer[stream]
+
+	// frameMu keeps the packets of two frames apart: a paced send releases mu
+	// between its batches. It is locked before mu.
+	frameMu sync.Mutex
 
 	mu            sync.Mutex
 	keys          *srtpKeys
@@ -166,6 +174,8 @@ func (s *Sender) resend(nack *rtcp.TransportLayerNack) {
 }
 
 func (s *Sender) WriteFrame(track *webrtc.TrackLocalStaticSample, frame []byte, elapsed time.Duration) (timestamp uint32, sent bool, err error) {
+	s.frameMu.Lock()
+	defer s.frameMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stream.Load() == nil {
@@ -218,5 +228,38 @@ func (s *Sender) writeDirect(frame []byte) (sent bool, err error) {
 	if count == 0 {
 		return true, nil
 	}
-	return true, s.engine.send(r, first, count)
+	return true, s.sendPackets(r, first, count)
+}
+
+// sendPackets is called with mu locked, and unlocks it while it waits between
+// the batches of a paced route, so that lost packets are sent again meanwhile.
+func (s *Sender) sendPackets(r *route, first uint32, count int) (err error) {
+	e := s.engine
+	next := time.Now()
+	for {
+		n := count
+		if r.pace > 0 {
+			n = min(count, pacedBatch)
+		}
+		if sendErr := e.send(r, first, n); sendErr != nil {
+			err = sendErr
+		}
+		first += uint32(n)
+		count -= n
+		if count == 0 {
+			return err
+		}
+
+		next = next.Add(time.Duration(n) * time.Duration(r.pace) * time.Microsecond)
+		s.mu.Unlock()
+		time.Sleep(time.Until(next))
+		s.mu.Lock()
+		if s.engine != e {
+			// Close or new keys freed the engine and the rest of the frame.
+			return errInterrupted
+		}
+		if current := s.net.current.Load(); current != nil {
+			r = current
+		}
+	}
 }
