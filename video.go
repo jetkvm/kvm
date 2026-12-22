@@ -228,6 +228,8 @@ func doVideoSleepModeTicker(ctx context.Context, duration time.Duration) {
 	for {
 		select {
 		case <-timer.C:
+			// The check and the sleep call share videoPauseMu, the lock a
+			// recording takes its lease under, so one cannot start in between.
 			videoPauseMu.Lock()
 			if ctx.Err() != nil || getActiveSessions() > 0 || vncVideoHeld.Load() || captureHoldsVideo() {
 				videoPauseMu.Unlock()

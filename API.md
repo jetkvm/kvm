@@ -99,8 +99,13 @@ JetKVM does not shorten it. The maximum is 60 seconds, enough to record a
 computer that restarts and finishes the UEFI boot. Change it with the
 `setCaptureMaxDuration` method, which needs the Admin role, up to 120 seconds.
 
+Once video is flowing, the status line is already sent, so a clip that ends
+early says so in the `X-Capture-Status` trailer: `complete`, or `incomplete:`
+with the reason, for example when it reached the size limit or another request
+stopped the video. Check it before you trust the length of a clip.
+
 The JetKVM records one clip at a time. A second call gets status 429 with a
-`Retry-After` header. A clip also stops at 64 MiB. If no keyframe arrives within
+`Retry-After` header. A clip also stops at 64 MiB, and says so in the trailer. If no keyframe arrives within
 10 seconds, for example because the computer sends no picture, the call gets
 status 504. If a browser session streams H.265, the call gets status 409. While
 OS Services sends the video, the call gets status 503.
