@@ -1822,7 +1822,8 @@ static void *run_video_stream_body(void *arg)
                 eventfd_write(stall_event_fd, 1);
 
             stFrame.stVFrame.pMbBlk = buffers[buf.index].mb_blk;
-            if (!encoded)
+            // A clock reset means the early encode was mistimed and may have read stale lines.
+            if (!encoded || frame_clock.settled == 0)
             {
                 RK_U64 pts = start_us > last_pts ? start_us : last_pts + 1;
                 if (send_frame(&stFrame, buffers[buf.index].mb_blk, pts, num) == RK_SUCCESS)
