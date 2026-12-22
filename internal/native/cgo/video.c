@@ -40,6 +40,7 @@
 #define SIGNAL_LOCK_TIMEOUT_US 1000000
 #define STALL_US 100000
 #define STALL_POLL_MS 20
+#define NEW_MODE_STABLE_MS 80
 
 #define RK_ALIGN(x, a) (((x) + (a)-1) & ~((a)-1))
 #define RK_ALIGN_2(x) RK_ALIGN(x, 2)
@@ -2121,19 +2122,25 @@ static bool same_mode(const struct v4l2_bt_timings *a, const struct v4l2_bt_timi
     return a->width == b->width && a->height == b->height && a->pixelclock == b->pixelclock;
 }
 
+static bool is_detected_mode(const struct v4l2_bt_timings *bt)
+{
+    return detected_signal && bt->width == detected_width && bt->height == detected_height &&
+           is_detected_fps(rounded_fps(timings_fps(bt)));
+}
+
 static void take_new_signal(void)
 {
-    struct v4l2_dv_timings timings, previous;
-    memset(&previous, 0, sizeof(previous));
-    memset(&timings, 0, sizeof(timings));
-    if (ioctl(sub_dev_fd, VIDIOC_QUERY_DV_TIMINGS, &previous) != 0)
+    struct v4l2_dv_timings timings, first;
+    memset(&first, 0, sizeof(first));
+    if (ioctl(sub_dev_fd, VIDIOC_QUERY_DV_TIMINGS, &first) != 0 || is_detected_mode(&first.bt))
         return;
-    usleep(STALL_POLL_MS * 1000);
-    if (ioctl(sub_dev_fd, VIDIOC_QUERY_DV_TIMINGS, &timings) != 0 || !same_mode(&timings.bt, &previous.bt))
-        return;
-    if (detected_signal && timings.bt.width == detected_width && timings.bt.height == detected_height &&
-        is_detected_fps(rounded_fps(timings_fps(&timings.bt))))
-        return;
+    for (int waited_ms = 0; waited_ms < NEW_MODE_STABLE_MS; waited_ms += STALL_POLL_MS)
+    {
+        usleep(STALL_POLL_MS * 1000);
+        memset(&timings, 0, sizeof(timings));
+        if (ioctl(sub_dev_fd, VIDIOC_QUERY_DV_TIMINGS, &timings) != 0 || !same_mode(&timings.bt, &first.bt))
+            return;
+    }
     if (ioctl(sub_dev_fd, VIDIOC_S_DV_TIMINGS, &timings) != 0)
     {
         log_error("error VIDIOC_S_DV_TIMINGS: %s", strerror(errno));
