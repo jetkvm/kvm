@@ -23,6 +23,10 @@ const (
 
 	// A read waits for its whole fetch, so read-ahead shrinks on slow links.
 	httpCacheSlowFetch = time.Second
+
+	// A failed fetch is tried once more as the original read, so a read of a
+	// stalled origin fails after twice this time.
+	httpRequestTimeout = 30 * time.Second
 )
 
 // httpMediaReader reads a remote image through a block cache. The image must
@@ -34,7 +38,7 @@ type httpMediaReader struct {
 
 func newHTTPMediaReader(url string, size int64) *httpMediaReader {
 	ctx, cancel := context.WithCancel(context.Background())
-	transport := httpreadat.WithRoundTripper(partialContentTransport{ctx})
+	transport := httpreadat.WithRoundTripper(partialContentTransport{ctx, httpRequestTimeout})
 	return &httpMediaReader{
 		RangeReader: httpreadat.New(url,
 			transport,
@@ -53,34 +57,55 @@ func (r *httpMediaReader) Close() {
 // range. httpreadat ignores the status, so an error page would otherwise be
 // read as image data. A 416 response loses its body and thus reads as EOF.
 type partialContentTransport struct {
-	ctx context.Context
+	ctx     context.Context
+	timeout time.Duration
 }
 
 func (t partialContentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := http.DefaultTransport.RoundTrip(req.WithContext(t.ctx))
+	ctx, cancel := context.WithTimeout(t.ctx, t.timeout)
+	resp, err := http.DefaultTransport.RoundTrip(req.WithContext(ctx))
 	if err != nil {
+		cancel()
 		return nil, err
 	}
-	isRedirect := resp.StatusCode >= 300 && resp.StatusCode < 400
-	switch {
-	case resp.StatusCode == http.StatusRequestedRangeNotSatisfiable:
+	resp.Body = cancelOnClose{resp.Body, cancel}
+	if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
 		_ = resp.Body.Close()
 		resp.Body = http.NoBody
-	case resp.StatusCode != http.StatusPartialContent && !isRedirect:
+		return resp, nil
+	}
+	if err := checkRangeResponse(req, resp); err != nil {
 		_ = resp.Body.Close()
-		return nil, fmt.Errorf("unexpected range response: %s", resp.Status)
-	case !startsAtRequestedOffset(req, resp):
-		_ = resp.Body.Close()
-		return nil, fmt.Errorf("requested %s, got %s", req.Header.Get("Range"), resp.Header.Get("Content-Range"))
+		return nil, err
 	}
 	return resp, nil
 }
 
-// startsAtRequestedOffset accepts responses without a Content-Range header.
-func startsAtRequestedOffset(req *http.Request, resp *http.Response) bool {
-	got := strings.ToLower(resp.Header.Get("Content-Range"))
-	start, _, _ := strings.Cut(strings.TrimPrefix(req.Header.Get("Range"), "bytes="), "-")
-	return got == "" || strings.HasPrefix(got, "bytes "+start+"-")
+// cancelOnClose keeps the deadline of a request active while its body is read.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b cancelOnClose) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
+}
+
+func checkRangeResponse(req *http.Request, resp *http.Response) error {
+	isRedirect := resp.StatusCode >= 300 && resp.StatusCode < 400
+	if isRedirect && resp.Header.Get("Location") != "" {
+		return nil
+	}
+	if resp.StatusCode != http.StatusPartialContent {
+		return fmt.Errorf("unexpected range response: %s", resp.Status)
+	}
+	want, got := req.Header.Get("Range"), resp.Header.Get("Content-Range")
+	start, _, _ := strings.Cut(strings.TrimPrefix(want, "bytes="), "-")
+	if !strings.HasPrefix(strings.ToLower(got), "bytes "+start+"-") {
+		return fmt.Errorf("requested %s, got %q", want, got)
+	}
+	return nil
 }
 
 type cachedBlock struct {

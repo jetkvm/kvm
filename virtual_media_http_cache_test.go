@@ -216,12 +216,16 @@ func TestHTTPMediaReaderDoesNotCacheFailures(t *testing.T) {
 		"dropped connection": {func(w http.ResponseWriter, r *http.Request) {
 			panic(http.ErrAbortHandler)
 		}, false},
+		"partial content without a range": {garbagePage(http.StatusPartialContent), true},
+		"redirect without a location":     {garbagePage(http.StatusFound), true},
 		"truncated body": {func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Range", "bytes 16384-20479/65536")
 			w.Header().Set("Content-Length", "4096")
 			w.WriteHeader(http.StatusPartialContent)
 			_, _ = w.Write(garbage[:100])
 		}, false},
 		"empty body": {func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Range", "bytes 16384-20479/65536")
 			w.WriteHeader(http.StatusPartialContent)
 		}, false},
 	}
@@ -295,6 +299,33 @@ func TestHTTPMediaReaderConcurrentReads(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+func TestHTTPMediaReaderFollowsRedirects(t *testing.T) {
+	origin := newTestImageOrigin(t, 4*httpCacheBlockSize)
+	redirect := httptest.NewServer(http.RedirectHandler(origin.URL, http.StatusFound))
+	t.Cleanup(redirect.Close)
+	reader := newHTTPMediaReader(redirect.URL, int64(len(origin.image)))
+	t.Cleanup(reader.Close)
+
+	origin.checkRead(t, reader, httpCacheBlockSize, 4096)
+}
+
+func TestPartialContentTransportTimesOutInABody(t *testing.T) {
+	origin := newTestImageOrigin(t, httpCacheBlockSize)
+	fault := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Range", "bytes 0-4095/16384")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(origin.image[:100])
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	origin.fault.Store(&fault)
+
+	reader := httpreadat.New(origin.URL, httpreadat.WithRoundTripper(partialContentTransport{t.Context(), 100 * time.Millisecond}))
+	if _, err := reader.ReadAt(make([]byte, 4096), 0); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("read of a stalled body returned %v", err)
+	}
 }
 
 func TestHTTPMediaReaderCloseAbortsFetch(t *testing.T) {
