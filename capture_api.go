@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -22,10 +23,16 @@ const defaultRecordingDuration = 10 * time.Second
 // configuredCaptureMaxDuration is the operator-configured recording ceiling.
 // The capture package additionally clamps it to capture.HardMaxDuration.
 func configuredCaptureMaxDuration() time.Duration {
-	if config == nil || config.CaptureMaxDurationSec <= 0 {
+	configLock.Lock()
+	seconds := 0
+	if config != nil {
+		seconds = config.CaptureMaxDurationSec
+	}
+	configLock.Unlock()
+	if seconds <= 0 {
 		return capture.DefaultMaxDuration
 	}
-	return time.Duration(config.CaptureMaxDurationSec) * time.Second
+	return time.Duration(seconds) * time.Second
 }
 
 func rpcGetCaptureMaxDuration() (int, error) {
@@ -37,19 +44,53 @@ func rpcSetCaptureMaxDuration(seconds int) error {
 	if seconds < 1 || seconds > max {
 		return fmt.Errorf("invalid capture max duration: %d (must be 1-%d seconds)", seconds, max)
 	}
+	// SaveConfig takes configLock itself, so the write is locked separately.
+	configLock.Lock()
 	config.CaptureMaxDurationSec = seconds
+	configLock.Unlock()
 	if err := SaveConfig(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 	return nil
 }
 
-// nativeVideoSource makes sure the native pipeline is running for a capture.
+// captureLeases counts recordings that need the native video pipeline to keep
+// running. It is changed only under videoPauseMu but read lock-free, so the
+// session, screenshot, sleep-mode and display code can consult it without
+// taking that lock (and without lock-ordering trouble).
+var captureLeases atomic.Int32
+
+// captureHoldsVideo reports whether a recording is using the video pipeline.
+// While it does, nothing else may stop the pipeline, put the sensor to sleep
+// or hide the host display.
+func captureHoldsVideo() bool { return captureLeases.Load() > 0 }
+
+// nativeCallTimeout is how long acquiring or releasing the pipeline may wait on
+// the native process before giving up. The native calls take no context, so a
+// stuck one is abandoned rather than cancelled; the point is to never hold the
+// capture slot or an API request on it.
+const nativeCallTimeout = 5 * time.Second
+
+func withTimeout(name string, fn func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- fn() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(nativeCallTimeout):
+		return fmt.Errorf("%s timed out after %s", name, nativeCallTimeout)
+	}
+}
+
+// nativeVideoSource makes sure the native pipeline runs for a recording.
 //
-// With a WebRTC session active the pipeline already belongs to that session,
-// so it is left alone and its codec is reported. With none, the pipeline is
-// started in H.264 and stopped again afterwards, mirroring what the first and
-// last session do.
+// With a WebRTC session the pipeline already belongs to it and is left running,
+// but the recording still takes a lease so the pipeline is not stopped under it
+// if that session closes. With none, the pipeline is started in H.264. Either
+// way, when the last lease goes and no session is connected, the pipeline is
+// stopped again. The decision to stop is made under videoPauseMu, the lock a
+// connecting session starts video under, so a session that connects meanwhile
+// is never left without frames.
 type nativeVideoSource struct{}
 
 func (nativeVideoSource) Acquire(_ context.Context) (capture.Codec, func(), error) {
@@ -59,38 +100,60 @@ func (nativeVideoSource) Acquire(_ context.Context) (capture.Codec, func(), erro
 	if osServicesOwnsVideo() {
 		return "", nil, errors.New("OS Services is showing its own video; the host's display is not being captured")
 	}
+
+	codec := capture.CodecH264
 	if getActiveSessions() > 0 {
-		codec := capture.CodecH264
 		if s := currentSession; s != nil && s.codecMimeType == webrtc.MimeTypeH265 {
 			codec = capture.CodecH265
 		}
-		return codec, func() {}, nil
+	} else if err := startNativeVideoForCaptureLocked(); err != nil {
+		return "", nil, err
 	}
 
+	captureLeases.Add(1)
+	return codec, releaseCaptureLease, nil
+}
+
+// startNativeVideoForCaptureLocked starts the pipeline in H.264 with no session
+// connected. The caller holds videoPauseMu. On failure the host display
+// advertisement and sleep ticker are put back as they were.
+func startNativeVideoForCaptureLocked() error {
 	stopVideoSleepModeTicker()
-	if err := setHostDisplayAdvertised(true, "capture", false); err != nil {
+	undo := func() {
+		_ = applyHostDisplayAdvertisement("capture_failed")
 		startVideoSleepModeTicker()
-		return "", nil, err
+	}
+	if err := setHostDisplayAdvertised(true, "capture", false); err != nil {
+		undo()
+		return err
 	}
 	_ = nativeInstance.VideoSetSleepMode(false)
-	if err := nativeInstance.VideoSetCodecType(0); err != nil {
-		startVideoSleepModeTicker()
-		return "", nil, err
+	if err := withTimeout("setting the video codec", func() error { return nativeInstance.VideoSetCodecType(0) }); err != nil {
+		undo()
+		return err
 	}
-	if err := nativeInstance.VideoStart(); err != nil {
-		startVideoSleepModeTicker()
-		return "", nil, err
+	if err := withTimeout("starting video", nativeInstance.VideoStart); err != nil {
+		undo()
+		return err
 	}
+	return nil
+}
 
-	return capture.CodecH264, func() {
-		// A session that connected meanwhile now owns the pipeline.
-		if getActiveSessions() > 0 {
-			return
-		}
-		stopNativeVideo()
-		_ = applyHostDisplayAdvertisement("capture_done")
-		startVideoSleepModeTicker()
-	}, nil
+func releaseCaptureLease() {
+	// Read the screenshot hold before taking videoPauseMu: the screenshot code
+	// locks in the other order (screenshotMu, then videoPauseMu).
+	screenshotMu.Lock()
+	screenshotHolds := !screenshotUntil.IsZero()
+	screenshotMu.Unlock()
+
+	videoPauseMu.Lock()
+	defer videoPauseMu.Unlock()
+	if captureLeases.Add(-1) > 0 || getActiveSessions() > 0 || screenshotHolds {
+		return
+	}
+	_ = withTimeout("stopping video", nativeInstance.VideoStop)
+	_ = applyHostDisplayAdvertisement("capture_done")
+	startVideoSleepModeTicker()
 }
 
 func captureAPIError(err error) *apiError {
