@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { VncState } from "@hooks/stores";
+import { useRTCStore, type VncState } from "@hooks/stores";
 import { type JsonRpcRequest, useJsonRpc } from "@hooks/useJsonRpc";
 
 export function useVncState() {
+  const channel = useRTCStore(store => store.rpcDataChannel);
   const [state, setState] = useState<VncState | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const revision = useRef(0);
@@ -41,8 +42,20 @@ export function useVncState() {
     // Settings stays mounted across disconnects. Wait for a snapshot from this channel.
     setState(null);
     setUnavailable(false);
-    refresh();
-  }, [refresh]);
+  }, [channel]);
+
+  useEffect(refresh, [refresh]);
+
+  useEffect(() => {
+    if (!channel || state || unavailable) return;
+    // Retry a missed initial read once, then only when the user returns to the tab.
+    const retry = window.setTimeout(refresh, 3000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearTimeout(retry);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [channel, state, unavailable, refresh]);
 
   return { state, unavailable, refresh, apply, send };
 }
