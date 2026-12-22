@@ -140,6 +140,7 @@ const wakeResumeTimeout = 2 * time.Second
 
 type wakeTarget interface {
 	GetUsbState() string
+	IsBusSuspended() bool
 	WakeHost() error
 	TapShift() error
 }
@@ -166,16 +167,18 @@ func wakeHost(target wakeTarget, resumeTimeout time.Duration, admit func() error
 		return nil
 	}
 
-	if state != usbgadget.USBStateConfigured {
+	if state != usbgadget.USBStateConfigured || target.IsBusSuspended() {
 		if err := target.WakeHost(); err != nil {
 			return err
 		}
-		if !waitForUsbConfigured(target, resumeTimeout) {
+		if !waitForActiveBus(target, resumeTimeout) {
 			return nil
 		}
 		if err := admit(); err != nil {
 			return err
 		}
+		_ = target.TapShift()
+		return nil
 	}
 
 	if err := target.TapShift(); err != nil && !usbgadget.IsHIDTemporarilyUnavailableError(err) {
@@ -184,10 +187,10 @@ func wakeHost(target wakeTarget, resumeTimeout time.Duration, admit func() error
 	return nil
 }
 
-func waitForUsbConfigured(target wakeTarget, timeout time.Duration) bool {
+func waitForActiveBus(target wakeTarget, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for {
-		if target.GetUsbState() == usbgadget.USBStateConfigured {
+		if target.GetUsbState() == usbgadget.USBStateConfigured && !target.IsBusSuspended() {
 			return true
 		}
 		if time.Now().After(deadline) {

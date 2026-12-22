@@ -8,9 +8,12 @@ import (
 )
 
 type fakeWakeTarget struct {
-	states  []string
-	calls   []string
-	wakeErr error
+	states    []string
+	suspended bool
+	resumes   bool
+	calls     []string
+	wakeErr   error
+	shiftErr  error
 }
 
 func (f *fakeWakeTarget) GetUsbState() string {
@@ -21,14 +24,19 @@ func (f *fakeWakeTarget) GetUsbState() string {
 	return state
 }
 
+func (f *fakeWakeTarget) IsBusSuspended() bool { return f.suspended }
+
 func (f *fakeWakeTarget) WakeHost() error {
 	f.calls = append(f.calls, "wake")
+	if f.resumes {
+		f.suspended = false
+	}
 	return f.wakeErr
 }
 
 func (f *fakeWakeTarget) TapShift() error {
 	f.calls = append(f.calls, "shift")
-	return nil
+	return f.shiftErr
 }
 
 func TestWakeHost(t *testing.T) {
@@ -66,5 +74,36 @@ func TestWakeHostSendsNoKeyWhenInputIsRefusedAfterTheResume(t *testing.T) {
 	}
 	if !reflect.DeepEqual(target.calls, []string{"wake"}) {
 		t.Errorf("calls = %v, want only the wake signal", target.calls)
+	}
+}
+
+func TestWakeHostWakesAComputerThatSleepsWithAConfiguredBus(t *testing.T) {
+	notRead := errors.New("the host did not take the Shift press")
+	for _, tc := range []struct {
+		name   string
+		target fakeWakeTarget
+		want   []string
+	}{
+		{"the bus stays suspended", fakeWakeTarget{suspended: true}, []string{"wake"}},
+		{"the bus resumes", fakeWakeTarget{suspended: true, resumes: true}, []string{"wake", "shift"}},
+		{"the bus resumes before the host reads reports", fakeWakeTarget{suspended: true, resumes: true, shiftErr: notRead}, []string{"wake", "shift"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := tc.target
+			target.states = []string{"configured"}
+			if err := wakeHost(&target, 100*time.Millisecond, func() error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(target.calls, tc.want) {
+				t.Errorf("calls = %v, want %v", target.calls, tc.want)
+			}
+		})
+	}
+}
+
+func TestWakeHostReportsAKeyThatAnActiveHostDidNotTake(t *testing.T) {
+	target := &fakeWakeTarget{states: []string{"configured"}, shiftErr: errors.New("not taken")}
+	if err := wakeHost(target, 100*time.Millisecond, func() error { return nil }); err == nil {
+		t.Error("wakeHost reported success")
 	}
 }

@@ -31,6 +31,11 @@ func (u *UsbGadget) WakeHost() error {
 	return os.WriteFile(path.Join(udcClassPath, u.udc, "srp"), []byte("1"), 0200)
 }
 
+func (u *UsbGadget) IsBusSuspended() bool {
+	link, err := os.ReadFile(path.Join("/sys/kernel/debug/usb", u.udc, "link_state"))
+	return err == nil && strings.HasSuffix(strings.TrimSpace(string(link)), "Suspend")
+}
+
 // hidgDevicePath is the chardev used to verify HID function health after rebind.
 const hidgDevicePath = "/dev/hidg0"
 

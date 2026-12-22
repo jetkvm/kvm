@@ -688,6 +688,9 @@ func (u *UsbGadget) TapShift() error {
 		return nil
 	}
 
+	if _, err := u.keyboardWriteReportLocked(state.Modifier, keys); err != nil {
+		return err
+	}
 	written, err := u.keyboardWriteReportLocked(state.Modifier|shift, keys)
 	if err != nil {
 		return err
