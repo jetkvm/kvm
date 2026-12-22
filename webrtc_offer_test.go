@@ -372,6 +372,19 @@ func TestBrowserGetsTheVideoFromBeforeTheConnection(t *testing.T) {
 	waitForSessions(t, 0)
 }
 
+func TestAClosedSessionDoesNotStartVideo(t *testing.T) {
+	recorder := useSessionTestGlobals(t)
+	started := time.Now()
+	session := &Session{done: make(chan struct{})}
+	session.close()
+
+	session.startVideo()
+	time.Sleep(2 * hardwareKeyframeMinInterval)
+	if recorder.sentKeyframeSince(started) {
+		t.Error("a closed session requested a keyframe")
+	}
+}
+
 func TestSessionWithoutVideoLeavesOSServicesCodec(t *testing.T) {
 	useSessionTestGlobals(t)
 	service := &osServicesService{start: time.Now(), stateSignal: make(chan struct{}, 1)}

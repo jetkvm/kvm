@@ -138,14 +138,36 @@ func (c *connection) write(t *testing.T, frame []byte, elapsed time.Duration) ui
 
 func (c *connection) track(t *testing.T) *webrtc.TrackRemote {
 	t.Helper()
-	select {
-	case track := <-c.tracks:
-		_ = track.SetReadDeadline(time.Now().Add(10 * time.Second))
-		return track
-	case <-time.After(10 * time.Second):
-		t.Fatal("the peer received no video")
-		return nil
+	var track *webrtc.TrackRemote
+	for deadline := time.Now().Add(10 * time.Second); track == nil; {
+		if time.Now().After(deadline) {
+			t.Fatal("the peer received no video")
+		}
+		c.write(t, nalUnit([]byte{0x02, 0x01}, 20), 0)
+		select {
+		case track = <-c.tracks:
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
+	c.sender.mu.Lock()
+	last := uint16(c.sender.nextIndex - 1)
+	c.sender.mu.Unlock()
+	_ = track.SetReadDeadline(time.Now().Add(10 * time.Second))
+	for {
+		packet, _, err := track.ReadRTP()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if packet.SequenceNumber == last {
+			return track
+		}
+	}
+}
+
+func (c *connection) setNextIndex(index uint64) {
+	c.sender.mu.Lock()
+	defer c.sender.mu.Unlock()
+	c.sender.nextIndex = index
 }
 
 func readFrame(t *testing.T, track *webrtc.TrackRemote, depacketizer rtp.Depacketizer, last *uint16) ([]byte, uint32) {
@@ -185,14 +207,13 @@ func TestPeerReceivesTheFramesAcrossASequenceRollover(t *testing.T) {
 	} {
 		t.Run(test.mimeType, func(t *testing.T) {
 			c := connect(t, test.mimeType, webrtc.Configuration{})
-			c.sender.mu.Lock()
-			c.sender.nextIndex = 1<<16 - 20
-			c.sender.mu.Unlock()
+			c.setNextIndex(1<<16 - 1000)
+			track := c.track(t)
+			c.setNextIndex(1<<16 - 20)
 
 			sizes := []int{3, 40, 1100, 1160, 1161, 1200, 1201, 2400, 30000, 60000}
 			var frames [][]byte
 			var timestamps []uint32
-			track := (*webrtc.TrackRemote)(nil)
 			last := uint16(1<<16 - 21)
 			for i, size := range sizes {
 				var frame []byte
@@ -202,9 +223,6 @@ func TestPeerReceivesTheFramesAcrossASequenceRollover(t *testing.T) {
 				frame = append(frame, nalUnit(test.slice, size)...)
 				frames = append(frames, frame)
 				timestamps = append(timestamps, c.write(t, frame, time.Duration(i)*20*time.Millisecond))
-				if track == nil {
-					track = c.track(t)
-				}
 				got, timestamp := readFrame(t, track, test.depacketizer, &last)
 				if !bytes.Equal(got, frames[i]) {
 					t.Fatalf("frame of %d bytes: the peer decoded %d different bytes", len(frames[i]), len(got))
@@ -234,11 +252,7 @@ func TestLostPacketIsSentAgain(t *testing.T) {
 		t.Skip("only the device sends directly")
 	}
 	c := connect(t, webrtc.MimeTypeH264, webrtc.Configuration{})
-	c.write(t, nalUnit([]byte{0x65}, 100), 0)
 	track := c.track(t)
-	if _, _, err := track.ReadRTP(); err != nil {
-		t.Fatal(err)
-	}
 	c.write(t, nalUnit([]byte{0x41}, 5000), 16*time.Millisecond)
 	var packets []*rtp.Packet
 	for len(packets) == 0 || !packets[len(packets)-1].Marker {
@@ -292,12 +306,9 @@ func TestVideoThroughARelayUsesPion(t *testing.T) {
 		}},
 	})
 	frame := nalUnit([]byte{0x65}, 20000)
-	var track *webrtc.TrackRemote
+	track := c.track(t)
 	for i := range 5 {
 		c.write(t, frame, time.Duration(i)*time.Second/60)
-		if track == nil {
-			track = c.track(t)
-		}
 		if got, _ := readFrame(t, track, &codecs.H264Packet{}, nil); !bytes.Equal(got, frame) {
 			t.Fatalf("frame %d is different", i)
 		}
