@@ -688,15 +688,16 @@ func (u *UsbGadget) TapShift() error {
 		return nil
 	}
 
-	if _, err := u.keyboardWriteReportLocked(state.Modifier, keys); err != nil {
-		return err
-	}
-	written, err := u.keyboardWriteReportLocked(state.Modifier|shift, keys)
-	if err != nil {
-		return err
-	}
-	if !written {
-		return fmt.Errorf("the host did not take the Shift press")
+	var written bool
+	var err error
+	for _, modifier := range []byte{state.Modifier, state.Modifier | shift} {
+		written, err = u.keyboardWriteReportLocked(modifier, keys)
+		if err != nil {
+			return err
+		}
+		if !written {
+			return fmt.Errorf("the host did not take the Shift press")
+		}
 	}
 
 	for range tapShiftReleaseAttempts {
