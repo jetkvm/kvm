@@ -342,6 +342,7 @@ func TestBrowserGetsTheVideoFromBeforeTheConnection(t *testing.T) {
 	}
 
 	browser := connectBrowser(t, offerH264)
+	waitForVideoStart(t, browser.session)
 	browser.session.videoClockMu.Lock()
 	browser.session.videoStarted, browser.session.videoReady = false, false
 	browser.session.videoClockMu.Unlock()
@@ -400,5 +401,64 @@ func TestSessionWithoutVideoLeavesOSServicesCodec(t *testing.T) {
 	service.browserChanged(&Session{codecMimeType: webrtc.MimeTypeH264, VideoTrack: track})
 	if got := codec(); got != osservices.CodecH264 {
 		t.Errorf("after an H.264 session, OS Services codec = %s, want H.264", got)
+	}
+}
+
+func waitForVideoStart(t *testing.T, session *Session) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		session.videoClockMu.Lock()
+		ready := session.videoReady
+		session.videoClockMu.Unlock()
+		if ready {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the session did not start its video")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+type sleepRecordingNative struct {
+	native.EmptyNativeInterface
+	slept chan struct{}
+}
+
+func (n *sleepRecordingNative) VideoSleepModeSupported() bool { return true }
+
+func (n *sleepRecordingNative) VideoSetSleepMode(enabled bool) error {
+	if enabled {
+		close(n.slept)
+	}
+	return nil
+}
+
+func TestCaptureDoesNotSleepWhileItWaitsForTheNextViewer(t *testing.T) {
+	useSessionTestGlobals(t)
+	recorder := nativeInstance
+	sleeper := &sleepRecordingNative{slept: make(chan struct{})}
+	nativeInstance = sleeper
+	config.VideoSleepAfterSec = 1
+	t.Cleanup(func() {
+		stopVideoSleepModeTicker()
+		nativeInstance = recorder
+	})
+
+	onLastSessionDisconnected()
+	select {
+	case <-sleeper.slept:
+		t.Fatal("the capture went to sleep during the hold")
+	case <-time.After(1500 * time.Millisecond):
+	}
+
+	videoPauseMu.Lock()
+	videoIdleTimer.Reset(0)
+	videoPauseMu.Unlock()
+	select {
+	case <-sleeper.slept:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the capture did not sleep after the hold")
 	}
 }

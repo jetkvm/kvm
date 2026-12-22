@@ -37,7 +37,11 @@ func TestVideoPauseRetainsSessionOwnership(t *testing.T) {
 	oldNative, oldCurrent, oldPause := nativeInstance, currentSession, videoPausedBy
 	n := &pauseRecordingNative{}
 	nativeInstance, currentSession, videoPausedBy = n, b, nil
-	t.Cleanup(func() { nativeInstance, currentSession, videoPausedBy = oldNative, oldCurrent, oldPause })
+	oldCodec := nativeVideoCodec.Swap(videoCodecH264)
+	t.Cleanup(func() {
+		nativeInstance, currentSession, videoPausedBy = oldNative, oldCurrent, oldPause
+		nativeVideoCodec.Store(oldCodec)
+	})
 	pause := func(s *Session, value string) {
 		onRPCMessage(webrtc.DataChannelMessage{Data: []byte(`{"jsonrpc":"2.0","method":"setVideoStreamPaused","params":{"hiddenTab":false,"paused":` + value + `},"id":1}`)}, s)
 	}

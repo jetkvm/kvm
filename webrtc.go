@@ -1139,5 +1139,4 @@ func onLastSessionDisconnected() {
 		stopVideoWhenIdle()
 	}
 	videoPauseMu.Unlock()
-	startVideoSleepModeTicker()
 }
