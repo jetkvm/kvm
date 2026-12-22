@@ -46,6 +46,54 @@ const compiledMessagesWithoutSourcemaps: Plugin = {
   },
 };
 
+let base = "/";
+const oneLanguagePerPage: Plugin = {
+  name: "jetkvm:one-language-per-page",
+  apply: "build",
+  enforce: "pre",
+  configResolved(config) {
+    base = config.base;
+  },
+  load(id) {
+    if (/\/localization\/paraglide\/messages\/[a-z-]+\.js$/.test(id)) {
+      const index = readFileSync(resolve(id, "../_index.js"), "utf8");
+      const renamed = index.match(/^export \{ \w+ as "\w+" \}/gm) ?? [];
+      return [readFileSync(id, "utf8"), ...renamed].join("\n");
+    }
+    if (!id.endsWith("/localization/paraglide/messages.js")) return;
+    const { locales } = JSON.parse(readFileSync(`${inlangProject}/settings.json`, "utf8"));
+    const loaders = locales.map(
+      (locale: string) => `${JSON.stringify(locale)}: () => import("./messages/${locale}.js")`,
+    );
+    return `import { getLocale } from "./runtime.js";
+const loaders = { ${loaders.join(", ")} };
+export let m;
+export const ready = loaders[getLocale()]().then(messages => { m = messages; });`;
+  },
+  transformIndexHtml: (_html, { bundle }) =>
+    Object.values(bundle ?? {})
+      .filter(chunk => chunk.type === "chunk" && chunk.name === "main")
+      .map(chunk => ({
+        tag: "link",
+        attrs: { rel: "modulepreload", crossorigin: true, href: base + chunk.fileName },
+        injectTo: "head" as const,
+      })),
+};
+
+const mainModule = resolve("./src/main.tsx");
+const entryModules =
+  /paraglide\/(messages|runtime|registry)\.js|preload-helper|commonjsHelpers|^\0rolldown/;
+const staticImports = new Set<string>();
+
+function collectStaticImports(
+  id: string,
+  getModuleInfo: (id: string) => { importedIds: readonly string[] } | null,
+) {
+  if (staticImports.has(id) || entryModules.test(id)) return;
+  staticImports.add(id);
+  getModuleInfo(id)?.importedIds.forEach(next => collectStaticImports(next, getModuleInfo));
+}
+
 const labDevice: Plugin = {
   name: "jetkvm:lab-device",
   apply: "serve",
@@ -72,6 +120,7 @@ export default defineConfig(({ mode, command }) => {
     tailwindcss(),
     react(),
     compiledMessagesWithoutSourcemaps,
+    oneLanguagePerPage,
     labDevice,
   ];
 
@@ -83,7 +132,7 @@ export default defineConfig(({ mode, command }) => {
     paraglideVitePlugin({
       project: command === "serve" ? devInlangProject(JETKVM_DEV_LOCALES) : inlangProject,
       outdir: "./localization/paraglide",
-      outputStructure: command === "serve" ? "locale-modules" : "message-modules",
+      outputStructure: "locale-modules",
       cookieName: "JETKVM_LOCALE",
       strategy: ["cookie", "baseLocale"],
     }),
@@ -102,18 +151,11 @@ export default defineConfig(({ mode, command }) => {
           manualPureFunctions: ["console.debug"],
         },
         output: {
-          manualChunks: id => {
-            if (id.includes("node_modules")) {
-              // Let Rolldown handle tesseract.js naturally via dynamic import
-              // to avoid CommonJS/ESM interop issues across chunks
-              if (id.includes("tesseract")) return;
-              // Minified inside "vendor", the xterm addons can reference a
-              // renamed identifier from another module (Rolldown 1.0.0-rc.12);
-              // their own chunk keeps their names local.
-              if (id.includes("@xterm")) return "xterm";
-              return "vendor";
-            }
-            return null;
+          manualChunks: (id, { getModuleInfo }) => {
+            if (id.includes("@xterm")) return "xterm";
+            if (entryModules.test(id)) return "entry";
+            if (staticImports.size === 0) collectStaticImports(mainModule, getModuleInfo);
+            return staticImports.has(id) ? "main" : null;
           },
           assetFileNames: "assets/immutable/[name]-[hash][extname]",
           chunkFileNames: "assets/immutable/[name]-[hash].js",

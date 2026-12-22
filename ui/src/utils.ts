@@ -266,46 +266,33 @@ export function normalizeSortOrders(macros: KeySequence[]): KeySequence[] {
   }));
 }
 
-// Retrieves a localized message by its key, with optional inputs and options.
-function getLocalizedMessage(
-  messageKey: string, // name of the message in a localization file (e.g. "some_action_error")
-  inputs?: Record<string, unknown>, // replaces variables in the message (e.g. {error: err.message})
-  options?: Record<string, unknown>, // used to override the locale (e.g. {locale: "de"})
-): LocalizedString | undefined {
-  try {
-    type MessageFn = (
-      inputs?: Record<string, unknown>,
-      options?: Record<string, unknown>,
-    ) => LocalizedString;
-    const fn = (m as unknown as Record<string, MessageFn | undefined>)[messageKey];
-    return fn ? fn(inputs, options) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 type LocaleCode = (typeof locales)[number];
 
-export function map_locale_code_to_name(
-  currentLocale: LocaleCode,
-  locale: string,
-): [string, string] {
-  if (locale === "") {
-    return [m.locale_auto(), ""];
-  }
+const nativeLocaleNames: Record<LocaleCode, string> = {
+  cy: "Cymraeg",
+  da: "Dansk",
+  de: "Deutsch",
+  en: "English",
+  es: "Español",
+  fr: "Français",
+  it: "Italiano",
+  ja: "日本語",
+  ko: "한국어",
+  nb: "Norsk (bokmål)",
+  pt: "Português",
+  ru: "Русский",
+  sk: "Slovenčina",
+  sv: "Svenska",
+  tr: "Türkçe",
+  uk: "Українська",
+  "zh-tw": "中文 (繁體)",
+  zh: "中文 (简体)",
+};
 
-  // Use the locale directly with the message function
-  // The key pattern is locale_{locale} where underscores replace hyphens
-  const messageKey = `locale_${locale.replace("-", "_")}` as const;
-  const localizedName = getLocalizedMessage(messageKey, undefined, { locale: currentLocale });
-  const nativeName = getLocalizedMessage(messageKey, undefined, { locale });
-
-  if (localizedName && nativeName) {
-    return [localizedName, nativeName];
-  }
-
-  // Fallback if locale is not found or function not available
-  return [locale, ""];
+export function map_locale_code_to_name(locale: LocaleCode | ""): [string, string] {
+  if (locale === "") return [m.locale_auto(), ""];
+  const localizedNames = m as unknown as Record<string, () => LocalizedString>;
+  return [localizedNames[`locale_${locale.replace("-", "_")}`](), nativeLocaleNames[locale]];
 }
 
 export function deleteCookie(name: string, domain?: string, path = "/") {

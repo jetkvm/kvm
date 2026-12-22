@@ -262,6 +262,7 @@ export async function enablePasswordFromSettings(
   const confirmPasswordInput = page.locator('input[type="password"]').nth(1);
   await passwordInput.fill(password);
   await confirmPasswordInput.fill(confirmPassword ?? password);
+  await expect(confirmPasswordInput).toHaveAttribute("value", confirmPassword ?? password);
 
   const secureButton = page.getByRole("button", {
     name: /Set password/i,

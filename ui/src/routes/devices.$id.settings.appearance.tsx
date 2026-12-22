@@ -56,8 +56,8 @@ export default function SettingsAppearanceRoute() {
   const [currentLocale, setCurrentLocale] = useState(getLocale());
 
   const localeOptions = useMemo(() => {
-    return ["", ...locales].map(code => {
-      const [localizedName, nativeName] = map_locale_code_to_name(currentLocale, code);
+    return (["", ...locales] as const).map(code => {
+      const [localizedName, nativeName] = map_locale_code_to_name(code);
       // don't repeat the name if it's the same in both locales (or blank)
       const label =
         nativeName && nativeName !== localizedName
@@ -65,7 +65,7 @@ export default function SettingsAppearanceRoute() {
           : localizedName;
       return { value: code, label: label };
     });
-  }, [currentLocale]);
+  }, []);
 
   const handleLocaleChange = (newLocale: string) => {
     if (newLocale === currentLocale) return;
@@ -80,6 +80,7 @@ export default function SettingsAppearanceRoute() {
       setLocale(validLocale); // tell the i18n system to change locale
     } else {
       deleteCookie("JETKVM_LOCALE", "", "/"); // delete the cookie that the i18n system uses to store the locale
+      window.location.reload();
     }
 
     setCurrentLocale(validLocale);

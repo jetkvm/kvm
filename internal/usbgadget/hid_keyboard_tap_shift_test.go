@@ -37,20 +37,20 @@ func TestTapShift(t *testing.T) {
 		{
 			name:    "nothing held",
 			held:    KeysDownState{Modifier: 0, Keys: make([]byte, hidKeyBufferSize)},
-			want:    [][]byte{{0x02, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0}},
-			reports: 2,
+			want:    [][]byte{{0, 0, 0, 0, 0, 0, 0, 0}, {0x02, 0, 0, 0, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0, 0, 0}},
+			reports: 3,
 		},
 		{
 			name:    "a held key and Control stay held",
 			held:    KeysDownState{Modifier: ModifierMaskLeftControl, Keys: []byte{0x04, 0, 0, 0, 0, 0}},
-			want:    [][]byte{{0x03, 0, 0x04, 0, 0, 0, 0, 0}, {0x01, 0, 0x04, 0, 0, 0, 0, 0}},
-			reports: 2,
+			want:    [][]byte{{0x01, 0, 0x04, 0, 0, 0, 0, 0}, {0x03, 0, 0x04, 0, 0, 0, 0, 0}, {0x01, 0, 0x04, 0, 0, 0, 0, 0}},
+			reports: 3,
 		},
 		{
 			name:    "a held left Shift stays held and the right Shift taps",
 			held:    KeysDownState{Modifier: ModifierMaskLeftShift, Keys: make([]byte, hidKeyBufferSize)},
-			want:    [][]byte{{0x22, 0, 0, 0, 0, 0, 0, 0}, {0x02, 0, 0, 0, 0, 0, 0, 0}},
-			reports: 2,
+			want:    [][]byte{{0x02, 0, 0, 0, 0, 0, 0, 0}, {0x22, 0, 0, 0, 0, 0, 0, 0}, {0x02, 0, 0, 0, 0, 0, 0, 0}},
+			reports: 3,
 		},
 		{
 			name:    "both Shift keys held",
