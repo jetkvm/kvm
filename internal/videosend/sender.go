@@ -1,6 +1,7 @@
 package videosend
 
 import (
+	"errors"
 	"math/rand/v2"
 	"strings"
 	"sync"
@@ -22,6 +23,8 @@ const (
 	lastIndex    = 1<<32 - 1<<16
 	pacedBatch   = 16
 )
+
+var errInterrupted = errors.New("the connection changed before the whole frame was sent")
 
 type stream struct {
 	ssrc           uint32
@@ -253,7 +256,7 @@ func (s *Sender) sendPackets(r *route, first uint32, count int) (err error) {
 		s.mu.Lock()
 		if s.engine != e {
 			// Close or new keys freed the engine and the rest of the frame.
-			return err
+			return errInterrupted
 		}
 		if current := s.net.current.Load(); current != nil {
 			r = current
