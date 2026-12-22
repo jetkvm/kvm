@@ -18,7 +18,7 @@ int videosend_packetize(videosend_t *s, bool h265, const uint8_t *frame, uint32_
 const uint8_t *videosend_payload(videosend_t *s, uint32_t index, uint32_t *len);
 void videosend_forget(videosend_t *s, uint32_t index);
 int videosend_send(videosend_t *s, int fd, const struct sockaddr *addr, socklen_t addr_len, uint32_t first_index,
-                   uint32_t count, uint32_t pace_us);
+                   uint32_t count);
 int videosend_resend(videosend_t *s, int fd, const struct sockaddr *addr, socklen_t addr_len, uint16_t sequence);
 
 #endif

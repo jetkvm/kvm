@@ -9,7 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/uio.h>
-#include <time.h>
 
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
@@ -304,11 +303,13 @@ static int send_batch(videosend_t *s, int fd, const struct sockaddr *addr, sockl
     }
 
     int result = 0;
+    bool segmentation = s->segmentation;
+    bool rejected = false;
     uint32_t i = 0;
     while (i < count)
     {
         uint32_t n = 1;
-        while (s->segmentation && i + n < count && iov[i + n].iov_len <= iov[i].iov_len &&
+        while (segmentation && i + n < count && iov[i + n].iov_len <= iov[i].iov_len &&
                iov[i + n - 1].iov_len == iov[i].iov_len)
             n++;
 
@@ -334,21 +335,23 @@ static int send_batch(videosend_t *s, int fd, const struct sockaddr *addr, sockl
         int err = send_message(fd, &msg);
         if (err != 0 && err != EAGAIN && n > 1)
         {
-            s->segmentation = false;
+            // Retry this batch as single packets, the next batch may segment again.
+            segmentation = false;
+            rejected = err == EINVAL || err == EIO || err == EOPNOTSUPP;
             continue;
         }
         if (err != 0)
             result = err;
+        else if (rejected)
+            s->segmentation = false; // Single packets pass, so segmentation itself is unusable.
         i += n;
     }
     return result;
 }
 
 int videosend_send(videosend_t *s, int fd, const struct sockaddr *addr, socklen_t addr_len, uint32_t first_index,
-                   uint32_t count, uint32_t pace_us)
+                   uint32_t count)
 {
-    struct timespec next;
-    clock_gettime(CLOCK_MONOTONIC, &next);
     int result = 0;
     for (uint32_t done = 0; done < count;)
     {
@@ -362,14 +365,6 @@ int videosend_send(videosend_t *s, int fd, const struct sockaddr *addr, socklen_
         if (err != 0)
             result = err;
         done += n;
-        if (pace_us > 0 && done < count)
-        {
-            next.tv_nsec += (long)pace_us * 1000L * n;
-            next.tv_sec += next.tv_nsec / 1000000000L;
-            next.tv_nsec %= 1000000000L;
-            while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL) == EINTR)
-                ;
-        }
     }
     return result;
 }

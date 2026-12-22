@@ -55,7 +55,7 @@ func (e *engine) forget(index uint32) {
 
 func (e *engine) send(r *route, first uint32, count int) error {
 	return withSocket(r, func(fd C.int, addr *C.struct_sockaddr, addrLen C.socklen_t) C.int {
-		return C.videosend_send(e.c, fd, addr, addrLen, C.uint32_t(first), C.uint32_t(count), C.uint32_t(r.pace))
+		return C.videosend_send(e.c, fd, addr, addrLen, C.uint32_t(first), C.uint32_t(count))
 	})
 }
 
