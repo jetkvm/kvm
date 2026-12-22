@@ -160,11 +160,15 @@ func (s *Session) sendEarlyVideoLocked() (timestamp uint32, sent bool, err error
 	for s.videoReady && len(s.earlyVideo) > 0 {
 		frame := s.earlyVideo[0]
 		timestamp, sent, err = s.videoSender.WriteFrame(s.VideoTrack, frame.data, frame.elapsed)
+		if err != nil {
+			s.earlyVideo, s.earlyVideoSize = nil, 0
+			hardwareKeyframes.request()
+		}
 		if !sent {
 			return timestamp, false, err
 		}
-		s.videoStarted = true
 		s.earlyVideo = s.earlyVideo[1:]
+		s.videoStarted = len(s.earlyVideo) == 0
 	}
 	return timestamp, sent, err
 }
@@ -1043,7 +1047,7 @@ func prepareVideo(session *Session) {
 		return
 	}
 	videoPauseMu.Lock()
-	if getActiveSessions() == 0 && !vncVideoHeld.Load() {
+	if activeSession() == session && getActiveSessions() == 0 && !vncVideoHeld.Load() {
 		stopVideoSleepModeTicker()
 		_ = setHostDisplayAdvertised(true, "session_connecting", false)
 		startNativeVideoLocked(session)
@@ -1055,29 +1059,35 @@ func prepareVideo(session *Session) {
 
 const videoIdleHold = 10 * time.Second
 
-var (
-	videoIdleMu    sync.Mutex
-	videoIdleTimer *time.Timer
-)
+var videoIdleTimer *time.Timer
 
 func stopVideoWhenIdle() {
-	videoIdleMu.Lock()
-	defer videoIdleMu.Unlock()
 	if videoIdleTimer != nil {
 		videoIdleTimer.Stop()
 	}
-	videoIdleTimer = time.AfterFunc(videoIdleHold, func() {
-		if getActiveSessions() == 0 {
-			releaseVideo("video_idle")
+	var timer *time.Timer
+	timer = time.AfterFunc(videoIdleHold, func() {
+		screenshotMu.Lock()
+		defer screenshotMu.Unlock()
+		videoPauseMu.Lock()
+		defer videoPauseMu.Unlock()
+		if videoIdleTimer == timer && getActiveSessions() == 0 {
+			releaseVideoLocked("video_idle")
 		}
 	})
+	videoIdleTimer = timer
 }
 
 func releaseVideo(reason string) {
 	screenshotMu.Lock()
-	screenshot := !screenshotUntil.IsZero()
-	screenshotMu.Unlock()
-	if screenshot || !stopVideoUnlessBrowserWatches() {
+	defer screenshotMu.Unlock()
+	videoPauseMu.Lock()
+	defer videoPauseMu.Unlock()
+	releaseVideoLocked(reason)
+}
+
+func releaseVideoLocked(reason string) {
+	if !screenshotUntil.IsZero() || !stopVideoUnlessBrowserWatchesLocked() {
 		return
 	}
 	if getActiveSessions() == 0 {
@@ -1125,6 +1135,5 @@ func onLastSessionDisconnected() {
 		stopVideoWhenIdle()
 	}
 	videoPauseMu.Unlock()
-	_ = applyHostDisplayAdvertisement("last_session_disconnected")
 	startVideoSleepModeTicker()
 }

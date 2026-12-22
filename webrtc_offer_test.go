@@ -104,11 +104,11 @@ func useSessionTestGlobals(t *testing.T) *sessionVideoNative {
 	usbStateLock.Unlock()
 	t.Cleanup(func() {
 		waitForKeyframeRequests(t, recorder, keyframeBefore)
-		videoIdleMu.Lock()
+		videoPauseMu.Lock()
 		if videoIdleTimer != nil {
 			videoIdleTimer.Stop()
 		}
-		videoIdleMu.Unlock()
+		videoPauseMu.Unlock()
 		usbStateLock.Lock()
 		usbState = originalUSBState
 		usbStateLock.Unlock()
