@@ -126,7 +126,7 @@ func settleAfterAbandonedStart(late <-chan error) {
 // another owner needs. The caller holds screenshotMu and videoPauseMu, in that
 // order, and every native call is bounded.
 func settleVideoLocked(reason string) {
-	if captureHoldsVideo() || !screenshotUntil.IsZero() {
+	if captureHoldsVideo() || !screenshotUntil.IsZero() || vncVideoHeld.Load() {
 		return
 	}
 	if getActiveSessions() > 0 {
@@ -137,6 +137,15 @@ func settleVideoLocked(reason string) {
 		// when the video is already down.
 		if videoPausedBy != nil {
 			_ = withTimeout("stopping video", nativeInstance.VideoStop)
+			return
+		}
+		// A viewer that negotiated another codec while the recording held the
+		// encoder in H.264 gets its codec now.
+		if s := currentSession; s != nil && int(nativeVideoCodec.Load()) != sessionVideoCodecType(s) {
+			_ = withTimeout("applying the viewer's codec", func() error {
+				startNativeVideoLocked(s)
+				return nil
+			})
 		}
 		return
 	}
@@ -236,6 +245,9 @@ func startNativeVideoForCaptureLocked() error {
 		undo()
 		return err
 	}
+	// Keep the tracker in step so the next viewer does not stop a pipeline that
+	// is already in the codec it needs, or skip a switch it does need.
+	nativeVideoCodec.Store(videoCodecH264)
 	if late, err := callBounded("starting video", nativeInstance.VideoStart); err != nil {
 		undo()
 		settleAfterAbandonedStart(late)

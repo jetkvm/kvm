@@ -1031,6 +1031,12 @@ func startNativeVideoLocked(session *Session) {
 	if videoPausedBy != nil || osServicesOwnsVideo() {
 		return
 	}
+	if captureHoldsVideo() {
+		// A recording holds the encoder in H.264 and a codec switch would
+		// corrupt it. A viewer that negotiated another codec gets it when the
+		// recording ends (settleVideoLocked).
+		return
+	}
 	setNativeVideoCodecLocked(sessionVideoCodecType(session))
 	_ = nativeInstance.VideoStart()
 }

@@ -283,6 +283,23 @@ func TestRecordReportsInterruptionOnlyFromItsOwnWindow(t *testing.T) {
 	}
 }
 
+func TestRecordReportsDroppedFrames(t *testing.T) {
+	m, h := newMgr(&fakeSource{codec: CodecH264}, time.Second)
+	stop := make(chan struct{})
+	defer close(stop)
+	publishLoop(h, stop, frame(sc4, sps, pps, idr))
+	// One slow first write: the hub keeps publishing a frame a millisecond and
+	// the subscriber's buffer holds 120, so it overflows while the reader waits.
+	once := sync.Once{}
+	w := writerFunc(func(p []byte) (int, error) {
+		once.Do(func() { time.Sleep(400 * time.Millisecond) })
+		return len(p), nil
+	})
+	if _, err := m.Record(context.Background(), w, 50*time.Millisecond); !errors.Is(err, ErrFramesDropped) {
+		t.Fatalf("err = %v, want ErrFramesDropped", err)
+	}
+}
+
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

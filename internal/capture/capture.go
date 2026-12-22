@@ -38,6 +38,7 @@ var (
 	ErrDurationTooLong   = errors.New("requested duration exceeds the configured maximum")
 	ErrInterrupted       = errors.New("the video was stopped by another request")
 	ErrSizeLimit         = errors.New("recording reached the size limit")
+	ErrFramesDropped     = errors.New("frames were lost because the reader was too slow")
 	ErrInvalidDuration   = errors.New("duration must be positive")
 	ErrUnsupportedCodec  = errors.New("capture only supports H.264; the active stream is H.265")
 	ErrNoKeyframe        = errors.New("no video keyframe received (is a host connected and sending video?)")
@@ -146,6 +147,15 @@ func (m *Manager) Record(ctx context.Context, w io.Writer, d time.Duration) (wri
 
 	sub := m.Hub.Subscribe(subscriberBuffer)
 	defer sub.Close()
+	// The hub never blocks, so a reader that cannot keep up loses frames and the
+	// clip would no longer decode cleanly. Frames lost before the clip starts do
+	// not matter; report any lost after, instead of calling the clip complete.
+	var droppedAtStart uint64
+	defer func() {
+		if err == nil && sub.Dropped() > droppedAtStart {
+			err = ErrFramesDropped
+		}
+	}()
 
 	// The duration clock starts at the first keyframe; waiting for one is
 	// bounded separately so a stalled source can't hold the slot forever.
@@ -181,6 +191,7 @@ func (m *Manager) Record(ctx context.Context, w io.Writer, d time.Duration) (wri
 					continue
 				}
 				started = true
+				droppedAtStart = sub.Dropped()
 				t := time.NewTimer(d)
 				defer t.Stop()
 				end = t.C

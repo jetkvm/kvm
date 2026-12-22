@@ -85,7 +85,13 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 		OnVideoFrameBuffer: func(frame *native.FrameBuffer, pts time.Duration, codec int) {
 			// Capture taps the raw host video, ahead of any service-video override.
 			if frame != nil {
-				videoFrames.Publish(frame.Data, pts)
+				if codec == videoCodecH264 {
+					videoFrames.Publish(frame.Data, pts)
+				} else if captureHoldsVideo() {
+					// The encoder switched codec under a recording; the clip
+					// is cut short rather than mixing codecs.
+					captureInterruptions.Add(1)
+				}
 			}
 			vncPushVideoFrame(frame, codec)
 			// Service video owns the track while it shows.
