@@ -15,7 +15,11 @@ import (
 
 // captureManager serves on-device screenshots and recordings from the frames
 // published by the native video callback (see videoFrames).
-var captureManager = capture.NewManager(&videoFrames, nativeVideoSource{}, configuredCaptureMaxDuration)
+var captureManager = func() *capture.Manager {
+	m := capture.NewManager(&videoFrames, nativeVideoSource{}, configuredCaptureMaxDuration)
+	m.Interruptions = captureInterruptions.Load
+	return m
+}()
 
 // defaultRecordingDuration is used when the request names no duration.
 const defaultRecordingDuration = 10 * time.Second
@@ -113,6 +117,17 @@ func (nativeVideoSource) Acquire(_ context.Context) (capture.Codec, func(), erro
 		if s := currentSession; s != nil && s.codecMimeType == webrtc.MimeTypeH265 {
 			codec = capture.CodecH265
 		}
+		// The viewer paused the video: a hidden tab only saves resources, so the
+		// recording restarts it (releaseCaptureLease puts the pause back); an
+		// upload or virtual media dialog needs the encoder down.
+		if videoPausedBy != nil {
+			if !videoPauseForHiddenTab {
+				return "", nil, errors.New("video is paused while a person uploads a file or has the virtual media dialog open in the web UI")
+			}
+			if err := withTimeout("starting video", nativeInstance.VideoStart); err != nil {
+				return "", nil, err
+			}
+		}
 	} else if err := startNativeVideoForCaptureLocked(); err != nil {
 		return "", nil, err
 	}
@@ -126,11 +141,17 @@ func (nativeVideoSource) Acquire(_ context.Context) (capture.Codec, func(), erro
 // advertisement and sleep ticker are put back as they were.
 func startNativeVideoForCaptureLocked() error {
 	stopVideoSleepModeTicker()
+	// Every native call here is bounded, rollback included: a stuck native stop
+	// holds the native video lock, which the EDID call in the rollback needs.
 	undo := func() {
-		_ = applyHostDisplayAdvertisement("capture_failed")
+		_ = withTimeout("restoring the display", func() error {
+			return applyHostDisplayAdvertisement("capture_failed")
+		})
 		startVideoSleepModeTicker()
 	}
-	if err := setHostDisplayAdvertised(true, "capture", false); err != nil {
+	if err := withTimeout("advertising the display", func() error {
+		return setHostDisplayAdvertised(true, "capture", false)
+	}); err != nil {
 		undo()
 		return err
 	}
@@ -139,7 +160,15 @@ func startNativeVideoForCaptureLocked() error {
 	// already running is a no-op. After an H.265 viewer leaves, a screenshot can
 	// have started the encoder with the retained H.265 setting, so stop it first
 	// and let it come back up in H.264.
-	if codec, err := nativeInstance.VideoGetCodecType(); err == nil && codec != 0 {
+	var current int
+	if err := withTimeout("reading the video codec", func() (err error) {
+		current, err = nativeInstance.VideoGetCodecType()
+		return err
+	}); err != nil {
+		undo()
+		return err
+	}
+	if current != 0 {
 		if err := withTimeout("stopping the H.265 encoder", nativeInstance.VideoStop); err != nil {
 			undo()
 			return err
@@ -158,26 +187,33 @@ func startNativeVideoForCaptureLocked() error {
 
 func releaseCaptureLease() {
 	// Lock order is screenshotMu, then videoPauseMu, as in the screenshot code.
-	// Holding screenshotMu across the decision means a screenshot hold cannot
-	// expire between reading it and acting on it: expiry skips its own stop while
-	// a lease is held, so this release must be the one to stop.
+	// Everything below, the display change included, happens under both: a
+	// screenshot hold cannot expire, and a screenshot cannot start, between
+	// reading the hold and acting on it. (Expiry skips its own stop while a
+	// lease is held, so this release must be the one to stop.) Each native call
+	// is bounded, so a stuck native process delays this by at most a few
+	// timeouts instead of forever.
 	screenshotMu.Lock()
+	defer screenshotMu.Unlock()
 	videoPauseMu.Lock()
-	stopped := false
-	if captureLeases.Add(-1) == 0 && getActiveSessions() == 0 && screenshotUntil.IsZero() {
-		_ = withTimeout("stopping video", nativeInstance.VideoStop)
-		stopped = true
-	}
-	videoPauseMu.Unlock()
-	screenshotMu.Unlock()
+	defer videoPauseMu.Unlock()
 
-	if stopped {
-		// Bounded too: it takes the native video lock, which a stuck stop holds.
-		_ = withTimeout("restoring the display", func() error {
-			return applyHostDisplayAdvertisement("capture_done")
-		})
-		startVideoSleepModeTicker()
+	if captureLeases.Add(-1) > 0 || !screenshotUntil.IsZero() {
+		return
 	}
+	if getActiveSessions() > 0 {
+		// A viewer is connected. If its tab is hidden, its pause was set aside
+		// while recording; apply it now.
+		if videoPausedBy != nil && videoPauseForHiddenTab {
+			_ = withTimeout("stopping video", nativeInstance.VideoStop)
+		}
+		return
+	}
+	_ = withTimeout("stopping video", nativeInstance.VideoStop)
+	_ = withTimeout("restoring the display", func() error {
+		return applyHostDisplayAdvertisement("capture_done")
+	})
+	startVideoSleepModeTicker()
 }
 
 func captureAPIError(err error) *apiError {
@@ -254,7 +290,6 @@ func handleAPIRecording(c *gin.Context) {
 	// Once video is flowing the status line is already sent, so a clip that ends
 	// early is reported in a trailer instead.
 	c.Header("Trailer", captureStatusTrailer)
-	interruptions := captureInterruptions.Load()
 	w := &responseOnFirstWrite{c: c}
 	if _, err := captureManager.Record(c.Request.Context(), w, d); err != nil {
 		if !w.wrote {
@@ -265,8 +300,6 @@ func handleAPIRecording(c *gin.Context) {
 		}
 		apiLogger.Warn().Err(err).Str("token", token.Name).Msg("recording ended early")
 		c.Writer.Header().Set(captureStatusTrailer, "incomplete: "+err.Error())
-	} else if captureInterruptions.Load() != interruptions {
-		c.Writer.Header().Set(captureStatusTrailer, "incomplete: the video was stopped by another request")
 	} else {
 		c.Writer.Header().Set(captureStatusTrailer, "complete")
 	}

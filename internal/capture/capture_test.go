@@ -256,3 +256,23 @@ func TestRecordStopsAtSizeLimitWithError(t *testing.T) {
 		t.Fatalf("wrote %d (buf %d), cap is 20", n, buf.Len())
 	}
 }
+
+func TestRecordReportsInterruptionOnlyFromItsOwnWindow(t *testing.T) {
+	var n atomic.Uint64
+	m, h := newMgr(&fakeSource{codec: CodecH264}, time.Second)
+	m.Interruptions = n.Load
+	stop := make(chan struct{})
+	defer close(stop)
+	publishLoop(h, stop, frame(sc4, sps, pps, idr))
+
+	// Bumped before the recording takes the slot: not this recording's problem.
+	n.Add(1)
+	if _, err := m.Record(context.Background(), &bytes.Buffer{}, 50*time.Millisecond); err != nil {
+		t.Fatalf("earlier interruption blamed on a later recording: %v", err)
+	}
+	// Bumped while it records.
+	go func() { time.Sleep(20 * time.Millisecond); n.Add(1) }()
+	if _, err := m.Record(context.Background(), &bytes.Buffer{}, 100*time.Millisecond); !errors.Is(err, ErrInterrupted) {
+		t.Fatalf("err = %v, want ErrInterrupted", err)
+	}
+}

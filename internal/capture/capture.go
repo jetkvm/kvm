@@ -36,6 +36,7 @@ var keyframeTimeout = 10 * time.Second
 var (
 	ErrBusy              = errors.New("another capture is already in progress")
 	ErrDurationTooLong   = errors.New("requested duration exceeds the configured maximum")
+	ErrInterrupted       = errors.New("the video was stopped by another request")
 	ErrSizeLimit         = errors.New("recording reached the size limit")
 	ErrInvalidDuration   = errors.New("duration must be positive")
 	ErrUnsupportedCodec  = errors.New("capture only supports H.264; the active stream is H.265")
@@ -68,6 +69,11 @@ type Manager struct {
 	MaxDuration func() time.Duration
 	// MaxBytes caps one recording; zero means the package MaxBytes.
 	MaxBytes int64
+	// Interruptions, if set, returns a counter that increases whenever something
+	// else deliberately stops the video. A recording that sees it change while it
+	// held the slot returns ErrInterrupted. It is sampled inside the slot, so
+	// another request's interruption cannot be blamed on this recording.
+	Interruptions func() uint64
 
 	sem chan struct{}
 }
@@ -116,7 +122,7 @@ func (m *Manager) begin(ctx context.Context) (codec Codec, done func(), err erro
 // The duration must not exceed EffectiveMaxDuration; it is rejected rather
 // than silently truncated so callers can't mistake a short clip for a full one.
 // Output is also capped at MaxBytes.
-func (m *Manager) Record(ctx context.Context, w io.Writer, d time.Duration) (int64, error) {
+func (m *Manager) Record(ctx context.Context, w io.Writer, d time.Duration) (written int64, err error) {
 	if d <= 0 {
 		return 0, ErrInvalidDuration
 	}
@@ -128,6 +134,15 @@ func (m *Manager) Record(ctx context.Context, w io.Writer, d time.Duration) (int
 		return 0, err
 	}
 	defer done()
+	// Registered after done, so it runs before the slot is released.
+	if m.Interruptions != nil {
+		before := m.Interruptions()
+		defer func() {
+			if err == nil && m.Interruptions() != before {
+				err = ErrInterrupted
+			}
+		}()
+	}
 
 	sub := m.Hub.Subscribe(subscriberBuffer)
 	defer sub.Close()
@@ -139,7 +154,6 @@ func (m *Manager) Record(ctx context.Context, w io.Writer, d time.Duration) (int
 
 	var (
 		ps      paramSets
-		written int64
 		started bool
 		end     <-chan time.Time
 	)
