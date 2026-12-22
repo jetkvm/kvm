@@ -38,9 +38,12 @@ export interface MicrophoneState {
   muted: boolean;
 }
 
+export type AudioSource = "usb" | "hdmi";
+
 export interface SpeakerState {
   usb: boolean;
   sound: boolean;
+  source: AudioSource;
 }
 
 type MediaInput = "camera" | "microphone";
@@ -70,6 +73,7 @@ export interface HostMediaViewProps {
   usb: Pick<UsbSwitch, "busy" | "choice" | "choose" | "dismiss">;
   onSecure: () => void;
   onSpeaker: (on: boolean) => void;
+  onAudioSource: (source: AudioSource) => void;
   onTurnOn: (device: MediaInput) => void;
   onShareCamera: (deviceId?: string) => void;
   onStopCamera: () => void;
@@ -249,9 +253,16 @@ function ShareButton({
   );
 }
 
-function SpeakerRow({ speaker, speakerTrack, usb, switching, onSpeaker }: HostMediaViewProps) {
+function SpeakerRow({
+  speaker,
+  speakerTrack,
+  usb,
+  switching,
+  onSpeaker,
+  onAudioSource,
+}: HostMediaViewProps) {
   if (!speaker) return null;
-  const on = speaker.usb && speaker.sound;
+  const on = speaker.sound && (speaker.source === "hdmi" || speaker.usb);
   const status: Status = on
     ? { tone: "live", status: m.host_media_status_on() }
     : switching === "speaker"
@@ -274,6 +285,18 @@ function SpeakerRow({ speaker, speakerTrack, usb, switching, onSpeaker }: HostMe
         />
       }
     >
+      <Select
+        size="SM"
+        fullWidth
+        data-testid="host-media-speaker-source"
+        disabled={usb.busy || !!usb.choice}
+        value={speaker.source}
+        onChange={next => onAudioSource(next as AudioSource)}
+        options={[
+          { value: "usb", label: "USB (UAC)" },
+          { value: "hdmi", label: "HDMI" },
+        ]}
+      />
       {on && speakerTrack && (
         <AudioLevel
           track={speakerTrack}
@@ -506,6 +529,7 @@ function useDevicePoll() {
 function useSpeaker() {
   const { send } = useJsonRpc();
   const [usb, setUsb] = useState<boolean | null>(null);
+  const [source, setSource] = useState<AudioSource>("usb");
   const sound = useHostMediaStore(s => s.speakerSound);
   const load = useCallback(() => {
     send("getUsbDevices", {}, (resp: JsonRpcResponse) => {
@@ -513,11 +537,13 @@ function useSpeaker() {
     });
     send("getAudioConfig", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) return;
-      useHostMediaStore.getState().setSpeakerSound((resp.result as { enabled: boolean }).enabled);
+      const cfg = resp.result as { enabled: boolean; source?: AudioSource };
+      useHostMediaStore.getState().setSpeakerSound(cfg.enabled);
+      setSource(cfg.source === "hdmi" ? "hdmi" : "usb");
     });
   }, [send]);
   useEffect(load, [load]);
-  return { speaker: usb === null || sound === null ? null : { usb, sound }, reload: load };
+  return { speaker: usb === null || sound === null ? null : { usb, sound, source }, reload: load };
 }
 
 function useInputDevices(kind: MediaDeviceKind, refresh: unknown) {
@@ -588,10 +614,10 @@ export default function HostMediaPopover() {
     return () => clearInterval(timer);
   }, [media.camera]);
 
-  const setSound = useCallback(
-    (enabled: boolean) => {
+  const setAudioConfig = useCallback(
+    (params: { enabled: boolean; source?: AudioSource }) => {
       setSoundBusy(true);
-      void send("setAudioConfig", { params: { enabled } }, (resp: JsonRpcResponse) => {
+      void send("setAudioConfig", { params }, (resp: JsonRpcResponse) => {
         setSoundBusy(false);
         if ("error" in resp) {
           notifications.error(resp.error.data || m.unknown_error());
@@ -610,18 +636,28 @@ export default function HostMediaPopover() {
     poll();
     if (!soundAfterUsb.current) return;
     soundAfterUsb.current = false;
-    setSound(true);
-  }, [reload, poll, setSound]);
+    setAudioConfig({ enabled: true });
+  }, [reload, poll, setAudioConfig]);
   const usb = useUsbDeviceSwitch(onUsbApplied);
 
   const onSpeaker = useCallback(
     (on: boolean) => {
       setSwitching("speaker");
-      if (!on || speaker?.usb) return setSound(on);
+      if (!on || speaker?.source === "hdmi" || speaker?.usb) {
+        return setAudioConfig({ enabled: on });
+      }
       soundAfterUsb.current = true;
       usb.request({ audio: true });
     },
-    [speaker, setSound, usb],
+    [speaker, setAudioConfig, usb],
+  );
+
+  const onAudioSource = useCallback(
+    (source: AudioSource) => {
+      setSwitching("speaker");
+      setAudioConfig({ enabled: speaker?.sound ?? false, source });
+    },
+    [speaker, setAudioConfig],
   );
 
   const busy = usb.busy || soundBusy;
@@ -650,6 +686,7 @@ export default function HostMediaPopover() {
       usb={{ ...usb, busy }}
       onSecure={onSecure}
       onSpeaker={onSpeaker}
+      onAudioSource={onAudioSource}
       onTurnOn={device => {
         setSwitching(device);
         soundAfterUsb.current = false;
