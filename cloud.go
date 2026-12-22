@@ -536,6 +536,7 @@ func handleSessionRequest(
 		return err
 	}
 	takeOverCurrentSession(session)
+	go prepareVideo(session)
 
 	cloudLogger.Info().Interface("session", session).Msg("new session accepted")
 	cloudLogger.Trace().Interface("session", session).Msg("new session accepted")

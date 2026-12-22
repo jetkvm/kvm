@@ -1,7 +1,11 @@
 package kvm
 
 import (
+	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"net"
@@ -71,6 +75,12 @@ type Session struct {
 	videoClock   rtpclock.Clock
 	videoSource  videoClockSource
 	videoElapsed time.Duration
+	videoReady   bool
+	videoStarted bool
+	videoSkipped int
+
+	earlyVideo     []earlyVideoFrame
+	earlyVideoSize int
 }
 
 type videoClockSource int
@@ -99,7 +109,73 @@ func (s *Session) writeVideoFrame(source videoClockSource, frame []byte, pts tim
 		}
 	}
 	s.videoElapsed += step
+	if !s.videoStarted && source == videoClockHardware {
+		s.queueEarlyVideo(frame)
+		return s.sendEarlyVideoLocked()
+	}
 	return s.videoSender.WriteFrame(s.VideoTrack, frame, s.videoElapsed)
+}
+
+type earlyVideoFrame struct {
+	data    []byte
+	elapsed time.Duration
+}
+
+const (
+	earlyVideoLimit   = 1 << 20
+	videoStartTimeout = 100 * time.Millisecond
+)
+
+func (s *Session) queueEarlyVideo(frame []byte) {
+	if isKeyframe(frame, sessionVideoCodecType(s)) {
+		s.earlyVideo, s.earlyVideoSize = nil, 0
+	} else if s.earlyVideoSize+len(frame) > earlyVideoLimit {
+		s.earlyVideo, s.earlyVideoSize = nil, 0
+		hardwareKeyframes.request()
+		return
+	} else if len(s.earlyVideo) == 0 {
+		s.skipVideoFrame()
+		return
+	}
+	s.earlyVideo = append(s.earlyVideo, earlyVideoFrame{bytes.Clone(frame), s.videoElapsed})
+	s.earlyVideoSize += len(frame)
+}
+
+func (s *Session) startVideo() {
+	s.videoClockMu.Lock()
+	defer s.videoClockMu.Unlock()
+	if s.videoReady {
+		return
+	}
+	s.videoReady = true
+	if len(s.earlyVideo) == 0 {
+		requestVideoKeyframe()
+	}
+	if _, _, err := s.sendEarlyVideoLocked(); err != nil {
+		webrtcLogger.Warn().Err(err).Msg("failed to send the first video frames")
+	}
+}
+
+func (s *Session) sendEarlyVideoLocked() (timestamp uint32, sent bool, err error) {
+	for s.videoReady && len(s.earlyVideo) > 0 {
+		frame := s.earlyVideo[0]
+		timestamp, sent, err = s.videoSender.WriteFrame(s.VideoTrack, frame.data, frame.elapsed)
+		if !sent {
+			return timestamp, false, err
+		}
+		s.videoStarted = true
+		s.earlyVideo = s.earlyVideo[1:]
+	}
+	return timestamp, sent, err
+}
+
+func (s *Session) skipVideoFrame() {
+	if !s.videoSender.Connected() {
+		return
+	}
+	if s.videoSkipped++; s.videoSkipped%keyframeRetryFrames == 0 {
+		hardwareKeyframes.request()
+	}
 }
 
 var (
@@ -594,6 +670,41 @@ func getOnHidMessageHandler(session *Session, scopedLogger *zerolog.Logger, chan
 	}
 }
 
+var nextCertificate = make(chan *webrtc.Certificate, 1)
+
+const certificateDelay = 3 * time.Second
+
+func sessionCertificate() (*webrtc.Certificate, error) {
+	time.AfterFunc(certificateDelay, prepareCertificate)
+	select {
+	case certificate := <-nextCertificate:
+		if time.Now().Before(certificate.Expires()) {
+			return certificate, nil
+		}
+	default:
+	}
+	return generateCertificate()
+}
+
+func prepareCertificate() {
+	certificate, err := generateCertificate()
+	if err != nil {
+		return
+	}
+	select {
+	case nextCertificate <- certificate:
+	default:
+	}
+}
+
+func generateCertificate() (*webrtc.Certificate, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	return webrtc.GenerateCertificate(key)
+}
+
 func newSession(config SessionConfig) (*Session, error) {
 	webrtcSettingEngine := webrtc.SettingEngine{
 		LoggerFactory: logging.GetPionDefaultLoggerFactory(),
@@ -679,14 +790,21 @@ func newSession(config SessionConfig) (*Session, error) {
 		scopedLogger.Warn().Err(err).Msg("Failed to configure the video sender")
 		return nil, err
 	}
+	webrtcSettingEngine.SetDTLSInsecureSkipHelloVerify(true)
 
 	api := webrtc.NewAPI(
 		webrtc.WithSettingEngine(webrtcSettingEngine),
 		webrtc.WithMediaEngine(mediaEngine),
 		webrtc.WithInterceptorRegistry(interceptorRegistry),
 	)
+	certificate, err := sessionCertificate()
+	if err != nil {
+		scopedLogger.Warn().Err(err).Msg("Failed to create the session certificate")
+		return nil, err
+	}
 	peerConnection, err := api.NewPeerConnection(webrtc.Configuration{
-		ICEServers: []webrtc.ICEServer{iceServer},
+		ICEServers:   []webrtc.ICEServer{iceServer},
+		Certificates: []webrtc.Certificate{*certificate},
 	})
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("Failed to create PeerConnection")
@@ -744,6 +862,7 @@ func newSession(config SessionConfig) (*Session, error) {
 			}
 		}()
 
+		go session.startVideo()
 		scopedLogger.Info().Str("label", d.Label()).Uint16("id", *d.ID()).Msg("New DataChannel")
 
 		switch d.Label() {
@@ -807,7 +926,7 @@ func newSession(config SessionConfig) (*Session, error) {
 
 	peerConnection.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		if state == webrtc.PeerConnectionStateConnected {
-			requestVideoKeyframe()
+			time.AfterFunc(videoStartTimeout, session.startVideo)
 		}
 	})
 
@@ -919,6 +1038,54 @@ func releaseVideoPause(session *Session) {
 	}
 }
 
+func prepareVideo(session *Session) {
+	if session.VideoTrack == nil {
+		return
+	}
+	videoPauseMu.Lock()
+	if getActiveSessions() == 0 && !vncVideoHeld.Load() {
+		stopVideoSleepModeTicker()
+		_ = setHostDisplayAdvertised(true, "session_connecting", false)
+		startNativeVideoLocked(session)
+		stopVideoWhenIdle()
+	}
+	videoPauseMu.Unlock()
+	requestVideoKeyframe()
+}
+
+const videoIdleHold = 10 * time.Second
+
+var (
+	videoIdleMu    sync.Mutex
+	videoIdleTimer *time.Timer
+)
+
+func stopVideoWhenIdle() {
+	videoIdleMu.Lock()
+	defer videoIdleMu.Unlock()
+	if videoIdleTimer != nil {
+		videoIdleTimer.Stop()
+	}
+	videoIdleTimer = time.AfterFunc(videoIdleHold, func() {
+		if getActiveSessions() == 0 {
+			releaseVideo("video_idle")
+		}
+	})
+}
+
+func releaseVideo(reason string) {
+	screenshotMu.Lock()
+	screenshot := !screenshotUntil.IsZero()
+	screenshotMu.Unlock()
+	if screenshot || !stopVideoUnlessBrowserWatches() {
+		return
+	}
+	if getActiveSessions() == 0 {
+		_ = applyHostDisplayAdvertisement(reason)
+		startVideoSleepModeTicker()
+	}
+}
+
 func onFirstSessionConnected(session *Session) {
 	stopVideoSleepModeTicker()
 	_ = setHostDisplayAdvertised(true, "first_session_connected", false)
@@ -955,7 +1122,7 @@ func onLastSessionDisconnected() {
 	// The same holds without a viewer: the video of a replacement session
 	// must keep running.
 	if getActiveSessions() == 0 {
-		_ = nativeInstance.VideoStop()
+		stopVideoWhenIdle()
 	}
 	videoPauseMu.Unlock()
 	_ = applyHostDisplayAdvertisement("last_session_disconnected")

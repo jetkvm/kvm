@@ -207,6 +207,16 @@ export default function KvmIdRoute() {
       hostMedia.stopAll();
       hostMedia.setAudioSender(pc.addTransceiver("audio", { direction: "sendrecv" }).sender);
 
+      const rpcHidChannel = pc.createDataChannel("hidrpc");
+      rpcHidChannel.binaryType = "arraybuffer";
+      rpcHidChannel.onclose = () => console.log("rpcHidChannel has closed");
+      rpcHidChannel.onerror = (ev: Event) =>
+        console.error(`Error on rpcHidChannel '${rpcHidChannel.label}': ${ev.type}`);
+      rpcHidChannel.onopen = () => {
+        setRpcHidChannel(rpcHidChannel);
+      };
+      doRpcHidHandshake(rpcHidChannel, setRpcHidProtocolVersion);
+
       const rpcDataChannel = pc.createDataChannel("rpc");
       holdRpcEvents(rpcDataChannel);
       rpcDataChannel.onclose = () => {
@@ -218,16 +228,6 @@ export default function KvmIdRoute() {
       rpcDataChannel.onopen = () => {
         setRpcDataChannel(rpcDataChannel);
       };
-
-      const rpcHidChannel = pc.createDataChannel("hidrpc");
-      rpcHidChannel.binaryType = "arraybuffer";
-      rpcHidChannel.onclose = () => console.log("rpcHidChannel has closed");
-      rpcHidChannel.onerror = (ev: Event) =>
-        console.error(`Error on rpcHidChannel '${rpcHidChannel.label}': ${ev.type}`);
-      rpcHidChannel.onopen = () => {
-        setRpcHidChannel(rpcHidChannel);
-      };
-      doRpcHidHandshake(rpcHidChannel, setRpcHidProtocolVersion);
 
       const rpcHidUnreliableChannel = pc.createDataChannel("hidrpc-unreliable-ordered", {
         ordered: true,

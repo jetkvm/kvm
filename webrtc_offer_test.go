@@ -13,6 +13,7 @@ import (
 	"github.com/jetkvm/kvm/internal/osservices"
 	"github.com/jetkvm/kvm/internal/osservices/ffs"
 	"github.com/jetkvm/kvm/internal/usbgadget"
+	"github.com/jetkvm/kvm/internal/videosend"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -103,6 +104,11 @@ func useSessionTestGlobals(t *testing.T) *sessionVideoNative {
 	usbStateLock.Unlock()
 	t.Cleanup(func() {
 		waitForKeyframeRequests(t, recorder, keyframeBefore)
+		videoIdleMu.Lock()
+		if videoIdleTimer != nil {
+			videoIdleTimer.Stop()
+		}
+		videoIdleMu.Unlock()
 		usbStateLock.Lock()
 		usbState = originalUSBState
 		usbStateLock.Unlock()
@@ -313,6 +319,55 @@ func TestOfferWithH264GetsVideoAfterSessionWithoutVideo(t *testing.T) {
 
 	withVideo.close(t)
 	withoutVideo.close(t)
+	waitForSessions(t, 0)
+}
+
+func TestBrowserGetsTheVideoFromBeforeTheConnection(t *testing.T) {
+	useSessionTestGlobals(t)
+	unit := func(header, id byte) []byte { return []byte{0, 0, 0, 1, header, 0x88, 0x80 | id} }
+
+	session := &Session{codecMimeType: webrtc.MimeTypeH264}
+	session.videoSender, _ = videosend.New()
+	for id, header := range []byte{0x41, 0x65, 0x41, 0x65, 0x41, 0x41} {
+		if _, sent, err := session.writeVideoFrame(videoClockHardware, unit(header, byte(id)), time.Duration(id)*20*time.Millisecond); sent || err != nil {
+			t.Fatalf("frame %d before the connection: sent %v, error %v", id, sent, err)
+		}
+	}
+	var ids []byte
+	for _, frame := range session.earlyVideo {
+		ids = append(ids, frame.data[6]&0x7f)
+	}
+	if !slices.Equal(ids, []byte{3, 4, 5}) {
+		t.Fatalf("kept frames %v, want the last keyframe and the frames after it", ids)
+	}
+
+	browser := connectBrowser(t, offerH264)
+	browser.session.videoClockMu.Lock()
+	browser.session.videoStarted, browser.session.videoReady = false, false
+	browser.session.videoClockMu.Unlock()
+	for id, header := range []byte{0x65, 0x41, 0x41} {
+		if _, sent, err := browser.session.writeVideoFrame(videoClockHardware, unit(header, byte(id)), time.Duration(id)*20*time.Millisecond); sent || err != nil {
+			t.Fatalf("frame %d: sent %v, error %v", id, sent, err)
+		}
+	}
+	browser.session.startVideo()
+	var track *webrtc.TrackRemote
+	select {
+	case track = <-browser.tracks:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the browser received no video")
+	}
+	_ = track.SetReadDeadline(time.Now().Add(10 * time.Second))
+	for id := range byte(3) {
+		packet, _, err := track.ReadRTP()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if payload := packet.Payload; payload[len(payload)-1] != 0x80|id {
+			t.Fatalf("packet %d has the payload %x", id, payload)
+		}
+	}
+	browser.close(t)
 	waitForSessions(t, 0)
 }
 

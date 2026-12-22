@@ -47,12 +47,12 @@ func TestVideoPauseRetainsSessionOwnership(t *testing.T) {
 		t.Fatalf("replacement resumed another session's pause: owner=%p calls=%v", videoPausedBy, n.calls)
 	}
 	pause(a, "false")
-	if videoPausedBy != nil || !reflect.DeepEqual(n.calls, []string{"stop", "h265", "start"}) {
+	if videoPausedBy != nil || !reflect.DeepEqual(n.calls, []string{"stop", "stop", "h265", "start"}) {
 		t.Fatalf("owner resume did not use current session codec: owner=%p calls=%v", videoPausedBy, n.calls)
 	}
 	pause(b, "true")
 	releaseVideoPause(a)
-	if videoPausedBy != b || len(n.calls) != 4 {
+	if videoPausedBy != b || len(n.calls) != 5 {
 		t.Fatal("late old-session teardown released replacement pause")
 	}
 }
