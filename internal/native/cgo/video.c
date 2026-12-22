@@ -419,9 +419,10 @@ static void frame_clock_update(frame_clock_t *clock, RK_U64 start_us, RK_U64 don
 static bool frame_clock_next_encode(const frame_clock_t *clock, RK_U64 *encode_at)
 {
     RK_U64 encode_us = atomic_load(&encode_min_us);
-    if (clock->settled < ENCODE_LEAD_SETTLE_FRAMES || encode_us == 0)
+    RK_U64 scanout_us = min_window_get(&clock->scanout);
+    if (clock->settled < ENCODE_LEAD_SETTLE_FRAMES || encode_us == 0 || encode_us > scanout_us)
         return false;
-    *encode_at = clock->start_us + clock->period_us + min_window_get(&clock->scanout) + ENCODE_LEAD_GUARD_US - encode_us;
+    *encode_at = clock->start_us + clock->period_us + scanout_us + ENCODE_LEAD_GUARD_US - encode_us;
     return true;
 }
 static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, int32_t height, int32_t fps)
