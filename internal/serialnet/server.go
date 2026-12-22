@@ -604,14 +604,22 @@ func (s *Server) setLineModeFor(c *client, change func(*serial.Mode)) (serial.Mo
 	return m, nil
 }
 
-// ReleaseLineMode ends any client's lease without restoring anything. Call it
-// when the configured line settings were changed from outside, such as from
-// the settings page: the client's session no longer applies, and its next
-// change must start from the new settings, not from its cached copy.
-func (s *Server) ReleaseLineMode() {
+// ReplaceLineMode runs apply, which changes the configured line settings from
+// outside a client session, such as from the settings page. No client can
+// change the UART while it runs. If it succeeds, any client's lease ends, so
+// that its next change starts from the new settings. If it fails, the lease
+// stays, because the client's settings are still the ones in effect.
+//
+// apply must not call back into the Server.
+func (s *Server) ReplaceLineMode(apply func() error) error {
 	s.lineMu.Lock()
 	defer s.lineMu.Unlock()
+
+	if err := apply(); err != nil {
+		return err
+	}
 	s.lineOwner = nil
+	return nil
 }
 
 // releaseLineMode ends c's lease and puts the configured line settings back.

@@ -411,7 +411,24 @@ func TestSavingLineSettingsEndsAClientsOverride(t *testing.T) {
 	if got := last(); got.BaudRate != 19200 {
 		t.Fatalf("client's line settings are %+v", got)
 	}
+	// A save that the UART refuses leaves the client's settings in effect,
+	// and the client is still told so.
 	saved.BaudRate = 57600
+	port.mu.Lock()
+	port.failSetMode = 1
+	port.mu.Unlock()
+	if err := setSerialSettings(saved); err == nil {
+		t.Fatal("a failure to apply the line settings was not reported")
+	}
+	send(1, 0, 0, 0, 0) // SET-BAUDRATE 0 asks for the current rate
+	reported := make([]byte, 4)
+	if _, err := io.ReadFull(r, reported); err != nil {
+		t.Fatal(err)
+	}
+	if want := []byte{0, 0, 0x4b, 0x00}; !bytes.Equal(reported, want) {
+		t.Fatalf("reported baud rate % x, want % x (19200)", reported, want)
+	}
+
 	if err := setSerialSettings(saved); err != nil {
 		t.Fatal(err)
 	}
