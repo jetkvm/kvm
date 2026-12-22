@@ -27,7 +27,6 @@ type Native struct {
 	sleepModeSupported   bool
 	videoLock            sync.Mutex
 	screenLock           sync.Mutex
-	extraLock            sync.Mutex
 }
 
 type NativeOptions struct {
