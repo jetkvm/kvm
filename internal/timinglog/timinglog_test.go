@@ -4,9 +4,6 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
-
-	"github.com/pion/interceptor"
-	"github.com/pion/rtp"
 )
 
 func at(us int64) time.Time {
@@ -76,34 +73,5 @@ func TestTheLogKeepsTheNewestEntriesAndCountsAll(t *testing.T) {
 	}
 	if log.Frames[0] != [2]int64{firstFrame, firstFrame * 1500} || log.Frames[frameCapacity-1][0] != total-1 {
 		t.Errorf("frames: got %v to %v, want the times %d to %d", log.Frames[0], log.Frames[frameCapacity-1], firstFrame, total-1)
-	}
-}
-
-func TestVideoTapReadsTheTimestampOfVideoPacketsOnly(t *testing.T) {
-	tap := &VideoTap{}
-	var written []uint32
-	next := interceptor.RTPWriterFunc(func(header *rtp.Header, payload []byte, _ interceptor.Attributes) (int, error) {
-		written = append(written, header.Timestamp)
-		return len(payload), nil
-	})
-	video := tap.BindLocalStream(&interceptor.StreamInfo{MimeType: "video/H264"}, next)
-	audio := tap.BindLocalStream(&interceptor.StreamInfo{MimeType: "audio/opus"}, next)
-
-	if _, packets := tap.Last(); packets != 0 {
-		t.Fatalf("before a packet: got %d packets", packets)
-	}
-	for _, timestamp := range []uint32{3000, 3000, 6000} {
-		if n, err := video.Write(&rtp.Header{Timestamp: timestamp}, []byte{1, 2}, nil); n != 2 || err != nil {
-			t.Fatalf("video write: got %d, %v", n, err)
-		}
-	}
-	if _, err := audio.Write(&rtp.Header{Timestamp: 777}, []byte{1}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if timestamp, packets := tap.Last(); timestamp != 6000 || packets != 3 {
-		t.Errorf("got timestamp %d after %d packets, want 6000 after 3", timestamp, packets)
-	}
-	if want := []uint32{3000, 3000, 6000, 777}; len(written) != len(want) {
-		t.Errorf("the next writer got %v, want %v", written, want)
 	}
 }

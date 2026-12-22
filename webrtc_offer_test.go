@@ -14,7 +14,6 @@ import (
 	"github.com/jetkvm/kvm/internal/osservices/ffs"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/pion/webrtc/v4"
-	"github.com/pion/webrtc/v4/pkg/media"
 )
 
 type sessionVideoNative struct {
@@ -294,9 +293,11 @@ func TestOfferWithH264GetsVideoAfterSessionWithoutVideo(t *testing.T) {
 
 	frame := []byte{0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x00, 0x33, 0xff}
 	var track *webrtc.TrackRemote
+	var pts time.Duration
 	deadline := time.After(10 * time.Second)
 	for track == nil {
-		if err := withVideo.session.VideoTrack.WriteSample(media.Sample{Data: frame, Duration: time.Second / 30}); err != nil {
+		pts += time.Second / 30
+		if _, _, err := withVideo.session.writeVideoFrame(videoClockHardware, frame, pts); err != nil {
 			t.Fatal(err)
 		}
 		select {

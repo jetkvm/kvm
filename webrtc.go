@@ -15,8 +15,8 @@ import (
 	"github.com/jetkvm/kvm/internal/playoutdelay"
 	"github.com/jetkvm/kvm/internal/rtpclock"
 	"github.com/jetkvm/kvm/internal/sync"
-	"github.com/jetkvm/kvm/internal/timinglog"
 	"github.com/jetkvm/kvm/internal/usbgadget"
+	"github.com/jetkvm/kvm/internal/videosend"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -26,14 +26,13 @@ import (
 	"github.com/pion/interceptor"
 	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
-	"github.com/pion/webrtc/v4/pkg/media"
 	"github.com/rs/zerolog"
 )
 
 type Session struct {
 	peerConnection           *webrtc.PeerConnection
 	VideoTrack               *webrtc.TrackLocalStaticSample
-	videoTap                 *timinglog.VideoTap
+	videoSender              *videosend.Sender
 	AudioTrack               *webrtc.TrackLocalStaticSample
 	ControlChannel           *webrtc.DataChannel
 	RPCChannel               *webrtc.DataChannel
@@ -71,6 +70,7 @@ type Session struct {
 	videoClockMu sync.Mutex
 	videoClock   rtpclock.Clock
 	videoSource  videoClockSource
+	videoElapsed time.Duration
 }
 
 type videoClockSource int
@@ -84,7 +84,7 @@ const (
 // hardware capture and service video have different capture clocks, so the
 // first frame after a change of source moves the RTP clock by one nominal
 // frame.
-func (s *Session) writeVideoFrame(source videoClockSource, frame []byte, pts time.Duration) error {
+func (s *Session) writeVideoFrame(source videoClockSource, frame []byte, pts time.Duration) (timestamp uint32, sent bool, err error) {
 	s.videoClockMu.Lock()
 	defer s.videoClockMu.Unlock()
 
@@ -98,12 +98,8 @@ func (s *Session) writeVideoFrame(source videoClockSource, frame []byte, pts tim
 			step = rtpclock.RestartStep
 		}
 	}
-	if step > 0 {
-		if err := s.VideoTrack.WriteSample(media.Sample{Duration: step}); err != nil {
-			return err
-		}
-	}
-	return s.VideoTrack.WriteSample(media.Sample{Data: frame})
+	s.videoElapsed += step
+	return s.videoSender.WriteFrame(s.VideoTrack, frame, s.videoElapsed)
 }
 
 var (
@@ -674,10 +670,15 @@ func newSession(config SessionConfig) (*Session, error) {
 		return nil, err
 	}
 	interceptorRegistry.Add(playoutdelay.NewFactory())
-	// The tap is the last interceptor: it sees each video packet of the
-	// track one time, and no packet that is sent again.
-	videoTap := &timinglog.VideoTap{}
-	interceptorRegistry.Add(videoTap)
+	videoSender, err := videosend.New()
+	if err != nil {
+		scopedLogger.Warn().Err(err).Msg("Failed to create the video sender")
+		return nil, err
+	}
+	if err := videoSender.Configure(&webrtcSettingEngine, interceptorRegistry); err != nil {
+		scopedLogger.Warn().Err(err).Msg("Failed to configure the video sender")
+		return nil, err
+	}
 
 	api := webrtc.NewAPI(
 		webrtc.WithSettingEngine(webrtcSettingEngine),
@@ -692,9 +693,11 @@ func newSession(config SessionConfig) (*Session, error) {
 		return nil, err
 	}
 
+	videoSender.Watch(peerConnection)
+
 	session := &Session{
 		peerConnection: peerConnection,
-		videoTap:       videoTap,
+		videoSender:    videoSender,
 		done:           make(chan struct{}),
 		rpcQueue:       make(chan webrtc.DataChannelMessage, 256),
 	}

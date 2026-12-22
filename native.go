@@ -90,7 +90,7 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 			if session == nil || session.VideoTrack == nil || codec != sessionVideoCodecType(session) {
 				return
 			}
-			if err := session.writeVideoFrame(videoClockHardware, frame.Data, pts); err != nil {
+			if _, _, err := session.writeVideoFrame(videoClockHardware, frame.Data, pts); err != nil {
 				nativeLogger.Warn().Err(err).Msg("error writing sample")
 			}
 		},
