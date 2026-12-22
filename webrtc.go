@@ -110,7 +110,7 @@ func (s *Session) writeVideoFrame(source videoClockSource, frame []byte, pts tim
 		}
 	}
 	s.videoElapsed += step
-	if !s.videoStarted && source == videoClockHardware {
+	if !s.videoStarted {
 		s.queueEarlyVideo(frame)
 		return s.sendEarlyVideoLocked()
 	}
@@ -128,11 +128,15 @@ const (
 )
 
 func (s *Session) queueEarlyVideo(frame []byte) {
-	if isKeyframe(frame, sessionVideoCodecType(s)) {
+	codec := osservices.CodecH264
+	if s.codecMimeType == webrtc.MimeTypeH265 {
+		codec = osservices.CodecH265
+	}
+	if osservices.AnnexBIsKeyframe(codec, frame) {
 		s.earlyVideo, s.earlyVideoSize = nil, 0
 	} else if s.earlyVideoSize+len(frame) > earlyVideoLimit {
 		s.earlyVideo, s.earlyVideoSize = nil, 0
-		hardwareKeyframes.request()
+		requestVideoKeyframe()
 		return
 	} else if len(s.earlyVideo) == 0 {
 		s.skipVideoFrame()
@@ -163,7 +167,7 @@ func (s *Session) sendEarlyVideoLocked() (timestamp uint32, sent bool, err error
 		timestamp, sent, err = s.videoSender.WriteFrame(s.VideoTrack, frame.data, frame.elapsed)
 		if err != nil {
 			s.earlyVideo, s.earlyVideoSize = nil, 0
-			hardwareKeyframes.request()
+			requestVideoKeyframe()
 		}
 		if !sent {
 			return timestamp, false, err
@@ -179,7 +183,7 @@ func (s *Session) skipVideoFrame() {
 		return
 	}
 	if s.videoSkipped++; s.videoSkipped%keyframeRetryFrames == 0 {
-		hardwareKeyframes.request()
+		requestVideoKeyframe()
 	}
 }
 
