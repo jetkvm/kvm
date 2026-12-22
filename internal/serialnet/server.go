@@ -230,6 +230,7 @@ type Server struct {
 	setMode   func(serial.Mode) error
 	sendBreak func() error
 	bindAddr  func(port int) string
+	listen    func(address string) (net.Listener, error)
 
 	mu        sync.Mutex
 	active    bool
@@ -269,6 +270,9 @@ type Deps struct {
 	// BindAddr returns the listen address for a TCP port, or "" if there
 	// is nothing to listen on.
 	BindAddr func(port int) string
+	// Listen opens the TCP listener. It is how the device keeps this port
+	// under its network access policy; plain TCP when nil.
+	Listen func(address string) (net.Listener, error)
 }
 
 func NewServer(hub *Hub, deps Deps) *Server {
@@ -279,6 +283,7 @@ func NewServer(hub *Hub, deps Deps) *Server {
 		setMode:   deps.SetLineMode,
 		sendBreak: deps.SendBreak,
 		bindAddr:  deps.BindAddr,
+		listen:    deps.Listen,
 		clients:   map[*client]struct{}{},
 
 		webAuthInterval: defaultWebAuthCheckInterval,
@@ -320,7 +325,11 @@ func (s *Server) Apply(active bool, st Settings) error {
 		s.listenErr = errors.New("no IP stack is enabled to listen on")
 		return s.listenErr
 	}
-	ln, err := net.Listen("tcp", addr)
+	listen := s.listen
+	if listen == nil {
+		listen = func(address string) (net.Listener, error) { return net.Listen("tcp", address) }
+	}
+	ln, err := listen(addr)
 	if err != nil {
 		s.listenErr = fmt.Errorf("failed to listen on %s: %w", addr, err)
 		logger.Error().Err(err).Str("address", addr).Msg("failed to start ser2net listener")
@@ -593,6 +602,16 @@ func (s *Server) setLineModeFor(c *client, change func(*serial.Mode)) (serial.Mo
 	}
 	s.lineOwner, s.lineMode = c, m
 	return m, nil
+}
+
+// ReleaseLineMode ends any client's lease without restoring anything. Call it
+// when the configured line settings were changed from outside, such as from
+// the settings page: the client's session no longer applies, and its next
+// change must start from the new settings, not from its cached copy.
+func (s *Server) ReleaseLineMode() {
+	s.lineMu.Lock()
+	defer s.lineMu.Unlock()
+	s.lineOwner = nil
 }
 
 // releaseLineMode ends c's lease and puts the configured line settings back.

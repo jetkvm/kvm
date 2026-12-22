@@ -460,7 +460,7 @@ func loadSerialSettings(path string, applyLineMode bool) (SerialSettings, error)
 	file, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		// The file is absent before the first save and after a factory reset.
-		applyConsoleSettings(defaultSerialSettings, defaultMode, !applyLineMode)
+		_ = applyConsoleSettings(defaultSerialSettings, defaultMode, !applyLineMode)
 		return defaultSerialSettings, nil
 	}
 	if err != nil {
@@ -500,7 +500,9 @@ func loadSerialSettings(path string, applyLineMode bool) (SerialSettings, error)
 		parity = serial.SpaceParity
 	}
 
-	applyConsoleSettings(loadedConfig, &serial.Mode{
+	// A failure to apply is logged and retried by the next save; it must not
+	// make the settings unreadable.
+	_ = applyConsoleSettings(loadedConfig, &serial.Mode{
 		BaudRate: loadedConfig.BaudRate,
 		DataBits: loadedConfig.DataBits,
 		StopBits: stopBits,
@@ -571,13 +573,22 @@ func setSerialSettings(newSettings SerialSettings) error {
 	}
 	// Only changed line settings go to the UART: saving something else, such
 	// as the echo option, must not undo an RFC 2217 client's session.
-	applyConsoleSettings(newSettings, mode, *mode == extPort.configuredMode())
-
-	return applySerialNetwork(newSettings)
+	unchanged := *mode == extPort.configuredMode() && !extPort.lineModeNotApplied()
+	lineErr := applyConsoleSettings(newSettings, mode, unchanged)
+	if !unchanged {
+		// The line settings came from here, so a network client's session
+		// override is gone and its next change must start from these.
+		serialNetwork.ReleaseLineMode()
+	}
+	netErr := applySerialNetwork(newSettings)
+	if lineErr != nil {
+		lineErr = fmt.Errorf("saved, but the serial port did not take the line settings: %w", lineErr)
+	}
+	return errors.Join(lineErr, netErr)
 }
 
-func applyConsoleSettings(settings SerialSettings, mode *serial.Mode, keepLineMode bool) {
-	extPort.setConsoleSettings(consoleSettings{
+func applyConsoleSettings(settings SerialSettings, mode *serial.Mode, keepLineMode bool) error {
+	return extPort.setConsoleSettings(consoleSettings{
 		mode:         mode,
 		echo:         settings.EnableEcho,
 		norm:         normalizationOptions(settings),

@@ -44,7 +44,14 @@ var (
 // newDeviceSerialNetServer wires the server to the extension port. The web
 // server takes RPCs before initSerialPort runs, so this can't wait for it.
 func newDeviceSerialNetServer(hub *serialnet.Hub) *serialnet.Server {
-	return serialnet.NewServer(hub, serialnet.Deps{
+	return serialnet.NewServer(hub, serialNetworkDeps())
+}
+
+// serialNetworkDeps wires the network console to the device. The TCP listener
+// is opened through the same gate as the web UI, so disabling local network
+// access also closes off the ser2net port to everything but tunnels.
+func serialNetworkDeps() serialnet.Deps {
+	return serialnet.Deps{
 		Write: func(p []byte, source string) {
 			if mux, _ := extPort.console(); mux != nil {
 				mux.Enqueue(p, source, true, TXUser)
@@ -54,7 +61,8 @@ func newDeviceSerialNetServer(hub *serialnet.Hub) *serialnet.Server {
 		SetLineMode: func(m serial.Mode) error { return extPort.setLineMode(&m) },
 		SendBreak:   func() error { return extPort.sendBreak(serialnet.BreakDuration) },
 		BindAddr:    getBindAddress,
-	})
+		Listen:      listenWeb,
+	}
 }
 
 func applySerialNetwork(settings SerialSettings) error {
