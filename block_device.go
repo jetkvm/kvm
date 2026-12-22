@@ -22,6 +22,7 @@ func (r remoteImageBackend) ReadAt(p []byte, off int64) (n int, err error) {
 		return 0, errors.New("image not mounted")
 	}
 	source := currentVirtualMediaState.Source
+	reader := httpRangeReader
 	virtualMediaStateMutex.RUnlock()
 
 	_, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -29,7 +30,10 @@ func (r remoteImageBackend) ReadAt(p []byte, off int64) (n int, err error) {
 
 	switch source {
 	case HTTP:
-		return httpRangeReader.ReadAt(p, off)
+		if reader == nil {
+			return 0, errors.New("image not mounted")
+		}
+		return reader.ReadAt(p, off)
 	default:
 		return 0, errors.New("unknown image source")
 	}

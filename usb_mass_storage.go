@@ -20,7 +20,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/pion/webrtc/v4"
-	"github.com/psanford/httpreadat"
 )
 
 // rebindAndRecoverHID performs a corrective USB rebind with recovery poller
@@ -271,6 +270,10 @@ func unmountImageLocked() error {
 		nbdDevice.Close()
 		nbdDevice = nil
 	}
+	if httpRangeReader != nil {
+		httpRangeReader.Close()
+		httpRangeReader = nil
+	}
 	currentVirtualMediaState = nil
 	return nil
 }
@@ -285,7 +288,7 @@ func rpcUnmountImage() error {
 	return nil
 }
 
-var httpRangeReader *httpreadat.RangeReader
+var httpRangeReader *httpMediaReader
 
 func getInitialVirtualMediaState() (*VirtualMediaState, error) {
 	cdromEnabled, err := getMassStorageCDROMEnabled()
@@ -367,7 +370,6 @@ func prepareHTTPMount(url string, mode VirtualMediaMode) error {
 	if currentVirtualMediaState != nil {
 		return fmt.Errorf("another virtual media is already mounted")
 	}
-	httpRangeReader = httpreadat.New(url)
 	logger.Info().Str("url", url).Int64("size", urlInfo.Size).Msg("using remote url")
 
 	// f_mass_storage refuses cdrom and ro while the LUN holds an open medium,
@@ -381,6 +383,7 @@ func prepareHTTPMount(url string, mode VirtualMediaMode) error {
 		return fmt.Errorf("failed to set mass storage mode: %w", err)
 	}
 
+	httpRangeReader = newHTTPMediaReader(url, urlInfo.Size)
 	currentVirtualMediaState = &VirtualMediaState{
 		Source: HTTP,
 		Mode:   mode,
