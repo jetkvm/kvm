@@ -12,7 +12,9 @@ func (*engine) close() {}
 
 func (*engine) packetize(*stream, []byte, uint32, uint32) int { return 0 }
 
-func (*engine) takePayload(uint32) []byte { return nil }
+func (*engine) payload(uint32) []byte { return nil }
+
+func (*engine) forget(uint32) {}
 
 func (*engine) send(*route, uint32, int) error { return errors.ErrUnsupported }
 

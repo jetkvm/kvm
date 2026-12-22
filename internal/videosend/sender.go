@@ -209,11 +209,11 @@ func (s *Sender) writeDirect(frame []byte) (sent bool, err error) {
 			Timestamp:      s.timestamp,
 			SSRC:           st.ssrc,
 		}
-		if _, err := st.writer.Write(header, s.engine.takePayload(first), interceptor.Attributes{}); err != nil {
-			return false, err
+		if _, err := st.writer.Write(header, s.engine.payload(first), interceptor.Attributes{}); err == nil {
+			s.engine.forget(first)
+			first++
+			count--
 		}
-		first++
-		count--
 	}
 	if count == 0 {
 		return true, nil
