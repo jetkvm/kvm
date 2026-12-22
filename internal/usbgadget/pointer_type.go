@@ -110,16 +110,16 @@ const (
 	penPressureMax = 1023
 )
 
-func (u *UsbGadget) applyPointerType() {
-	u.pointerType = u.enabledDevices.PointerType
-	if !u.pointerType.Valid() {
-		u.pointerType = PointerMouse
+func (u *UsbGadget) configurePointerItem() PointerType {
+	pointerType := u.enabledDevices.PointerType
+	if !pointerType.Valid() {
+		pointerType = PointerMouse
 	}
 	item, ok := u.configMap["absolute_mouse"]
 	if !ok {
-		return
+		return pointerType
 	}
-	switch u.pointerType {
+	switch pointerType {
 	case PointerPen:
 		item.reportDesc = penReportDesc
 		item.attrs["protocol"], item.attrs["report_length"] = "0", "8"
@@ -131,6 +131,7 @@ func (u *UsbGadget) applyPointerType() {
 		item.attrs["protocol"], item.attrs["report_length"] = "2", "6"
 	}
 	u.configMap["absolute_mouse"] = item
+	return pointerType
 }
 
 // encodePointer also reports whether the host still holds the pointer after

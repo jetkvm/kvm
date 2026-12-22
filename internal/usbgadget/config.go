@@ -237,7 +237,7 @@ func (u *UsbGadget) configureUsbGadget(resetUsb bool, forceRebind bool) (bool, e
 }
 
 func (u *UsbGadget) configureUsbGadgetLocked(resetUsb bool, forceRebind bool) (bool, error) {
-	u.applyPointerType()
+	pointerType := u.configurePointerItem()
 	u.applyEndpointLayout()
 	u.externalReady = u.prepareExternalFunction()
 	u.setExternalDeviceRevision()
@@ -292,6 +292,9 @@ func (u *UsbGadget) configureUsbGadgetLocked(resetUsb bool, forceRebind bool) (b
 	}
 	if err != nil && disconnected && u.hasFunction() {
 		_ = softConnect(u.udc)
+	}
+	if err == nil {
+		u.pointerType = pointerType
 	}
 	// Either the rebind or the reconnect above re-enumerated the host.
 	if disconnected {

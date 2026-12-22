@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -147,5 +148,21 @@ func TestSetUsbPointerTypeRefusesWhenTheAbsoluteMouseDoesNotFit(t *testing.T) {
 	}
 	if config.UsbPointerType != usbgadget.PointerMouse || *config.UsbDevices != current {
 		t.Errorf("a refused type changed the config: %q %+v", config.UsbPointerType, *config.UsbDevices)
+	}
+}
+
+func TestSetUsbPointerTypeKeepsTheOldTypeWhenTheSaveFails(t *testing.T) {
+	current := usbgadget.Devices{RelativeMouse: true, Keyboard: true}
+	useUsbDevices(t, current)
+	config.UsbPointerType = usbgadget.PointerPen
+	previousPath := configPath
+	t.Cleanup(func() { configPath = previousPath })
+	configPath = filepath.Join(t.TempDir(), "missing", "kvm_config.json")
+
+	if err := rpcSetUsbPointerType("touch"); err == nil {
+		t.Fatal("a failed save was reported as a success")
+	}
+	if config.UsbPointerType != usbgadget.PointerPen || *config.UsbDevices != current {
+		t.Errorf("after a failed save: %q %+v", config.UsbPointerType, *config.UsbDevices)
 	}
 }

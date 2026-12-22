@@ -52,13 +52,13 @@ func TestPointerDescriptorMatchesTheReports(t *testing.T) {
 	u := &UsbGadget{log: &log, configMap: deepCopyConfigMap(defaultGadgetConfig)}
 	for _, pointerType := range []PointerType{PointerTouch, PointerPen, PointerMouse, ""} {
 		u.enabledDevices.PointerType = pointerType
-		u.applyPointerType()
+		configured := u.configurePointerItem()
 		item := u.configMap["absolute_mouse"]
 		length := inputReportBytes(t, item.reportDesc, 1)
 		if item.attrs["report_length"] != strconv.Itoa(length) {
 			t.Errorf("%q: report_length %s, the descriptor has %d bytes", pointerType, item.attrs["report_length"], length)
 		}
-		if report, _ := encodePointer(u.pointerType, 1, 2, 1, true); len(report) != length {
+		if report, _ := encodePointer(configured, 1, 2, 1, true); len(report) != length {
 			t.Errorf("%q: a report of %d bytes, the descriptor has %d", pointerType, len(report), length)
 		}
 	}

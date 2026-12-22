@@ -1131,8 +1131,13 @@ func rpcSetUsbPointerType(pointerType string) error {
 	if err := gadget.CheckDeviceSet(devices, osServicesEnabled()); err != nil {
 		return err
 	}
+	previousType, previousDevices := config.UsbPointerType, *config.UsbDevices
 	config.UsbPointerType = t
-	return applyUsbDevices(devices)
+	if err := applyUsbDevices(devices); err != nil {
+		config.UsbPointerType = previousType
+		return errors.Join(err, applyUsbDevices(previousDevices))
+	}
+	return nil
 }
 
 func rpcSetCloudUrl(apiUrl string, appUrl string) error {
