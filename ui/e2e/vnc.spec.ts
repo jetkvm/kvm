@@ -44,9 +44,11 @@ async function vncState(page: Page) {
 async function openVncSettings(page: Page) {
   await ensureRpcReady(page, { navigateFirst: true });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.getByRole("link", { name: "Remote access", exact: true }).click();
-  await page.getByRole("link", { name: "VNC", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "VNC", exact: true, level: 1 })).toBeVisible({
+  const settings = page.getByRole("navigation", { name: "Settings" });
+  await settings.getByRole("link", { name: /^VNC server/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "VNC server", exact: true, level: 1 }),
+  ).toBeVisible({
     timeout: 20_000,
   });
 }
@@ -82,6 +84,15 @@ test.afterAll(async ({ browser }) => {
     await callJsonRpc(page, "setVNCEnabled", { enabled: false });
     await callJsonRpc(page, "setVNCPassword", { password: "" });
   });
+});
+
+test("on mobile, VNC returns to Settings and is absent from Remote access", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openVncSettings(page);
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Remote access", exact: true }).click();
+  await expect(page.getByRole("link", { name: "WireGuard", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^VNC/ })).toHaveCount(0);
 });
 
 test("the switch asks for a password when none is set, and Save turns VNC on", async ({ page }) => {
@@ -131,12 +142,12 @@ test("a viewer signs in with the VNC password, gets the picture, and shows in th
     const viewers = page.getByRole("region", { name: "Viewers" });
     await expect(viewers).toContainText("JPEG · Not encrypted");
     await expect(viewers).toContainText("1 / 4");
-    await expect(page.getByText("In use", { exact: true })).toBeVisible();
+    await expect(page.locator("header").getByText("In use", { exact: true })).toBeVisible();
   } finally {
     await viewer.close();
   }
   await expect(page.getByRole("region", { name: "Viewers" })).toBeHidden();
-  await expect(page.getByText("In use", { exact: true })).toBeHidden();
+  await expect(page.locator("header").getByText("In use", { exact: true })).toBeHidden();
 });
 
 test("the password can be changed while VNC is off, and the switch then needs no password", async ({

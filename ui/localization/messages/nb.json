@@ -1501,7 +1501,7 @@
     "vnc_status_failed": "Kjører ikke",
     "vnc_status_in_use": "I bruk",
     "vnc_status_on": "På",
-    "vnc_title": "VNC",
+    "vnc_title": "VNC-server",
     "vnc_update_failed": "Kunne ikke oppdatere VNC: {error}",
     "vnc_viewer_encrypted": "Kryptert",
     "vnc_viewer_not_encrypted": "Ikke kryptert",

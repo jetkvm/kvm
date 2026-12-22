@@ -1501,7 +1501,7 @@
     "vnc_status_failed": "Läuft nicht",
     "vnc_status_in_use": "In Verwendung",
     "vnc_status_on": "Ein",
-    "vnc_title": "VNC",
+    "vnc_title": "VNC-Server",
     "vnc_update_failed": "VNC konnte nicht aktualisiert werden: {error}",
     "vnc_viewer_encrypted": "Verschlüsselt",
     "vnc_viewer_not_encrypted": "Nicht verschlüsselt",

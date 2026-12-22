@@ -1501,7 +1501,7 @@
     "vnc_status_failed": "실행 안 됨",
     "vnc_status_in_use": "사용 중",
     "vnc_status_on": "켜짐",
-    "vnc_title": "VNC",
+    "vnc_title": "VNC 서버",
     "vnc_update_failed": "VNC를 업데이트하지 못했습니다: {error}",
     "vnc_viewer_encrypted": "암호화됨",
     "vnc_viewer_not_encrypted": "암호화되지 않음",

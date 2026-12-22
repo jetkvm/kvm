@@ -1501,7 +1501,7 @@
     "vnc_status_failed": "Çalışmıyor",
     "vnc_status_in_use": "Kullanımda",
     "vnc_status_on": "Açık",
-    "vnc_title": "VNC",
+    "vnc_title": "VNC sunucusu",
     "vnc_update_failed": "VNC güncellenemedi: {error}",
     "vnc_viewer_encrypted": "Şifreli",
     "vnc_viewer_not_encrypted": "Şifresiz",

@@ -1501,7 +1501,7 @@
     "vnc_status_failed": "Не працює",
     "vnc_status_in_use": "Використовується",
     "vnc_status_on": "Увімкнено",
-    "vnc_title": "VNC",
+    "vnc_title": "VNC-сервер",
     "vnc_update_failed": "Не вдалося оновити VNC: {error}",
     "vnc_viewer_encrypted": "Зашифровано",
     "vnc_viewer_not_encrypted": "Не зашифровано",

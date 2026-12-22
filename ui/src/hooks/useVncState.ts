@@ -20,8 +20,14 @@ export function useVncState() {
     const request = ++revision.current;
     void send("getVNCState", {}, resp => {
       if (revision.current !== request) return;
-      setUnavailable("error" in resp);
-      if ("error" in resp) return;
+      if ("error" in resp) {
+        if (resp.error.code === -32601) {
+          setUnavailable(true);
+          setState(null);
+        }
+        return;
+      }
+      setUnavailable(false);
       setState(resp.result as VncState);
     });
   }, [send]);

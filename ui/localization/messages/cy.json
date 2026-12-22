@@ -1501,7 +1501,7 @@
     "vnc_status_failed": "Ddim yn rhedeg",
     "vnc_status_in_use": "Mewn defnydd",
     "vnc_status_on": "Ymlaen",
-    "vnc_title": "VNC",
+    "vnc_title": "Gweinydd VNC",
     "vnc_update_failed": "Methwyd â diweddaru VNC: {error}",
     "vnc_viewer_encrypted": "Wedi'i amgryptio",
     "vnc_viewer_not_encrypted": "Heb ei amgryptio",

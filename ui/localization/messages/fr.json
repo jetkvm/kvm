@@ -1501,7 +1501,7 @@
     "vnc_status_failed": "Arrêté",
     "vnc_status_in_use": "Utilisé",
     "vnc_status_on": "Activé",
-    "vnc_title": "VNC",
+    "vnc_title": "Serveur VNC",
     "vnc_update_failed": "Échec de la mise à jour de VNC : {error}",
     "vnc_viewer_encrypted": "Chiffré",
     "vnc_viewer_not_encrypted": "Non chiffré",

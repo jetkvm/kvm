@@ -9,6 +9,7 @@ import { BugIcon as DeveloperOpenIcon } from "@solar-icons/react/bold/bug";
 import { Code2Icon as AgentsOpenIcon } from "@solar-icons/react/bold/code-2";
 import { GlobalIcon as NetworkOpenIcon } from "@solar-icons/react/bold/global";
 import { LockIcon as AccessOpenIcon } from "@solar-icons/react/bold/lock";
+import { MonitorSmartphoneIcon as VncOpenIcon } from "@solar-icons/react/bold/monitor-smartphone";
 import { StationMinimalisticIcon as MqttOpenIcon } from "@solar-icons/react/bold/station-minimalistic";
 import { Sun2Icon as HardwareOpenIcon } from "@solar-icons/react/bold/sun-2";
 import { UsbIcon as UsbOpenIcon } from "@solar-icons/react/bold/usb";
@@ -20,6 +21,7 @@ import { GlobalIcon as NetworkIcon } from "@solar-icons/react/linear/global";
 import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
 import { LockIcon as AccessIcon } from "@solar-icons/react/linear/lock";
 import { MonitorIcon as VideoIcon } from "@solar-icons/react/linear/monitor";
+import { MonitorSmartphoneIcon as VncIcon } from "@solar-icons/react/linear/monitor-smartphone";
 import { StationMinimalisticIcon as MqttIcon } from "@solar-icons/react/linear/station-minimalistic";
 import { Sun2Icon as HardwareIcon } from "@solar-icons/react/linear/sun-2";
 import { UsbIcon } from "@solar-icons/react/linear/usb";
@@ -42,12 +44,14 @@ import {
   SettingsSidebar,
 } from "@components/SettingsSidebar";
 import {
+  type VncState,
   useDeviceStore,
   useUiStore,
   useFailsafeModeStore,
   useCapability,
   useUpdateStore,
 } from "@hooks/stores";
+import { useVncState } from "@hooks/useVncState";
 import { m } from "@localizations/messages.js";
 
 function CloseIcon({ className }: { className: string | undefined }) {
@@ -58,12 +62,19 @@ function BackIcon({ className }: { className: string | undefined }) {
   return <CaretLeftIcon className={className} weight="bold" />;
 }
 
+function vncStatus(state: VncState) {
+  if (!state.enabled) return state.vncPassword ? m.wireguard_status_off() : undefined;
+  if (state.error) return m.vnc_status_failed();
+  return state.viewers.length > 0 ? m.vnc_status_in_use() : m.vnc_status_on();
+}
+
 export default function SettingsRoute() {
   const location = useLocation();
   const isWide = useMediaQuery("(min-width: 48rem)");
   const { setDisableVideoFocusTrap } = useUiStore();
   const { isFailsafeMode, reason: failsafeReason } = useFailsafeModeStore();
   const isNativeDisabled = isFailsafeMode && failsafeReason === "native";
+  const vnc = useVncState();
   const osServices = useCapability("os_services");
   const appVersion = useDeviceStore(state => state.appVersion);
   const updateAvailable = useUpdateStore(state => state.updateAvailable);
@@ -147,6 +158,17 @@ export default function SettingsRoute() {
     [
       { to: "access", label: m.settings_access(), icon: AccessIcon, openIcon: AccessOpenIcon },
       remoteAccess,
+      ...(vnc.state
+        ? [
+            {
+              to: "access/vnc",
+              label: m.vnc_title(),
+              icon: VncIcon,
+              openIcon: VncOpenIcon,
+              detail: vncStatus(vnc.state),
+            },
+          ]
+        : []),
       {
         to: "access/agents",
         label: "Agents and API",
@@ -245,7 +267,7 @@ export default function SettingsRoute() {
             >
               <SettingsPanelsContext.Provider value={announcePanels}>
                 <div className="space-y-5" key={location.pathname}>
-                  <Outlet />
+                  <Outlet context={{ vnc }} />
                 </div>
               </SettingsPanelsContext.Provider>
             </SettingsPageIconContext.Provider>

@@ -1501,7 +1501,7 @@
     "vnc_status_failed": "Parado",
     "vnc_status_in_use": "Em uso",
     "vnc_status_on": "Ligado",
-    "vnc_title": "VNC",
+    "vnc_title": "Servidor VNC",
     "vnc_update_failed": "Falha ao atualizar o VNC: {error}",
     "vnc_viewer_encrypted": "Encriptado",
     "vnc_viewer_not_encrypted": "Não encriptado",
