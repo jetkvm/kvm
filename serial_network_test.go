@@ -1,6 +1,12 @@
 package kvm
 
 import (
+	"bufio"
+	"bytes"
+	"errors"
+	"io"
+	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync"
@@ -16,14 +22,19 @@ import (
 type modeRecordingPort struct {
 	*fakeSerialPort
 
-	mu     sync.Mutex
-	modes  []serial.Mode
-	breaks int
+	mu          sync.Mutex
+	modes       []serial.Mode
+	breaks      int
+	failSetMode int // how many SetMode calls to fail
 }
 
 func (p *modeRecordingPort) SetMode(m *serial.Mode) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.failSetMode > 0 {
+		p.failSetMode--
+		return errors.New("SetMode failed")
+	}
 	p.modes = append(p.modes, *m)
 	return nil
 }
@@ -240,4 +251,178 @@ func TestExtensionSwitchStartsAndStopsNetworkAccessWhetherOrNotConfigSaves(t *te
 	if st := serialNetwork.Status(); st.Running || len(st.Clients) != 0 {
 		t.Fatalf("network access outlived the console: %+v", st)
 	}
+}
+
+func TestSavingAgainRetriesLineSettingsThatFailedToApply(t *testing.T) {
+	current := useRecordingExtensionPort(t)
+	if err := extPort.activate("serial-console"); err != nil {
+		t.Fatal(err)
+	}
+	port := current()
+	if err := setSerialSettings(validSerialSettings()); err != nil {
+		t.Fatal(err)
+	}
+
+	faster := validSerialSettings()
+	faster.BaudRate = 57600
+	port.mu.Lock()
+	port.failSetMode = 1
+	port.mu.Unlock()
+	if err := setSerialSettings(faster); err == nil {
+		t.Fatal("a failure to apply the line settings was not reported")
+	}
+
+	// Reading the settings neither fails nor retries.
+	before := len(port.setModes())
+	if _, err := getSerialSettings(serialSettingsPath); err != nil || len(port.setModes()) != before {
+		t.Fatalf("read: %v, modes %v", err, port.setModes())
+	}
+
+	if err := setSerialSettings(faster); err != nil {
+		t.Fatal(err)
+	}
+	modes := port.setModes()
+	if len(modes) != before+1 || modes[len(modes)-1].BaudRate != 57600 {
+		t.Fatalf("saving again did not retry: %v", modes)
+	}
+}
+
+// useLoopbackSerialNetwork swaps the network console for one wired as on the
+// device, but listening on loopback.
+func useLoopbackSerialNetwork(t *testing.T) {
+	t.Helper()
+	original := serialNetwork
+	deps := serialNetworkDeps()
+	deps.BindAddr = func(int) string { return "127.0.0.1:0" }
+	serialNetwork = serialnet.NewServer(serialRx, deps)
+	t.Cleanup(func() {
+		serialNetwork.Stop()
+		serialNetwork = original
+	})
+}
+
+func serveSer2Net(t *testing.T, protocol string) SerialSettings {
+	t.Helper()
+	s := validSerialSettings()
+	s.NetworkMode, s.Ser2NetProtocol, s.NetworkMaxClients = serialnet.ModeSer2Net, protocol, 4
+	if err := extPort.activate("serial-console"); err != nil {
+		t.Fatal(err)
+	}
+	config.ActiveExtension = "serial-console"
+	if err := setSerialSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func dialSerialNetwork(t *testing.T) net.Conn {
+	t.Helper()
+	conn, err := net.Dial("tcp", serialNetwork.Status().ListenAddress)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+	return conn
+}
+
+func waitFor(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !done() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func expectClosed(t *testing.T, conn net.Conn) {
+	t.Helper()
+	var timeout net.Error
+	if _, err := io.Copy(io.Discard, conn); errors.As(err, &timeout) && timeout.Timeout() {
+		t.Fatal("the connection was left open")
+	}
+}
+
+func TestDisablingLocalAccessClosesTheSerialNetworkPort(t *testing.T) {
+	useRecordingExtensionPort(t)
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	originalTunnel := webGate.throughTunnel
+	webGate.throughTunnel = func(netip.Addr, netip.Addr) bool { return false }
+	t.Cleanup(func() { webGate.throughTunnel = originalTunnel })
+	useLoopbackSerialNetwork(t)
+	serveSer2Net(t, serialnet.ProtocolRaw)
+
+	clients := func(n int) func() bool {
+		return func() bool { return len(serialNetwork.Status().Clients) == n }
+	}
+	connected := dialSerialNetwork(t)
+	waitFor(t, "the client", clients(1))
+
+	if err := webGate.setLocalAccess(false); err != nil {
+		t.Fatal(err)
+	}
+	expectClosed(t, connected)
+	waitFor(t, "the client to go", clients(0))
+	expectClosed(t, dialSerialNetwork(t))
+	if n := len(serialNetwork.Status().Clients); n != 0 {
+		t.Fatalf("%d clients were admitted with local access disabled", n)
+	}
+
+	if err := webGate.setLocalAccess(true); err != nil {
+		t.Fatal(err)
+	}
+	dialSerialNetwork(t)
+	waitFor(t, "a client once local access is back", clients(1))
+}
+
+func TestSavingLineSettingsEndsAClientsOverride(t *testing.T) {
+	current := useRecordingExtensionPort(t)
+	useLoopbackSerialNetwork(t)
+	saved := serveSer2Net(t, serialnet.ProtocolRFC2217)
+	port := current()
+
+	conn := dialSerialNetwork(t)
+	r := bufio.NewReader(conn)
+	// send writes an RFC 2217 request and waits for the server's reply to it.
+	send := func(command byte, value ...byte) {
+		t.Helper()
+		const iac, sb, se, comPort = 255, 250, 240, 44
+		request := append([]byte{iac, sb, comPort, command}, value...)
+		if _, err := conn.Write(append(request, iac, se)); err != nil {
+			t.Fatal(err)
+		}
+		var seen []byte
+		for !bytes.Contains(seen, []byte{iac, sb, comPort, command + 100}) {
+			b, err := r.ReadByte()
+			if err != nil {
+				t.Fatal(err)
+			}
+			seen = append(seen, b)
+		}
+	}
+	last := func() serial.Mode {
+		modes := port.setModes()
+		return modes[len(modes)-1]
+	}
+
+	send(1, 0, 0, 0x4b, 0x00) // SET-BAUDRATE 19200
+	if got := last(); got.BaudRate != 19200 {
+		t.Fatalf("client's line settings are %+v", got)
+	}
+	saved.BaudRate = 57600
+	if err := setSerialSettings(saved); err != nil {
+		t.Fatal(err)
+	}
+	send(2, 7) // SET-DATASIZE 7
+	if got := last(); got.BaudRate != 57600 || got.DataBits != 7 {
+		t.Fatalf("line settings are %+v, want the saved 57600 with 7 data bits", got)
+	}
+
+	// Let the session finish restoring the saved settings before the test
+	// puts the globals back.
+	applied := len(port.setModes())
+	_ = conn.Close()
+	waitFor(t, "the session to end", func() bool { return len(port.setModes()) > applied })
 }

@@ -39,6 +39,9 @@ type extensionPort struct {
 	broker     *ConsoleBroker
 	sink       Sink
 	settings   consoleSettings
+	// lineModeFailed is set when applying the saved line settings to the UART
+	// failed, so that saving the same settings again tries again.
+	lineModeFailed bool
 }
 
 func newExtensionPort(open func(mode *serial.Mode) (serial.Port, error)) *extensionPort {
@@ -111,6 +114,7 @@ func (e *extensionPort) start(extension string) error {
 	}
 	e.port = port
 	e.extension = extension
+	e.lineModeFailed = false
 	serialPortTracker.Opened(*mode)
 
 	stop := make(chan struct{})
@@ -236,22 +240,38 @@ func (e *extensionPort) console() (*SerialMux, *ConsoleBroker) {
 	return e.mux, e.broker
 }
 
-func (e *extensionPort) setConsoleSettings(settings consoleSettings) {
+// setConsoleSettings stores the settings, and applies them to the running
+// console. It returns the error of applying the line settings to the UART;
+// the rest of the settings are applied either way.
+func (e *extensionPort) setConsoleSettings(settings consoleSettings) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
 	e.settings = settings
 	e.settings.keepLineMode = false
 	if e.mux == nil {
-		return
+		return nil
 	}
+	var err error
 	if !settings.keepLineMode {
-		if err := e.port.SetMode(settings.mode); err == nil {
+		if err = e.port.SetMode(settings.mode); err == nil {
 			serialPortTracker.SetMode(*settings.mode)
+		} else {
+			serialLogger.Warn().Err(err).Interface("mode", settings.mode).Msg("failed to apply the serial line settings")
 		}
+		e.lineModeFailed = err != nil
 	}
 	e.mux.SetEchoEnabled(settings.echo)
 	e.broker.SetNormOptions(settings.norm)
+	return err
+}
+
+// lineModeNotApplied reports whether the last attempt to apply the saved line
+// settings to the UART failed.
+func (e *extensionPort) lineModeNotApplied() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.lineModeFailed
 }
 
 func (e *extensionPort) attachSink(sink Sink) {

@@ -905,3 +905,67 @@ func TestRFC2217PartialChangeStartsFromTheCurrentLineSettings(t *testing.T) {
 		t.Fatalf("queried baud rate = %d, want 115200", got)
 	}
 }
+
+func TestApplyOpensItsListenerThroughTheOneItIsGiven(t *testing.T) {
+	var asked string
+	s := NewServer(NewHub(), Deps{
+		BindAddr: func(int) string { return "127.0.0.1:0" },
+		Listen: func(address string) (net.Listener, error) {
+			asked = address
+			return nil, errors.New("not allowed")
+		},
+	})
+	t.Cleanup(s.Stop)
+
+	if err := s.Apply(true, ser2netSettings(ProtocolRaw, 1)); err == nil {
+		t.Fatal("the listener's error was swallowed")
+	}
+	st := s.Status()
+	if asked != "127.0.0.1:0" || st.Running || !strings.Contains(st.Error, "not allowed") {
+		t.Fatalf("asked for %q, status = %+v", asked, st)
+	}
+}
+
+func TestReleasedLineModeStartsTheNextChangeFromTheSavedSettings(t *testing.T) {
+	s, _ := newTestServer(t)
+	var mu sync.Mutex
+	configured := serial.Mode{BaudRate: 115200, DataBits: 8}
+	var applied serial.Mode
+	s.mode = func() serial.Mode {
+		mu.Lock()
+		defer mu.Unlock()
+		return configured
+	}
+	s.setMode = func(m serial.Mode) error {
+		mu.Lock()
+		defer mu.Unlock()
+		applied = m
+		return nil
+	}
+	lastApplied := func() serial.Mode {
+		mu.Lock()
+		defer mu.Unlock()
+		return applied
+	}
+	if err := s.Apply(true, ser2netSettings(ProtocolRFC2217, 2)); err != nil {
+		t.Fatal(err)
+	}
+
+	a, ar := dialRFC2217(t, s)
+	waitClients(t, s, 1)
+	setBaud(t, a, ar, 9600)
+
+	// The settings are saved from elsewhere, which puts 57600 on the UART.
+	mu.Lock()
+	configured.BaudRate = 57600
+	mu.Unlock()
+	s.ReleaseLineMode()
+
+	// A's next partial change must not bring its old 9600 back.
+	if got := setDataBits(t, a, ar, 7); got != 7 {
+		t.Fatalf("data bits = %d", got)
+	}
+	if m := lastApplied(); m != (serial.Mode{BaudRate: 57600, DataBits: 7}) {
+		t.Fatalf("applied %+v, want 57600 baud with 7 data bits", m)
+	}
+}
