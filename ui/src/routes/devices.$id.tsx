@@ -385,6 +385,7 @@ export default function KvmIdRoute() {
 
   // Keyboard handler for E2E tests
   const { handleKeyPress, pauseKeepAlive } = useKeyboard();
+  const rpcHidProtocolVersion = useRTCStore(state => state.rpcHidProtocolVersion);
 
   const { reportAbsMouseEvent, reportWheelEvent } = useHidRpc(handleKeyboardMessage);
 
@@ -716,7 +717,7 @@ export default function KvmIdRoute() {
       getKeyboardLedState: () => useHidStore.getState().keyboardLedState,
       getKeysDownState: () => useHidStore.getState().keysDownState,
       getPeerConnectionState: () => useRTCStore.getState().peerConnectionState,
-      getRpcHidProtocolVersion: () => useRTCStore.getState().rpcHidProtocolVersion,
+      getRpcHidProtocolVersion: () => rpcHidProtocolVersion,
       getMediaStream: () => useRTCStore.getState().mediaStream,
       getHdmiState: () => useVideoStore.getState().hdmiState,
       getVideoElement: () => useVideoStore.getState().videoElement,
@@ -725,7 +726,13 @@ export default function KvmIdRoute() {
       getPeerConnection: () => useRTCStore.getState().peerConnection,
     });
     return cleanupTestHooks;
-  }, [handleKeyPress, pauseKeepAlive, reportAbsMouseEvent, reportWheelEvent]);
+  }, [
+    handleKeyPress,
+    pauseKeepAlive,
+    reportAbsMouseEvent,
+    reportWheelEvent,
+    rpcHidProtocolVersion,
+  ]);
 
   const outlet = useOutlet();
   const onModalClose = useCallback(() => {
