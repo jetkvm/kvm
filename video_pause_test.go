@@ -73,9 +73,11 @@ func TestAdmittedVideoPauseCannotOutliveClosedCaller(t *testing.T) {
 			n := &pauseRecordingNative{}
 			nativeInstance, currentSession, videoPausedBy = n, b, nil
 			oldHandler := rpcHandlers["setVideoStreamPaused"]
+			oldCodec := nativeVideoCodec.Swap(videoCodecH264)
 			t.Cleanup(func() {
 				nativeInstance, currentSession, videoPausedBy = oldNative, oldCurrent, oldPause
 				rpcHandlers["setVideoStreamPaused"] = oldHandler
+				nativeVideoCodec.Store(oldCodec)
 			})
 			admitted, cleanupDone, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			rpcHandlers["setVideoStreamPaused"] = RPCHandler{
@@ -107,7 +109,7 @@ func TestAdmittedVideoPauseCannotOutliveClosedCaller(t *testing.T) {
 			if videoPausedBy != nil || len(n.calls) != 0 {
 				t.Fatalf("late closed caller mutated video: owner=%p calls=%v", videoPausedBy, n.calls)
 			}
-			if err := rpcSetVideoStreamPaused(b, false, false); err != nil || !reflect.DeepEqual(n.calls, []string{"h265", "start"}) {
+			if err := rpcSetVideoStreamPaused(b, false, false); err != nil || !reflect.DeepEqual(n.calls, []string{"stop", "h265", "start"}) {
 				t.Fatalf("replacement could not resume: err=%v calls=%v", err, n.calls)
 			}
 		})
