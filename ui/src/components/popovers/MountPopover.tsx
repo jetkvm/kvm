@@ -27,6 +27,8 @@ import { useStorageUpload } from "@hooks/useStorageUpload";
 import { useVideoStreamPause } from "@hooks/useVideoStreamPause";
 import { m } from "@localizations/messages.js";
 
+import { NetworkMediaSection } from "./NetworkMediaSection";
+
 type Mode = RemoteVirtualMediaState["mode"];
 
 interface StorageFile {
@@ -292,13 +294,17 @@ export default function MountPopover() {
   const removableStorage = useCapability("removable_storage");
   const storageDownload = useCapability("storage_download");
   const uploadChannel = useCapability("upload_channel");
+  const networkMedia = useCapability("network_media");
 
   const [files, setFiles] = useState<StorageFile[]>([]);
   const [space, setSpace] = useState<StorageSpace | null>(null);
   const [storageState, setStorageState] = useState<StorageState | null>(null);
   const [storageStateFailed, setStorageStateFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<{ at: "storage" | "url"; message: string } | null>(null);
+  const [error, setError] = useState<{
+    at: "storage" | "url" | "network";
+    message: string;
+  } | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [url, setUrl] = useState("");
   const [download, setDownload] = useState<StorageDownload | null>(null);
@@ -435,7 +441,13 @@ export default function MountPopover() {
     });
   }, [applyDownload, sendWithEvents, storageDownload]);
 
-  const mount = (at: "storage" | "url", key: string, method: string, params: object) => {
+  const mount = (
+    at: "storage" | "url" | "network",
+    key: string,
+    method: string,
+    params: object,
+    onMounted?: () => void,
+  ) => {
     setError(null);
     setBusy(key);
     send(method, params, (resp: JsonRpcResponse) => {
@@ -444,6 +456,7 @@ export default function MountPopover() {
         setError({ at, message: errorText(resp) });
         return;
       }
+      onMounted?.();
       syncMounted(() => setBusy(null));
     }).then(sent => {
       if (!sent) setBusy(null);
@@ -532,9 +545,11 @@ export default function MountPopover() {
   const source =
     mounted?.source === "HTTP"
       ? m.mount_streaming_from_url()
-      : mounted?.source === "Storage"
-        ? m.mount_mounted_from_storage()
-        : m.mount_mounted_builtin_installer();
+      : mounted?.source === "Network"
+        ? m.mount_streaming_from_network()
+        : mounted?.source === "Storage"
+          ? m.mount_mounted_from_storage()
+          : m.mount_mounted_builtin_installer();
 
   return (
     <Panel>
@@ -802,6 +817,18 @@ export default function MountPopover() {
               </div>
               {error?.at === "url" && <InlineError text={error.message} />}
             </section>
+
+            {networkMedia && (
+              <NetworkMediaSection
+                disabled={busy !== null || transferring}
+                loading={busy === "network"}
+                error={error?.at === "network" ? error.message : null}
+                onEdit={() => setError(current => (current?.at === "network" ? null : current))}
+                onMount={(params, onMounted) =>
+                  mount("network", "network", "mountWithNetwork", params, onMounted)
+                }
+              />
+            )}
           </>
         )}
       </div>
