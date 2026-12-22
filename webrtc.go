@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jetkvm/kvm/internal/diagnostics"
@@ -185,6 +186,7 @@ func (s *Session) skipVideoFrame() {
 var (
 	actionSessions      int = 0
 	activeSessionsMutex     = &sync.Mutex{}
+	videoViewers        atomic.Int32
 )
 
 func incrActiveSessions() int {
@@ -939,6 +941,9 @@ func newSession(config SessionConfig) (*Session, error) {
 		if connectionState == webrtc.ICEConnectionStateConnected {
 			if !isConnected {
 				isConnected = true
+				if session.VideoTrack != nil {
+					videoViewers.Add(1)
+				}
 				onActiveSessionsChanged()
 				if incrActiveSessions() == 1 {
 					onFirstSessionConnected(session)
@@ -972,6 +977,9 @@ func newSession(config SessionConfig) (*Session, error) {
 			}
 			if isConnected {
 				isConnected = false
+				if session.VideoTrack != nil {
+					videoViewers.Add(-1)
+				}
 				onActiveSessionsChanged()
 				if decrActiveSessions() == 0 {
 					scopedLogger.Info().Msg("last session disconnected, stopping video stream")

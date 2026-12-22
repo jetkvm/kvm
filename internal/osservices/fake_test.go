@@ -453,6 +453,8 @@ func (v *fakeVideo) VideoStream(width, height, fps uint32, codec Codec) int {
 	return v.capacity
 }
 
+func (v *fakeVideo) VideoWanted() bool { return !v.noViewer }
+
 func (v *fakeVideo) VideoStopped() {
 	if v.reserved {
 		v.t.Errorf("VideoStopped with a slot reserved")

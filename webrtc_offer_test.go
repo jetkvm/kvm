@@ -322,6 +322,37 @@ func TestOfferWithH264GetsVideoAfterSessionWithoutVideo(t *testing.T) {
 	waitForSessions(t, 0)
 }
 
+func TestOnlyVideoViewersKeepGuestCaptureRunning(t *testing.T) {
+	useSessionTestGlobals(t)
+	guest := &osServicesService{}
+
+	data := connectBrowser(t, offerVP8)
+	waitForSessions(t, 1)
+	if guest.VideoWanted() {
+		t.Error("a session without video started capture")
+	}
+	first := connectBrowser(t, offerH264)
+	second := connectBrowser(t, offerH264)
+	waitForSessions(t, 3)
+	first.close(t)
+	waitForSessions(t, 2)
+	time.Sleep(captureHold)
+	if !guest.VideoWanted() {
+		t.Error("capture stopped while a viewer watched")
+	}
+	second.close(t)
+	waitForSessions(t, 1)
+	if !guest.VideoWanted() {
+		t.Error("capture stopped without time for the next viewer")
+	}
+	time.Sleep(captureHold)
+	if guest.VideoWanted() {
+		t.Error("capture continued without a viewer")
+	}
+	data.close(t)
+	waitForSessions(t, 0)
+}
+
 func TestBrowserGetsTheVideoFromBeforeTheConnection(t *testing.T) {
 	useSessionTestGlobals(t)
 	unit := func(header, id byte) []byte { return []byte{0, 0, 0, 1, header, 0x88, 0x80 | id} }

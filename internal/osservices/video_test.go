@@ -769,6 +769,112 @@ func TestVideoBackpressureAndGap(t *testing.T) {
 	}
 }
 
+func (h *harness) videoIdle() {
+	h.t.Helper()
+	h.v.noViewer = true
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(false, 1920, 1080, videoKbps1080p, 60)
+}
+
+func TestVideoIdleKeepsTheDisplay(t *testing.T) {
+	h := videoOpen(t, settings1080p())
+	h.registerVideo(3840, 2160, 60)
+	h.videoIdle()
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.videoWait(videoSwitchTimeoutMS)
+	h.s.DisplayStatus(true, true)
+	h.expectNone()
+
+	for i := 0; i <= videoRetrySwitches; i++ {
+		h.v.noViewer = false
+		h.s.DisplayStatus(true, true)
+		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+		h.videoStatus(true, true, 1920, 1080, 60, 0)
+		h.sendFrame(1000000, flagKey|flagSets, true, true, 100)
+		if len(h.v.frames) != i+1 {
+			t.Fatalf("viewer %d got no picture", i)
+		}
+		h.videoIdle()
+		h.videoStatus(false, false, 0, 0, 0, 0)
+		h.s.DisplayStatus(true, true)
+		h.expectNone()
+		if h.v.presents != 1 || h.v.restores != 0 || h.s.State().StreamStarted || h.source() != SourceGuest {
+			t.Fatalf("idle after viewer %d: presents %d restores %d source %v", i, h.v.presents, h.v.restores, h.source())
+		}
+	}
+}
+
+func TestVideoViewerReturnsDuringIdleStop(t *testing.T) {
+	h := hevcShow(t)
+	h.videoIdle()
+	late := h.videoStatusPayload(true, true, 1920, 1080, 30, 0)
+	h.v.noViewer = false
+	h.s.ApplySettings(settings1080p())
+	h.s.DisplayStatus(true, true)
+	h.send(svcVideo, kVideoStatus, late)
+	h.sendFrame(1100000, 0, false, false, 20)
+	h.expectNone()
+	if len(h.v.frames) != 1 || h.s.State().StreamStarted {
+		t.Fatal("the old stream continued during the stop")
+	}
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+	h.videoStatus(true, true, 1920, 1080, 60, 0)
+	h.sendFrame(1200000, flagKey|flagSets, true, true, 100)
+	if len(h.v.frames) != 2 || h.v.streamCodec != CodecH264 || h.v.restores != 0 {
+		t.Fatalf("%d frames, codec %v, %d restores", len(h.v.frames), h.v.streamCodec, h.v.restores)
+	}
+}
+
+func TestVideoIdleStopWithoutAnAnswerRestoresHDMI(t *testing.T) {
+	h := videoShow(t)
+	h.videoIdle()
+	h.videoWait(videoDisableTimeoutMS - 100)
+	if h.v.restores != 0 {
+		t.Fatal("HDMI came back before the timeout")
+	}
+	h.videoWait(100)
+	h.s.DisplayStatus(false, false)
+	if h.v.restores != 1 || h.source() != SourcePhysical {
+		t.Fatalf("restores %d source %v", h.v.restores, h.source())
+	}
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.expectNone()
+	if h.source() != SourcePhysical {
+		t.Fatalf("a late answer moved the source to %v", h.source())
+	}
+}
+
+func TestVideoStartEndsBeforeTheIdleStop(t *testing.T) {
+	h := videoOpen(t, settings1080p())
+	h.registerVideo(1920, 1080, 60)
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+	h.v.noViewer = true
+	h.s.DisplayStatus(true, true)
+	h.expectNone()
+	h.videoStatus(true, true, 1920, 1080, 60, 0)
+	h.videoIdle()
+}
+
+func TestVideoTurnedOffDuringIdleStop(t *testing.T) {
+	h := videoShow(t)
+	h.videoIdle()
+	off := h.s.Settings()
+	off.VideoEnabled = false
+	h.s.ApplySettings(off)
+	h.expectVideoConfig(false, 1920, 1080, videoKbps1080p, 60)
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.v.noViewer = false
+	h.s.DisplayStatus(false, false)
+	h.expectNone()
+	if h.v.restores != 1 || h.source() != SourcePhysical {
+		t.Fatalf("restores %d source %v", h.v.restores, h.source())
+	}
+}
+
 // 45 s for the first enabled status; 15 s for the disabled status.
 func TestVideoTimers(t *testing.T) {
 	h := videoOpen(t, settings1080p())

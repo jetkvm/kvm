@@ -220,9 +220,28 @@ func (s *Session) DisplayStatus(presented, owned bool) {
 	case SourceSwitchingToGuest, SourceGuest:
 		if !owned {
 			s.faultService(ServiceVideo, videoNotPresented)
-		} else if presented && !s.videoConfigEnabled {
-			s.sendVideoConfig(true)
+		} else if presented && !s.videoDisablePending {
+			s.updateCapture()
 		}
+	}
+}
+
+func (s *Session) updateCapture() {
+	switch {
+	case s.videoSource == SourceSwitchingToGuest && s.videoConfigEnabled:
+	case s.video.VideoWanted() || s.snapshot.id != 0:
+		if s.videoConfigEnabled {
+			return
+		}
+		if !s.videoSenderEnabled {
+			s.setSource(SourceSwitchingToGuest)
+		}
+		s.sendVideoConfig(true)
+	case s.videoSenderEnabled || s.videoAnswerPending || s.videoSource == SourceSwitchingToGuest:
+		s.videoStopStream()
+		s.videoDisablePending = true
+		s.setSource(SourceGuest)
+		s.sendVideoConfig(false)
 	}
 }
 
@@ -366,6 +385,9 @@ func (s *Session) videoStartStream(width, height, fps uint32, codec Codec, reset
 }
 
 func (s *Session) handleEnabledStatus(payload []byte) {
+	if s.videoDisablePending {
+		return
+	}
 	if s.videoCodecChanging {
 		if Codec(payload[2]) != s.settings.Codec {
 			// Sent before the sender had the new codec.
@@ -401,6 +423,10 @@ func (s *Session) handleEnabledStatus(payload []byte) {
 
 func (s *Session) handleDisabledStatus(payload []byte) {
 	s.videoSenderEnabled = false
+	if s.videoDisablePending && s.videoSource == SourceGuest {
+		s.videoDisablePending = false
+		return
+	}
 	if !s.videoDisablePending && s.videoSource != SourceGuest &&
 		(s.videoSource != SourceSwitchingToGuest || !s.videoConfigEnabled) {
 		return

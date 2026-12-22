@@ -51,20 +51,35 @@ func (s *osServicesService) AccessibilityDone(id uint32, tree osservices.Accessi
 	}
 }
 
+func (s *osServicesService) snapshotStream() (osservices.State, error) {
+	deadline := time.Now().Add(screenshotStartTimeout)
+	for {
+		var st osservices.State
+		offered := false
+		s.do(func(session *osservices.Session) {
+			st = session.State()
+			if offered = session.SnapshotAvailable(); offered {
+				s.video.holdCapture()
+			}
+		})
+		switch {
+		case !offered:
+			return st, errScreenshotServiceVideo
+		case st.Source == osservices.SourceGuest && st.StreamStarted:
+			return st, nil
+		case !s.video.owned.Load() || time.Now().After(deadline):
+			return st, errScreenshotSwitching
+		}
+		time.Sleep(osServicesTick)
+	}
+}
+
 // osServicesScreenView is the screen while OS Services sends the video: the
 // stream's size, and the size of a screenshot of it.
 func osServicesScreenView() (*screenView, error) {
-	var st osservices.State
-	offered := false
-	osServices.do(func(session *osservices.Session) {
-		st = session.State()
-		offered = session.SnapshotAvailable()
-	})
-	if !offered {
-		return nil, errScreenshotServiceVideo
-	}
-	if st.Source != osservices.SourceGuest || !st.StreamStarted {
-		return nil, errScreenshotSwitching
+	st, err := osServices.snapshotStream()
+	if err != nil {
+		return nil, err
 	}
 	width, height := osservices.SnapshotImageSize(int(st.StreamWidth), int(st.StreamHeight), screenshotMaxWidth, screenshotMaxHeight)
 	return &screenView{sourceW: int(st.StreamWidth), sourceH: int(st.StreamHeight), viewW: width, viewH: height}, nil
@@ -77,6 +92,11 @@ func osServicesScreenshot(opts native.SnapshotOptions, settle time.Duration) (*n
 	s := osServices
 	s.snapshotMu.Lock()
 	defer s.snapshotMu.Unlock()
+	if s.video.owned.Load() {
+		if _, err := s.snapshotStream(); err != nil {
+			return nil, err
+		}
+	}
 	params := osservices.SnapshotParams{
 		X:         uint16(opts.CropX),
 		Y:         uint16(opts.CropY),

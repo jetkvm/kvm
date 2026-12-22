@@ -391,7 +391,7 @@ func currentVideoState() rpcVideoState {
 	state.Source = st.Source.String()
 	switch st.Source {
 	case osservices.SourceGuest:
-		state.Ready = true
+		state.Ready = st.StreamStarted
 		state.Error = ""
 		if st.StreamStarted {
 			state.Width = int(st.StreamWidth)
