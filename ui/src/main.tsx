@@ -12,6 +12,7 @@ import {
 } from "react-router";
 
 import api, { localLoginPath } from "@/api";
+import { unversionedCloudPath } from "@/cloudVersion";
 import Notifications from "@/notifications";
 import Root from "@/root";
 import { initTestHooks } from "@/test/testHooks";
@@ -436,7 +437,7 @@ if (isOnDevice) {
       path: "v/:version/*",
       element: <Root />,
       loader: async ({ params }) => {
-        throw redirect(`/${params["*"]}`);
+        throw redirect(unversionedCloudPath(params["*"]));
       },
     });
   }
