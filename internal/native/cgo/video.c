@@ -460,7 +460,7 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
     pthread_mutex_lock(&venc_mutex);
     venc_running = true;
     pthread_mutex_unlock(&venc_mutex);
-    if (calculate_bitrate(quality_factor, width, height) != bitrate)
+    if ((int32_t)calculate_bitrate(quality_factor, width, height) != bitrate)
         venc_update_bitrate();
     venc_read_thread = malloc(sizeof(pthread_t));
     if (pthread_create(venc_read_thread, NULL, venc_read_stream, NULL) != 0)
