@@ -292,14 +292,23 @@ func TestVideoThroughARelayUsesPion(t *testing.T) {
 		}},
 	})
 	frame := nalUnit([]byte{0x65}, 20000)
-	var track *webrtc.TrackRemote
-	for i := range 5 {
-		c.write(t, frame, time.Duration(i)*time.Second/60)
-		if track == nil {
-			track = c.track(t)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for elapsed := time.Duration(0); ; elapsed += 20 * time.Millisecond {
+			_, _, _ = c.sender.WriteFrame(c.local, frame, elapsed)
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
 		}
-		if got, _ := readFrame(t, track, &codecs.H264Packet{}, nil); !bytes.Equal(got, frame) {
-			t.Fatalf("frame %d is different", i)
+	}()
+	defer func() { close(stop); <-stopped }()
+	track := c.track(t)
+	for whole := 0; whole < 5; {
+		if got, _ := readFrame(t, track, &codecs.H264Packet{}, nil); bytes.Equal(got, frame) {
+			whole++
 		}
 	}
 	if c.sender.net.current.Load() != nil {

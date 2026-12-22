@@ -144,7 +144,7 @@ func (s *Session) queueEarlyVideo(frame []byte) {
 func (s *Session) startVideo() {
 	s.videoClockMu.Lock()
 	defer s.videoClockMu.Unlock()
-	if s.videoReady {
+	if s.videoReady || s.isClosed() {
 		return
 	}
 	s.videoReady = true
