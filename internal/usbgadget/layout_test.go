@@ -146,6 +146,7 @@ func TestEndpointLayoutLeavesOutTheCameraFirst(t *testing.T) {
 }
 
 var releasedAudioAttrs = gadgetAttributes{
+	"function_name":    "JetKVM USB Emulation Device\n", // the fork names the audio function
 	"c_chmask":         "3",
 	"c_srate":          "48000",
 	"c_ssize":          "2",
