@@ -1,8 +1,6 @@
 import { WarningIcon } from "@phosphor-icons/react/Warning";
 import { lazy } from "react";
 import ReactDOM from "react-dom/client";
-
-import "./index.css";
 import {
   createBrowserRouter,
   isRouteErrorResponse,
@@ -15,7 +13,6 @@ import {
 
 import api, { localLoginPath } from "@/api";
 import Notifications from "@/notifications";
-import { reloadOnPreloadError } from "@/preloadErrorReload";
 import Root from "@/root";
 import { initTestHooks } from "@/test/testHooks";
 import { CLOUD_API, CLOUD_ENABLE_VERSIONED_UI, DEVICE_API } from "@/ui.config";
@@ -83,8 +80,6 @@ export const isInCloud = !isOnDevice;
 
 // Initialize E2E test hooks (safe to call in all environments)
 initTestHooks();
-
-reloadOnPreloadError();
 
 export async function checkCloudAuth() {
   const res = await fetch(`${CLOUD_API}/me`, {
@@ -451,9 +446,7 @@ if (isOnDevice) {
   });
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  ReactDOM.createRoot(document.getElementById("root")!).render(<RouterProvider router={router} />);
-});
+ReactDOM.createRoot(document.getElementById("root")!).render(<RouterProvider router={router} />);
 
 // eslint-disable-next-line react-refresh/only-export-components
 function ErrorBoundary() {
