@@ -46,16 +46,5 @@ export function useVncState() {
 
   useEffect(refresh, [refresh]);
 
-  useEffect(() => {
-    if (!channel || state || unavailable) return;
-    // Retry a missed initial read once, then only when the user returns to the tab.
-    const retry = window.setTimeout(refresh, 3000);
-    window.addEventListener("focus", refresh);
-    return () => {
-      window.clearTimeout(retry);
-      window.removeEventListener("focus", refresh);
-    };
-  }, [channel, state, unavailable, refresh]);
-
   return { state, unavailable, refresh, apply, send };
 }

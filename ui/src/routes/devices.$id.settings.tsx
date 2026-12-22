@@ -44,7 +44,6 @@ import {
   SettingsSidebar,
 } from "@components/SettingsSidebar";
 import {
-  type VncState,
   useDeviceStore,
   useUiStore,
   useFailsafeModeStore,
@@ -62,19 +61,14 @@ function BackIcon({ className }: { className: string | undefined }) {
   return <CaretLeftIcon className={className} weight="bold" />;
 }
 
-function vncStatus(state: VncState) {
-  if (!state.enabled) return state.vncPassword ? m.wireguard_status_off() : undefined;
-  if (state.error) return m.vnc_status_failed();
-  return state.viewers.length > 0 ? m.vnc_status_in_use() : m.vnc_status_on();
-}
-
 export default function SettingsRoute() {
   const location = useLocation();
   const isWide = useMediaQuery("(min-width: 48rem)");
   const { setDisableVideoFocusTrap } = useUiStore();
   const { isFailsafeMode, reason: failsafeReason } = useFailsafeModeStore();
   const isNativeDisabled = isFailsafeMode && failsafeReason === "native";
-  const vnc = useVncState();
+  // Existing firmware exposes getVNCState without advertising a VNC capability.
+  const vncAvailable = useVncState().state !== null;
   const osServices = useCapability("os_services");
   const appVersion = useDeviceStore(state => state.appVersion);
   const updateAvailable = useUpdateStore(state => state.updateAvailable);
@@ -158,14 +152,13 @@ export default function SettingsRoute() {
     [
       { to: "access", label: m.settings_access(), icon: AccessIcon, openIcon: AccessOpenIcon },
       remoteAccess,
-      ...(vnc.state
+      ...(vncAvailable
         ? [
             {
               to: "access/vnc",
               label: m.vnc_title(),
               icon: VncIcon,
               openIcon: VncOpenIcon,
-              detail: vncStatus(vnc.state),
             },
           ]
         : []),
@@ -267,7 +260,7 @@ export default function SettingsRoute() {
             >
               <SettingsPanelsContext.Provider value={announcePanels}>
                 <div className="space-y-5" key={location.pathname}>
-                  <Outlet context={{ vnc }} />
+                  <Outlet />
                 </div>
               </SettingsPanelsContext.Provider>
             </SettingsPageIconContext.Provider>

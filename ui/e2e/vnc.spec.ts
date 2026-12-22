@@ -45,7 +45,7 @@ async function openVncSettings(page: Page) {
   await ensureRpcReady(page, { navigateFirst: true });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const settings = page.getByRole("navigation", { name: "Settings" });
-  await settings.getByRole("link", { name: /^VNC server/ }).click();
+  await settings.getByRole("link", { name: "VNC server", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "VNC server", exact: true, level: 1 }),
   ).toBeVisible({
@@ -142,12 +142,12 @@ test("a viewer signs in with the VNC password, gets the picture, and shows in th
     const viewers = page.getByRole("region", { name: "Viewers" });
     await expect(viewers).toContainText("JPEG · Not encrypted");
     await expect(viewers).toContainText("1 / 4");
-    await expect(page.locator("header").getByText("In use", { exact: true })).toBeVisible();
+    await expect(page.getByText("In use", { exact: true })).toBeVisible();
   } finally {
     await viewer.close();
   }
   await expect(page.getByRole("region", { name: "Viewers" })).toBeHidden();
-  await expect(page.locator("header").getByText("In use", { exact: true })).toBeHidden();
+  await expect(page.getByText("In use", { exact: true })).toBeHidden();
 });
 
 test("the password can be changed while VNC is off, and the switch then needs no password", async ({

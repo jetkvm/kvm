@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
-import { Navigate, useOutletContext } from "react-router";
+import { useCallback, useEffect, useState } from "react";
+import { Navigate } from "react-router";
 
 import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
@@ -12,7 +12,7 @@ import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
 import { useNetworkStateStore, type VncState, type VncViewer } from "@hooks/stores";
-import type { useVncState } from "@hooks/useVncState";
+import { useVncState } from "@hooks/useVncState";
 import { m } from "@localizations/messages.js";
 
 const passwordMaxLength = 8;
@@ -24,8 +24,7 @@ function viewerDetail(viewer: VncViewer) {
 }
 
 export default function SettingsAccessVncRoute() {
-  const { vnc } = useOutletContext<{ vnc: ReturnType<typeof useVncState> }>();
-  const { state, refresh, apply, send } = vnc;
+  const { state, unavailable, refresh, apply, send } = useVncState();
   const deviceAddress = useNetworkStateStore(network => network.ipv4_address);
   const [busy, setBusy] = useState<string | null>(null);
   const [password, setPassword] = useState("");
@@ -57,18 +56,12 @@ export default function SettingsAccessVncRoute() {
 
   useEffect(() => setBusy(null), [refresh]);
 
-  // Recheck the sidebar snapshot on entry. Direct links already request it in Settings.
-  const refreshOnOpen = useEffectEvent(() => {
-    if (state) refresh();
-  });
-  useEffect(() => refreshOnOpen(), []);
-
   const closeForm = () => {
     setPassword("");
     setForm(null);
   };
 
-  if (vnc.unavailable) return <Navigate to="../.." replace />;
+  if (unavailable) return <Navigate to="../.." replace />;
 
   if (state === null) {
     return <SettingsPageHeader title={m.vnc_title()} description={m.vnc_description()} />;
