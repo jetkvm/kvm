@@ -216,6 +216,8 @@ func (c *cameraService) giveUp(err error) {
 	c.fault = err
 	c.mu.Unlock()
 	go func() {
+		usbDevicesMu.Lock()
+		defer usbDevicesMu.Unlock()
 		gadget.SetGadgetDevices(effectiveUsbDevices())
 		if err := updateUsbGadgetOnly(); err != nil {
 			cameraLogger.Error().Err(err).Msg("failed to remove the USB camera from the gadget")

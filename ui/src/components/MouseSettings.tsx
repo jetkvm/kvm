@@ -7,8 +7,19 @@ import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsSection } from "@components/SettingsSection";
 import Switch from "@components/Switch";
-import { UsbDeviceFixes, useUsbDeviceSwitch } from "@components/UsbDeviceFixes";
-import { type MouseMode, useMouseMode, useMouseStore, useSettingsStore } from "@hooks/stores";
+import {
+  UsbDeviceFixes,
+  usePointerTypeSwitch,
+  useUsbDeviceSwitch,
+} from "@components/UsbDeviceFixes";
+import {
+  type MouseMode,
+  type PointerArea,
+  type PointerType,
+  useMouseMode,
+  useMouseStore,
+  useSettingsStore,
+} from "@hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
@@ -51,6 +62,23 @@ const jigglerOptions = [
 
 type JigglerValues = (typeof jigglerOptions)[number]["value"] | "custom";
 
+type PointerMode = MouseMode | "pen" | "touch";
+
+const pointerModeOptions: { mode: PointerMode; title: string; description: string }[] = [
+  {
+    mode: "absolute",
+    title: m.mouse_mode_absolute(),
+    description: m.mouse_mode_absolute_description(),
+  },
+  {
+    mode: "relative",
+    title: m.mouse_mode_relative(),
+    description: m.mouse_mode_relative_description(),
+  },
+  { mode: "pen", title: m.mouse_mode_pen(), description: m.mouse_mode_pen_description() },
+  { mode: "touch", title: m.mouse_mode_touch(), description: m.mouse_mode_touch_description() },
+];
+
 export function MouseSettings() {
   const {
     isCursorHidden,
@@ -60,17 +88,27 @@ export function MouseSettings() {
     invertScroll,
     setInvertScroll,
     setMouseMode,
+    pointerArea,
+    setPointerArea,
   } = useSettingsStore();
 
   const mouseMode = useMouseMode();
   const mice = useMouseStore(s => s.mice);
+  const pointerType = useMouseStore(s => s.pointerType);
   const requestedMode = useRef<MouseMode | null>(null);
+  const requestedType = useRef<PointerType | null>(null);
+  const { busy: settingType, setPointerType } = usePointerTypeSwitch();
   const usb = useUsbDeviceSwitch(
     useCallback(() => {
-      if (requestedMode.current) setMouseMode(requestedMode.current);
-    }, [setMouseMode]),
+      const mode = requestedMode.current;
+      if (requestedType.current) {
+        setPointerType(requestedType.current, () => setMouseMode("absolute"));
+      } else if (mode) setMouseMode(mode);
+    }, [setMouseMode, setPointerType]),
   );
+  const busy = usb.busy || settingType;
   const chooseMouseMode = (mode: MouseMode) => {
+    requestedType.current = null;
     if (mice[mode]) {
       requestedMode.current = null;
       usb.dismiss();
@@ -78,6 +116,23 @@ export function MouseSettings() {
     }
     requestedMode.current = mode;
     usb.request({ [`${mode}_mouse`]: true });
+  };
+
+  const pointerModes = pointerType === null ? pointerModeOptions.slice(0, 2) : pointerModeOptions;
+  const currentMode: PointerMode =
+    mouseMode === "absolute" && (pointerType === "pen" || pointerType === "touch")
+      ? pointerType
+      : mouseMode;
+  const choosePointerMode = (mode: PointerMode) => {
+    if (mode === "relative") return chooseMouseMode(mode);
+    const type = mode === "absolute" ? "mouse" : mode;
+    if (pointerType === null || pointerType === type) return chooseMouseMode("absolute");
+    if (mice.absolute) {
+      usb.dismiss();
+      return setPointerType(type, () => setMouseMode("absolute"));
+    }
+    requestedType.current = type;
+    usb.request({ absolute_mouse: true });
   };
 
   const [selectedJigglerOption, setSelectedJigglerOption] = useState<JigglerValues | null>(null);
@@ -245,32 +300,33 @@ export function MouseSettings() {
       </SettingsSection>
 
       <SettingsSection title={m.mouse_modes_title()}>
-        <SettingsItem
-          title={m.mouse_mode_absolute()}
-          description={m.mouse_mode_absolute_description()}
-        >
-          <Radio
-            name="mouse-mode"
-            data-testid="mouse-mode-absolute"
-            checked={mouseMode === "absolute"}
-            disabled={usb.busy}
-            onChange={() => chooseMouseMode("absolute")}
-            onClick={() => mouseMode === "absolute" && chooseMouseMode("absolute")}
-          />
-        </SettingsItem>
-        <SettingsItem
-          title={m.mouse_mode_relative()}
-          description={m.mouse_mode_relative_description()}
-        >
-          <Radio
-            name="mouse-mode"
-            data-testid="mouse-mode-relative"
-            checked={mouseMode === "relative"}
-            disabled={usb.busy}
-            onChange={() => chooseMouseMode("relative")}
-            onClick={() => mouseMode === "relative" && chooseMouseMode("relative")}
-          />
-        </SettingsItem>
+        {pointerModes.map(({ mode, title, description }) => (
+          <SettingsItem key={mode} title={title} description={description}>
+            <Radio
+              name="mouse-mode"
+              data-testid={`mouse-mode-${mode}`}
+              checked={currentMode === mode}
+              disabled={busy}
+              onChange={() => choosePointerMode(mode)}
+              onClick={() => currentMode === mode && choosePointerMode(mode)}
+            />
+          </SettingsItem>
+        ))}
+        {(currentMode === "pen" || currentMode === "touch") && (
+          <SettingsItem title={m.mouse_area_title()} description={m.mouse_area_description()}>
+            <Select
+              size="SM"
+              data-testid="pointer-area"
+              aria-label={m.mouse_area_title()}
+              value={pointerArea}
+              onChange={next => setPointerArea(next as PointerArea)}
+              options={[
+                { value: "video", label: m.mouse_area_video() },
+                { value: "picture", label: m.mouse_area_picture() },
+              ]}
+            />
+          </SettingsItem>
+        )}
         <UsbDeviceFixes usb={usb} />
       </SettingsSection>
     </>

@@ -45,6 +45,7 @@ import {
   AgentActivity,
   useCapability,
   useDeviceStore,
+  useMouseStore,
 } from "@hooks/stores";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import { useHiddenVideoStreamPause } from "@hooks/useHiddenVideoStreamPause";
@@ -64,7 +65,7 @@ import { FailSafeModeOverlay } from "@components/FailSafeModeOverlay";
 import GuestFileTransferStatusCard from "@components/GuestFileTransferStatusCard";
 import GuestUpdateStatusCard from "@components/GuestUpdateStatusCard";
 import Modal from "@components/Modal";
-import { syncUsbDevices } from "@components/UsbDeviceFixes";
+import { parsePointerType, syncUsbDevices } from "@components/UsbDeviceFixes";
 import type { UsbDeviceConfig } from "@components/UsbDeviceSetting";
 import { RebootingOverlay } from "@components/VideoOverlay";
 import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
@@ -514,7 +515,10 @@ export default function KvmIdRoute() {
   useEffect(() => {
     // A new or closed channel may lead to different firmware: gated features
     // stay hidden until this channel's deviceCapabilities event arrives.
-    if (rpcDataChannel?.readyState !== "open") setCapabilities(null);
+    if (rpcDataChannel?.readyState !== "open") {
+      setCapabilities(null);
+      useMouseStore.getState().setPointerType(null);
+    }
   }, [rpcDataChannel?.readyState, setCapabilities]);
 
   useEffect(() => {
@@ -539,6 +543,12 @@ export default function KvmIdRoute() {
       const devices = resp.result as UsbDeviceConfig;
       syncUsbDevices(devices);
       setUsbSerialConsoleEnabled(devices.serial_console === true);
+    });
+
+    send("getUsbPointerType", {}, (resp: JsonRpcResponse) => {
+      useMouseStore
+        .getState()
+        .setPointerType("error" in resp ? null : parsePointerType(resp.result));
     });
 
     console.log("Requesting network settings");

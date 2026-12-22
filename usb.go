@@ -16,6 +16,7 @@ func effectiveUsbDevices() *usbgadget.Devices {
 	}
 
 	devices := *config.UsbDevices
+	devices.PointerType = config.UsbPointerType
 	if camera.faulted() {
 		devices.Camera = false
 	}
@@ -127,7 +128,7 @@ func moveMouse(dx int8, dy int8) error {
 
 func rpcWheelReport(wheelY int8, wheelX int8) error {
 	return rpcHidReport(func() error {
-		if gadget.HasAbsoluteMouse() {
+		if gadget.HasAbsoluteWheel() {
 			return gadget.AbsMouseWheelReport(wheelY, wheelX)
 		}
 		return gadget.RelMouseWheelReport(wheelY, wheelX)

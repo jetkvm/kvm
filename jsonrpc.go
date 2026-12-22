@@ -1100,7 +1100,11 @@ func applyUsbDevices(devices usbgadget.Devices) error {
 	return updateUsbRelatedConfig()
 }
 
+var usbDevicesMu sync.Mutex
+
 func rpcSetUsbDevices(set usbDeviceSet) error {
+	usbDevicesMu.Lock()
+	defer usbDevicesMu.Unlock()
 	if set.osServices() != osServicesEnabled() {
 		s, err := requireOSServices()
 		if err != nil {
@@ -1112,6 +1116,36 @@ func rpcSetUsbDevices(set usbDeviceSet) error {
 		return err
 	}
 	return applyUsbDevices(set.Devices)
+}
+
+func rpcGetUsbPointerType() (usbgadget.PointerType, error) {
+	return config.UsbPointerType, nil
+}
+
+func rpcSetUsbPointerType(pointerType string) error {
+	t := usbgadget.PointerType(pointerType)
+	if !t.Valid() {
+		return errors.New("type must be mouse, pen or touch")
+	}
+	usbDevicesMu.Lock()
+	defer usbDevicesMu.Unlock()
+	devices := *config.UsbDevices
+	devices.AbsoluteMouse = true
+	if err := gadget.CheckDeviceSet(devices, osServicesEnabled()); err != nil {
+		return err
+	}
+	previousType, previousDevices := config.UsbPointerType, *config.UsbDevices
+	config.UsbPointerType = t
+	err := applyUsbDevices(devices)
+	// UpdateGadgetConfig logs a failure and returns nil.
+	if err == nil && gadget.ActivePointerType() != t {
+		err = errors.New("failed to change the USB pointer type")
+	}
+	if err != nil {
+		config.UsbPointerType = previousType
+		return errors.Join(err, applyUsbDevices(previousDevices))
+	}
+	return nil
 }
 
 func rpcSetCloudUrl(apiUrl string, appUrl string) error {
@@ -1714,6 +1748,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"setTerminalPaused":          {Func: rpcSetTerminalPaused, Params: []string{"terminalPaused"}},
 	"getUsbDevices":              {Func: rpcGetUsbDevices},
 	"setUsbDevices":              {Func: rpcSetUsbDevices, Params: []string{"devices"}},
+	"getUsbPointerType":          {Func: rpcGetUsbPointerType},
+	"setUsbPointerType":          {Func: rpcSetUsbPointerType, Params: []string{"type"}},
 	"checkUsbDevices":            {Func: rpcCheckUsbDevices, Params: []string{"devices"}, OptionalParams: []string{"keep"}},
 	"getCameraState":             {Func: rpcGetCameraState},
 	"getMicrophoneState":         {Func: rpcGetMicrophoneState},

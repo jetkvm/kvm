@@ -25,6 +25,9 @@ type Devices struct {
 	Audio         bool `json:"audio"`
 	Camera        bool `json:"camera"`
 	Microphone    bool `json:"microphone"`
+
+	// Stored apart from the switches, so that setUsbDevices keeps it.
+	PointerType PointerType `json:"-"`
 }
 
 // Config is a struct that represents the customizations for a USB gadget.
@@ -83,6 +86,7 @@ type UsbGadget struct {
 	absMouseButtons uint8
 	absMouseX       int
 	absMouseY       int
+	pointerType     PointerType // of the configured descriptor; hidLifecycle
 	relMouseHidFile *os.File
 	relMouseLock    sync.Mutex
 	relMousePressed bool
