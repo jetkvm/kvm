@@ -11,10 +11,9 @@ import (
 func TestShouldRebootForNetworkChange(t *testing.T) {
 	base := func() *types.NetworkConfig {
 		return &types.NetworkConfig{
-			DHCPClient: null.StringFrom("udhcpc"),
-			Hostname:   null.StringFrom("jetkvm"),
-			IPv4Mode:   null.StringFrom("dhcp"),
-			IPv6Mode:   null.StringFrom("slaac"),
+			Hostname: null.StringFrom("jetkvm"),
+			IPv4Mode: null.StringFrom("dhcp"),
+			IPv6Mode: null.StringFrom("slaac"),
 		}
 	}
 
@@ -43,8 +42,7 @@ func TestShouldRebootForNetworkChange(t *testing.T) {
 			n.Hostname = null.StringFrom("office-kvm")
 			n.IPv4Mode = null.StringFrom("disabled")
 		}, true},
-		{"DHCP client", dhcp, func(n *types.NetworkConfig) { n.DHCPClient = null.StringFrom("jetdhcpc") }, true},
-		{"IPv6 mode with udhcpc", dhcp, func(n *types.NetworkConfig) { n.IPv6Mode = null.StringFrom("disabled") }, true},
+		{"IPv6 mode", dhcp, func(n *types.NetworkConfig) { n.IPv6Mode = null.StringFrom("disabled") }, true},
 		{"static fields filled from the lease with DHCP", dhcp, func(n *types.NetworkConfig) { n.IPv4Static = static(nil) }, false},
 		{"empty DNS list with a static address", fixed, func(n *types.NetworkConfig) { n.IPv4Static = static([]string{}) }, false},
 		{"static address", fixed, func(n *types.NetworkConfig) { n.IPv4Static.Address = null.StringFrom("192.168.1.51") }, true},

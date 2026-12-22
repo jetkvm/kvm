@@ -85,13 +85,11 @@ export function LifeTimeLabel({ lifetime }: Readonly<{ lifetime: RFC3339Time }>)
 }
 
 const NonCustomDomainOptions = ["dhcp", "local"];
-const DhcpClientOptions = ["jetdhcpc", "udhcpc"];
 
 type SelectField =
   | "domain"
   | "mdns_mode"
   | "ipv4_mode"
-  | "dhcp_client"
   | "ipv6_mode"
   | "time_sync_mode"
   | "lldp_mode";
@@ -288,14 +286,6 @@ export default function SettingsNetworkRoute() {
       // Build list of critical changes for display
       const changes: NetworkChange[] = [];
 
-      if (dirty.dhcp_client) {
-        changes.push({
-          label: m.network_dhcp_client_title(),
-          from: initialSettingsRef.current?.dhcp_client as string,
-          to: data.dhcp_client as string,
-        });
-      }
-
       if (dirty.ipv4_mode) {
         changes.push({
           label: m.network_ipv4_mode_title(),
@@ -415,7 +405,7 @@ export default function SettingsNetworkRoute() {
   const selectPanel = useSelectSettingsPanel();
   const showFirstError = (errors: FieldErrors<NetworkSettings>) => {
     const field = Object.keys(errors)[0] ?? "";
-    if (field.startsWith("ipv4") || field === "dhcp_client") selectPanel("ipv4");
+    if (field.startsWith("ipv4")) selectPanel("ipv4");
     else if (field.startsWith("ipv6")) selectPanel("ipv6");
     else if (field.startsWith("time_sync") || field === "http_proxy") selectPanel("time");
     else selectPanel(null);
@@ -553,22 +543,11 @@ export default function SettingsNetworkRoute() {
                         />
                       </SettingsItem>
 
-                      <SettingsItem title={m.network_dhcp_client_title()}>
-                        {dhcpClient && !DhcpClientOptions.includes(dhcpClient) ? (
+                      {dhcpClient && (
+                        <SettingsItem title={m.network_dhcp_client_title()}>
                           <span className="font-mono text-[13px] text-ink">{dhcpClient}</span>
-                        ) : (
-                          <FormSelect
-                            name="dhcp_client"
-                            options={[
-                              {
-                                value: "jetdhcpc",
-                                label: m.network_dhcp_client_jetkvm(),
-                              },
-                              { value: "udhcpc", label: "udhcpc" },
-                            ]}
-                          />
-                        )}
-                      </SettingsItem>
+                        </SettingsItem>
+                      )}
                     </SettingsSection>
 
                     {formState.isLoading ? (

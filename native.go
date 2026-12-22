@@ -65,9 +65,6 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 			case "reboot":
 				nativeLogger.Info().Msg("Reboot request via native rpc event")
 				_ = rpcReboot(true)
-			case "toggleDHCPClient":
-				nativeLogger.Info().Msg("Toggle DHCP request via native rpc event")
-				_ = rpcToggleDHCPClient()
 			case "turnOnLocalAccess":
 				nativeLogger.Info().Msg("Turn on local network access via native rpc event")
 				go turnOnLocalAccessOnDisplay()

@@ -352,7 +352,6 @@ export function createDeviceState() {
         connected: false,
       },
       getNetworkSettings: {
-        dhcp_client: "udhcpc",
         hostname: null,
         http_proxy: null,
         domain: null,
@@ -390,7 +389,6 @@ export function createDeviceState() {
           dns_servers: ["192.168.1.1"],
           lease: 86400000000000,
           server_id: "192.168.1.1",
-          dhcp_client: "udhcpc",
         },
         last_updated: minutes(-2),
         ipv6_addresses: [
