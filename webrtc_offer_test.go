@@ -462,3 +462,58 @@ func TestCaptureDoesNotSleepWhileItWaitsForTheNextViewer(t *testing.T) {
 		t.Fatal("the capture did not sleep after the hold")
 	}
 }
+
+func TestVideoUsesTheCodecOfTheBrowserThatTookOver(t *testing.T) {
+	const h264, h265 = webrtc.MimeTypeH264, webrtc.MimeTypeH265
+	newViewer := func(codec string) *Session {
+		track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: codec}, "video", "kvm")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &Session{codecMimeType: codec, VideoTrack: track}
+	}
+	for _, tc := range []struct {
+		name        string
+		before      string
+		after       string
+		lateConnect bool
+		vnc         bool
+		want        []string
+	}{
+		{name: "H.264 to H.265", before: h264, after: h265, want: []string{"stop", "set-codec:1", "start"}},
+		{name: "H.265 to H.264", before: h265, after: h264, want: []string{"stop", "set-codec:0", "start"}},
+		{name: "the same codec keeps the video running", before: h265, after: h265},
+		{name: "a VNC viewer is connected", before: h264, after: h265, vnc: true, want: []string{"stop", "set-codec:1", "start"}},
+		{name: "the old browser connects after the takeover", before: h264, after: h265, lateConnect: true, vnc: true,
+			want: []string{"stop", "set-codec:1", "start"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := useSessionTestGlobals(t)
+			replaced, current := newViewer(tc.before), newViewer(tc.after)
+			previousSession := currentSession
+			previousCodec := nativeVideoCodec.Swap(int32(sessionVideoCodecType(replaced)))
+			currentSession = current
+			vncVideoHeld.Store(tc.vnc)
+			t.Cleanup(func() {
+				currentSession = previousSession
+				nativeVideoCodec.Store(previousCodec)
+				vncVideoHeld.Store(false)
+			})
+
+			if tc.lateConnect {
+				prepareVideo(current)
+			}
+			incrActiveSessions()
+			t.Cleanup(func() { decrActiveSessions() })
+			if tc.lateConnect {
+				onFirstSessionConnected(replaced)
+			} else {
+				prepareVideo(current)
+			}
+
+			if calls := recorder.get(); !slices.Equal(calls, tc.want) {
+				t.Errorf("native calls = %v, want %v", calls, tc.want)
+			}
+		})
+	}
+}

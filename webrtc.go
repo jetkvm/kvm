@@ -1047,11 +1047,17 @@ func prepareVideo(session *Session) {
 		return
 	}
 	videoPauseMu.Lock()
-	if activeSession() == session && getActiveSessions() == 0 && !vncVideoHeld.Load() {
-		stopVideoSleepModeTicker()
-		_ = setHostDisplayAdvertised(true, "session_connecting", false)
-		startNativeVideoLocked(session)
-		stopVideoWhenIdle()
+	if activeSession() == session {
+		if getActiveSessions() > 0 {
+			if int(nativeVideoCodec.Load()) != sessionVideoCodecType(session) {
+				startNativeVideoLocked(session)
+			}
+		} else if !vncVideoHeld.Load() {
+			stopVideoSleepModeTicker()
+			_ = setHostDisplayAdvertised(true, "session_connecting", false)
+			startNativeVideoLocked(session)
+			stopVideoWhenIdle()
+		}
 	}
 	videoPauseMu.Unlock()
 	requestVideoKeyframe()
@@ -1103,7 +1109,12 @@ func releaseVideoLocked(reason string) {
 func onFirstSessionConnected(session *Session) {
 	stopVideoSleepModeTicker()
 	_ = setHostDisplayAdvertised(true, "first_session_connected", false)
-	startNativeVideoForSession(session)
+	videoPauseMu.Lock()
+	defer videoPauseMu.Unlock()
+	if current := activeSession(); current != nil {
+		session = current
+	}
+	startNativeVideoLocked(session)
 }
 
 // onSessionConnected runs per session when ICE reaches Connected. Uses the
