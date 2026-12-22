@@ -574,11 +574,14 @@ func setSerialSettings(newSettings SerialSettings) error {
 	// Only changed line settings go to the UART: saving something else, such
 	// as the echo option, must not undo an RFC 2217 client's session.
 	unchanged := *mode == extPort.configuredMode() && !extPort.lineModeNotApplied()
-	lineErr := applyConsoleSettings(newSettings, mode, unchanged)
-	if !unchanged {
-		// The line settings came from here, so a network client's session
-		// override is gone and its next change must start from these.
-		serialNetwork.ReleaseLineMode()
+	apply := func() error { return applyConsoleSettings(newSettings, mode, unchanged) }
+	var lineErr error
+	if unchanged {
+		lineErr = apply()
+	} else {
+		// New line settings from here replace a network client's session
+		// override, with no client change in between.
+		lineErr = serialNetwork.ReplaceLineMode(apply)
 	}
 	netErr := applySerialNetwork(newSettings)
 	if lineErr != nil {

@@ -956,10 +956,15 @@ func TestReleasedLineModeStartsTheNextChangeFromTheSavedSettings(t *testing.T) {
 	setBaud(t, a, ar, 9600)
 
 	// The settings are saved from elsewhere, which puts 57600 on the UART.
-	mu.Lock()
-	configured.BaudRate = 57600
-	mu.Unlock()
-	s.ReleaseLineMode()
+	if err := s.ReplaceLineMode(func() error {
+		mu.Lock()
+		defer mu.Unlock()
+		configured.BaudRate = 57600
+		applied = configured
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	// A's next partial change must not bring its old 9600 back.
 	if got := setDataBits(t, a, ar, 7); got != 7 {
@@ -967,5 +972,83 @@ func TestReleasedLineModeStartsTheNextChangeFromTheSavedSettings(t *testing.T) {
 	}
 	if m := lastApplied(); m != (serial.Mode{BaudRate: 57600, DataBits: 7}) {
 		t.Fatalf("applied %+v, want 57600 baud with 7 data bits", m)
+	}
+}
+
+func TestLineModeLeaseSurvivesAFailedReplacement(t *testing.T) {
+	s, _ := newTestServer(t)
+	s.mode = func() serial.Mode { return serial.Mode{BaudRate: 57600, DataBits: 8} }
+	s.setMode = func(serial.Mode) error { return nil }
+	if err := s.Apply(true, ser2netSettings(ProtocolRFC2217, 2)); err != nil {
+		t.Fatal(err)
+	}
+	a, ar := dialRFC2217(t, s)
+	waitClients(t, s, 1)
+	setBaud(t, a, ar, 9600)
+
+	failed := errors.New("the UART refused")
+	if err := s.ReplaceLineMode(func() error { return failed }); !errors.Is(err, failed) {
+		t.Fatalf("err = %v", err)
+	}
+	// A baud rate of zero is a query: 9600 is still what the UART is at.
+	if got := setBaud(t, a, ar, 0); got != 9600 {
+		t.Fatalf("baud rate reported after a failed replacement = %d, want 9600", got)
+	}
+}
+
+func TestClientCannotChangeTheLineWhileItIsBeingReplaced(t *testing.T) {
+	s, _ := newTestServer(t)
+	var mu sync.Mutex
+	configured := serial.Mode{BaudRate: 115200, DataBits: 8}
+	var applied []serial.Mode
+	s.mode = func() serial.Mode {
+		mu.Lock()
+		defer mu.Unlock()
+		return configured
+	}
+	s.setMode = func(m serial.Mode) error {
+		mu.Lock()
+		defer mu.Unlock()
+		applied = append(applied, m)
+		return nil
+	}
+	appliedModes := func() []serial.Mode {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]serial.Mode(nil), applied...)
+	}
+	if err := s.Apply(true, ser2netSettings(ProtocolRFC2217, 2)); err != nil {
+		t.Fatal(err)
+	}
+	a, ar := dialRFC2217(t, s)
+	waitClients(t, s, 1)
+	setBaud(t, a, ar, 9600)
+
+	err := s.ReplaceLineMode(func() error {
+		// The client asks for a change in the middle of the replacement.
+		if _, err := a.Write(rfc2217Cmd(rfc2217SetDataSize, 7)); err != nil {
+			return err
+		}
+		time.Sleep(100 * time.Millisecond)
+		if n := len(appliedModes()); n != 1 {
+			t.Errorf("a client changed the line during the replacement: %d changes", n)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		configured.BaudRate = 57600
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The change then happens on top of the new settings.
+	reply := make([]byte, 7)
+	if _, err := io.ReadFull(ar, reply); err != nil {
+		t.Fatal(err)
+	}
+	modes := appliedModes()
+	if len(modes) != 2 || modes[1] != (serial.Mode{BaudRate: 57600, DataBits: 7}) {
+		t.Fatalf("applied %+v, want 57600 baud with 7 data bits last", modes)
 	}
 }
