@@ -86,14 +86,16 @@ func TestUploadAnswersWhenTheStorageFailsAndTheBrowserPauses(t *testing.T) {
 	}
 }
 
-func TestShortUploadIsAnError(t *testing.T) {
-	_, url := startTestUpload(t, 1000)
-	response, err := http.Post(url, "application/octet-stream", bytes.NewReader(make([]byte, 999)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d", response.StatusCode, http.StatusBadRequest)
+func TestUploadOfAnotherSizeIsAnError(t *testing.T) {
+	for _, sent := range []int{999, 1001} {
+		_, url := startTestUpload(t, 1000)
+		response, err := http.Post(url, "application/octet-stream", bytes.NewReader(make([]byte, sent)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusBadRequest {
+			t.Fatalf("status for %d bytes = %d, want %d", sent, response.StatusCode, http.StatusBadRequest)
+		}
 	}
 }

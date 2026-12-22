@@ -840,8 +840,8 @@ func handleUploadHttp(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to receive upload data"})
 		return
 	}
-	if totalBytesWritten < pendingUpload.Size {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "The upload ended before the end of the file"})
+	if totalBytesWritten != pendingUpload.Size {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "The upload does not match the size of the file"})
 		return
 	}
 
