@@ -1,28 +1,39 @@
 package kvm
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
-// A read that finds no mounted image must release the state lock, otherwise the
-// next mount/unmount (write lock) blocks forever.
-func TestRemoteImageBackendReadAtUnmountedReleasesLock(t *testing.T) {
+func TestRemoteImageBackendReadsWhileAnUnmountHoldsTheState(t *testing.T) {
+	origin := newTestImageOrigin(t, 4*httpCacheBlockSize)
+	reader := origin.mount(t)
+	saved := httpRangeReader.Swap(reader)
+	t.Cleanup(func() { httpRangeReader.Store(saved) })
+
 	virtualMediaStateMutex.Lock()
-	saved := currentVirtualMediaState
-	currentVirtualMediaState = nil
-	virtualMediaStateMutex.Unlock()
-	t.Cleanup(func() {
-		virtualMediaStateMutex.Lock()
-		currentVirtualMediaState = saved
-		virtualMediaStateMutex.Unlock()
-	})
+	defer virtualMediaStateMutex.Unlock()
 
-	if _, err := (remoteImageBackend{}).ReadAt(make([]byte, 512), 0); err == nil {
-		t.Fatal("ReadAt with no mounted image: expected error, got nil")
+	read := func() error {
+		result := make(chan error, 1)
+		go func() {
+			_, err := remoteImageBackend{}.ReadAt(make([]byte, 4096), 0)
+			result <- err
+		}()
+		select {
+		case err := <-result:
+			return err
+		case <-time.After(5 * time.Second):
+			t.Fatal("the read waits for the state lock, and an eject would wait for the read")
+			return nil
+		}
 	}
 
-	if !virtualMediaStateMutex.TryLock() {
-		// Drop the leaked read lock so the cleanup and later tests don't hang.
-		virtualMediaStateMutex.RUnlock()
-		t.Fatal("virtualMediaStateMutex still held after ReadAt returned on unmounted image")
+	if err := read(); err != nil {
+		t.Errorf("read of a mounted image: %v", err)
 	}
-	virtualMediaStateMutex.Unlock()
+	httpRangeReader.Store(nil)
+	if err := read(); err == nil {
+		t.Error("read without a mounted image succeeded")
+	}
 }

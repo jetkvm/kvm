@@ -26,7 +26,6 @@ func (d *NBDDevice) Close() {
 		if err != nil {
 			d.l.Warn().Err(err).Msg("error disconnecting nbd client")
 		}
-		_ = d.dev.Close()
 	}
 	if d.listener != nil {
 		_ = d.listener.Close()
@@ -36,5 +35,10 @@ func (d *NBDDevice) Close() {
 	}
 	if d.serverConn != nil {
 		_ = d.serverConn.Close()
+	}
+	// The client uses the device until it ends.
+	d.client.Wait()
+	if d.dev != nil {
+		_ = d.dev.Close()
 	}
 }

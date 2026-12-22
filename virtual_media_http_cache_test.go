@@ -218,6 +218,11 @@ func TestHTTPMediaReaderDoesNotCacheFailures(t *testing.T) {
 		}, false},
 		"partial content without a range": {garbagePage(http.StatusPartialContent), true},
 		"redirect without a location":     {garbagePage(http.StatusFound), true},
+		"redirect that is not followed": {func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", "/other")
+			w.WriteHeader(http.StatusMultipleChoices)
+			_, _ = w.Write(garbage)
+		}, true},
 		"truncated body": {func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Range", "bytes 16384-20479/65536")
 			w.Header().Set("Content-Length", "4096")
@@ -383,50 +388,5 @@ func TestHTTPMediaReaderCloseAbortsFallback(t *testing.T) {
 	reader.Close()
 	if err := <-result; !errors.Is(err, context.Canceled) {
 		t.Errorf("fallback read interrupted by Close returned %v", err)
-	}
-}
-
-func TestRemoteImageBackendReadsRacingReaderRemoval(t *testing.T) {
-	origin := newTestImageOrigin(t, 64*httpCacheBlockSize)
-	swapReader := func(state *VirtualMediaState, reader *httpMediaReader) (*VirtualMediaState, *httpMediaReader) {
-		virtualMediaStateMutex.Lock()
-		defer virtualMediaStateMutex.Unlock()
-		oldState, oldReader := currentVirtualMediaState, httpRangeReader
-		currentVirtualMediaState, httpRangeReader = state, reader
-		return oldState, oldReader
-	}
-	state := &VirtualMediaState{Source: HTTP, Size: int64(len(origin.image))}
-	reader := origin.mount(t)
-	savedState, savedReader := swapReader(state, reader)
-	t.Cleanup(func() { swapReader(savedState, savedReader) })
-
-	origin.checkRead(t, remoteImageBackend{}, 0, 4096)
-
-	firstRead := make(chan struct{})
-	readsStopped := make(chan struct{})
-	go func() {
-		defer close(readsStopped)
-		p := make([]byte, 4096)
-		for off := int64(0); ; off = (off + httpCacheBlockSize) % int64(len(origin.image)) {
-			_, err := remoteImageBackend{}.ReadAt(p, off)
-			if off == 0 {
-				select {
-				case <-firstRead:
-				default:
-					close(firstRead)
-				}
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	<-firstRead
-	swapReader(state, nil)
-	reader.Close()
-	<-readsStopped
-
-	if _, err := (remoteImageBackend{}).ReadAt(make([]byte, 4096), 0); err == nil {
-		t.Error("read without a reader succeeded")
 	}
 }

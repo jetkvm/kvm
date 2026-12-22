@@ -93,9 +93,12 @@ func (b cancelOnClose) Close() error {
 }
 
 func checkRangeResponse(req *http.Request, resp *http.Response) error {
-	isRedirect := resp.StatusCode >= 300 && resp.StatusCode < 400
-	if isRedirect && resp.Header.Get("Location") != "" {
-		return nil
+	switch resp.StatusCode {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		if resp.Header.Get("Location") != "" {
+			return nil
+		}
 	}
 	if resp.StatusCode != http.StatusPartialContent {
 		return fmt.Errorf("unexpected range response: %s", resp.Status)
