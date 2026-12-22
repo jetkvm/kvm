@@ -559,6 +559,7 @@ type ALSACapture struct {
 	ready     *os.File
 	readyConn syscall.RawConn
 	enc       pcmEncoder
+	gainDB    float64
 }
 
 func OpenALSACapture(device string) (*ALSACapture, error) {
@@ -595,11 +596,15 @@ func OpenALSACapture(device string) (*ALSACapture, error) {
 	return capture, nil
 }
 
+func (c *ALSACapture) SetGainDB(gainDB float64) {
+	c.gainDB = ClampGainDB(gainDB)
+}
+
 func (c *ALSACapture) ReadEncoded(codec Codec) ([]byte, error) {
 	if err := c.readPCM(); err != nil {
 		return nil, err
 	}
-
+	ApplyGainDB(c.enc.pcm16, c.gainDB)
 	return c.enc.encode(codec)
 }
 

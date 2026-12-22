@@ -92,13 +92,14 @@ var (
 	sndrvPCMIoctlReadiFrames = ioc(2, 'A', 0x51, unsafe.Sizeof(sndXferi{}))
 )
 
-// DirectALSACapture captures 48 kHz stereo S16_LE 20 ms frames directly from a
-// Linux ALSA PCM character device (/dev/snd/pcmC*D0c) using native ioctls,
-// without CGO or libasound.
+// DirectALSACapture captures stereo S16_LE 20 ms frames (32 kHz–192 kHz)
+// directly from a Linux ALSA PCM character device (/dev/snd/pcmC*D0c) using
+// native ioctls, without CGO or libasound.
 type DirectALSACapture struct {
 	file         *os.File
 	conn         syscall.RawConn
 	enc          pcmEncoder
+	sampleRate   uint32
 	filledFrames int
 	gainDB       float64
 }
@@ -110,7 +111,8 @@ func OpenDirectALSACapture(device string, gainDB float64) (*DirectALSACapture, e
 		return nil, fmt.Errorf("open %s: %w", device, err)
 	}
 
-	if err := configureDirectPCM(uintptr(fd)); err != nil {
+	sampleRate, err := configureDirectPCM(uintptr(fd))
+	if err != nil {
 		syscall.Close(fd)
 		return nil, err
 	}
@@ -126,42 +128,53 @@ func OpenDirectALSACapture(device string, gainDB float64) (*DirectALSACapture, e
 	}
 
 	return &DirectALSACapture{
-		file:   file,
-		conn:   conn,
-		enc:    newPCMEncoder(),
-		gainDB: ClampGainDB(gainDB),
+		file:       file,
+		conn:       conn,
+		enc:        newPCMEncoderWithRate(sampleRate),
+		sampleRate: sampleRate,
+		gainDB:     ClampGainDB(gainDB),
 	}, nil
 }
 
-func configureDirectPCM(fd uintptr) error {
-	var params sndPCMHWParams
-	for i := range params.masks {
-		params.masks[i].setAll()
-	}
-	for i := range params.intervals {
-		params.intervals[i].min = 0
-		params.intervals[i].max = ^uint32(0)
-	}
-	params.rmask = ^uint32(0)
+// SampleRate returns the negotiated ALSA capture sample rate in Hz.
+func (c *DirectALSACapture) SampleRate() uint32 {
+	return c.sampleRate
+}
 
-	accessIdx := sndrvPCMHWParamAccess - sndrvPCMHWParamFirstMask
-	params.masks[accessIdx].zero()
-	params.masks[accessIdx].setBit(sndrvPCMAccessRWInterleaved)
+func configureDirectPCM(fd uintptr) (uint32, error) {
+	var lastErr error
+	for _, rate := range SupportedCaptureRates {
+		var params sndPCMHWParams
+		for i := range params.masks {
+			params.masks[i].setAll()
+		}
+		for i := range params.intervals {
+			params.intervals[i].min = 0
+			params.intervals[i].max = ^uint32(0)
+		}
+		params.rmask = ^uint32(0)
 
-	formatIdx := sndrvPCMHWParamFormat - sndrvPCMHWParamFirstMask
-	params.masks[formatIdx].zero()
-	params.masks[formatIdx].setBit(sndrvPCMFormatS16LE)
+		accessIdx := sndrvPCMHWParamAccess - sndrvPCMHWParamFirstMask
+		params.masks[accessIdx].zero()
+		params.masks[accessIdx].setBit(sndrvPCMAccessRWInterleaved)
 
-	params.intervals[sndrvPCMHWParamChannels-sndrvPCMHWParamFirstInterval].setExact(CaptureChannels)
-	params.intervals[sndrvPCMHWParamRate-sndrvPCMHWParamFirstInterval].setExact(CaptureSampleRate)
+		formatIdx := sndrvPCMHWParamFormat - sndrvPCMHWParamFirstMask
+		params.masks[formatIdx].zero()
+		params.masks[formatIdx].setBit(sndrvPCMFormatS16LE)
 
-	if err := ioctlPtr(fd, sndrvPCMIoctlHWParams, unsafe.Pointer(&params)); err != nil {
-		return fmt.Errorf("SNDRV_PCM_IOCTL_HW_PARAMS: %w", err)
+		params.intervals[sndrvPCMHWParamChannels-sndrvPCMHWParamFirstInterval].setExact(CaptureChannels)
+		params.intervals[sndrvPCMHWParamRate-sndrvPCMHWParamFirstInterval].setExact(rate)
+
+		if err := ioctlPtr(fd, sndrvPCMIoctlHWParams, unsafe.Pointer(&params)); err != nil {
+			lastErr = fmt.Errorf("SNDRV_PCM_IOCTL_HW_PARAMS (rate=%d): %w", rate, err)
+			continue
+		}
+		if err := ioctlPtr(fd, sndrvPCMIoctlPrepare, nil); err != nil {
+			return 0, fmt.Errorf("SNDRV_PCM_IOCTL_PREPARE: %w", err)
+		}
+		return rate, nil
 	}
-	if err := ioctlPtr(fd, sndrvPCMIoctlPrepare, nil); err != nil {
-		return fmt.Errorf("SNDRV_PCM_IOCTL_PREPARE: %w", err)
-	}
-	return nil
+	return 0, lastErr
 }
 
 func ioctlPtr(fd uintptr, req uintptr, arg unsafe.Pointer) error {
@@ -191,8 +204,8 @@ func (c *DirectALSACapture) readPCM() error {
 
 	var readErr error
 	err := c.conn.Read(func(fd uintptr) bool {
-		for c.filledFrames < CaptureFrameSize {
-			remaining := CaptureFrameSize - c.filledFrames
+		for c.filledFrames < c.enc.frameSize {
+			remaining := c.enc.frameSize - c.filledFrames
 			xfer := sndXferi{
 				buf:    unsafe.Pointer(&c.enc.pcm16[c.filledFrames*CaptureChannels]),
 				frames: uint(remaining),
@@ -231,7 +244,7 @@ func (c *DirectALSACapture) readPCM() error {
 		c.filledFrames = 0
 		return err
 	}
-	if c.filledFrames < CaptureFrameSize {
+	if c.filledFrames < c.enc.frameSize {
 		return ErrNoAudioData
 	}
 	c.filledFrames = 0

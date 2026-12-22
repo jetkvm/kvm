@@ -74,24 +74,30 @@ func TestClampAndApplyGainDB(t *testing.T) {
 }
 
 func TestPCMEncoderFrameSizes(t *testing.T) {
-	enc := newPCMEncoder()
-	for i := range enc.pcm16 {
-		enc.pcm16[i] = int16((i % 64) * 100)
-	}
+	for _, rate := range SupportedCaptureRates {
+		enc := newPCMEncoderWithRate(rate)
+		expectedFrames := FrameSizeForRate(rate)
+		if len(enc.pcm16) != expectedFrames*CaptureChannels {
+			t.Fatalf("rate %d: expected %d samples, got %d", rate, expectedFrames*CaptureChannels, len(enc.pcm16))
+		}
+		for i := range enc.pcm16 {
+			enc.pcm16[i] = int16((i % 64) * 100)
+		}
 
-	pcmu, err := enc.encode(CodecPCMU)
-	if err != nil {
-		t.Fatalf("encode PCMU failed: %v", err)
-	}
-	if len(pcmu) != PCMUFrameSize {
-		t.Fatalf("expected PCMU frame size %d, got %d", PCMUFrameSize, len(pcmu))
-	}
+		pcmu, err := enc.encode(CodecPCMU)
+		if err != nil {
+			t.Fatalf("rate %d encode PCMU failed: %v", rate, err)
+		}
+		if len(pcmu) != PCMUFrameSize {
+			t.Fatalf("rate %d: expected PCMU frame size %d, got %d", rate, PCMUFrameSize, len(pcmu))
+		}
 
-	g722, err := enc.encode(CodecG722)
-	if err != nil {
-		t.Fatalf("encode G722 failed: %v", err)
-	}
-	if len(g722) != G722EncodedFrameSize {
-		t.Fatalf("expected G722 frame size %d, got %d", G722EncodedFrameSize, len(g722))
+		g722, err := enc.encode(CodecG722)
+		if err != nil {
+			t.Fatalf("rate %d encode G722 failed: %v", rate, err)
+		}
+		if len(g722) != G722EncodedFrameSize {
+			t.Fatalf("rate %d: expected G722 frame size %d, got %d", rate, G722EncodedFrameSize, len(g722))
+		}
 	}
 }

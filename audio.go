@@ -177,7 +177,12 @@ func openCaptureWithBackoff(ctx context.Context, source string, gainDB float64) 
 			capture, err = audio.OpenDirectALSACapture(device, gainDB)
 		} else {
 			device = alsaCaptureDevice()
-			capture, err = audio.OpenALSACapture(device)
+			usbCapture, usbErr := audio.OpenALSACapture(device)
+			if usbErr == nil {
+				usbCapture.SetGainDB(gainDB)
+				capture = usbCapture
+			}
+			err = usbErr
 		}
 		if err == nil {
 			audioLogger.Info().Str("source", source).Str("device", device).Msg("audio capture opened")

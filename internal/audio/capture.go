@@ -55,8 +55,28 @@ type Capture interface {
 	Close() error
 }
 
-// pcmEncoder encodes 48 kHz stereo S16_LE 20 ms frames into PCMU or G.722.
+// SupportedCaptureRates lists ALSA capture rates probed in preference order,
+// covering standard (48 kHz / 44.1 kHz / 32 kHz) and TrueHD / Hi-Res LPCM
+// (88.2 kHz / 96 kHz / 176.4 kHz / 192 kHz) HDMI audio streams.
+var SupportedCaptureRates = []uint32{
+	48000,
+	96000,
+	192000,
+	44100,
+	88200,
+	176400,
+	32000,
+}
+
+// FrameSizeForRate returns the number of stereo frames in a 20 ms block at sampleRate.
+func FrameSizeForRate(sampleRate uint32) int {
+	return int(sampleRate) * frameMilliseconds / 1000
+}
+
+// pcmEncoder encodes stereo S16_LE 20 ms frames (at 32 kHz–192 kHz) into PCMU or G.722.
 type pcmEncoder struct {
+	sampleRate  uint32
+	frameSize   int
 	pcm16       []int16
 	pcmu        []byte
 	g722        []byte
@@ -65,8 +85,18 @@ type pcmEncoder struct {
 }
 
 func newPCMEncoder() pcmEncoder {
+	return newPCMEncoderWithRate(CaptureSampleRate)
+}
+
+func newPCMEncoderWithRate(sampleRate uint32) pcmEncoder {
+	if sampleRate == 0 {
+		sampleRate = CaptureSampleRate
+	}
+	frameSize := FrameSizeForRate(sampleRate)
 	return pcmEncoder{
-		pcm16:       make([]int16, CaptureFrameSize*CaptureChannels),
+		sampleRate:  sampleRate,
+		frameSize:   frameSize,
+		pcm16:       make([]int16, frameSize*CaptureChannels),
 		pcmu:        make([]byte, PCMUFrameSize),
 		g722:        make([]byte, G722EncodedFrameSize),
 		mono16k:     make([]int16, G722InputFrameSize),
@@ -85,33 +115,44 @@ func (e *pcmEncoder) encode(codec Codec) ([]byte, error) {
 	}
 }
 
-// encodePCMU downsamples 48 kHz stereo to 8 kHz mono (6 stereo pairs → 1
-// sample) and mu-law encodes each. Sum across all source samples before the
-// single divide keeps every LSB of precision.
+// encodePCMU downsamples stereo PCM (32 kHz–192 kHz) to 8 kHz mono and mu-law encodes each sample.
 func (e *pcmEncoder) encodePCMU() []byte {
-	const pairsPerSample = 6
 	for i := 0; i < PCMUFrameSize; i++ {
-		base := i * pairsPerSample * CaptureChannels
-		var sum int32
-		for j := 0; j < pairsPerSample*CaptureChannels; j++ {
-			sum += int32(e.pcm16[base+j])
+		start := i * e.frameSize / PCMUFrameSize
+		end := (i + 1) * e.frameSize / PCMUFrameSize
+		if end <= start {
+			end = start + 1
 		}
-		e.pcmu[i] = LinearToPCMU(int16(sum / (pairsPerSample * CaptureChannels)))
+		var sum int32
+		count := (end - start) * CaptureChannels
+		for f := start; f < end; f++ {
+			base := f * CaptureChannels
+			for ch := 0; ch < CaptureChannels; ch++ {
+				sum += int32(e.pcm16[base+ch])
+			}
+		}
+		e.pcmu[i] = LinearToPCMU(int16(sum / int32(count)))
 	}
 	return e.pcmu
 }
 
-// encodeG722 downsamples 48 kHz stereo to 16 kHz mono (3 stereo pairs → 1
-// sample) then runs the G.722 encoder.
+// encodeG722 downsamples stereo PCM (32 kHz–192 kHz) to 16 kHz mono then runs the G.722 encoder.
 func (e *pcmEncoder) encodeG722() []byte {
-	const pairsPerSample = 3
 	for i := 0; i < G722InputFrameSize; i++ {
-		base := i * pairsPerSample * CaptureChannels
-		var sum int32
-		for j := 0; j < pairsPerSample*CaptureChannels; j++ {
-			sum += int32(e.pcm16[base+j])
+		start := i * e.frameSize / G722InputFrameSize
+		end := (i + 1) * e.frameSize / G722InputFrameSize
+		if end <= start {
+			end = start + 1
 		}
-		e.mono16k[i] = int16(sum / (pairsPerSample * CaptureChannels))
+		var sum int32
+		count := (end - start) * CaptureChannels
+		for f := start; f < end; f++ {
+			base := f * CaptureChannels
+			for ch := 0; ch < CaptureChannels; ch++ {
+				sum += int32(e.pcm16[base+ch])
+			}
+		}
+		e.mono16k[i] = int16(sum / int32(count))
 	}
 
 	n := e.g722Encoder.Encode(e.g722, e.mono16k)
