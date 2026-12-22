@@ -22,6 +22,7 @@ const (
 	// its output for the hardware capture's EDID. A new switch in that time
 	// cancels the start.
 	hardwareCaptureRestartDelay = 2 * time.Second
+	captureHold                 = time.Second
 )
 
 type guestFrame struct {
@@ -52,6 +53,8 @@ type guestVideo struct {
 	// of the hardware capture.
 	ops               chan func()
 	restartGeneration uint64
+
+	captureUntil time.Time
 
 	frames   chan guestFrame
 	reserved atomic.Int32
@@ -198,6 +201,17 @@ func (s *osServicesService) VideoStream(width, height, fps uint32, codec osservi
 	osServicesLogger.Info().Uint32("width", width).Uint32("height", height).Uint32("fps", fps).
 		Str("codec", codec.String()).Msg("service video stream")
 	return guestFrameCapacity
+}
+
+func (v *guestVideo) holdCapture() {
+	v.captureUntil = time.Now().Add(captureHold)
+}
+
+func (s *osServicesService) VideoWanted() bool {
+	if videoViewers.Load() > 0 {
+		s.video.holdCapture()
+	}
+	return time.Now().Before(s.video.captureUntil)
 }
 
 func (s *osServicesService) VideoStopped() {

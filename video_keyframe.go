@@ -1,11 +1,8 @@
 package kvm
 
 import (
-	"bytes"
 	"sync"
 	"time"
-
-	"github.com/jetkvm/kvm/internal/native"
 )
 
 const hardwareKeyframeMinInterval = 300 * time.Millisecond
@@ -49,16 +46,3 @@ func (k *keyframeRequester) fire() {
 }
 
 const keyframeRetryFrames = 60
-
-func isKeyframe(frame []byte, codec int) bool {
-	_, nal, found := bytes.Cut(frame[:min(len(frame), 64)], []byte{0, 0, 1})
-	if !found || len(nal) == 0 {
-		return false
-	}
-	if codec == native.VideoCodecH265 {
-		nalType := nal[0] >> 1 & 0x3f
-		return nalType >= 16 && nalType <= 21 || nalType == 32
-	}
-	nalType := nal[0] & 0x1f
-	return nalType == 5 || nalType == 7
-}

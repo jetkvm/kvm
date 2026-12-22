@@ -322,14 +322,51 @@ func TestOfferWithH264GetsVideoAfterSessionWithoutVideo(t *testing.T) {
 	waitForSessions(t, 0)
 }
 
+func TestOnlyVideoViewersKeepGuestCaptureRunning(t *testing.T) {
+	useSessionTestGlobals(t)
+	guest := &osServicesService{}
+
+	data := connectBrowser(t, offerVP8)
+	waitForSessions(t, 1)
+	if guest.VideoWanted() {
+		t.Error("a session without video started capture")
+	}
+	first := connectBrowser(t, offerH264)
+	second := connectBrowser(t, offerH264)
+	waitForSessions(t, 3)
+	first.close(t)
+	waitForSessions(t, 2)
+	time.Sleep(captureHold)
+	if !guest.VideoWanted() {
+		t.Error("capture stopped while a viewer watched")
+	}
+	second.close(t)
+	waitForSessions(t, 1)
+	if !guest.VideoWanted() {
+		t.Error("capture stopped without time for the next viewer")
+	}
+	time.Sleep(captureHold)
+	if guest.VideoWanted() {
+		t.Error("capture continued without a viewer")
+	}
+	data.close(t)
+	waitForSessions(t, 0)
+}
+
 func TestBrowserGetsTheVideoFromBeforeTheConnection(t *testing.T) {
 	useSessionTestGlobals(t)
+	for name, source := range map[string]videoClockSource{"hardware": videoClockHardware, "service": videoClockService} {
+		t.Run(name, func(t *testing.T) { testVideoFromBeforeTheConnection(t, source) })
+	}
+}
+
+func testVideoFromBeforeTheConnection(t *testing.T, source videoClockSource) {
 	unit := func(header, id byte) []byte { return []byte{0, 0, 0, 1, header, 0x88, 0x80 | id} }
 
 	session := &Session{codecMimeType: webrtc.MimeTypeH264}
 	session.videoSender, _ = videosend.New()
 	for id, header := range []byte{0x41, 0x65, 0x41, 0x65, 0x41, 0x41} {
-		if _, sent, err := session.writeVideoFrame(videoClockHardware, unit(header, byte(id)), time.Duration(id)*20*time.Millisecond); sent || err != nil {
+		if _, sent, err := session.writeVideoFrame(source, unit(header, byte(id)), time.Duration(id)*20*time.Millisecond); sent || err != nil {
 			t.Fatalf("frame %d before the connection: sent %v, error %v", id, sent, err)
 		}
 	}
@@ -347,7 +384,7 @@ func TestBrowserGetsTheVideoFromBeforeTheConnection(t *testing.T) {
 	browser.session.videoStarted, browser.session.videoReady = false, false
 	browser.session.videoClockMu.Unlock()
 	for id, header := range []byte{0x65, 0x41, 0x41} {
-		if _, sent, err := browser.session.writeVideoFrame(videoClockHardware, unit(header, byte(id)), time.Duration(id)*20*time.Millisecond); sent || err != nil {
+		if _, sent, err := browser.session.writeVideoFrame(source, unit(header, byte(id)), time.Duration(id)*20*time.Millisecond); sent || err != nil {
 			t.Fatalf("frame %d: sent %v, error %v", id, sent, err)
 		}
 	}
