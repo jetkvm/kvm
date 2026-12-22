@@ -5,10 +5,15 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"testing/iotest"
+	"time"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/jetkvm/kvm/internal/sync"
 )
@@ -30,7 +35,7 @@ func TestInterruptedUploadKeepsTheReceivedBytes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			upload := newTestUpload(t)
 			body := io.MultiReader(iotest.HalfReader(bytes.NewReader(data)), iotest.ErrReader(interruption))
-			written, err := upload.receive(body)
+			written, err := upload.receive(body, func() {})
 			if interruption == io.EOF {
 				interruption = nil
 			}
@@ -45,11 +50,50 @@ func TestInterruptedUploadKeepsTheReceivedBytes(t *testing.T) {
 	}
 }
 
-func TestUploadStopsWhenTheStorageFails(t *testing.T) {
-	upload := newTestUpload(t)
+func startTestUpload(t *testing.T, size int64) (upload pendingUpload, url string) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.POST("/storage/upload", handleUploadHttp)
+	server := httptest.NewServer(router)
+	t.Cleanup(server.Close)
+
+	upload = newTestUpload(t)
+	upload.Size = size
+	id := t.Name()
+	pendingUploadsMutex.Lock()
+	pendingUploads[id] = upload
+	pendingUploadsMutex.Unlock()
+	return upload, server.URL + "/storage/upload?uploadId=" + id
+}
+
+func TestUploadAnswersWhenTheStorageFailsAndTheBrowserPauses(t *testing.T) {
+	upload, url := startTestUpload(t, 1<<30)
 	_ = upload.File.Close()
-	endless := iotest.DataErrReader(io.LimitReader(rand.Reader, 1<<40))
-	if written, err := upload.receive(endless); written != 0 || !errors.Is(err, os.ErrClosed) {
-		t.Fatalf("receive = %d, %v, want 0, %v", written, err, os.ErrClosed)
+
+	body, browser := io.Pipe()
+	defer browser.Close()
+	go func() { _, _ = browser.Write(make([]byte, uploadBufferSize+1)) }()
+
+	client := http.Client{Timeout: 5 * time.Second}
+	response, err := client.Post(url, "application/octet-stream", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d", response.StatusCode, http.StatusInternalServerError)
+	}
+}
+
+func TestShortUploadIsAnError(t *testing.T) {
+	_, url := startTestUpload(t, 1000)
+	response, err := http.Post(url, "application/octet-stream", bytes.NewReader(make([]byte, 999)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", response.StatusCode, http.StatusBadRequest)
 	}
 }

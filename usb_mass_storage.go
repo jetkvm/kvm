@@ -714,7 +714,7 @@ const (
 	uploadBuffers    = 8
 )
 
-func (p pendingUpload) receive(r io.Reader) (written int64, err error) {
+func (p pendingUpload) receive(r io.Reader, interruptRead func()) (written int64, err error) {
 	free := make(chan []byte, uploadBuffers)
 	for range uploadBuffers {
 		free <- make([]byte, uploadBufferSize)
@@ -729,6 +729,7 @@ func (p pendingUpload) receive(r io.Reader) (written int64, err error) {
 			n, writeErr = p.write(data)
 			written += int64(n)
 			if writeErr != nil {
+				interruptRead()
 				return
 			}
 			free <- data[:uploadBufferSize]
@@ -830,11 +831,17 @@ func handleUploadHttp(c *gin.Context) {
 	totalBytesWritten := pendingUpload.AlreadyUploadedBytes
 	defer func() { finishUpload(uploadId, pendingUpload, totalBytesWritten) }()
 
-	written, err := pendingUpload.receive(c.Request.Body)
+	written, err := pendingUpload.receive(c.Request.Body, func() {
+		_ = http.NewResponseController(c.Writer).SetReadDeadline(time.Now())
+	})
 	totalBytesWritten += written
 	if err != nil {
 		logger.Warn().Err(err).Str("uploadId", uploadId).Msg("failed to receive the upload")
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to receive upload data"})
+		return
+	}
+	if totalBytesWritten < pendingUpload.Size {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "The upload ended before the end of the file"})
 		return
 	}
 
