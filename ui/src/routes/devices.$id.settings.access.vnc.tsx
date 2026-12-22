@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { Navigate, useOutletContext } from "react-router";
 
 import { isOnDevice } from "@/main";
@@ -56,6 +56,12 @@ export default function SettingsAccessVncRoute() {
   );
 
   useEffect(() => setBusy(null), [refresh]);
+
+  // Recheck the sidebar snapshot on entry. Direct links already request it in Settings.
+  const refreshOnOpen = useEffectEvent(() => {
+    if (state) refresh();
+  });
+  useEffect(() => refreshOnOpen(), []);
 
   const closeForm = () => {
     setPassword("");
