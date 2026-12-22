@@ -187,6 +187,8 @@ func TestVNCTurnsOffWhenThePasswordIsRemoved(t *testing.T) {
 	require.NoError(t, err)
 	_, err = rpcSetVNCEnabled(true)
 	require.NoError(t, err)
+	_, err = vncGreeting(t)
+	require.NoError(t, err)
 
 	state, err := rpcSetVNCPassword("")
 	require.NoError(t, err)
