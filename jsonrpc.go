@@ -1136,7 +1136,12 @@ func rpcSetUsbPointerType(pointerType string) error {
 	}
 	previousType, previousDevices := config.UsbPointerType, *config.UsbDevices
 	config.UsbPointerType = t
-	if err := applyUsbDevices(devices); err != nil {
+	err := applyUsbDevices(devices)
+	// UpdateGadgetConfig logs a failure and returns nil.
+	if err == nil && gadget.ActivePointerType() != t {
+		err = errors.New("failed to change the USB pointer type")
+	}
+	if err != nil {
 		config.UsbPointerType = previousType
 		return errors.Join(err, applyUsbDevices(previousDevices))
 	}

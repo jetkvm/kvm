@@ -166,3 +166,19 @@ func TestSetUsbPointerTypeKeepsTheOldTypeWhenTheSaveFails(t *testing.T) {
 		t.Errorf("after a failed save: %q %+v", config.UsbPointerType, *config.UsbDevices)
 	}
 }
+
+func TestSetUsbPointerTypeKeepsTheOldTypeWhenTheGadgetFails(t *testing.T) {
+	current := usbgadget.Devices{RelativeMouse: true, Keyboard: true}
+	useUsbDevices(t, current)
+	config.UsbPointerType = usbgadget.PointerPen
+	previousPath := configPath
+	t.Cleanup(func() { configPath = previousPath })
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+
+	if err := rpcSetUsbPointerType("touch"); err == nil {
+		t.Fatal("a failed gadget change was reported as a success")
+	}
+	if config.UsbPointerType != usbgadget.PointerPen || *config.UsbDevices != current {
+		t.Errorf("after a failed gadget change: %q %+v", config.UsbPointerType, *config.UsbDevices)
+	}
+}

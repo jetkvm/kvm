@@ -110,6 +110,13 @@ const (
 	penPressureMax = 1023
 )
 
+// ActivePointerType is the type of the last gadget configuration that succeeded.
+func (u *UsbGadget) ActivePointerType() PointerType {
+	u.hidLifecycle.RLock()
+	defer u.hidLifecycle.RUnlock()
+	return u.pointerType
+}
+
 func (u *UsbGadget) configurePointerItem() PointerType {
 	pointerType := u.enabledDevices.PointerType
 	if !pointerType.Valid() {
