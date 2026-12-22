@@ -26,20 +26,17 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+var vncDialPort int
+
 func setupVNCTest(t *testing.T) {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := listener.Addr().(*net.TCPAddr).Port
-	require.NoError(t, listener.Close())
-
 	previousConfig, previousPath, previousPort := config, configPath, vncPort
 	previousStore, previousSigner, previousNative := certStore, certSigner, nativeInstance
 	nativeInstance = &native.EmptyNativeInterface{}
 	defaults := getDefaultConfig()
 	config = &defaults
 	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
-	vncPort = port
+	vncPort, vncDialPort = 0, 0
 	certStore = websecure.NewCertStore(t.TempDir(), websecureLogger)
 	certSigner = websecure.NewSelfSigner(certStore, websecureLogger, webSecureSelfSignedDefaultDomain,
 		webSecureSelfSignedOrganization, webSecureSelfSignedOU, webSecureSelfSignedCAName)
@@ -53,9 +50,18 @@ func setupVNCTest(t *testing.T) {
 	})
 }
 
+func dialVNC() (net.Conn, error) {
+	vncMu.Lock()
+	if vncListener != nil {
+		vncDialPort = vncListener.Addr().(*net.TCPAddr).Port
+	}
+	vncMu.Unlock()
+	return net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", vncDialPort), 2*time.Second)
+}
+
 func vncSignIn(t *testing.T, password string) net.Conn {
 	t.Helper()
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", vncPort), 2*time.Second)
+	conn, err := dialVNC()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
@@ -102,7 +108,7 @@ func requireClosedByServer(t *testing.T, conn net.Conn) {
 
 func vncGreeting(t *testing.T) (string, error) {
 	t.Helper()
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", vncPort), 2*time.Second)
+	conn, err := dialVNC()
 	if err != nil {
 		return "", err
 	}
@@ -242,9 +248,10 @@ func TestADevicePasswordChangeKeepsVNCViewers(t *testing.T) {
 
 func TestVNCReportsAPortThatIsTaken(t *testing.T) {
 	setupVNCTest(t)
-	taken, err := net.Listen("tcp", fmt.Sprintf(":%d", vncPort))
+	taken, err := net.Listen("tcp", ":0")
 	require.NoError(t, err)
 	defer taken.Close()
+	vncPort = taken.Addr().(*net.TCPAddr).Port
 	_, err = rpcSetVNCPassword("s3cret!!")
 	require.NoError(t, err)
 
@@ -253,7 +260,7 @@ func TestVNCReportsAPortThatIsTaken(t *testing.T) {
 	require.True(t, state.Enabled)
 	require.Contains(t, state.Error, "address already in use")
 
-	require.NoError(t, taken.Close())
+	vncPort = 0
 	state, err = rpcSetVNCEnabled(true)
 	require.NoError(t, err)
 	require.Empty(t, state.Error)
