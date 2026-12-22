@@ -37,7 +37,12 @@ export function useVncState() {
     setState(next);
   }, []);
 
-  useEffect(refresh, [refresh]);
+  useEffect(() => {
+    // Settings stays mounted across disconnects. Wait for a snapshot from this channel.
+    setState(null);
+    setUnavailable(false);
+    refresh();
+  }, [refresh]);
 
   return { state, unavailable, refresh, apply, send };
 }
