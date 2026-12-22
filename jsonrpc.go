@@ -1100,7 +1100,11 @@ func applyUsbDevices(devices usbgadget.Devices) error {
 	return updateUsbRelatedConfig()
 }
 
+var usbDevicesMu sync.Mutex
+
 func rpcSetUsbDevices(set usbDeviceSet) error {
+	usbDevicesMu.Lock()
+	defer usbDevicesMu.Unlock()
 	if set.osServices() != osServicesEnabled() {
 		s, err := requireOSServices()
 		if err != nil {
@@ -1123,10 +1127,9 @@ func rpcSetUsbPointerType(pointerType string) error {
 	if !t.Valid() {
 		return errors.New("type must be mouse, pen or touch")
 	}
+	usbDevicesMu.Lock()
+	defer usbDevicesMu.Unlock()
 	devices := *config.UsbDevices
-	if config.UsbPointerType == t && devices.AbsoluteMouse {
-		return nil
-	}
 	devices.AbsoluteMouse = true
 	if err := gadget.CheckDeviceSet(devices, osServicesEnabled()); err != nil {
 		return err
