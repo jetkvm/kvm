@@ -3,7 +3,7 @@
     "target": "ES2022",
     "useDefineForClassFields": true,
     "forceConsistentCasingInFileNames": true,
-    "lib": [ "ES2022", "DOM", "DOM.Iterable" ],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "skipLibCheck": true,
     "allowJs": true,
@@ -23,35 +23,17 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true,
     "noUncheckedSideEffectImports": true,
-    "types": [
-      "vite/client"
-    ],
+    "types": ["vite/client"],
     /* Import Aliases */
     "paths": {
-      "@components/*": [
-        "./src/components/*"
-      ],
-      "@routes/*": [
-        "./src/routes/*"
-      ],
-      "@hooks/*": [
-        "./src/hooks/*"
-      ],
-      "@providers/*": [
-        "./src/providers/*"
-      ],
-      "@assets/*": [
-        "./src/assets/*"
-      ],
-      "@localizations/*": [
-        "./localization/paraglide/*"
-      ],
-      "@/*": [
-        "./src/*"
-      ]
+      "@components/*": ["./src/components/*"],
+      "@routes/*": ["./src/routes/*"],
+      "@hooks/*": ["./src/hooks/*"],
+      "@providers/*": ["./src/providers/*"],
+      "@assets/*": ["./src/assets/*"],
+      "@localizations/*": ["./localization/paraglide/*"],
+      "@/*": ["./src/*"]
     }
   },
-  "include": [
-    "src"
-  ]
+  "include": ["src"]
 }

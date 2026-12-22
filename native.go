@@ -9,7 +9,6 @@ import (
 	"github.com/jetkvm/kvm/internal/sync"
 
 	"github.com/Masterminds/semver/v3"
-	"github.com/pion/webrtc/v4/pkg/media"
 )
 
 var (
@@ -35,15 +34,20 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 		OnNativeRestart: func() {
 			configureDisplayOnNativeRestart()
 			_ = reapplyHostDisplayAdvertisement("native_restarted")
+			vncNativeRestarted()
 		},
 		OnVideoStateChange: func(state native.VideoState) {
+			// The VNC screen is made from this state under the same lock.
+			vncScreenMu.Lock()
 			lastVideoState = state
+			vncScreenMu.Unlock()
 			triggerVideoStateUpdate()
 			requestDisplayUpdate(false, "video_state_changed")
+			vncScreenChanged()
 		},
 		OnIndevEvent: func(event string) {
 			nativeLogger.Trace().Str("event", event).Msg("indev event received")
-			wakeDisplay(false, "indev_event")
+			wakeDisplay("indev_event")
 		},
 		OnRpcEvent: func(event string) {
 			nativeCmdLock.Lock()
@@ -61,19 +65,30 @@ func initNative(systemVersion *semver.Version, appVersion *semver.Version) {
 			case "reboot":
 				nativeLogger.Info().Msg("Reboot request via native rpc event")
 				_ = rpcReboot(true)
-			case "toggleDHCPClient":
-				nativeLogger.Info().Msg("Toggle DHCP request via native rpc event")
-				_ = rpcToggleDHCPClient()
+			case "turnOnLocalAccess":
+				nativeLogger.Info().Msg("Turn on local network access via native rpc event")
+				go turnOnLocalAccessOnDisplay()
 			default:
 				nativeLogger.Warn().Str("event", event).Msg("unknown rpc event received")
 			}
 		},
-		OnVideoFrameReceived: func(frame []byte, duration time.Duration) {
-			if currentSession != nil {
-				err := currentSession.VideoTrack.WriteSample(media.Sample{Data: frame, Duration: duration})
-				if err != nil {
-					nativeLogger.Warn().Err(err).Msg("error writing sample")
-				}
+		OnJPEGFrameBuffer: func(frame *native.FrameBuffer, _ time.Duration) {
+			if server := vncServer.Load(); server != nil {
+				server.PushJPEGFrame(frame)
+			}
+		},
+		OnVideoFrameBuffer: func(frame *native.FrameBuffer, pts time.Duration, codec int) {
+			vncPushVideoFrame(frame, codec)
+			// Service video owns the track while it shows.
+			if osServicesOwnsVideo() {
+				return
+			}
+			session := currentSession
+			if session == nil || session.VideoTrack == nil || codec != sessionVideoCodecType(session) {
+				return
+			}
+			if _, _, err := session.writeVideoFrame(videoClockHardware, frame.Data, pts); err != nil {
+				nativeLogger.Warn().Err(err).Msg("error writing sample")
 			}
 		},
 		GetSessionInfo: func() diagnostics.SessionInfo {

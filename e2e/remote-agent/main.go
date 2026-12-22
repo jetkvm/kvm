@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unsafe"
 )
@@ -168,39 +169,57 @@ func newAgent() *Agent {
 	}
 }
 
+type monitorEntry struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
 // monitorAllDevices continuously discovers and monitors JetKVM input devices.
 // When devices disappear (e.g., USB gadget reconfiguration), it re-discovers and reconnects.
 func (a *Agent) monitorAllDevices() {
-	monitored := make(map[string]context.CancelFunc) // path -> cancel
+	monitored := make(map[string]*monitorEntry)
 
 	for {
-		devices := discoverJetKVMDevices()
-
-		// Start monitoring new devices
-		for path, name := range devices {
-			if _, exists := monitored[path]; exists {
-				continue
-			}
-			ctx, cancel := context.WithCancel(context.Background())
-			monitored[path] = cancel
-			go func(p, n string) {
-				a.monitorDevice(ctx, p, n)
-				// When monitorDevice returns, remove from tracked set
-				a.monitorMu.Lock()
-				delete(monitored, p)
-				a.monitorMu.Unlock()
-			}(path, name)
-		}
-
-		// Clean up stale entries (devices that disappeared)
-		for path, cancel := range monitored {
-			if _, exists := devices[path]; !exists {
-				cancel()
-				delete(monitored, path)
-			}
-		}
-
+		a.reconcileMonitors(monitored, discoverJetKVMDevices(), a.monitorDevice)
 		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// reconcileMonitors serializes registry changes; run performs device I/O outside the lock.
+func (a *Agent) reconcileMonitors(monitored map[string]*monitorEntry, devices map[string]string, run func(context.Context, string, string)) {
+	var cancels []context.CancelFunc
+	a.monitorMu.Lock()
+	for path, entry := range monitored {
+		if _, exists := devices[path]; !exists {
+			delete(monitored, path)
+			cancels = append(cancels, entry.cancel)
+		}
+	}
+	for path, name := range devices {
+		if _, exists := monitored[path]; exists {
+			continue
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		entry := &monitorEntry{cancel: cancel, done: make(chan struct{})}
+		monitored[path] = entry
+		go func(ctx context.Context, p, n string, entry *monitorEntry) {
+			defer func() {
+				// Also stop the close-on-cancel helper when the reader exits on its own.
+				entry.cancel()
+				a.monitorMu.Lock()
+				// A previous reader may finish after this path has been replaced.
+				if monitored[p] == entry {
+					delete(monitored, p)
+				}
+				a.monitorMu.Unlock()
+				close(entry.done)
+			}()
+			run(ctx, p, n)
+		}(ctx, path, name, entry)
+	}
+	a.monitorMu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
 	}
 }
 
@@ -341,7 +360,7 @@ func discoverJetKVMDevices() map[string]string {
 
 // listUSBDevices returns currently connected USB devices.
 func listUSBDevices() []USBDevice {
-	var devices []USBDevice
+	devices := []USBDevice{}
 
 	entries, err := filepath.Glob("/sys/bus/usb/devices/[0-9]*")
 	if err != nil {
@@ -364,9 +383,10 @@ func listUSBDevices() []USBDevice {
 		}
 
 		devices = append(devices, USBDevice{
-			Bus:  filepath.Base(entry),
-			ID:   vendor + ":" + product,
-			Name: name,
+			Bus:    readSysFile(filepath.Join(entry, "busnum")),
+			Device: readSysFile(filepath.Join(entry, "devnum")),
+			ID:     vendor + ":" + product,
+			Name:   name,
 		})
 	}
 
@@ -411,7 +431,7 @@ type AudioDeviceInfo struct {
 
 // listInputDevices returns all input devices, with JetKVM ones flagged.
 func listInputDevices() []InputDeviceInfo {
-	var devices []InputDeviceInfo
+	devices := []InputDeviceInfo{}
 
 	data, err := os.ReadFile("/proc/bus/input/devices")
 	if err != nil {
@@ -473,7 +493,7 @@ func listInputDevices() []InputDeviceInfo {
 
 // getDisplayInfo reads display information from DRM sysfs.
 func getDisplayInfo() []DisplayInfo {
-	var displays []DisplayInfo
+	displays := []DisplayInfo{}
 
 	entries, err := filepath.Glob("/sys/class/drm/card*-*")
 	if err != nil {
@@ -518,10 +538,6 @@ func isJetKVMUSBAudioDevice(d AudioDeviceInfo) bool {
 	}
 
 	deviceText := strings.ToLower(d.Name + " " + d.Description)
-	if usbID == "0573:1573" && strings.Contains(deviceText, "usb audio and hid") {
-		return true
-	}
-
 	return strings.Contains(deviceText, "jetkvm usb emulation device")
 }
 
@@ -531,7 +547,7 @@ func listAudioDevices() []AudioDeviceInfo {
 		return nil
 	}
 
-	var devices []AudioDeviceInfo
+	devices := []AudioDeviceInfo{}
 	for _, line := range strings.Split(string(out), "\n") {
 		m := aplayDeviceRE.FindStringSubmatch(strings.TrimSpace(line))
 		if m == nil {
@@ -584,13 +600,12 @@ func (a *Agent) startAudioTone() (AudioDeviceInfo, error) {
 	deadline := time.Now().Add(8 * time.Second)
 	for attempt := 1; ; attempt++ {
 		var cmd *exec.Cmd
-		if sinkID := findPipeWireSinkID(); sinkID != "" {
+		if sinkName := findPipeWireSinkName(device.Card); sinkName != "" {
 			wav, err := ensureToneWAV()
 			if err != nil {
 				return device, err
 			}
-			cmd = exec.Command("pw-play", "--target", sinkID, wav)
-			cmd.Env = pipewireEnv()
+			cmd = pipewireCommand("pw-play", "--target", sinkName, wav)
 		} else {
 			// -p 20000 / -b 80000 keeps speaker-test running long enough for the
 			// spec's 12 s deadline without re-arming. 997 Hz at 48 kHz stereo.
@@ -623,51 +638,59 @@ func (a *Agent) startAudioTone() (AudioDeviceInfo, error) {
 	}
 }
 
-func pipewireEnv() []string {
-	return append(os.Environ(), fmt.Sprintf("XDG_RUNTIME_DIR=/run/user/%d", os.Getuid()))
+func pipewireCommand(name string, args ...string) *exec.Cmd {
+	// The agent runs under sudo; PipeWire belongs to the original desktop user.
+	cmd := exec.Command(name, args...)
+	uid, uidErr := strconv.ParseUint(os.Getenv("SUDO_UID"), 10, 32)
+	gid, gidErr := strconv.ParseUint(os.Getenv("SUDO_GID"), 10, 32)
+	if os.Geteuid() == 0 && uidErr == nil && gidErr == nil && uid != 0 {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
+	} else {
+		uid = uint64(os.Getuid())
+	}
+	cmd.Env = append(os.Environ(), fmt.Sprintf("XDG_RUNTIME_DIR=/run/user/%d", uid))
+	return cmd
 }
 
-var wpctlSinkRE = regexp.MustCompile(`(\d+)\.\s+(.*)`)
-
-// findPipeWireSinkID returns the PipeWire node ID of the sink backing the
-// JetKVM gadget, or "" when PipeWire isn't running or hasn't created it yet.
-func findPipeWireSinkID() string {
-	cmd := exec.Command("wpctl", "status")
-	cmd.Env = pipewireEnv()
+// findPipeWireSinkName returns the playback node for the selected ALSA card.
+// pw-play accepts node.name or object.serial, not the reusable IDs from wpctl.
+func findPipeWireSinkName(card int) string {
+	cmd := pipewireCommand("pw-dump")
 	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
-	inSinks := false
-	for _, line := range strings.Split(string(out), "\n") {
-		switch {
-		case strings.Contains(line, "Sinks:"):
-			inSinks = true
-		case strings.Contains(line, "Sink endpoints:") || strings.Contains(line, "Sources:"):
-			inSinks = false
-		case inSinks:
-			// PipeWire names the sink from the USB-ID database: 1d6b:0104 is
-			// "Multifunction Composite Gadget", not anything JetKVM-branded.
-			lower := strings.ToLower(line)
-			if !strings.Contains(lower, "jetkvm") && !strings.Contains(lower, "emulation") &&
-				!strings.Contains(lower, "multifunction composite gadget") {
-				continue
-			}
-			if m := wpctlSinkRE.FindStringSubmatch(line); m != nil {
-				return m[1]
-			}
+	return pipeWireSinkName(out, card)
+}
+
+func pipeWireSinkName(data []byte, card int) string {
+	var objects []struct {
+		Info struct {
+			Props map[string]any `json:"props"`
+		} `json:"info"`
+	}
+	if json.Unmarshal(data, &objects) != nil {
+		return ""
+	}
+	for _, object := range objects {
+		props := object.Info.Props
+		if props["media.class"] != "Audio/Sink" || fmt.Sprint(props["api.alsa.pcm.card"]) != strconv.Itoa(card) {
+			continue
+		}
+		if name, ok := props["node.name"].(string); ok && name != "" {
+			return name
 		}
 	}
 	return ""
 }
 
-// ensureToneWAV writes a 20 s 997 Hz stereo sine WAV for pw-play (which needs
-// a file, unlike speaker-test's generated tone).
+// ensureToneWAV writes a 60 s 997 Hz stereo sine WAV for pw-play, covering
+// audio setup and the sustained test's 30 s observation window.
 func ensureToneWAV() (string, error) {
 	const (
-		path = "/tmp/jetkvm-tone.wav"
+		path = "/tmp/jetkvm-tone-60s.wav"
 		rate = 48000
-		secs = 20
+		secs = 60
 		amp  = 0.6
 	)
 	if _, err := os.Stat(path); err == nil {
@@ -719,7 +742,7 @@ func (a *Agent) stopAudioToneLocked() {
 
 // listMounts returns current mount points, filtered to interesting ones.
 func listMounts() []MountInfo {
-	var mounts []MountInfo
+	mounts := []MountInfo{}
 
 	data, err := os.ReadFile("/proc/mounts")
 	if err != nil {
@@ -771,6 +794,8 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /storage/readback", handleStorageReadback)
+	mux.HandleFunc("POST /ntp", handleNTP)
 
 	// Health check
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -859,6 +884,57 @@ func main() {
 			return
 		}
 		json.NewEncoder(w).Encode(device)
+	})
+
+	mux.HandleFunc("GET /time", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]float64{"unix_ms": float64(time.Now().UnixMicro()) / 1000})
+	})
+
+	mux.HandleFunc("POST /camera/capture", func(w http.ResponseWriter, r *http.Request) {
+		var req CameraCaptureRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		res, err := captureCamera(req)
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			json.NewEncoder(w).Encode(map[string]any{"error": err.Error(), "result": res})
+			return
+		}
+		json.NewEncoder(w).Encode(res)
+	})
+
+	mux.HandleFunc("POST /microphone/record", func(w http.ResponseWriter, r *http.Request) {
+		var req MicrophoneRecordRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		res, err := recordMicrophone(req)
+		w.Header().Set("Content-Type", "application/json")
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			json.NewEncoder(w).Encode(map[string]any{"error": err.Error(), "result": res})
+			return
+		}
+		json.NewEncoder(w).Encode(res)
+	})
+
+	mux.HandleFunc("POST /microphone/mixer", func(w http.ResponseWriter, r *http.Request) {
+		var req MicrophoneMixerRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := setMicrophoneMixer(req); err != nil {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(req)
 	})
 
 	mux.HandleFunc("/audio/stop-tone", func(w http.ResponseWriter, r *http.Request) {

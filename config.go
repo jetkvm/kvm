@@ -5,15 +5,19 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/jetkvm/kvm/internal/confparser"
+	"github.com/jetkvm/kvm/internal/hidrpc"
+	"github.com/jetkvm/kvm/internal/keyboard"
 	"github.com/jetkvm/kvm/internal/logging"
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/network/types"
 	"github.com/jetkvm/kvm/internal/sync"
 	"github.com/jetkvm/kvm/internal/usbgadget"
+	"github.com/jetkvm/kvm/internal/wireguard"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
@@ -33,7 +37,6 @@ type WakeOnLanDevice struct {
 const (
 	MaxMacrosPerDevice = 25
 	MaxStepsPerMacro   = 10
-	MaxKeysPerStep     = 10
 	MinStepDelay       = 50
 	MaxStepDelay       = 2000
 )
@@ -45,10 +48,6 @@ type KeyboardMacroStep struct {
 }
 
 func (s *KeyboardMacroStep) Validate() error {
-	if len(s.Keys) > MaxKeysPerStep {
-		return fmt.Errorf("too many keys in step (max %d)", MaxKeysPerStep)
-	}
-
 	if s.Delay < MinStepDelay {
 		s.Delay = MinStepDelay
 	} else if s.Delay > MaxStepDelay {
@@ -65,7 +64,7 @@ type KeyboardMacro struct {
 	SortOrder int                 `json:"sortOrder,omitempty"`
 }
 
-func (m *KeyboardMacro) Validate() error {
+func (m *KeyboardMacro) Validate(stored []KeyboardMacroStep) error {
 	if m.Name == "" {
 		return fmt.Errorf("macro name cannot be empty")
 	}
@@ -78,7 +77,16 @@ func (m *KeyboardMacro) Validate() error {
 		return fmt.Errorf("too many steps in macro (max %d)", MaxStepsPerMacro)
 	}
 
+	unused := slices.Clone(stored)
 	for i := range m.Steps {
+		keys := m.Steps[i].Keys
+		if len(keys) > hidrpc.HidKeyBufferSize {
+			j := slices.IndexFunc(unused, func(old KeyboardMacroStep) bool { return slices.Equal(old.Keys, keys) })
+			if j < 0 {
+				return fmt.Errorf("invalid step %d: too many keys in step (max %d)", i+1, hidrpc.HidKeyBufferSize)
+			}
+			unused = slices.Delete(unused, j, j+1)
+		}
 		if err := m.Steps[i].Validate(); err != nil {
 			return fmt.Errorf("invalid step %d: %w", i+1, err)
 		}
@@ -92,7 +100,13 @@ type Config struct {
 	UpdateAPIURL         string               `json:"update_api_url"`
 	CloudAppURL          string               `json:"cloud_app_url"`
 	CloudToken           string               `json:"cloud_token"`
+	TailscaleEnabled     bool                 `json:"tailscale_enabled,omitempty"`
 	TailscaleControlURL  string               `json:"tailscale_control_url,omitempty"`
+	TailscaleExitNode    bool                 `json:"tailscale_exit_node,omitempty"`
+	NetbirdEnabled       bool                 `json:"netbird_enabled,omitempty"`
+	NetbirdManagementURL string               `json:"netbird_management_url,omitempty"`
+	VNCEnabled           bool                 `json:"vnc_enabled,omitempty"`
+	VNCPassword          string               `json:"vnc_password,omitempty"`
 	GoogleIdentity       string               `json:"google_identity"`
 	JigglerEnabled       bool                 `json:"jiggler_enabled"`
 	JigglerConfig        *JigglerConfig       `json:"jiggler_config"`
@@ -101,16 +115,21 @@ type Config struct {
 	HashedPassword       string               `json:"hashed_password"`
 	LocalAuthToken       string               `json:"local_auth_token"`
 	LocalAuthMode        string               `json:"localAuthMode"` //TODO: fix it with migration
+	LocalAuthIdleMinutes int                  `json:"local_auth_idle_minutes"`
 	LocalLoopbackOnly    bool                 `json:"local_loopback_only"`
+	LocalAccessDisabled  bool                 `json:"local_access_disabled,omitempty"`
+	ExtraHostnames       []string             `json:"extra_hostnames,omitempty"`
 	WakeOnLanDevices     []WakeOnLanDevice    `json:"wake_on_lan_devices"`
 	KeyboardMacros       []KeyboardMacro      `json:"keyboard_macros"`
 	KeyboardLayout       string               `json:"keyboard_layout"`
+	KeyboardTargetSystem string               `json:"keyboard_target_system"`
 	EdidString           string               `json:"hdmi_edid_string"`
 	ActiveExtension      string               `json:"active_extension"`
 	DisplayRotation      string               `json:"display_rotation"`
 	DisplayMaxBrightness int                  `json:"display_max_brightness"`
 	DisplayDimAfterSec   int                  `json:"display_dim_after_sec"`
 	DisplayOffAfterSec   int                  `json:"display_off_after_sec"`
+	DisplaySchedule      DisplaySchedule      `json:"display_schedule"`
 	TLSMode              string               `json:"tls_mode"` // options: "self-signed", "user-defined", ""
 	UsbConfig            *usbgadget.Config    `json:"usb_config"`
 	UsbDevices           *usbgadget.Devices   `json:"usb_devices"`
@@ -122,7 +141,12 @@ type Config struct {
 	HideDisplayWhenIdle  bool                 `json:"host_display_disable_when_idle"`
 	NativeMaxRestart     uint                 `json:"native_max_restart_attempts"`
 	MqttConfig           *MQTTConfig          `json:"mqtt_config"`
+	WireguardConfig      *wireguard.Config    `json:"wireguard_config"`
 	AudioEnabled         bool                 `json:"audio_enabled"`
+	OSServices           *OSServicesConfig    `json:"os_services"`
+	APIAccess            APIAccessConfig      `json:"api_access"`
+
+	UsbPointerType usbgadget.PointerType `json:"usb_pointer_type"`
 }
 
 // GetUpdateAPIURL returns the update API URL
@@ -154,7 +178,7 @@ func (c *Config) SetDisplayRotation(rotation string) error {
 	return nil
 }
 
-const configPath = "/userdata/kvm_config.json"
+var configPath = "/userdata/kvm_config.json"
 
 // it's a temporary solution to avoid sharing the same pointer
 // we should migrate to a proper config solution in the future
@@ -166,11 +190,12 @@ var (
 		Timezone:               "UTC",
 	}
 	defaultUsbConfig = usbgadget.Config{
-		VendorId:     "0x1d6b", //The Linux Foundation
-		ProductId:    "0x0104", //Multifunction Composite Gadget
-		SerialNumber: "",
-		Manufacturer: "JetKVM",
-		Product:      "USB Emulation Device",
+		VendorId:      "0x1d6b", //The Linux Foundation
+		ProductId:     "0x0104", //Multifunction Composite Gadget
+		SerialNumber:  "",
+		Manufacturer:  "JetKVM",
+		Product:       "USB Emulation Device",
+		Configuration: "Config 1: HID",
 	}
 	defaultUsbDevices = usbgadget.Devices{
 		AbsoluteMouse: true,
@@ -178,6 +203,8 @@ var (
 		Keyboard:      true,
 		MassStorage:   true,
 		Audio:         true,
+		Camera:        true,
+		Microphone:    true,
 	}
 )
 
@@ -191,15 +218,18 @@ func getDefaultConfig() Config {
 		KeyboardMacros:       []KeyboardMacro{},
 		DisplayRotation:      "270",
 		KeyboardLayout:       "en-US",
+		KeyboardTargetSystem: keyboard.SystemWindows,
 		DisplayMaxBrightness: 64,
 		DisplayDimAfterSec:   120,  // 2 minutes
 		DisplayOffAfterSec:   1800, // 30 minutes
+		DisplaySchedule:      defaultDisplaySchedule,
 		JigglerEnabled:       false,
 		// This is the "Standard" jiggler option in the UI
 		JigglerConfig: func() *JigglerConfig { c := defaultJigglerConfig; return &c }(),
 		TLSMode:       "",
 		UsbConfig:     func() *usbgadget.Config { c := defaultUsbConfig; return &c }(),
 		UsbDevices:    func() *usbgadget.Devices { c := defaultUsbDevices; return &c }(),
+		OSServices:    defaultOSServicesConfig(),
 		NetworkConfig: func() *types.NetworkConfig {
 			c := &types.NetworkConfig{}
 			_ = confparser.SetDefaultsAndValidate(c)
@@ -216,6 +246,9 @@ func getDefaultConfig() Config {
 			EnableActions:     true,
 			DebounceMs:        500,
 		},
+		WireguardConfig: defaultWireguardConfig(),
+
+		UsbPointerType: usbgadget.PointerMouse,
 	}
 }
 
@@ -281,19 +314,27 @@ func LoadConfig() {
 		loadedConfig.UsbConfig = getDefaultConfig().UsbConfig
 	}
 
+	if !loadedConfig.UsbPointerType.Valid() {
+		loadedConfig.UsbPointerType = usbgadget.PointerMouse
+	}
 	if loadedConfig.UsbDevices == nil {
 		loadedConfig.UsbDevices = getDefaultConfig().UsbDevices
-	} else if !usbDevicesConfigHasAudio(rawConfig) {
-		loadedConfig.UsbDevices.Audio = defaultUsbDevices.Audio
+	} else {
+		applyLegacyUSBDefaults(rawConfig, loadedConfig.UsbDevices)
 	}
 
 	if !loadedConfig.UsbDevices.Audio {
 		loadedConfig.AudioEnabled = false
 	}
 
+	if loadedConfig.OSServices == nil {
+		loadedConfig.OSServices = defaultOSServicesConfig()
+	}
+
 	if loadedConfig.NetworkConfig == nil {
 		loadedConfig.NetworkConfig = getDefaultConfig().NetworkConfig
 	}
+	loadedConfig.NetworkConfig.Migrate()
 
 	if loadedConfig.JigglerConfig == nil {
 		loadedConfig.JigglerConfig = getDefaultConfig().JigglerConfig
@@ -303,8 +344,14 @@ func LoadConfig() {
 		loadedConfig.MqttConfig = getDefaultConfig().MqttConfig
 	}
 
-	// fixup old keyboard layout value
-	if loadedConfig.KeyboardLayout == "en_US" {
+	if loadedConfig.WireguardConfig == nil {
+		loadedConfig.WireguardConfig = defaultWireguardConfig()
+	}
+
+	if !slices.Contains(keyboard.Systems, loadedConfig.KeyboardTargetSystem) {
+		loadedConfig.KeyboardTargetSystem = keyboard.SystemWindows
+	}
+	if _, err := keyboard.GetLayout(loadedConfig.KeyboardLayout, keyboard.SystemWindows); err != nil {
 		loadedConfig.KeyboardLayout = "en-US"
 	}
 
@@ -317,14 +364,24 @@ func LoadConfig() {
 	//     advertised only 1080p60 + 720p60 in the base block)
 	//   - JetKVM v1 EDID with 720p120 in CTA extension only (NVIDIA didn't pick
 	//     it up; superseded by base-block DTD1 = 720p120)
+	//   - JetKVM v1 EDID with the manufacturer ID JET (the default until the ID
+	//     became CID)
 	const tsbDefaultEDID = "00ffffffffffff0052620188008888881c150103800000780a0dc9a05747982712484c00000001010101010101010101010101010101023a801871382d40582c4500c48e2100001e011d007251d01e206e285500c48e2100001e000000fc00543734392d6648443732300a20000000fd00147801ff1d000a202020202020017b"
 	const jkvV1NoHighRefresh = "00ffffffffffff0028b4010001eeffc0302301038047287856ee91a3544c99260f5054000000d1c081c0318001010101010101010101023a801871382d40582c4500c48e2100001e011d007251d01e206e285500c48e2100001e000000fd00174c0f5111000a202020202020000000fc004a65744b564d2076310a202020011d020322d1431004012309070783010000e200cfe40d100401e305000065030c001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000cf"
 	const jkvV1CtaOnly120 = "00ffffffffffff0028b4010001eeffc0302301038047287856ee91a3544c99260f5054000000d1c081c0318001010101010101010101023a801871382d40582c4500c48e2100001e011d007251d01e206e285500c48e2100001e000000fd00174c0f5111000a202020202020000000fc004a65744b564d2076310a202020011d020322d1431004012309070783010000e200cfe40d100401e305000065030c001000773300a050d02b2030203500122c2100001a0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001c"
+	const jkvV1Jet = "00ffffffffffff0028b4010001eeffc0302301038047287856ee91a3544c99260f5054000000d1c081c0318001010101010101010101023a801871382d40582c4500c48e2100001e773300a050d02b2030203500122c2100001a000000fd00174c0f5111000a202020202020000000fc004a65744b564d2076310a20202001d5020322d1431004012309070783010000e200cfe40d100401e305000065030c001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000cf"
 	if loadedConfig.EdidString == "" ||
 		strings.EqualFold(loadedConfig.EdidString, tsbDefaultEDID) ||
 		strings.EqualFold(loadedConfig.EdidString, jkvV1NoHighRefresh) ||
-		strings.EqualFold(loadedConfig.EdidString, jkvV1CtaOnly120) {
+		strings.EqualFold(loadedConfig.EdidString, jkvV1CtaOnly120) ||
+		strings.EqualFold(loadedConfig.EdidString, jkvV1Jet) {
 		loadedConfig.EdidString = native.DefaultEDID
+	}
+	// The "Vertical 8:9" preset with the manufacturer ID JET becomes the
+	// current preset.
+	const jkv8x9Jet = "00ffffffffffff0028b404000101010101240104802f347856ee91a3544c99260f5054210800d1c0a9c081c081800101010101010101e73100a050a0295030203a00d20c1200001a023a801871382d40582c4500d20c1200001e000000fd00324b285f0f010a202020202000000000fc004a65744b564d203878390a2020011402031041419023097f0765030c001000011d007251d01e206e285500d20c1200001e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000bb"
+	if strings.EqualFold(loadedConfig.EdidString, jkv8x9Jet) {
+		loadedConfig.EdidString = vertical8x9EDID
 	}
 
 	config = &loadedConfig
@@ -337,17 +394,25 @@ func LoadConfig() {
 	logger.Info().Str("path", configPath).Msg("config loaded")
 }
 
-func usbDevicesConfigHasAudio(rawConfig []byte) bool {
+func applyLegacyUSBDefaults(rawConfig []byte, devices *usbgadget.Devices) {
 	var payload struct {
 		UsbDevices map[string]json.RawMessage `json:"usb_devices"`
 	}
 
 	if err := json.Unmarshal(rawConfig, &payload); err != nil || payload.UsbDevices == nil {
-		return true
+		return
 	}
 
-	_, ok := payload.UsbDevices["audio"]
-	return ok
+	if _, ok := payload.UsbDevices["audio"]; !ok {
+		devices.Audio = defaultUsbDevices.Audio
+	}
+	// USB layouts saved before 0.5.12 have neither media device.
+	if _, ok := payload.UsbDevices["camera"]; !ok {
+		devices.Camera = false
+	}
+	if _, ok := payload.UsbDevices["microphone"]; !ok {
+		devices.Microphone = false
+	}
 }
 
 func SaveConfig() error {
@@ -363,11 +428,6 @@ func saveConfig(path string) error {
 	defer configLock.Unlock()
 
 	logger.Trace().Str("path", path).Msg("Saving config")
-
-	// fixup old keyboard layout value
-	if config.KeyboardLayout == "en_US" {
-		config.KeyboardLayout = "en-US"
-	}
 
 	file, err := os.Create(path)
 	if err != nil {
@@ -387,6 +447,38 @@ func saveConfig(path string) error {
 
 	logger.Info().Str("path", path).Msg("config saved")
 	return nil
+}
+
+// redactConfigForDiagnostics returns a copy of c without its secrets, for the
+// diagnostics download. Everything is read from the copy, and nested settings
+// that hold a secret are copied before it is removed, so c is not changed.
+func redactConfigForDiagnostics(c *Config) Config {
+	redacted := *c
+	redacted.CloudToken = ""
+	redacted.LocalAuthToken = ""
+	redacted.HashedPassword = ""
+	redacted.VNCPassword = ""
+	redacted.GoogleIdentity = ""
+
+	if redacted.MqttConfig != nil {
+		mqttConfig := *redacted.MqttConfig
+		mqttConfig.Password = ""
+		redacted.MqttConfig = &mqttConfig
+	}
+
+	if redacted.WireguardConfig != nil {
+		wireguardConfig := redacted.WireguardConfig.Masked()
+		redacted.WireguardConfig = &wireguardConfig
+	}
+
+	redacted.NetworkConfig = redacted.NetworkConfig.Redacted()
+
+	redacted.APIAccess.Tokens = slices.Clone(redacted.APIAccess.Tokens)
+	for i := range redacted.APIAccess.Tokens {
+		redacted.APIAccess.Tokens[i].Hash = ""
+	}
+
+	return redacted
 }
 
 func ensureConfigLoaded() {

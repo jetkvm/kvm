@@ -1,6 +1,8 @@
 package native
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -24,7 +26,11 @@ import (
 )
 
 const (
-	maxFrameSize                   = 1920 * 1080 / 2
+	maxFrameSize                   = 1920 * 1080
+	videoFrameHeaderSize           = 4 + 8 + 1
+	videoFrameKindH264        byte = 0
+	videoFrameKindJPEG        byte = 1
+	videoFrameKindH265        byte = 2
 	defaultMaxRestartAttempts uint = 5
 )
 
@@ -36,12 +42,16 @@ type nativeProxyOptions struct {
 	DefaultQualityFactor  float64         `env:"JETKVM_NATIVE_DEFAULT_QUALITY_FACTOR"`
 	CtrlUnixSocket        string          `env:"JETKVM_NATIVE_CTRL_UNIX_SOCKET"`
 	VideoStreamUnixSocket string          `env:"JETKVM_NATIVE_VIDEO_STREAM_UNIX_SOCKET"`
+	VideoRingFD           int             `env:"JETKVM_NATIVE_VIDEO_RING_FD"`
 	BinaryPath            string          `env:"JETKVM_NATIVE_BINARY_PATH"`
 	LoggerLevel           zerolog.Level   `env:"JETKVM_NATIVE_LOGGER_LEVEL"`
 	HandshakeMessage      string          `env:"JETKVM_NATIVE_HANDSHAKE_MESSAGE"`
 	MaxRestartAttempts    uint
 
-	OnVideoFrameReceived func(frame []byte, duration time.Duration)
+	OnVideoFrameReceived func(frame []byte, pts time.Duration, codec int)
+	OnVideoFrameBuffer   func(frame *FrameBuffer, pts time.Duration, codec int)
+	OnJPEGFrameReceived  func(frame []byte, pts time.Duration)
+	OnJPEGFrameBuffer    func(frame *FrameBuffer, pts time.Duration)
 	OnIndevEvent         func(event string)
 	OnRpcEvent           func(event string)
 	OnVideoStateChange   func(state VideoState)
@@ -72,6 +82,9 @@ func (n *NativeOptions) toProxyOptions() *nativeProxyOptions {
 		DisplayRotation:      n.DisplayRotation,
 		DefaultQualityFactor: n.DefaultQualityFactor,
 		OnVideoFrameReceived: n.OnVideoFrameReceived,
+		OnVideoFrameBuffer:   n.OnVideoFrameBuffer,
+		OnJPEGFrameReceived:  n.OnJPEGFrameReceived,
+		OnJPEGFrameBuffer:    n.OnJPEGFrameBuffer,
 		OnIndevEvent:         n.OnIndevEvent,
 		OnRpcEvent:           n.OnRpcEvent,
 		OnVideoStateChange:   n.OnVideoStateChange,
@@ -136,6 +149,9 @@ type NativeProxy struct {
 	cmd   *cmdWrapper
 	cmdMu sync.Mutex // mutex for the cmd
 
+	videoRing   *shmRing
+	videoRingMu sync.RWMutex
+
 	logger   *zerolog.Logger
 	options  *nativeProxyOptions
 	diag     *diagnostics.Diagnostics
@@ -195,7 +211,10 @@ func (p *NativeProxy) startVideoStreamListener() error {
 			}
 
 			logger.Info().Msg("video stream socket accepted")
-			go p.handleVideoFrame(conn)
+			// The slot numbers of a connection belong to the ring of the
+			// process that made it, so take the ring here: a handler that
+			// starts after a restart must not read them in the next ring.
+			go p.handleVideoFrame(conn, p.retainVideoRing())
 		}
 	}()
 
@@ -224,12 +243,42 @@ func (w *nativeProxyStdoutHandler) Write(p []byte) (n int, err error) {
 	return len(p), nil
 }
 
+func (p *NativeProxy) setVideoRing(ring *shmRing) {
+	p.videoRingMu.Lock()
+	old := p.videoRing
+	p.videoRing = ring
+	p.videoRingMu.Unlock()
+	if old != nil {
+		old.release()
+	}
+}
+
+func (p *NativeProxy) retainVideoRing() *shmRing {
+	p.videoRingMu.RLock()
+	ring := p.videoRing
+	if ring != nil {
+		ring.retain()
+	}
+	p.videoRingMu.RUnlock()
+	return ring
+}
+
 func (p *NativeProxy) toProcessCommand() (*cmdWrapper, error) {
 	// generate a new random ID for the gRPC socket on each restart
 	// sometimes the socket is not closed properly when the process exits
 	// this is a workaround to avoid the issue
 	p.nativeUnixSocket = fmt.Sprintf("jetkvm/native/grpc/%s", randomId(4))
 	p.options.CtrlUnixSocket = p.nativeUnixSocket
+
+	ring, err := newSHMRing()
+	if err != nil {
+		p.logger.Warn().Err(err).Msg("failed to allocate shared-memory video ring, falling back to socket stream")
+		p.options.VideoRingFD = -1
+		p.setVideoRing(nil)
+	} else {
+		p.options.VideoRingFD = 3
+		p.setVideoRing(ring)
+	}
 
 	envArgs, err := utils.MarshalEnv(p.options)
 	if err != nil {
@@ -249,6 +298,9 @@ func (p *NativeProxy) toProcessCommand() (*cmdWrapper, error) {
 	}
 	cmd.Stdout = cmd.stdoutHandler
 	cmd.Stderr = os.Stderr
+	if ring != nil {
+		cmd.ExtraFiles = []*os.File{ring.file}
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Setpgid:   true,
 		Pdeathsig: syscall.SIGTERM,
@@ -262,41 +314,132 @@ func (p *NativeProxy) toProcessCommand() (*cmdWrapper, error) {
 	return cmd, nil
 }
 
-func (p *NativeProxy) handleVideoFrame(conn net.Conn) {
-	defer conn.Close()
+func videoFrameKind(codec int) byte {
+	if codec == VideoCodecH265 {
+		return videoFrameKindH265
+	}
+	return videoFrameKindH264
+}
 
-	inboundPacket := make([]byte, maxFrameSize)
-	var frameSizeBuffer [4]byte
-	lastFrame := time.Now()
+func writeVideoFrame(w io.Writer, kind byte, frame []byte, pts time.Duration) error {
+	var header [videoFrameHeaderSize]byte
+	binary.LittleEndian.PutUint32(header[:4], uint32(len(frame)))
+	binary.LittleEndian.PutUint64(header[4:12], uint64(pts/time.Microsecond))
+	header[12] = kind
+	if _, err := w.Write(header[:]); err != nil {
+		return err
+	}
+	_, err := w.Write(frame)
+	return err
+}
+
+func (p *NativeProxy) dispatchFrameBuffer(kind byte, fb *FrameBuffer, pts time.Duration) {
+	switch kind {
+	case videoFrameKindJPEG:
+		if p.options.OnJPEGFrameBuffer != nil {
+			p.options.OnJPEGFrameBuffer(fb, pts)
+		} else if p.options.OnJPEGFrameReceived != nil {
+			p.options.OnJPEGFrameReceived(fb.Data, pts)
+		}
+	case videoFrameKindH265:
+		if p.options.OnVideoFrameBuffer != nil {
+			p.options.OnVideoFrameBuffer(fb, pts, VideoCodecH265)
+		} else if p.options.OnVideoFrameReceived != nil {
+			p.options.OnVideoFrameReceived(fb.Data, pts, VideoCodecH265)
+		}
+	default:
+		if p.options.OnVideoFrameBuffer != nil {
+			p.options.OnVideoFrameBuffer(fb, pts, VideoCodecH264)
+		} else if p.options.OnVideoFrameReceived != nil {
+			p.options.OnVideoFrameReceived(fb.Data, pts, VideoCodecH264)
+		}
+	}
+}
+
+// handleVideoFrame reads the frames of one connection. It takes over the
+// caller's reference to ring, the ring that was in use when the connection
+// was accepted.
+func (p *NativeProxy) handleVideoFrame(conn net.Conn, ring *shmRing) {
+	defer conn.Close()
+	defer ring.release()
+
+	reader := bufio.NewReaderSize(conn, 4096)
+	var inboundPacket []byte
+	var header [videoFrameHeaderSize]byte
+	var shmTrailer [videoFrameSHMTrailer]byte
 
 	for {
-		// Read 4-byte frame length prefix
-		_, err := io.ReadFull(conn, frameSizeBuffer[:])
+		_, err := io.ReadFull(reader, header[:])
 		if err != nil {
 			if err != io.EOF {
-				p.logger.Warn().Err(err).Msg("failed to read frame size from socket")
+				p.logger.Warn().Err(err).Msg("failed to read frame header from socket")
 			}
 			break
 		}
 
-		frameSize := binary.LittleEndian.Uint32(frameSizeBuffer[:])
+		frameSize := binary.LittleEndian.Uint32(header[:4])
+		pts := time.Duration(binary.LittleEndian.Uint64(header[4:])) * time.Microsecond
 		if frameSize == 0 || frameSize > maxFrameSize {
 			p.logger.Error().Uint32("frameSize", frameSize).Uint32("maxFrameSize", maxFrameSize).
 				Msg("received invalid frame size")
 			break
 		}
 
-		// Read the actual frame data
-		_, err = io.ReadFull(conn, inboundPacket[:frameSize])
+		rawKind := header[12]
+		if rawKind&videoFrameKindSHMMask != 0 {
+			if _, err := io.ReadFull(reader, shmTrailer[:]); err != nil {
+				p.logger.Warn().Err(err).Msg("failed to read shm video trailer from socket")
+				break
+			}
+			slot := binary.LittleEndian.Uint32(shmTrailer[0:4])
+			width := int(binary.LittleEndian.Uint16(shmTrailer[4:6]))
+			height := int(binary.LittleEndian.Uint16(shmTrailer[6:8]))
+			fb, ok := ring.wrapSlot(slot, frameSize, width, height)
+			if !ok {
+				p.logger.Warn().Uint32("slot", slot).Uint32("frameSize", frameSize).Msg("invalid shm video frame descriptor")
+				continue
+			}
+			p.dispatchFrameBuffer(rawKind&^videoFrameKindSHMMask, fb, pts)
+			fb.Release()
+			continue
+		}
+
+		// Legacy inline payload path (also used as fallback for >512KB frames and unit tests).
+		if inboundPacket == nil {
+			inboundPacket = make([]byte, maxFrameSize)
+		}
+		_, err = io.ReadFull(reader, inboundPacket[:frameSize])
 		if err != nil {
 			p.logger.Warn().Err(err).Msg("failed to read video frame from socket")
 			break
 		}
 
-		now := time.Now()
-		sinceLastFrame := now.Sub(lastFrame)
-		lastFrame = now
-		p.options.OnVideoFrameReceived(inboundPacket[:frameSize], sinceLastFrame)
+		switch rawKind {
+		case videoFrameKindJPEG:
+			if p.options.OnJPEGFrameBuffer != nil {
+				fb := WrapFrameSlice(bytes.Clone(inboundPacket[:frameSize]), 0, 0)
+				p.options.OnJPEGFrameBuffer(fb, pts)
+				fb.Release()
+			} else if p.options.OnJPEGFrameReceived != nil {
+				p.options.OnJPEGFrameReceived(inboundPacket[:frameSize], pts)
+			}
+		case videoFrameKindH265:
+			if p.options.OnVideoFrameBuffer != nil {
+				fb := WrapFrameSlice(bytes.Clone(inboundPacket[:frameSize]), 0, 0)
+				p.options.OnVideoFrameBuffer(fb, pts, VideoCodecH265)
+				fb.Release()
+			} else if p.options.OnVideoFrameReceived != nil {
+				p.options.OnVideoFrameReceived(inboundPacket[:frameSize], pts, VideoCodecH265)
+			}
+		default:
+			if p.options.OnVideoFrameBuffer != nil {
+				fb := WrapFrameSlice(bytes.Clone(inboundPacket[:frameSize]), 0, 0)
+				p.options.OnVideoFrameBuffer(fb, pts, VideoCodecH264)
+				fb.Release()
+			} else if p.options.OnVideoFrameReceived != nil {
+				p.options.OnVideoFrameReceived(inboundPacket[:frameSize], pts, VideoCodecH264)
+			}
+		}
 	}
 }
 
@@ -502,15 +645,16 @@ func (p *NativeProxy) Stop() error {
 		_ = p.cmd.Wait()
 	}
 
+	p.setVideoRing(nil)
 	return nil
 }
 
-func zeroValue[V string | bool | float64 | int]() V {
+func zeroValue[V string | bool | float64 | int | *Snapshot]() V {
 	var v V
 	return v
 }
 
-func nativeProxyClientExec[K comparable, V string | bool | float64 | int](p *NativeProxy, fn func(*GRPCClient) (V, error)) (V, error) {
+func nativeProxyClientExec[K comparable, V string | bool | float64 | int | *Snapshot](p *NativeProxy, fn func(*GRPCClient) (V, error)) (V, error) {
 	p.clientMu.RLock()
 	defer p.clientMu.RUnlock()
 
@@ -600,9 +744,27 @@ func (p *NativeProxy) VideoStop() error {
 	})
 }
 
+func (p *NativeProxy) VideoRequestKeyframe() error {
+	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
+		return client.VideoRequestKeyframe()
+	})
+}
+
+func (p *NativeProxy) VideoSetJPEGStream(stream JPEGStream) error {
+	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
+		return client.VideoSetJPEGStream(stream)
+	})
+}
+
 func (p *NativeProxy) VideoStart() error {
 	return nativeProxyClientExecWithoutArgument(p, func(client *GRPCClient) error {
 		return client.VideoStart()
+	})
+}
+
+func (p *NativeProxy) VideoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
+	return nativeProxyClientExec[*Snapshot](p, func(client *GRPCClient) (*Snapshot, error) {
+		return client.VideoSnapshot(opts)
 	})
 }
 

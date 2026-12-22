@@ -7,20 +7,26 @@ import (
 	"time"
 )
 
+const (
+	VideoCodecH264 = 0
+	VideoCodecH265 = 1
+)
+
 const sleepModeFile = "/sys/devices/platform/ff470000.i2c/i2c-4/4-000f/sleep_mode"
 
 // DefaultEDID is the default EDID for the video stream.
-// CEA-861 extension with HDMI vendor block, audio support, and JetKVM manufacturer ID.
+// CEA-861 extension with HDMI vendor block, audio support, and manufacturer ID CID.
+// VESA reserves CID for a company without a PNP ID of its own. A CTA-861 Product
+// Information Data Block in the extension then names the company by its IEEE OUI
+// (BuildJet, 30-52-53). It holds no product name; the base block holds "JetKVM v1".
 // Base block DTDs: 1920x1080@60 (preferred, DTD0), 1280x720@120 (DTD1). 1280x720@60
 // is still advertised via the Standard Timings block (0x81C0 at offset 40). NVIDIA
 // drivers ignore non-VIC DTDs in the CTA extension, so the high-refresh DTD has to
 // live in the base block to be picked up by GeForce display settings.
-const DefaultEDID = "00FFFFFFFFFFFF0028B4010001EEFFC0302301038047287856EE91A3544C99260F5054000000D1C081C0318001010101010101010101023A801871382D40582C4500C48E2100001E773300A050D02B2030203500122C2100001A000000FD00174C0F5111000A202020202020000000FC004A65744B564D2076310A20202001D5020322D1431004012309070783010000E200CFE40D100401E305000065030C001000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000CF"
+const DefaultEDID = "00FFFFFFFFFFFF000D24010001EEFFC0302301038047287856EE91A3544C99260F5054000000D1C081C0318001010101010101010101023A801871382D40582C4500C48E2100001E773300A050D02B2030203500122C2100001A000000FD00174C0F5111000A202020202020000000FC004A65744B564D2076310A2020200180020328D1431004012309070783010000E200CFE40D100401E305000065030C001000E52130525300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000EE"
 
 // DisabledEDID is an internal sentinel that disables EDID and pulls HDMI HPD low.
 const DisabledEDID = "__JETKVM_DISABLED_EDID__"
-
-var extraLockTimeout = 5 * time.Second
 
 // VideoState is the state of the video stream.
 type VideoState struct {
@@ -121,32 +127,12 @@ func (n *Native) VideoSleepModeSupported() bool {
 	return n.sleepModeSupported
 }
 
-// useExtraLock uses the extra lock to execute a function.
-// if the lock is currently held by another goroutine, returns an error.
-//
-// it's used to ensure that only one change is made to the video stream at a time.
-// as the change usually requires to restart video streaming
-// TODO: check video streaming status instead of using a hardcoded timeout
-func (n *Native) useExtraLock(fn func() error) error {
-	if !n.extraLock.TryLock() {
-		return fmt.Errorf("the previous change hasn't been completed yet")
-	}
-	err := fn()
-	if err == nil {
-		time.Sleep(extraLockTimeout)
-	}
-	n.extraLock.Unlock()
-	return err
-}
-
 // VideoSetQualityFactor sets the quality factor for the video stream.
 func (n *Native) VideoSetQualityFactor(factor float64) error {
 	n.videoLock.Lock()
 	defer n.videoLock.Unlock()
 
-	return n.useExtraLock(func() error {
-		return videoSetStreamQualityFactor(factor)
-	})
+	return videoSetStreamQualityFactor(factor)
 }
 
 // VideoGetQualityFactor gets the quality factor for the video stream.
@@ -184,14 +170,7 @@ func (n *Native) VideoSetEDID(edid string) error {
 		edid = DefaultEDID
 	}
 
-	setEDID := func() error {
-		return videoSetEDID(edid)
-	}
-	if disableEDID || videoGetStreamingStatus() == VideoStreamingStatusInactive {
-		return setEDID()
-	}
-
-	return n.useExtraLock(setEDID)
+	return videoSetEDID(edid)
 }
 
 // VideoGetEDID gets the EDID for the video stream.
@@ -219,23 +198,29 @@ func (n *Native) VideoStop() error {
 	return nil
 }
 
-// VideoStart starts the video stream.
+func (n *Native) VideoRequestKeyframe() error {
+	videoRequestKeyframe()
+	return nil
+}
+
+func (n *Native) VideoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
+	snapshotLock.Lock()
+	defer snapshotLock.Unlock()
+
+	start := time.Now()
+	snapshot, err := videoSnapshot(opts)
+	n.l.Debug().Err(err).Dur("took", time.Since(start)).Bool("fingerprintOnly", opts.FingerprintOnly).Msg("video snapshot")
+	return snapshot, err
+}
+
+func (n *Native) VideoSetJPEGStream(stream JPEGStream) error {
+	videoSetJPEGStream(stream)
+	return nil
+}
+
 func (n *Native) VideoStart() error {
 	n.videoLock.Lock()
 	defer n.videoLock.Unlock()
-
-	// check if the chip is currently in sleep mode
-	wasSleeping, _ := n.getSleepMode()
-
-	// disable sleep mode before starting video
-	_ = n.setSleepMode(false)
-
-	// when waking from sleep, the capture chip needs time to re-lock the HDMI
-	// signal before we can start streaming (similar to the delay in useExtraLock)
-	if wasSleeping {
-		n.l.Info().Msg("capture chip was sleeping, waiting for signal re-lock")
-		time.Sleep(extraLockTimeout)
-	}
 
 	videoStart()
 	return nil

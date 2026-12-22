@@ -1,27 +1,26 @@
+import { ArrowDownIcon } from "@phosphor-icons/react/ArrowDown";
+import { ArrowElbowDownRightIcon } from "@phosphor-icons/react/ArrowElbowDownRight";
+import { ArrowRightIcon } from "@phosphor-icons/react/ArrowRight";
+import { ArrowUpIcon } from "@phosphor-icons/react/ArrowUp";
+import { CopyIcon } from "@phosphor-icons/react/Copy";
+import { PencilSimpleLineIcon } from "@phosphor-icons/react/PencilSimpleLine";
+import { PlusIcon } from "@phosphor-icons/react/Plus";
+import { TrashIcon } from "@phosphor-icons/react/Trash";
 import { useEffect, Fragment, useMemo, useState, useCallback } from "react";
 import { useNavigate } from "react-router";
-import {
-  LuPenLine,
-  LuCopy,
-  LuMoveRight,
-  LuCornerDownRight,
-  LuArrowUp,
-  LuArrowDown,
-  LuTrash2,
-  LuCommand,
-} from "react-icons/lu";
 
-import { KeySequence, useMacrosStore, generateMacroId } from "@hooks/stores";
-import useKeyboardLayout from "@hooks/useKeyboardLayout";
-import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { Button } from "@components/Button";
-import Card from "@components/Card";
-import { ConfirmDialog } from "@components/ConfirmDialog";
-import EmptyCard from "@components/EmptyCard";
-import LoadingSpinner from "@components/LoadingSpinner";
+import { MAX_TOTAL_MACROS, COPY_SUFFIX, DEFAULT_DELAY, MACRO_PRESETS } from "@/constants/macros";
+import { keyLabel, modifierLabels } from "@/keyboardLayouts";
 import notifications from "@/notifications";
 import { normalizeSortOrders } from "@/utils";
-import { MAX_TOTAL_MACROS, COPY_SUFFIX, DEFAULT_DELAY } from "@/constants/macros";
+import { Button } from "@components/Button";
+import { ConfirmDialog } from "@components/ConfirmDialog";
+import { LinkCard, LinkCards } from "@components/LinkCard";
+import { MacroArt } from "@components/LinkCardArt";
+import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { SettingsSection } from "@components/SettingsSection";
+import { KeySequence, useMacrosStore, generateMacroId } from "@hooks/stores";
+import useKeyboardLayout from "@hooks/useKeyboardLayout";
 import { m } from "@localizations/messages.js";
 
 export default function SettingsMacrosRoute() {
@@ -30,7 +29,7 @@ export default function SettingsMacrosRoute() {
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [macroToDelete, setMacroToDelete] = useState<KeySequence | null>(null);
-  const { selectedKeyboard } = useKeyboardLayout();
+  const selectedKeyboard = useKeyboardLayout();
 
   const isMaxMacrosReached = useMemo(() => macros.length >= MAX_TOTAL_MACROS, [macros.length]);
 
@@ -77,6 +76,48 @@ export default function SettingsMacrosRoute() {
       }
     },
     [isMaxMacrosReached, macros, saveMacros, setActionLoadingId],
+  );
+
+  const presets = useMemo(
+    () =>
+      MACRO_PRESETS.filter(
+        preset =>
+          !macros.some(
+            ({ steps }) =>
+              steps.length === 1 &&
+              (steps[0].keys ?? []).join() === preset.keys.join() &&
+              [...(steps[0].modifiers ?? [])].sort().join() === [...preset.modifiers].sort().join(),
+          ),
+      ),
+    [macros],
+  );
+
+  const handleAddPreset = useCallback(
+    async (preset: (typeof MACRO_PRESETS)[number]) => {
+      setActionLoadingId(preset.name);
+      const macro: KeySequence = {
+        id: generateMacroId(),
+        name: preset.name,
+        steps: [{ keys: preset.keys, modifiers: preset.modifiers, delay: DEFAULT_DELAY }],
+        sortOrder: macros.length + 1,
+      };
+
+      try {
+        await saveMacros(normalizeSortOrders([...macros, macro]));
+        notifications.success(m.macros_created_success({ name: macro.name }));
+      } catch (error: unknown) {
+        if (error instanceof Error) {
+          notifications.error(
+            m.macros_failed_create_error({ error: error.message || m.unknown_error() }),
+          );
+        } else {
+          notifications.error(m.macros_failed_create());
+        }
+      } finally {
+        setActionLoadingId(null);
+      }
+    },
+    [macros, saveMacros],
   );
 
   const handleMoveMacro = useCallback(
@@ -138,55 +179,51 @@ export default function SettingsMacrosRoute() {
 
   const MacroList = useMemo(
     () => (
-      <div className="space-y-2">
-        {macros.map((macro, index) => (
-          <Card key={macro.id} className="bg-white p-2 dark:bg-slate-800">
-            <div className="flex items-center justify-between">
-              <div className="flex flex-col gap-1 px-2">
+      <>
+        <SettingsSection>
+          {macros.map((macro, index) => (
+            <div key={macro.id} className="flex flex-wrap items-center gap-y-2.5">
+              <div className="flex gap-1 md:flex-col md:pr-2">
                 <Button
                   size="XS"
                   theme="light"
                   onClick={() => handleMoveMacro(index, "up", macro.id)}
-                  disabled={index === 0 || actionLoadingId === macro.id}
-                  LeadingIcon={LuArrowUp}
+                  disabled={index === 0 || actionLoadingId !== null}
+                  LeadingIcon={ArrowUpIcon}
                   aria-label={m.macros_aria_move_up({ name: macro.name })}
                 />
                 <Button
                   size="XS"
                   theme="light"
                   onClick={() => handleMoveMacro(index, "down", macro.id)}
-                  disabled={index === macros.length - 1 || actionLoadingId === macro.id}
-                  LeadingIcon={LuArrowDown}
+                  disabled={index === macros.length - 1 || actionLoadingId !== null}
+                  LeadingIcon={ArrowDownIcon}
                   aria-label={m.macros_aria_move_down({ name: macro.name })}
                 />
               </div>
 
-              <div className="ml-2 flex min-w-0 flex-1 flex-col justify-center">
-                <h3 className="truncate text-sm font-semibold text-black dark:text-white">
-                  {macro.name}
-                </h3>
-                <p className="mt-1 ml-4 overflow-hidden text-xs text-slate-500 dark:text-slate-400">
+              <div className="order-first flex w-full min-w-0 flex-col justify-center md:order-none md:ml-2 md:w-auto md:flex-1">
+                <h3 className="truncate text-sm leading-5 font-medium text-ink">{macro.name}</h3>
+                <p className="mt-1 overflow-hidden text-xs text-ink-subtle">
                   <span className="flex flex-col items-start gap-1">
                     {macro.steps.map((step, stepIndex) => {
-                      const StepIcon = stepIndex === 0 ? LuMoveRight : LuCornerDownRight;
+                      const StepIcon = stepIndex === 0 ? ArrowRightIcon : ArrowElbowDownRightIcon;
 
                       return (
                         <span key={`step-${stepIndex}`} className="inline-flex items-center">
-                          <StepIcon className="mr-1 h-3 w-3 shrink-0 text-slate-400 dark:text-slate-500" />
-                          <span className="rounded-md border border-slate-200/50 bg-slate-50 px-2 py-0.5 dark:border-slate-700/50 dark:bg-slate-800">
+                          <StepIcon className="mr-1 h-3 w-3 shrink-0 text-ink-faint" />
+                          <span className="rounded-md bg-column px-2 py-0.5 ring-1 ring-line ring-inset">
                             {(Array.isArray(step.modifiers) && step.modifiers.length > 0) ||
                             (Array.isArray(step.keys) && step.keys.length > 0) ? (
                               <>
                                 {Array.isArray(step.modifiers) &&
                                   step.modifiers.map((modifier, idx) => (
                                     <Fragment key={`mod-${idx}`}>
-                                      <span className="font-medium text-slate-600 dark:text-slate-200">
-                                        {selectedKeyboard.modifierDisplayMap[modifier] || modifier}
+                                      <span className="font-medium text-ink-muted">
+                                        {modifierLabels[modifier] || modifier}
                                       </span>
                                       {idx < step.modifiers.length - 1 && (
-                                        <span className="text-slate-400 dark:text-slate-600">
-                                          &nbsp;+&nbsp;
-                                        </span>
+                                        <span className="text-ink-faint">&nbsp;+&nbsp;</span>
                                       )}
                                     </Fragment>
                                   ))}
@@ -195,34 +232,28 @@ export default function SettingsMacrosRoute() {
                                   step.modifiers.length > 0 &&
                                   Array.isArray(step.keys) &&
                                   step.keys.length > 0 && (
-                                    <span className="text-slate-400 dark:text-slate-600">
-                                      &nbsp;+&nbsp;
-                                    </span>
+                                    <span className="text-ink-faint">&nbsp;+&nbsp;</span>
                                   )}
 
                                 {Array.isArray(step.keys) &&
                                   step.keys.map((key, idx) => (
                                     <Fragment key={`key-${idx}`}>
-                                      <span className="font-medium text-blue-600 dark:text-blue-400">
-                                        {selectedKeyboard.keyDisplayMap[key] || key}
+                                      <span className="font-medium text-accent-ink">
+                                        {keyLabel(selectedKeyboard, key)}
                                       </span>
                                       {idx < step.keys.length - 1 && (
-                                        <span className="text-slate-400 dark:text-slate-600">
-                                          &nbsp;+&nbsp;
-                                        </span>
+                                        <span className="text-ink-faint">&nbsp;+&nbsp;</span>
                                       )}
                                     </Fragment>
                                   ))}
                               </>
                             ) : (
-                              <span className="font-medium text-slate-500 dark:text-slate-400">
+                              <span className="font-medium text-ink-subtle">
                                 {m.macros_delay_only()}
                               </span>
                             )}
                             {step.delay !== DEFAULT_DELAY && (
-                              <span className="ml-1 text-slate-400 dark:text-slate-500">
-                                ({step.delay}ms)
-                              </span>
+                              <span className="ml-1 text-ink-faint">({step.delay}ms)</span>
                             )}
                           </span>
                         </span>
@@ -232,40 +263,40 @@ export default function SettingsMacrosRoute() {
                 </p>
               </div>
 
-              <div className="ml-4 flex items-center gap-1">
+              <div className="ml-auto flex shrink-0 items-center gap-1 md:ml-4">
                 <Button
                   size="XS"
-                  className="text-red-500 dark:text-red-400"
+                  className="text-danger-ink"
                   theme="light"
-                  LeadingIcon={LuTrash2}
+                  LeadingIcon={TrashIcon}
                   onClick={() => {
                     setMacroToDelete(macro);
                     setShowDeleteConfirm(true);
                   }}
-                  disabled={actionLoadingId === macro.id}
+                  disabled={actionLoadingId !== null}
                   aria-label={m.macros_aria_delete({ name: macro.name })}
                 />
                 <Button
                   size="XS"
                   theme="light"
-                  LeadingIcon={LuCopy}
+                  LeadingIcon={CopyIcon}
                   onClick={() => handleDuplicateMacro(macro)}
-                  disabled={actionLoadingId === macro.id}
+                  disabled={actionLoadingId !== null}
                   aria-label={m.macros_aria_duplicate({ name: macro.name })}
                 />
                 <Button
                   size="XS"
                   theme="light"
-                  LeadingIcon={LuPenLine}
+                  LeadingIcon={PencilSimpleLineIcon}
                   text={m.macros_edit_button()}
                   onClick={() => navigate(`${macro.id}/edit`)}
-                  disabled={actionLoadingId === macro.id}
+                  disabled={actionLoadingId !== null}
                   aria-label={m.macros_aria_edit({ name: macro.name })}
                 />
               </div>
             </div>
-          </Card>
-        ))}
+          ))}
+        </SettingsSection>
 
         <ConfirmDialog
           open={showDeleteConfirm}
@@ -276,13 +307,11 @@ export default function SettingsMacrosRoute() {
           title={m.macros_confirm_delete_title()}
           description={m.macros_confirm_delete_description({ name: macroToDelete?.name || "" })}
           variant="danger"
-          confirmText={
-            actionLoadingId === macroToDelete?.id ? m.macros_confirm_deleting() : m.delete()
-          }
+          confirmText={m.delete()}
           onConfirm={handleDeleteMacro}
           isConfirming={actionLoadingId === macroToDelete?.id}
         />
-      </div>
+      </>
     ),
     [
       macros,
@@ -292,19 +321,19 @@ export default function SettingsMacrosRoute() {
       actionLoadingId,
       handleDeleteMacro,
       handleMoveMacro,
-      selectedKeyboard.modifierDisplayMap,
-      selectedKeyboard.keyDisplayMap,
+      selectedKeyboard,
       handleDuplicateMacro,
       navigate,
     ],
   );
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <SettingsPageHeader title={m.macros_title()} description={m.macros_add_new()} />
-        {macros.length > 0 && (
-          <div className="flex items-center pl-2">
+    <>
+      <SettingsPageHeader
+        title={m.macros_title()}
+        description={m.macros_create_first_description()}
+        action={
+          macros.length > 0 ? (
             <Button
               size="SM"
               theme="primary"
@@ -313,41 +342,44 @@ export default function SettingsMacrosRoute() {
               disabled={isMaxMacrosReached}
               aria-label={m.macros_aria_add_new()}
             />
-          </div>
-        )}
-      </div>
+          ) : undefined
+        }
+      />
 
-      <div className="space-y-4">
-        {loading && macros.length === 0 ? (
-          <EmptyCard
-            IconElm={LuCommand}
-            headline={m.macros_loading()}
-            BtnElm={
-              <div className="my-2 flex flex-col items-center space-y-2 text-center">
-                <LoadingSpinner className="h-6 w-6 text-blue-700 dark:text-blue-500" />
-              </div>
-            }
-          />
-        ) : macros.length === 0 ? (
-          <EmptyCard
-            IconElm={LuCommand}
-            headline={m.macros_create_first_headline()}
-            description={m.macros_create_first_description()}
-            BtnElm={
-              <Button
-                size="SM"
-                theme="primary"
-                text={m.macros_add_new_macro()}
-                onClick={() => navigate("add")}
-                disabled={isMaxMacrosReached}
-                aria-label={m.macros_aria_add_new()}
+      {macros.length === 0
+        ? initialized &&
+          !loading && (
+            <LinkCards>
+              <LinkCard
+                to="add"
+                title={m.macros_add_new_macro()}
+                description={m.macros_create_first_headline()}
+                art={<MacroArt />}
               />
-            }
-          />
-        ) : (
-          MacroList
-        )}
-      </div>
-    </div>
+            </LinkCards>
+          )
+        : MacroList}
+
+      {initialized && !loading && presets.length > 0 && (
+        <SettingsSection
+          title={m.macros_presets_title()}
+          description={m.macros_presets_description()}
+        >
+          <div className="flex flex-wrap gap-2">
+            {presets.map(preset => (
+              <Button
+                key={preset.name}
+                size="SM"
+                theme="light"
+                LeadingIcon={PlusIcon}
+                text={preset.name}
+                disabled={isMaxMacrosReached || actionLoadingId !== null}
+                onClick={() => handleAddPreset(preset)}
+              />
+            ))}
+          </div>
+        </SettingsSection>
+      )}
+    </>
   );
 }

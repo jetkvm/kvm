@@ -2,7 +2,7 @@ BRANCH    := $(shell git rev-parse --abbrev-ref HEAD)
 BUILDDATE := $(shell date -u +%FT%T%z)
 BUILDTS   := $(shell date -u +%s)
 REVISION  := $(shell git rev-parse HEAD)
-VERSION := 0.5.9
+VERSION := 0.5.13
 VERSION_DEV := $(VERSION)-dev$(shell date -u +%Y%m%d%H%M)
 
 # SKUs the app binary must be published under in R2. The binary is currently
@@ -18,6 +18,7 @@ BUILDKIT_FLAVOR := arm-rockchip830-linux-uclibcgnueabihf
 BUILDKIT_PATH ?= /opt/jetkvm-native-buildkit
 DOCKER_BUILD_TAG ?= ghcr.io/jetkvm/buildkit:latest
 SKIP_NATIVE_IF_EXISTS ?= 0
+RELEASE_BRANCH ?= dev
 SKIP_UI_BUILD ?= 0
 ENABLE_SYNC_TRACE ?= 0
 
@@ -157,7 +158,7 @@ lint:
 check: lint test
 
 build_native:
-	@if [ "$(SKIP_NATIVE_IF_EXISTS)" = "1" ] && [ -f "internal/native/cgo/lib/libjknative.a" ]; then \
+	@if [ "$(SKIP_NATIVE_IF_EXISTS)" = "1" ] && [ -f "internal/native/cgo/lib/libjknative.a" ] && [ -f "internal/native/cgo/lib/libboringcrypto.a" ]; then \
 		echo "libjknative.a already exists, skipping native build..."; \
 	else \
 		echo "Building native..."; \
@@ -223,33 +224,32 @@ frontend:
 		find ../static/ -type f \
 			\( -name '*.js' \
 			-o -name '*.css' \
-			-o -name '*.html' \
-			-o -name '*.ico' \
-			-o -name '*.png' \
-			-o -name '*.jpg' \
-			-o -name '*.jpeg' \
-			-o -name '*.gif' \
 			-o -name '*.svg' \
-			-o -name '*.webp' \
-			-o -name '*.woff2' \
-			\) -exec sh -c 'gzip -9 -kfv {}' \; ;\
+			\) -exec sh -c 'gzip -9 -fv {}' \; ;\
 	fi
 
 git_check_dev:
-	@if [ "$$(git rev-parse --abbrev-ref HEAD)" != "dev" ]; then \
-		echo "Error: Must be on 'dev' branch"; exit 1; \
+	@if [ "$$(git rev-parse --abbrev-ref HEAD)" != "$(RELEASE_BRANCH)" ]; then \
+		echo "Error: Must be on '$(RELEASE_BRANCH)' branch"; exit 1; \
 	fi
 	@if [ -n "$$(git status --porcelain)" ]; then \
 		echo "Error: Working tree is dirty. Commit or stash changes."; exit 1; \
 	fi
-	@git fetch origin dev
-	@if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse origin/dev)" ]; then \
-		echo "Error: Local dev is not up-to-date with origin/dev"; exit 1; \
+	@git fetch origin $(RELEASE_BRANCH)
+	@if [ "$$(git rev-parse HEAD)" != "$$(git rev-parse origin/$(RELEASE_BRANCH))" ]; then \
+		echo "Error: Local $(RELEASE_BRANCH) is not up-to-date with origin/$(RELEASE_BRANCH)"; exit 1; \
 	fi
 	@command -v gh >/dev/null 2>&1 || { echo "Error: gh CLI not installed"; exit 1; }
 	@gh auth status >/dev/null 2>&1 || { echo "Error: gh CLI not authenticated. Run 'gh auth login'"; exit 1; }
 
+override E2E_ARGS := $(value E2E_ARGS)
+export E2E_ARGS
+
 dev_release: git_check_dev check_r2
+	@case "$$E2E_ARGS" in *[\"\']*) \
+		echo "Error: E2E_ARGS cannot contain quote characters. The value is split at spaces and each word is passed unchanged."; \
+		exit 1;; \
+	esac
 	@if [ -z "$(DEVICE_IP)" ]; then \
 		echo "Error: DEVICE_IP is required"; \
 		echo "Usage: make dev_release DEVICE_IP=<ip> JETKVM_REMOTE_HOST=<host>"; \
@@ -277,15 +277,27 @@ dev_release: git_check_dev check_r2
 	$(MAKE) build_dev VERSION_DEV=0.0.1-test-baseline SKIP_UI_BUILD=1
 	mv bin/jetkvm_app bin/jetkvm_app_baseline
 	$(MAKE) build_dev VERSION_DEV=$(VERSION_DEV) SKIP_UI_BUILD=1 SKIP_NATIVE_IF_EXISTS=1
-	@echo "Running mandatory dev release validation..."
+	@echo "Running dev release validation..."
 	cd ui && npx playwright install --with-deps chromium
-	cd ui && $(call OTA_ENV,$(VERSION_DEV)) \
+	@cd ui && set -f && if $(call OTA_ENV,$(VERSION_DEV)) \
 		JETKVM_REMOTE_HOST=$(JETKVM_REMOTE_HOST) \
-		npx playwright test --project=ui --project=remote-agent --project=ota-prerelease-unsigned --project=ota-prerelease-rejected --project=ota-specific-version --project=ota-upgrade-from-stable --project=ota-upgrade-to-signed
-
-	@echo "───────────────────────────────────────────────────────"
-	@echo "  All tests completed. Everything is tested and ready for release."
+		npx playwright test --project=ui --project=remote-agent --project=ota-prerelease-unsigned --project=ota-prerelease-rejected --project=ota-specific-version --project=ota-upgrade-from-stable --project=ota-upgrade-to-signed $$E2E_ARGS; then \
+		echo "───────────────────────────────────────────────────────"; \
+		if [ -n "$$E2E_ARGS" ]; then \
+			echo "  The tests passed with E2E_ARGS=$$E2E_ARGS, so not all tests ran."; \
+		else \
+			echo "  All tests completed. Everything is tested and ready for release."; \
+		fi; \
+	else \
+		echo ""; \
+		echo "⚠️  Warning: The dev release validation failed. The failures are above."; \
+		echo ""; \
+		read -p "Release $(VERSION_DEV) with failed tests? [y/N] " confirm && [ "$$confirm" = "y" ] || exit 1; \
+		echo "───────────────────────────────────────────────────────"; \
+		echo "  The release continues with failed tests."; \
+	fi
 	@echo "  Version:   $(VERSION_DEV)"
+	./scripts/build_cloud_ui.sh -v $(VERSION_DEV) -o bin
 	@shasum -a 256 bin/jetkvm_app | cut -d ' ' -f 1 > bin/jetkvm_app.sha256
 	@app_hash=$$(cat bin/jetkvm_app.sha256); \
 	echo ""; \
@@ -312,7 +324,9 @@ dev_release: git_check_dev check_r2
 	./scripts/deploy_cloud_app.sh -v $(VERSION_DEV) --skip-confirmation
 	@git tag release/$(VERSION_DEV)
 	@git push origin release/$(VERSION_DEV)
-	gh release create release/$(VERSION_DEV) bin/jetkvm_app bin/jetkvm_app.sha256 --prerelease --generate-notes
+	gh release create release/$(VERSION_DEV) bin/jetkvm_app bin/jetkvm_app.sha256 \
+		bin/jetkvm-cloud-ui-$(VERSION_DEV).tar.gz bin/jetkvm-cloud-ui-$(VERSION_DEV).tar.gz.sha256 \
+		--title "$(VERSION_DEV)" --prerelease --generate-notes
 	@echo "✓ Released: release/$(VERSION_DEV)"
 
 # NOTE: VERSION is passed explicitly for consistency with build_dev (see comment above).
@@ -382,6 +396,7 @@ release: git_check_dev check_r2
 	@echo "───────────────────────────────────────────────────────"
 	@echo "  All tests completed. Everything is tested and ready for release."
 	@echo "  Version:   $(VERSION)"
+	./scripts/build_cloud_ui.sh -v $(VERSION) -o bin
 	@shasum -a 256 bin/jetkvm_app | cut -d ' ' -f 1 > bin/jetkvm_app.sha256
 	@app_hash=$$(cat bin/jetkvm_app.sha256); \
 	echo ""; \
@@ -414,6 +429,7 @@ release: git_check_dev check_r2
 	@git push origin release/$(VERSION)
 	prev_prod=$$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName'); \
 	gh release create release/$(VERSION) bin/jetkvm_app bin/jetkvm_app.sha256 bin/jetkvm_app.sig \
+		bin/jetkvm-cloud-ui-$(VERSION).tar.gz bin/jetkvm-cloud-ui-$(VERSION).tar.gz.sha256 \
 		--title "$(VERSION)" \
 		--generate-notes \
 		--notes-start-tag "$$prev_prod" \

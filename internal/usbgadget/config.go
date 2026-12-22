@@ -13,6 +13,8 @@ type gadgetConfigItem struct {
 	configAttrs gadgetAttributes
 	configPath  []string
 	reportDesc  []byte
+	links       map[string][]string
+	in          []endpointUse
 }
 
 type gadgetAttributes map[string]string
@@ -24,7 +26,7 @@ type gadgetConfigItemWithKey struct {
 
 type orderedGadgetConfigItems []gadgetConfigItemWithKey
 
-var defaultGadgetConfig = map[string]gadgetConfigItem{
+var defaultGadgetConfig = withCameraConfigItems(map[string]gadgetConfigItem{
 	"base": {
 		order: 0,
 		attrs: gadgetAttributes{
@@ -53,7 +55,6 @@ var defaultGadgetConfig = map[string]gadgetConfigItem{
 	},
 	// keyboard HID
 	"keyboard": keyboardConfig,
-	"wake_hid": wakeHIDConfig,
 	// mouse HID
 	"absolute_mouse": absoluteMouseConfig,
 	// relative mouse HID
@@ -65,27 +66,29 @@ var defaultGadgetConfig = map[string]gadgetConfigItem{
 	"mass_storage_lun0": massStorageLun0Config,
 	// serial console (CDC-ACM)
 	"serial_console": serialConsoleConfig,
+})
+
+func (item gadgetConfigItem) isFunction() bool {
+	return item.device != "" && item.configPath != nil
 }
 
 func (u *UsbGadget) isGadgetConfigItemEnabled(itemKey string) bool {
-	switch itemKey {
-	case "absolute_mouse":
-		return u.enabledDevices.AbsoluteMouse
-	case "relative_mouse":
-		return u.enabledDevices.RelativeMouse
-	case "keyboard":
-		return u.enabledDevices.Keyboard
-	case "mass_storage_base":
-		return u.enabledDevices.MassStorage
-	case "mass_storage_lun0":
-		return u.enabledDevices.MassStorage
-	case "serial_console":
-		return u.enabledDevices.SerialConsole
-	case "audio":
-		return u.enabledDevices.Audio
-	default:
-		return true
+	return u.itemEnabled(itemKey, u.effectiveDevices, u.externalReady)
+}
+
+func (u *UsbGadget) hasFunction() bool {
+	for key, item := range u.configMap {
+		if item.isFunction() && u.isGadgetConfigItemEnabled(key) {
+			return true
+		}
 	}
+	return false
+}
+
+func (u *UsbGadget) HasFunction() bool {
+	u.configLock.Lock()
+	defer u.configLock.Unlock()
+	return u.hasFunction()
 }
 
 func (u *UsbGadget) loadGadgetConfig() {
@@ -100,6 +103,7 @@ func (u *UsbGadget) loadGadgetConfig() {
 	u.configMap["base_info"].attrs["serialnumber"] = u.customConfig.SerialNumber
 	u.configMap["base_info"].attrs["manufacturer"] = u.customConfig.Manufacturer
 	u.configMap["base_info"].attrs["product"] = u.customConfig.Product
+	u.configMap["base_info"].configAttrs["configuration"] = u.customConfig.Configuration
 }
 
 func (u *UsbGadget) SetGadgetConfig(config *Config) {
@@ -187,9 +191,16 @@ func (u *UsbGadget) Init() error {
 
 	u.udc = udcs[0]
 
-	err := u.configureUsbGadget(true)
+	u.syncMassStorageImageFromKernel()
+
+	// A restarted process inherits the previous instance's gadget. Leave it
+	// alone when it already matches, instead of dropping the host session.
+	adopted, err := u.configureUsbGadget(true, false)
 	if err != nil {
 		return u.logError("unable to initialize USB stack", err)
+	}
+	if adopted {
+		u.adoptLiveGadget()
 	}
 
 	return nil
@@ -201,7 +212,9 @@ func (u *UsbGadget) UpdateGadgetConfig() error {
 
 	u.loadGadgetConfig()
 
-	err := u.configureUsbGadget(true)
+	// Callers ask for this on config changes and as the recovery fallback,
+	// so always rebind here even if the configfs tree looks untouched.
+	_, err := u.configureUsbGadget(true, true)
 	if err != nil {
 		return u.logError("unable to update gadget config", err)
 	}
@@ -209,14 +222,93 @@ func (u *UsbGadget) UpdateGadgetConfig() error {
 	return nil
 }
 
-func (u *UsbGadget) configureUsbGadget(resetUsb bool) error {
-	return u.WithTransaction(func() error {
+// configureUsbGadget reports whether it left an already matching, attached
+// gadget bound instead of rebinding it.
+func (u *UsbGadget) configureUsbGadget(resetUsb bool, forceRebind bool) (bool, error) {
+	var adopted bool
+	// Recovery can fall back here after a public rebind fails. Keep the entire
+	// transaction behind the same drain gate, including its controller writes.
+	err := u.withHIDRebind(func() error {
+		var err error
+		adopted, err = u.configureUsbGadgetLocked(resetUsb, forceRebind)
+		return err
+	})
+	return adopted, err
+}
+
+func (u *UsbGadget) configureUsbGadgetLocked(resetUsb bool, forceRebind bool) (bool, error) {
+	pointerType := u.configurePointerItem()
+	u.applyEndpointLayout()
+	u.externalReady = u.prepareExternalFunction()
+	u.setExternalDeviceRevision()
+	disconnected := false
+	adopted := false
+	attachAfterCommit := false
+	err := u.WithTransaction(func() error {
+		attachAfterCommit = u.tx.attachAfterCommit
 		u.tx.MountConfigFS()
 		u.tx.CreateConfigPath()
 		u.tx.WriteGadgetConfig()
-		if resetUsb {
+		if !resetUsb {
+			return nil
+		}
+
+		if !forceRebind {
+			pending, err := u.tx.HasPendingChanges()
+			if err != nil {
+				return err
+			}
+			if !pending && u.isGadgetLive() {
+				// The configfs tree already matches and the gadget is bound and
+				// attached. Leave the host session alone: every disconnect races
+				// the mass storage function's kernel thread (#1360), so only pay
+				// for it when the configuration actually changes.
+				u.log.Info().Msg("USB gadget already configured and attached, skipping rebind")
+				adopted = true
+				return nil
+			}
+		}
+
+		// Close HID descriptors before the unbind for the same reason as in
+		// rebindUsb, then quiesce the host session before the controller
+		// teardown so function drivers shut their endpoints down against a
+		// live controller.
+		u.ResetHIDFiles()
+		_ = softDisconnect(u.udc)
+		disconnected = true
+		if !u.hasFunction() {
+			return nil
+		}
+		if !attachAfterCommit {
 			u.tx.RebindUsb(true)
 		}
 		return nil
 	})
+	if err == nil && attachAfterCommit && disconnected {
+		err = u.rebindController(true)
+		if err == nil && !u.IsGadgetAttachedToUDC() {
+			err = u.attachGadget()
+		}
+	}
+	if err != nil && disconnected && u.hasFunction() {
+		_ = softConnect(u.udc)
+	}
+	if err == nil {
+		u.pointerType = pointerType
+	}
+	// Either the rebind or the reconnect above re-enumerated the host.
+	if disconnected {
+		u.resetHidHandover()
+	}
+	return adopted && err == nil, err
+}
+
+// isGadgetLive reports whether the host can see the device as currently
+// configured: the UDC driver is bound, the gadget is attached to it and the
+// pull-up is on. The last check matters for a process that died between its
+// soft disconnect and the rebind: the first two still hold, but the host
+// sees nothing until something reconnects.
+func (u *UsbGadget) isGadgetLive() bool {
+	bound, err := u.IsUDCBound()
+	return err == nil && bound && u.IsGadgetAttachedToUDC() && isPullupEnabled(u.udc)
 }

@@ -1,32 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { FieldValues, FormProvider, useForm } from "react-hook-form";
-import { LuCopy, LuEthernetPort } from "react-icons/lu";
+import { PlugsConnectedIcon } from "@phosphor-icons/react/PlugsConnected";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { FieldErrors, FieldValues, FormProvider, useController, useForm } from "react-hook-form";
 import validator from "validator";
 
-import PublicIPCard from "@components/PublicIPCard";
-import TailscaleCard from "@components/TailscaleCard";
-import { NetworkSettings, NetworkState, useNetworkStateStore, useRTCStore } from "@hooks/stores";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import AutoHeight from "@components/AutoHeight";
+import { SettingsPageHeader } from "@/components/SettingsPageheader";
+import notifications from "@/notifications";
+import { netMaskFromCidr4 } from "@/utils/ip";
+import { getNetworkSettings, getNetworkState } from "@/utils/jsonrpc";
 import { Button } from "@components/Button";
 import { ConfirmDialog } from "@components/ConfirmDialog";
+import { CopyField } from "@components/CopyField";
 import CustomTimeSyncCard from "@components/CustomTimeSyncCard";
 import DhcpLeaseCard from "@components/DhcpLeaseCard";
 import EmptyCard from "@components/EmptyCard";
-import { GridCard } from "@components/Card";
-import InputField, { InputFieldWithLabel } from "@components/InputField";
+import InputField from "@components/InputField";
 import Ipv6NetworkCard from "@components/Ipv6NetworkCard";
-import { SelectMenuBasic } from "@/components/SelectMenuBasic";
+import { type NetworkChange, NetworkChanges } from "@components/NetworkChanges";
+import PublicIPCard from "@components/PublicIPCard";
+import { Select, type SelectOption } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
-import { SettingsPageHeader } from "@/components/SettingsPageheader";
+import { SettingsPanels, useSelectSettingsPanel } from "@components/SettingsPanels";
+import { SettingsSection } from "@components/SettingsSection";
 import StaticIpv4Card from "@components/StaticIpv4Card";
 import StaticIpv6Card from "@components/StaticIpv6Card";
-import { useCopyToClipboard } from "@components/useCopyToClipBoard";
-import { netMaskFromCidr4 } from "@/utils/ip";
-import { getNetworkSettings, getNetworkState } from "@/utils/jsonrpc";
-import notifications from "@/notifications";
+import WifiNetworksCard from "@components/WifiNetworksCard";
+import {
+  NetworkSettings,
+  NetworkState,
+  RFC3339Time,
+  useCapability,
+  useNetworkStateStore,
+  useRTCStore,
+} from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { useTailscaleStatus } from "@hooks/useTailscaleStatus";
 import { m } from "@localizations/messages";
 
 dayjs.extend(relativeTime);
@@ -52,13 +61,12 @@ const resolveOnRtcReady = () => {
   });
 };
 
-export function LifeTimeLabel({ lifetime }: Readonly<{ lifetime: string }>) {
+export function LifeTimeLabel({ lifetime }: Readonly<{ lifetime: RFC3339Time }>) {
   const [remaining, setRemaining] = useState<string | null>(null);
 
   // rrecalculate remaining time every 30 seconds
   useEffect(() => {
-    // schedule immediate initial update
-    setInterval(() => setRemaining(dayjs(lifetime).fromNow()), 0);
+    setRemaining(dayjs(lifetime).fromNow());
 
     const interval = setInterval(() => {
       setRemaining(dayjs(lifetime).fromNow());
@@ -66,14 +74,10 @@ export function LifeTimeLabel({ lifetime }: Readonly<{ lifetime: string }>) {
     return () => clearInterval(interval);
   }, [lifetime]);
 
-  if (lifetime == "") {
-    return <strong>{m.not_applicable()}</strong>;
-  }
-
   return (
     <>
       <span className="text-sm font-medium">{remaining && <> {remaining}</>}</span>
-      <span className="text-xs text-slate-700 dark:text-slate-300">
+      <span className="text-xs font-normal text-ink-subtle">
         &nbsp;({dayjs(lifetime).format("YYYY-MM-DD HH:mm")})
       </span>
     </>
@@ -82,10 +86,47 @@ export function LifeTimeLabel({ lifetime }: Readonly<{ lifetime: string }>) {
 
 const NonCustomDomainOptions = ["dhcp", "local"];
 
+type SelectField =
+  | "domain"
+  | "mdns_mode"
+  | "ipv4_mode"
+  | "ipv6_mode"
+  | "time_sync_mode"
+  | "lldp_mode";
+
+function FormSelect({
+  name,
+  options,
+  error,
+}: {
+  name: SelectField;
+  options: SelectOption[];
+  error?: string;
+}) {
+  const { field } = useController<NetworkSettings, SelectField>({ name });
+  return (
+    <Select
+      size="SM"
+      name={name}
+      value={field.value ?? ""}
+      onChange={field.onChange}
+      options={options}
+      error={error}
+    />
+  );
+}
+
 export default function SettingsNetworkRoute() {
   const { send } = useJsonRpc();
+  const { status: tailscaleStatus } = useTailscaleStatus();
 
   const networkState = useNetworkStateStore(state => state);
+  // A device hides the settings it cannot change by not reporting them.
+  const hasHttpProxy = useCapability("http_proxy");
+  const hasDomain = useCapability("domain");
+  const hasMdns = useCapability("mdns");
+  const hasIpv6 = useCapability("ipv6");
+  const hasWifi = useCapability("wifi");
   const setNetworkState = useNetworkStateStore(state => state.setNetworkState);
 
   // Some input needs direct state management. Mostly options that open more details
@@ -100,9 +141,7 @@ export default function SettingsNetworkRoute() {
 
   const [showCriticalSettingsConfirm, setShowCriticalSettingsConfirm] = useState(false);
   const [stagedSettings, setStagedSettings] = useState<NetworkSettings | null>(null);
-  const [criticalChanges, setCriticalChanges] = useState<
-    { label: string; from: string; to: string }[]
-  >([]);
+  const [criticalChanges, setCriticalChanges] = useState<NetworkChange[]>([]);
 
   const fetchNetworkData = useCallback(async () => {
     try {
@@ -183,7 +222,24 @@ export default function SettingsNetworkRoute() {
     [customDomain],
   );
 
-  const { register, handleSubmit, watch, formState, reset } = formMethods;
+  const { register, handleSubmit, watch, formState, reset, getValues, setValue } = formMethods;
+  const reloadSettings = useCallback(
+    () =>
+      fetchNetworkData().then(
+        ({ settings }) => {
+          // IPv4 belongs to the network just joined; other unsaved edits, such as
+          // the hostname, are device-wide and stay unsaved.
+          const edited = getValues();
+          const kept = (Object.keys(formState.dirtyFields) as (keyof NetworkSettings)[]).filter(
+            key => !key.startsWith("ipv4"),
+          );
+          reset(settings);
+          for (const key of kept) setValue(key, edited[key], { shouldDirty: true });
+        },
+        () => undefined,
+      ),
+    [fetchNetworkData, formState, getValues, reset, setValue],
+  );
 
   const onSubmit = useCallback(
     async (settings: NetworkSettings) => {
@@ -197,25 +253,25 @@ export default function SettingsNetworkRoute() {
         settings.ipv4_static.address = parts[0];
       }
 
+      if (settings.ipv4_static) {
+        settings.ipv4_static.dns = settings.ipv4_static.dns.filter(Boolean);
+      }
+
       send("setNetworkSettings", { settings }, async resp => {
         if ("error" in resp) {
           notifications.error(
-            m.network_save_settings_failed({ error: resp.error.message || m.unknown_error() }),
+            m.network_save_settings_failed({
+              error: resp.error.message || m.unknown_error(),
+            }),
           );
         } else {
-          // If the settings are saved successfully, fetch the latest network data and reset the form
-          // We do this so we get all the form state values, for stuff like is the form dirty, etc...
-
+          notifications.success(m.network_save_settings_success());
           try {
             const networkData = await fetchNetworkData();
-            if (!networkData) return;
-
-            reset(networkData.settings);
-            notifications.success(m.network_save_settings_success());
+            if (networkData) reset(networkData.settings);
           } catch (error) {
             console.error("Failed to fetch network data:", error);
           }
-          notifications.success(m.network_dhcp_lease_renew_success());
         }
       });
     },
@@ -228,15 +284,7 @@ export default function SettingsNetworkRoute() {
       const dirty = formState.dirtyFields;
 
       // Build list of critical changes for display
-      const changes: { label: string; from: string; to: string }[] = [];
-
-      if (dirty.dhcp_client) {
-        changes.push({
-          label: m.network_dhcp_client_title(),
-          from: initialSettingsRef.current?.dhcp_client as string,
-          to: data.dhcp_client as string,
-        });
-      }
+      const changes: NetworkChange[] = [];
 
       if (dirty.ipv4_mode) {
         changes.push({
@@ -270,7 +318,11 @@ export default function SettingsNetworkRoute() {
         });
       }
 
-      if (dirty.ipv4_static?.dns && dirty.ipv4_static.dns.length > 0 && dirty.ipv4_static.dns.every(dirty => dirty)) {
+      if (
+        dirty.ipv4_static?.dns &&
+        dirty.ipv4_static.dns.length > 0 &&
+        dirty.ipv4_static.dns.every(dirty => dirty)
+      ) {
         changes.push({
           label: m.network_ipv4_dns(),
           from: initialSettingsRef.current?.ipv4_static?.dns.join(", ").toString() ?? "",
@@ -302,19 +354,15 @@ export default function SettingsNetworkRoute() {
         });
       }
 
-      if (dirty.ipv6_static?.dns && dirty.ipv6_static.dns.length > 0 && dirty.ipv6_static.dns.every(dirty => dirty)) {
+      if (
+        dirty.ipv6_static?.dns &&
+        dirty.ipv6_static.dns.length > 0 &&
+        dirty.ipv6_static.dns.every(dirty => dirty)
+      ) {
         changes.push({
           label: m.network_ipv6_dns(),
           from: initialSettingsRef.current?.ipv6_static?.dns.join(", ").toString() ?? "",
           to: data.ipv6_static?.dns.join(", ").toString() ?? "",
-        });
-      }
-
-      if (dirty.hostname) {
-        changes.push({
-          label: m.network_hostname_title(),
-          from: initialSettingsRef.current?.hostname?.toString() ?? "",
-          to: data.hostname?.toString() ?? "",
         });
       }
 
@@ -329,8 +377,14 @@ export default function SettingsNetworkRoute() {
     [prepareSettings, formState.dirtyFields, onSubmit],
   );
 
+  const dhcpClient = watch("dhcp_client");
   const ipv4mode = watch("ipv4_mode");
   const ipv6mode = watch("ipv6_mode");
+  const ipv6CardHidden =
+    ipv6mode === "disabled" ||
+    (ipv6mode !== "static" &&
+      !networkState?.ipv6_link_local &&
+      !networkState?.ipv6_addresses?.length);
   const domain = watch("domain");
   const timeSyncMode = watch("time_sync_mode");
 
@@ -338,7 +392,9 @@ export default function SettingsNetworkRoute() {
     send("renewDHCPLease", {}, resp => {
       if ("error" in resp) {
         notifications.error(
-          m.network_dhcp_lease_renew_failed({ error: resp.error.message || m.unknown_error() }),
+          m.network_dhcp_lease_renew_failed({
+            error: resp.error.message || m.unknown_error(),
+          }),
         );
       } else {
         notifications.success(m.network_dhcp_lease_renew_success());
@@ -346,309 +402,319 @@ export default function SettingsNetworkRoute() {
     });
   };
 
-  const { copy } = useCopyToClipboard();
+  const selectPanel = useSelectSettingsPanel();
+  const showFirstError = (errors: FieldErrors<NetworkSettings>) => {
+    const field = Object.keys(errors)[0] ?? "";
+    if (field.startsWith("ipv4")) selectPanel("ipv4");
+    else if (field.startsWith("ipv6")) selectPanel("ipv6");
+    else if (field.startsWith("time_sync") || field === "http_proxy") selectPanel("time");
+    else selectPanel(null);
+  };
+
+  const saveButton = (
+    <Button
+      size="SM"
+      theme="primary"
+      disabled={!(formState.isDirty || formState.isSubmitting)}
+      loading={formState.isSubmitting}
+      type="submit"
+      text={m.network_save_settings()}
+    />
+  );
 
   return (
     <>
       <FormProvider {...formMethods}>
         {/* This is a bug in react. The fix hasn'e been released yet. https://github.com/facebook/react/pull/35062 */}
         {}
-        <form onSubmit={handleSubmit(onSubmitGate)} className="space-y-4">
+        <form onSubmit={handleSubmit(onSubmitGate, showFirstError)} className="space-y-6">
           <SettingsPageHeader
             title={m.network_title()}
             description={m.network_description()}
-            action={
-              <div>
-                <Button
-                  size="SM"
-                  theme="primary"
-                  disabled={!(formState.isDirty || formState.isSubmitting)}
-                  loading={formState.isSubmitting}
-                  type="submit"
-                  text={formState.isSubmitting ? m.saving() : m.network_save_settings()}
-                />
-              </div>
-            }
+            action={saveButton}
           />
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <SettingsItem
-                title={m.network_mac_address_title()}
-                description={m.network_mac_address_description()}
-              />
-              <div className="flex items-center">
-                <GridCard cardClassName="rounded-r-none">
-                  <div className="flex h-[34px] items-center px-3 font-mono text-xs text-black select-all dark:text-white">
-                    {networkState?.mac_address}{" "}
-                  </div>
-                </GridCard>
-                <Button
-                  className="rounded-l-none border-l-slate-800/30 dark:border-slate-300/20"
-                  size="SM"
-                  type="button"
-                  theme="light"
-                  LeadingIcon={LuCopy}
-                  onClick={async () => {
-                    const mac = networkState?.mac_address || "";
-                    if (await copy(mac)) {
-                      notifications.success(m.network_mac_address_copy_success({ mac: mac }));
-                    } else {
-                      notifications.error(m.network_mac_address_copy_error());
-                    }
-                  }}
-                />
-              </div>
-            </div>
 
-            <div className="space-y-4">
-              <SettingsItem
-                title={m.network_hostname_title()}
-                description={m.network_hostname_description()}
-              >
-                <InputField
-                  size="SM"
-                  placeholder={networkState?.hostname || "jetkvm"}
-                  {...register("hostname")}
-                  error={formState.errors.hostname?.message}
-                />
-              </SettingsItem>
+          <SettingsPanels
+            panels={[
+              {
+                id: "general",
+                label: m.network_tab_general(),
+                content: (
+                  <>
+                    {hasWifi && <WifiNetworksCard onSwitched={reloadSettings} />}
 
-              <SettingsItem
-                title={m.network_http_proxy_title()}
-                description={m.network_http_proxy_description()}
-              >
-                <InputField
-                  size="SM"
-                  placeholder="http://proxy.example.com:8080"
-                  {...register("http_proxy", {
-                    validate: (value: string | null) => {
-                      if (value === "" || value === null) return true;
-                      if (!validator.isURL(value || "", { protocols: ["http", "https"] })) {
-                        return m.network_http_proxy_invalid();
-                      }
-                      return true;
+                    <SettingsSection>
+                      <SettingsItem
+                        title={m.network_mac_address_title()}
+                        description={m.network_mac_address_description()}
+                        action={<CopyField value={networkState?.mac_address ?? ""} />}
+                      />
+
+                      <SettingsItem
+                        title={m.network_hostname_title()}
+                        description={m.network_hostname_description()}
+                      >
+                        <div className="w-56 max-w-full">
+                          <InputField
+                            size="SM"
+                            placeholder={networkState?.hostname || "jetkvm"}
+                            {...register("hostname")}
+                            error={formState.errors.hostname?.message}
+                          />
+                          {formState.dirtyFields.hostname &&
+                            tailscaleStatus?.builtin &&
+                            tailscaleStatus.backendState === "Running" && (
+                              <p className="mt-[6px] text-[13px] leading-normal text-ink-muted">
+                                {m.network_hostname_tailscale_hint()}
+                              </p>
+                            )}
+                        </div>
+                      </SettingsItem>
+
+                      {hasDomain && (
+                        <SettingsItem
+                          title={m.network_domain_title()}
+                          description={m.network_domain_description()}
+                        >
+                          <FormSelect
+                            name="domain"
+                            options={[
+                              {
+                                value: "dhcp",
+                                label: m.network_domain_dhcp_provided(),
+                              },
+                              { value: "local", label: m.network_domain_local() },
+                              { value: "custom", label: m.network_domain_custom() },
+                            ]}
+                            error={formState.errors.domain?.message}
+                          />
+                        </SettingsItem>
+                      )}
+
+                      {hasDomain && domain === "custom" && (
+                        <SettingsItem title={m.network_custom_domain()}>
+                          <div className="w-56 max-w-full">
+                            <InputField
+                              size="SM"
+                              type="text"
+                              placeholder="home.example.com"
+                              value={customDomain}
+                              onChange={e => {
+                                setCustomDomain(e.target.value);
+                              }}
+                            />
+                          </div>
+                        </SettingsItem>
+                      )}
+
+                      {hasMdns && (
+                        <SettingsItem
+                          title={m.network_mdns_title()}
+                          description={m.network_mdns_description()}
+                        >
+                          <FormSelect
+                            name="mdns_mode"
+                            options={[
+                              { value: "disabled", label: m.network_mdns_disabled() },
+                              { value: "auto", label: m.network_mdns_auto() },
+                              { value: "ipv4_only", label: m.network_mdns_ipv4_only() },
+                              { value: "ipv6_only", label: m.network_mdns_ipv6_only() },
+                            ]}
+                          />
+                        </SettingsItem>
+                      )}
+                    </SettingsSection>
+                  </>
+                ),
+              },
+              {
+                id: "ipv4",
+                label: m.network_ipv4_mode_title(),
+                content: (
+                  <>
+                    <SettingsSection>
+                      <SettingsItem title={m.network_ipv4_mode_title()}>
+                        <FormSelect
+                          name="ipv4_mode"
+                          options={[
+                            { value: "dhcp", label: m.network_ipv4_mode_dhcp() },
+                            { value: "static", label: m.network_ipv4_mode_static() },
+                          ]}
+                        />
+                      </SettingsItem>
+
+                      {dhcpClient && (
+                        <SettingsItem title={m.network_dhcp_client_title()}>
+                          <span className="font-mono text-[13px] text-ink">{dhcpClient}</span>
+                        </SettingsItem>
+                      )}
+                    </SettingsSection>
+
+                    {formState.isLoading ? (
+                      <SettingsSection>
+                        <div className="animate-pulse space-y-2">
+                          <div className="h-4 w-1/4 rounded bg-surface-strong" />
+                          <div className="h-4 w-1/2 rounded bg-surface-strong" />
+                          <div className="h-4 w-1/3 rounded bg-surface-strong" />
+                        </div>
+                      </SettingsSection>
+                    ) : ipv4mode === "static" ? (
+                      <StaticIpv4Card />
+                    ) : ipv4mode === "dhcp" && !!formState.dirtyFields.ipv4_mode ? (
+                      <EmptyCard
+                        IconElm={PlugsConnectedIcon}
+                        headline={m.network_pending_dhcp_mode_change_headline()}
+                        description={m.network_pending_dhcp_mode_change_description()}
+                      />
+                    ) : ipv4mode === "dhcp" ? (
+                      <DhcpLeaseCard
+                        networkState={networkState}
+                        setShowRenewLeaseConfirm={setShowRenewLeaseConfirm}
+                      />
+                    ) : (
+                      <EmptyCard
+                        IconElm={PlugsConnectedIcon}
+                        headline={m.network_no_information_headline()}
+                        description={m.network_no_information_description()}
+                      />
+                    )}
+
+                    {isCloudAdopted && <PublicIPCard />}
+                  </>
+                ),
+              },
+              ...(hasIpv6
+                ? [
+                    {
+                      id: "ipv6",
+                      label: m.network_ipv6_mode_title(),
+                      content: (
+                        <>
+                          <SettingsSection>
+                            <SettingsItem title={m.network_ipv6_mode_title()}>
+                              <FormSelect
+                                name="ipv6_mode"
+                                options={[
+                                  {
+                                    value: "disabled",
+                                    label: m.network_ipv6_mode_disabled(),
+                                  },
+                                  { value: "slaac", label: m.network_ipv6_mode_slaac() },
+                                  {
+                                    value: "static",
+                                    label: m.network_ipv6_mode_static(),
+                                  },
+                                  {
+                                    value: "link_local",
+                                    label: m.network_ipv6_mode_link_local(),
+                                  },
+                                ]}
+                              />
+                            </SettingsItem>
+                          </SettingsSection>
+
+                          {ipv6CardHidden ? null : !networkState ? (
+                            <SettingsSection title={m.network_ipv6_information()}>
+                              <div className="animate-pulse space-y-2">
+                                <div className="h-4 w-1/3 rounded bg-surface-strong" />
+                                <div className="h-4 w-1/2 rounded bg-surface-strong" />
+                                <div className="h-4 w-1/3 rounded bg-surface-strong" />
+                              </div>
+                            </SettingsSection>
+                          ) : ipv6mode === "static" ? (
+                            <StaticIpv6Card />
+                          ) : (
+                            <Ipv6NetworkCard networkState={networkState || undefined} />
+                          )}
+                        </>
+                      ),
                     },
-                  })}
-                  error={formState.errors.http_proxy?.message}
-                />
-              </SettingsItem>
+                  ]
+                : []),
+              {
+                id: "time",
+                label: hasHttpProxy ? m.network_tab_time_proxy() : m.network_time_sync_title(),
+                content: (
+                  <>
+                    <SettingsSection>
+                      <SettingsItem
+                        title={m.network_time_sync_title()}
+                        description={m.network_time_sync_description()}
+                      >
+                        <FormSelect
+                          name="time_sync_mode"
+                          options={[
+                            {
+                              value: "ntp_only",
+                              label: m.network_time_sync_ntp_only(),
+                            },
+                            {
+                              value: "ntp_and_http",
+                              label: m.network_time_sync_ntp_and_http(),
+                            },
+                            {
+                              value: "http_only",
+                              label: m.network_time_sync_http_only(),
+                            },
+                            { value: "custom", label: m.network_time_sync_custom() },
+                          ]}
+                        />
+                      </SettingsItem>
 
-              <div className="space-y-1">
-                <SettingsItem
-                  title={m.network_domain_title()}
-                  description={m.network_domain_description()}
-                >
-                  <div className="space-y-2">
-                    <SelectMenuBasic
-                      size="SM"
-                      options={[
-                        { value: "dhcp", label: m.network_domain_dhcp_provided() },
-                        { value: "local", label: m.network_domain_local() },
-                        { value: "custom", label: m.network_domain_custom() },
-                      ]}
-                      {...register("domain")}
-                      error={formState.errors.domain?.message}
-                    />
-                  </div>
-                </SettingsItem>
-
-                {domain === "custom" && (
-                  <div className="mt-2 w-1/3 border-l border-slate-800/10 pl-4 dark:border-slate-300/20">
-                    <InputFieldWithLabel
-                      size="SM"
-                      type="text"
-                      label={m.network_custom_domain()}
-                      placeholder="home.example.com"
-                      value={customDomain}
-                      onChange={e => {
-                        setCustomDomain(e.target.value);
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-
-              <SettingsItem
-                title={m.network_mdns_title()}
-                description={m.network_mdns_description()}
-              >
-                <SelectMenuBasic
-                  size="SM"
-                  options={[
-                    { value: "disabled", label: m.network_mdns_disabled() },
-                    { value: "auto", label: m.network_mdns_auto() },
-                    { value: "ipv4_only", label: m.network_mdns_ipv4_only() },
-                    { value: "ipv6_only", label: m.network_mdns_ipv6_only() },
-                  ]}
-                  {...register("mdns_mode")}
-                />
-              </SettingsItem>
-
-              <SettingsItem
-                title={m.network_time_sync_title()}
-                description={m.network_time_sync_description()}
-              >
-                <SelectMenuBasic
-                  size="SM"
-                  options={[
-                    // { value: "auto", label: "Auto" },
-                    { value: "ntp_only", label: m.network_time_sync_ntp_only() },
-                    { value: "ntp_and_http", label: m.network_time_sync_ntp_and_http() },
-                    { value: "http_only", label: m.network_time_sync_http_only() },
-                    { value: "custom", label: m.network_time_sync_custom() },
-                  ]}
-                  {...register("time_sync_mode")}
-                />
-              </SettingsItem>
-
-              {timeSyncMode === "custom" && <CustomTimeSyncCard />}
-
-              <SettingsItem
-                title={m.network_dhcp_client_title()}
-                description={m.network_dhcp_client_description()}
-              >
-                <SelectMenuBasic
-                  size="SM"
-                  options={[
-                    { value: "jetdhcpc", label: m.network_dhcp_client_jetkvm() },
-                    { value: "udhcpc", label: "udhcpc" }, // do not localize
-                  ]}
-                  {...register("dhcp_client")}
-                />
-              </SettingsItem>
-
-              <SettingsItem
-                title={m.network_ipv4_mode_title()}
-                description={m.network_ipv4_mode_description()}
-              >
-                <SelectMenuBasic
-                  size="SM"
-                  options={[
-                    { value: "dhcp", label: m.network_ipv4_mode_dhcp() },
-                    { value: "static", label: m.network_ipv4_mode_static() },
-                  ]}
-                  {...register("ipv4_mode")}
-                />
-              </SettingsItem>
-
-              {isCloudAdopted && <PublicIPCard />}
-
-              <TailscaleCard />
-
-              <div>
-                <AutoHeight>
-                  {formState.isLoading ? (
-                    <GridCard>
-                      <div className="p-4">
-                        <div className="space-y-4">
-                          <div className="h-6 w-1/3 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
-                          <div className="animate-pulse space-y-2">
-                            <div className="h-4 w-1/4 rounded bg-slate-200 dark:bg-slate-700" />
-                            <div className="h-4 w-1/2 rounded bg-slate-200 dark:bg-slate-700" />
-                            <div className="h-4 w-1/3 rounded bg-slate-200 dark:bg-slate-700" />
-                            <div className="h-4 w-1/2 rounded bg-slate-200 dark:bg-slate-700" />
-                            <div className="h-4 w-1/4 rounded bg-slate-200 dark:bg-slate-700" />
+                      {hasHttpProxy && (
+                        <SettingsItem
+                          title={m.network_http_proxy_title()}
+                          description={m.network_http_proxy_description()}
+                        >
+                          <div className="w-64 max-w-full">
+                            <InputField
+                              size="SM"
+                              placeholder="http://proxy.example.com:8080"
+                              {...register("http_proxy", {
+                                validate: (value: string | null) => {
+                                  if (value === "" || value === null) return true;
+                                  if (
+                                    !validator.isURL(value || "", {
+                                      protocols: ["http", "https"],
+                                    })
+                                  ) {
+                                    return m.network_http_proxy_invalid();
+                                  }
+                                  return true;
+                                },
+                              })}
+                              error={formState.errors.http_proxy?.message}
+                            />
                           </div>
-                        </div>
-                      </div>
-                    </GridCard>
-                  ) : ipv4mode === "static" ? (
-                    <StaticIpv4Card />
-                  ) : ipv4mode === "dhcp" && !!formState.dirtyFields.ipv4_mode ? (
-                    <EmptyCard
-                      IconElm={LuEthernetPort}
-                      headline={m.network_pending_dhcp_mode_change_headline()}
-                      description={m.network_pending_dhcp_mode_change_description()}
-                    />
-                  ) : ipv4mode === "dhcp" ? (
-                    <DhcpLeaseCard
-                      networkState={networkState}
-                      setShowRenewLeaseConfirm={setShowRenewLeaseConfirm}
-                    />
-                  ) : (
-                    <EmptyCard
-                      IconElm={LuEthernetPort}
-                      headline={m.network_no_information_headline()}
-                      description={m.network_no_information_description()}
-                    />
-                  )}
-                </AutoHeight>
-              </div>
+                        </SettingsItem>
+                      )}
 
-              <SettingsItem
-                title={m.network_ipv6_mode_title()}
-                description={m.network_ipv6_mode_description()}
-              >
-                <SelectMenuBasic
-                  size="SM"
-                  options={[
-                    { value: "disabled", label: m.network_ipv6_mode_disabled() },
-                    { value: "slaac", label: m.network_ipv6_mode_slaac() },
-                    //{ value: "dhcpv6", label: m.network_ipv6_mode_dhcpv6() },
-                    //{ value: "slaac_and_dhcpv6", label: m.network_ipv6_mode_slaac_dhcpv6() },
-                    { value: "static", label: m.network_ipv6_mode_static() },
-                    { value: "link_local", label: m.network_ipv6_mode_link_local() },
-                  ]}
-                  {...register("ipv6_mode")}
-                />
-              </SettingsItem>
+                      {isLLDPAvailable && (
+                        <SettingsItem
+                          title={m.network_ll_dp_title()}
+                          description={m.network_ll_dp_description()}
+                        >
+                          <FormSelect
+                            name="lldp_mode"
+                            options={[
+                              {
+                                value: "disabled",
+                                label: m.network_ll_dp_disabled(),
+                              },
+                              { value: "basic", label: m.network_ll_dp_basic() },
+                              { value: "all", label: m.network_ll_dp_all() },
+                            ]}
+                          />
+                        </SettingsItem>
+                      )}
+                    </SettingsSection>
 
-              <div className="space-y-4">
-                <AutoHeight>
-                  {!networkState ? (
-                    <GridCard>
-                      <div className="p-4">
-                        <div className="space-y-4">
-                          <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                            {m.network_ipv6_information()}
-                          </h3>
-                          <div className="animate-pulse space-y-3">
-                            <div className="h-4 w-1/3 rounded bg-slate-200 dark:bg-slate-700" />
-                            <div className="h-4 w-1/2 rounded bg-slate-200 dark:bg-slate-700" />
-                            <div className="h-4 w-1/3 rounded bg-slate-200 dark:bg-slate-700" />
-                          </div>
-                        </div>
-                      </div>
-                    </GridCard>
-                  ) : ipv6mode === "static" ? (
-                    <StaticIpv6Card />
-                  ) : (
-                    <Ipv6NetworkCard networkState={networkState || undefined} />
-                  )}
-                </AutoHeight>
-              </div>
-
-              {isLLDPAvailable && (
-                <div className="hidden space-y-4">
-                  <SettingsItem
-                    title={m.network_ll_dp_title()}
-                    description={m.network_ll_dp_description()}
-                  >
-                    <SelectMenuBasic
-                      size="SM"
-                      options={[
-                        { value: "disabled", label: m.network_ll_dp_disabled() },
-                        { value: "basic", label: m.network_ll_dp_basic() },
-                        { value: "all", label: m.network_ll_dp_all() },
-                      ]}
-                      {...register("lldp_mode")}
-                    />
-                  </SettingsItem>
-                </div>
-              )}
-
-              <div className="animate-fadeInStill animation-duration-300">
-                <Button
-                  size="SM"
-                  theme="primary"
-                  disabled={!(formState.isDirty || formState.isSubmitting)}
-                  loading={formState.isSubmitting}
-                  type="submit"
-                  text={formState.isSubmitting ? m.saving() : m.network_save_settings()}
-                />
-              </div>
-            </div>
-          </div>
+                    {timeSyncMode === "custom" && <CustomTimeSyncCard />}
+                  </>
+                ),
+              },
+            ]}
+          />
         </form>
       </FormProvider>
 
@@ -672,53 +738,10 @@ export default function SettingsNetworkRoute() {
           setShowCriticalSettingsConfirm(false);
         }}
         isConfirming={formState.isSubmitting}
-        description={
-          <div className="space-y-4">
-            <div>
-              <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-                {m.network_save_settings_confirm_description()}
-              </p>
-            </div>
-
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between text-[13px] font-medium text-slate-900 dark:text-white">
-                {m.network_save_settings_confirm_heading()}
-              </div>
-              <div className="space-y-2.5">
-                {criticalChanges.map((c, idx) => (
-                  <div
-                    key={idx + c.label}
-                    className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-slate-800/10 bg-slate-100/50 px-3 py-2 dark:border-slate-300/20 dark:bg-slate-800/50"
-                  >
-                    <span className="text-xs text-slate-600 dark:text-slate-400">{c.label}</span>
-                    <div className="flex items-center gap-2.5">
-                      <code className="rounded border border-slate-800/20 bg-slate-50 px-1.5 py-1 font-mono text-xs text-black dark:border-slate-300/20 dark:bg-slate-800 dark:text-slate-100">
-                        {c.from || "—"}
-                      </code>
-                      <svg
-                        className="size-3.5 text-slate-400"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                        strokeWidth={2}
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M13 7l5 5m0 0l-5 5m5-5H6"
-                        />
-                      </svg>
-                      <code className="rounded border border-slate-800/20 bg-slate-50 px-1.5 py-1 font-mono text-xs text-black dark:border-slate-300/20 dark:bg-slate-800 dark:text-slate-100">
-                        {c.to || "—"}
-                      </code>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        }
-      />
+        description={m.network_save_settings_confirm_description()}
+      >
+        <NetworkChanges changes={criticalChanges} />
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={showRenewLeaseConfirm}
@@ -726,13 +749,13 @@ export default function SettingsNetworkRoute() {
         variant="warning"
         confirmText={m.network_dhcp_lease_renew_confirm()}
         description={
-          <p>
-            {m.network_dhcp_lease_renew_confirm_description()}
-            <br />
-            <br />
-            {m.network_dhcp_lease_renew_confirm_new_a()}{" "}
-            <strong>{m.network_dhcp_lease_renew_confirm_new_b()}</strong>.
-          </p>
+          <>
+            <p>{m.network_dhcp_lease_renew_confirm_description()}</p>
+            <p>
+              {m.network_dhcp_lease_renew_confirm_new_a()}{" "}
+              <strong>{m.network_dhcp_lease_renew_confirm_new_b()}</strong>.
+            </p>
+          </>
         }
         onConfirm={() => {
           setShowRenewLeaseConfirm(false);

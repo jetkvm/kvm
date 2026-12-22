@@ -1,17 +1,19 @@
 import { useState, useEffect } from "react";
 import { useLocation, useRevalidator } from "react-router";
 
+import api from "@/api";
+import { InputFieldWithLabel } from "@/components/InputField";
+import { Button } from "@components/Button";
+import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { SettingsSection } from "@components/SettingsSection";
 import { useLocalAuthModalStore } from "@hooks/stores";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import { Button } from "@components/Button";
-import { InputFieldWithLabel } from "@/components/InputField";
-import api from "@/api";
 import { m } from "@localizations/messages.js";
 
 export const MIN_PASSWORD_LENGTH = 8;
 export const MAX_PASSWORD_LENGTH = 72;
 
-export default function SecurityAccessLocalAuthRoute() {
+export default function SettingsAccessLocalAuthRoute() {
   const { setModalView } = useLocalAuthModalStore();
   const { navigateTo } = useDeviceUiNavigation();
   const location = useLocation();
@@ -25,15 +27,18 @@ export default function SecurityAccessLocalAuthRoute() {
     }
   }, [init, navigateTo, setModalView]);
 
-  return <Dialog onClose={() => navigateTo("..")} />;
+  return <LocalAuthFlow onClose={() => navigateTo("..")} />;
 }
 
-export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
+function LocalAuthFlow({ onClose }: Readonly<{ onClose: () => void }>) {
   const { modalView, setModalView } = useLocalAuthModalStore();
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const revalidator = useRevalidator();
 
   const handleCreatePassword = async (password: string, confirmPassword: string) => {
+    if (isSubmitting) return;
+
     if (password === "") {
       setError(m.local_auth_error_enter_password());
       return;
@@ -54,6 +59,8 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
       return;
     }
 
+    setError(null);
+    setIsSubmitting(true);
     try {
       const res = await api.POST("/auth/password-local", { password });
       if (res.ok) {
@@ -67,6 +74,8 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
     } catch (error) {
       console.error(error);
       setError(m.local_auth_error_setting_password());
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -75,6 +84,8 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
     newPassword: string,
     confirmNewPassword: string,
   ) => {
+    if (isSubmitting) return;
+
     if (oldPassword === "") {
       setError(m.local_auth_error_enter_old_password());
       return;
@@ -101,6 +112,8 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
       return;
     }
 
+    setError(null);
+    setIsSubmitting(true);
     try {
       const res = await api.PUT("/auth/password-local", {
         oldPassword,
@@ -118,15 +131,21 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
     } catch (error) {
       console.error(error);
       setError(m.local_auth_error_changing_password());
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleDeletePassword = async (password: string) => {
+    if (isSubmitting) return;
+
     if (password === "") {
       setError(m.local_auth_error_enter_current_password());
       return;
     }
 
+    setError(null);
+    setIsSubmitting(true);
     try {
       const res = await api.DELETE("/auth/local-password", { password });
       if (res.ok) {
@@ -140,93 +159,99 @@ export function Dialog({ onClose }: Readonly<{ onClose: () => void }>) {
     } catch (error) {
       console.error(error);
       setError(m.local_auth_error_disabling_password());
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   return (
-    <div>
-      <div>
-        {modalView === "createPassword" && (
-          <CreatePasswordModal
-            onSetPassword={handleCreatePassword}
-            onCancel={onClose}
-            error={error}
-          />
-        )}
+    <>
+      {modalView === "createPassword" && (
+        <CreatePasswordForm
+          onSetPassword={handleCreatePassword}
+          onCancel={onClose}
+          error={error}
+          isSubmitting={isSubmitting}
+        />
+      )}
 
-        {modalView === "deletePassword" && (
-          <DeletePasswordModal
-            onDeletePassword={handleDeletePassword}
-            onCancel={onClose}
-            error={error}
-          />
-        )}
+      {modalView === "deletePassword" && (
+        <DeletePasswordForm
+          onDeletePassword={handleDeletePassword}
+          onCancel={onClose}
+          error={error}
+          isSubmitting={isSubmitting}
+        />
+      )}
 
-        {modalView === "updatePassword" && (
-          <UpdatePasswordModal
-            onUpdatePassword={handleUpdatePassword}
-            onCancel={onClose}
-            error={error}
-          />
-        )}
+      {modalView === "updatePassword" && (
+        <UpdatePasswordForm
+          onUpdatePassword={handleUpdatePassword}
+          onCancel={onClose}
+          error={error}
+          isSubmitting={isSubmitting}
+        />
+      )}
 
-        {modalView === "creationSuccess" && (
-          <SuccessModal
-            headline={m.local_auth_success_password_set_title()}
-            description={m.local_auth_success_password_set_description()}
-            onClose={onClose}
-          />
-        )}
+      {modalView === "creationSuccess" && (
+        <PasswordResult
+          headline={m.local_auth_success_password_set_title()}
+          description={m.local_auth_success_password_set_description()}
+          onClose={onClose}
+        />
+      )}
 
-        {modalView === "deleteSuccess" && (
-          <SuccessModal
-            headline={m.local_auth_success_password_disabled_title()}
-            description={m.local_auth_success_password_disabled_description()}
-            onClose={onClose}
-          />
-        )}
+      {modalView === "deleteSuccess" && (
+        <PasswordResult
+          headline={m.local_auth_success_password_disabled_title()}
+          description={m.local_auth_success_password_disabled_description()}
+          onClose={onClose}
+        />
+      )}
 
-        {modalView === "updateSuccess" && (
-          <SuccessModal
-            headline={m.local_auth_success_password_updated_title()}
-            description={m.local_auth_success_password_updated_description()}
-            onClose={onClose}
-          />
-        )}
-      </div>
-    </div>
+      {modalView === "updateSuccess" && (
+        <PasswordResult
+          headline={m.local_auth_success_password_updated_title()}
+          description={m.local_auth_success_password_updated_description()}
+          onClose={onClose}
+        />
+      )}
+    </>
   );
 }
 
-function CreatePasswordModal({
+function CreatePasswordForm({
   onSetPassword,
   onCancel,
   error,
+  isSubmitting,
 }: {
   onSetPassword: (password: string, confirmPassword: string) => void;
   onCancel: () => void;
   error: string | null;
+  isSubmitting: boolean;
 }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
   return (
-    <div className="flex flex-col items-start justify-start space-y-4 text-left">
-      <form
-        className="space-y-4"
-        onSubmit={e => {
-          e.preventDefault();
-        }}
-      >
-        <div>
-          <h2 className="text-lg font-semibold dark:text-white">{m.local_auth_create_title()}</h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            {m.local_auth_create_description()}
-          </p>
-        </div>
+    <form
+      className="space-y-6"
+      aria-busy={isSubmitting}
+      onSubmit={e => {
+        e.preventDefault();
+        onSetPassword(password, confirmPassword);
+      }}
+    >
+      <SettingsPageHeader
+        title={m.local_auth_create_title()}
+        description={m.local_auth_create_description()}
+      />
+      <SettingsSection>
         <InputFieldWithLabel
           label={m.local_auth_create_new_password_label()}
           type="password"
+          disabled={isSubmitting}
           placeholder={m.local_auth_create_new_password_placeholder()}
           value={password}
           autoFocus
@@ -235,6 +260,7 @@ function CreatePasswordModal({
         <InputFieldWithLabel
           label={m.local_auth_confirm_new_password_label()}
           type="password"
+          disabled={isSubmitting}
           placeholder={m.local_auth_create_confirm_password_placeholder()}
           value={confirmPassword}
           onChange={e => setConfirmPassword(e.target.value)}
@@ -245,46 +271,60 @@ function CreatePasswordModal({
             size="SM"
             theme="primary"
             text={m.local_auth_create_secure_button()}
-            onClick={() => onSetPassword(password, confirmPassword)}
+            type="submit"
+            loading={isSubmitting}
+            disabled={isSubmitting}
           />
           <Button
             size="SM"
             theme="light"
             text={m.local_auth_create_not_now_button()}
+            type="button"
+            disabled={isSubmitting}
             onClick={onCancel}
           />
         </div>
-        {error && <p className="text-sm text-red-500">{error}</p>}
-      </form>
-    </div>
+        {error && (
+          <p role="alert" className="text-[13px] text-danger-ink">
+            {error}
+          </p>
+        )}
+      </SettingsSection>
+    </form>
   );
 }
 
-function DeletePasswordModal({
+function DeletePasswordForm({
   onDeletePassword,
   onCancel,
   error,
+  isSubmitting,
 }: {
   onDeletePassword: (password: string) => void;
   onCancel: () => void;
   error: string | null;
+  isSubmitting: boolean;
 }) {
   const [password, setPassword] = useState("");
 
   return (
-    <div className="flex flex-col items-start justify-start space-y-4 text-left">
-      <div className="space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold dark:text-white">
-            {m.local_auth_disable_local_device_protection_title()}
-          </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            {m.local_auth_disable_local_device_protection_description()}
-          </p>
-        </div>
+    <form
+      className="space-y-6"
+      aria-busy={isSubmitting}
+      onSubmit={e => {
+        e.preventDefault();
+        onDeletePassword(password);
+      }}
+    >
+      <SettingsPageHeader
+        title={m.local_auth_disable_local_device_protection_title()}
+        description={m.local_auth_disable_local_device_protection_description()}
+      />
+      <SettingsSection>
         <InputFieldWithLabel
           label={m.local_auth_current_password_label()}
           type="password"
+          disabled={isSubmitting}
           placeholder={m.local_auth_enter_current_password_placeholder()}
           value={password}
           onChange={e => setPassword(e.target.value)}
@@ -294,48 +334,62 @@ function DeletePasswordModal({
             size="SM"
             theme="danger"
             text={m.local_auth_disable_protection_button()}
-            onClick={() => onDeletePassword(password)}
+            type="submit"
+            loading={isSubmitting}
+            disabled={isSubmitting}
           />
-          <Button size="SM" theme="light" text={m.cancel()} onClick={onCancel} />
+          <Button
+            size="SM"
+            theme="light"
+            text={m.cancel()}
+            type="button"
+            disabled={isSubmitting}
+            onClick={onCancel}
+          />
         </div>
-        {error && <p className="text-sm text-red-500">{error}</p>}
-      </div>
-    </div>
+        {error && (
+          <p role="alert" className="text-[13px] text-danger-ink">
+            {error}
+          </p>
+        )}
+      </SettingsSection>
+    </form>
   );
 }
 
-function UpdatePasswordModal({
+function UpdatePasswordForm({
   onUpdatePassword,
   onCancel,
   error,
+  isSubmitting,
 }: {
   onUpdatePassword: (oldPassword: string, newPassword: string, confirmNewPassword: string) => void;
   onCancel: () => void;
   error: string | null;
+  isSubmitting: boolean;
 }) {
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
 
   return (
-    <div className="flex flex-col items-start justify-start space-y-4 text-left">
-      <form
-        className="space-y-4"
-        onSubmit={e => {
-          e.preventDefault();
-        }}
-      >
-        <div>
-          <h2 className="text-lg font-semibold dark:text-white">
-            {m.local_auth_change_local_device_password_title()}
-          </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            {m.local_auth_change_local_device_password_description()}
-          </p>
-        </div>
+    <form
+      className="space-y-6"
+      aria-busy={isSubmitting}
+      onSubmit={e => {
+        e.preventDefault();
+        onUpdatePassword(oldPassword, newPassword, confirmNewPassword);
+      }}
+    >
+      <SettingsPageHeader
+        title={m.local_auth_change_local_device_password_title()}
+        description={m.local_auth_change_local_device_password_description()}
+      />
+      <SettingsSection>
         <InputFieldWithLabel
           label={m.local_auth_current_password_label()}
           type="password"
+          disabled={isSubmitting}
           placeholder={m.local_auth_enter_current_password_placeholder()}
           value={oldPassword}
           onChange={e => setOldPassword(e.target.value)}
@@ -343,6 +397,7 @@ function UpdatePasswordModal({
         <InputFieldWithLabel
           label={m.local_auth_new_password_label()}
           type="password"
+          disabled={isSubmitting}
           placeholder={m.local_auth_enter_new_password_placeholder()}
           value={newPassword}
           onChange={e => setNewPassword(e.target.value)}
@@ -350,6 +405,7 @@ function UpdatePasswordModal({
         <InputFieldWithLabel
           label={m.local_auth_confirm_new_password_label()}
           type="password"
+          disabled={isSubmitting}
           placeholder={m.local_auth_reenter_new_password_placeholder()}
           value={confirmNewPassword}
           onChange={e => setConfirmNewPassword(e.target.value)}
@@ -359,17 +415,30 @@ function UpdatePasswordModal({
             size="SM"
             theme="primary"
             text={m.local_auth_update_password_button()}
-            onClick={() => onUpdatePassword(oldPassword, newPassword, confirmNewPassword)}
+            type="submit"
+            loading={isSubmitting}
+            disabled={isSubmitting}
           />
-          <Button size="SM" theme="light" text={m.cancel()} onClick={onCancel} />
+          <Button
+            size="SM"
+            theme="light"
+            text={m.cancel()}
+            type="button"
+            disabled={isSubmitting}
+            onClick={onCancel}
+          />
         </div>
-        {error && <p className="text-sm text-red-500">{error}</p>}
-      </form>
-    </div>
+        {error && (
+          <p role="alert" className="text-[13px] text-danger-ink">
+            {error}
+          </p>
+        )}
+      </SettingsSection>
+    </form>
   );
 }
 
-function SuccessModal({
+function PasswordResult({
   headline,
   description,
   onClose,
@@ -379,14 +448,11 @@ function SuccessModal({
   onClose: () => void;
 }) {
   return (
-    <div className="flex w-full max-w-lg flex-col items-start justify-start space-y-4 text-left">
-      <div className="space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold dark:text-white">{headline}</h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">{description}</p>
-        </div>
+    <>
+      <SettingsPageHeader title={headline} description={description} />
+      <div>
         <Button size="SM" theme="primary" text={m.close()} onClick={onClose} />
       </div>
-    </div>
+    </>
   );
 }

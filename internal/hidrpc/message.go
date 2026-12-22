@@ -3,6 +3,7 @@ package hidrpc
 import (
 	"encoding/binary"
 	"fmt"
+	"unicode/utf8"
 )
 
 // Message ..
@@ -44,13 +45,23 @@ func (m *Message) String() string {
 			return fmt.Sprintf("MouseReport{Malformed: %v}", m.d)
 		}
 		return fmt.Sprintf("MouseReport{DX: %d, DY: %d, Button: %d}", m.d[0], m.d[1], m.d[2])
+	case TypeWheelReport:
+		if len(m.d) < 2 {
+			return fmt.Sprintf("WheelReport{Malformed: %v}", m.d)
+		}
+		return fmt.Sprintf("WheelReport{DeltaY: %d, DeltaX: %d}", int8(m.d[0]), int8(m.d[1]))
 	case TypeKeypressKeepAliveReport:
 		return "KeypressKeepAliveReport"
 	case TypeKeyboardMacroReport:
 		if len(m.d) < 5 {
 			return fmt.Sprintf("KeyboardMacroReport{Malformed: %v}", m.d)
 		}
-		return fmt.Sprintf("KeyboardMacroReport{IsPaste: %v, Length: %d}", m.d[0] == uint8(1), binary.BigEndian.Uint32(m.d[1:5]))
+		return fmt.Sprintf("KeyboardMacroReport{Run: %d, Length: %d}", m.d[0], binary.BigEndian.Uint32(m.d[1:5]))
+	case TypeTypeText:
+		if len(m.d) < 4 {
+			return fmt.Sprintf("TypeText{Malformed: %v}", m.d)
+		}
+		return fmt.Sprintf("TypeText{Flags: %d, Run: %d, Delay: %d, Bytes: %d}", m.d[0], m.d[1], binary.BigEndian.Uint16(m.d[2:4]), len(m.d)-4)
 	default:
 		return fmt.Sprintf("Unknown{Type: %d, Data: %v}", m.t, m.d)
 	}
@@ -99,7 +110,7 @@ type KeyboardMacroStep struct {
 	Delay    uint16 // 2 bytes
 }
 type KeyboardMacroReport struct {
-	IsPaste   bool
+	Run       byte
 	StepCount uint32
 	Steps     []KeyboardMacroStep
 }
@@ -113,7 +124,10 @@ func (m *Message) KeyboardMacroReport() (KeyboardMacroReport, error) {
 		return KeyboardMacroReport{}, fmt.Errorf("invalid message type: %d", m.t)
 	}
 
-	isPaste := m.d[0] == uint8(1)
+	if len(m.d) < 5 {
+		return KeyboardMacroReport{}, fmt.Errorf("invalid length: %d", len(m.d))
+	}
+	run := m.d[0]
 	stepCount := binary.BigEndian.Uint32(m.d[1:5])
 
 	// check total length
@@ -135,9 +149,46 @@ func (m *Message) KeyboardMacroReport() (KeyboardMacroReport, error) {
 	}
 
 	return KeyboardMacroReport{
-		IsPaste:   isPaste,
+		Run:       run,
 		Steps:     steps,
 		StepCount: stepCount,
+	}, nil
+}
+
+const (
+	TypeTextPaste byte = 1 << iota
+	TypeTextFirst
+	TypeTextLast
+)
+
+type TypeText struct {
+	Paste bool
+	First bool
+	Last  bool
+	Run   byte
+	Delay uint16
+	Text  string
+}
+
+func (m *Message) TypeText() (TypeText, error) {
+	if m.t != TypeTypeText {
+		return TypeText{}, fmt.Errorf("invalid message type: %d", m.t)
+	}
+	if len(m.d) < 4 {
+		return TypeText{}, fmt.Errorf("invalid length: %d", len(m.d))
+	}
+	text := string(m.d[4:])
+	if !utf8.ValidString(text) {
+		return TypeText{}, fmt.Errorf("text is not valid UTF-8")
+	}
+	flags := m.d[0]
+	return TypeText{
+		Paste: flags&TypeTextPaste != 0,
+		First: flags&TypeTextFirst != 0,
+		Last:  flags&TypeTextLast != 0,
+		Run:   m.d[1],
+		Delay: binary.BigEndian.Uint16(m.d[2:4]),
+		Text:  text,
 	}, nil
 }
 
@@ -189,9 +240,31 @@ func (m *Message) MouseReport() (MouseReport, error) {
 	}, nil
 }
 
+// WheelReport ..
+type WheelReport struct {
+	DeltaY int8
+	DeltaX int8
+}
+
+// WheelReport returns the wheel report from the message.
+func (m *Message) WheelReport() (WheelReport, error) {
+	if m.t != TypeWheelReport {
+		return WheelReport{}, fmt.Errorf("invalid message type: %d", m.t)
+	}
+
+	if len(m.d) != 2 {
+		return WheelReport{}, fmt.Errorf("invalid message length: %d", len(m.d))
+	}
+
+	return WheelReport{
+		DeltaY: int8(m.d[0]),
+		DeltaX: int8(m.d[1]),
+	}, nil
+}
+
 type KeyboardMacroState struct {
-	State   bool
-	IsPaste bool
+	State bool
+	Run   byte
 }
 
 // KeyboardMacroState returns the keyboard macro state report from the message.
@@ -201,7 +274,7 @@ func (m *Message) KeyboardMacroState() (KeyboardMacroState, error) {
 	}
 
 	return KeyboardMacroState{
-		State:   m.d[0] == uint8(1),
-		IsPaste: m.d[1] == uint8(1),
+		State: m.d[0] == uint8(1),
+		Run:   m.d[1],
 	}, nil
 }

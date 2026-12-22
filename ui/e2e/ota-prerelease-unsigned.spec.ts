@@ -48,14 +48,14 @@ test.describe("OTA Prerelease Unsigned", () => {
     await rebootDeviceViaSSH();
   });
 
-  test("unsigned prerelease update succeeds", async ({ page }) => {
+  test("unsigned prerelease update succeeds @ota", async ({ page }) => {
     await page.goto("/settings/general/update");
     await page.waitForLoadState("networkidle");
 
     const initialVersion = await getCurrentVersion(page);
     expect(initialVersion).not.toBeNull();
 
-    const updateButton = page.getByRole("button", { name: "Update Now" });
+    const updateButton = page.getByRole("button", { name: "Update now" });
     await expect(updateButton).toBeVisible({ timeout: 30000 });
     await updateButton.click();
 

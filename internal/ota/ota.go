@@ -45,6 +45,9 @@ func (s *State) getUpdateURL(params UpdateParams) (string, error, bool) {
 	if params.SKU != "" {
 		query.Set("sku", params.SKU)
 	}
+	if params.Manual {
+		query.Set("manual", "true")
+	}
 
 	// set the custom versions if they are specified
 	for component, constraint := range params.Components {
@@ -193,6 +196,10 @@ func (s *State) doUpdate(ctx context.Context, params UpdateParams) error {
 		return fmt.Errorf("update already in progress")
 	}
 
+	for _, component := range availableComponents {
+		s.componentUpdateStatuses[component] = componentUpdateStatus{}
+	}
+
 	s.updating = true
 	s.triggerStateUpdate()
 
@@ -311,6 +318,7 @@ type UpdateParams struct {
 	SKU               string            `json:"sku"`
 	Components        map[string]string `json:"components"`
 	IncludePreRelease bool              `json:"includePreRelease"`
+	Manual            bool              `json:"manual"`
 	ResetConfig       bool              `json:"resetConfig"`
 	// RequestID is a unique identifier for the update request
 	// When it's set, detailed trace logs will be enabled (if the log level is Trace)

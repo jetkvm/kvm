@@ -106,9 +106,10 @@ void lvgl_init(u_int16_t rotation) {
     log_info("ui initalized");
 }
 
-void lvgl_tick(void) {
-    lv_timer_handler();
+uint32_t lvgl_tick(void) {
+    uint32_t wait_ms = lv_timer_handler();
     ui_tick();
+    return wait_ms;
 }
 
 void lvgl_set_rotation(lv_display_t *disp_ref, u_int16_t rotation) {

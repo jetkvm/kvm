@@ -2,11 +2,14 @@ package usbgadget
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"github.com/rs/zerolog"
+	"github.com/sourcegraph/tf-dag/dag"
 )
 
 // no os package should occur in this file
@@ -23,7 +26,10 @@ type UsbGadgetTransaction struct {
 	orderedConfigItems        orderedGadgetConfigItems
 	isGadgetConfigItemEnabled func(key string) bool
 
+	attachAfterCommit     bool
 	reorderSymlinkChanges *RequestedFileChange
+	// disabledFunctionKeys are the symlink removals the UDC write waits on.
+	disabledFunctionKeys []string
 }
 
 func (u *UsbGadget) newUsbGadgetTransaction(lock bool) error {
@@ -45,6 +51,7 @@ func (u *UsbGadget) newUsbGadgetTransaction(lock bool) error {
 		configC1Path:              u.configC1Path,
 		orderedConfigItems:        u.getOrderedConfigItems(),
 		isGadgetConfigItemEnabled: u.isGadgetConfigItemEnabled,
+		attachAfterCommit:         u.effectiveDevices.Camera,
 	}
 	u.tx = tx
 
@@ -60,14 +67,15 @@ func (u *UsbGadget) WithTransaction(fn func() error) error {
 		u.log.Error().Err(err).Msg("failed to create transaction")
 		return err
 	}
+	// Clear the transaction on every exit, or a callback error would leave
+	// it behind and every later WithTransaction would fail to start one.
+	defer func() { u.tx = nil }()
+
 	if err := fn(); err != nil {
 		u.log.Error().Err(err).Msg("transaction failed")
 		return err
 	}
-	result := u.tx.Commit()
-	u.tx = nil
-
-	return result
+	return u.tx.Commit()
 }
 
 func (tx *UsbGadgetTransaction) addFileChange(component string, change RequestedFileChange) string {
@@ -98,8 +106,42 @@ func (tx *UsbGadgetTransaction) removeFile(component string, path string, descri
 	})
 }
 
+// HasPendingChanges resolves the staged changes, including the symlink
+// reorder that Commit appends, without applying anything, and reports whether
+// any of them would touch the configfs tree.
+func (tx *UsbGadgetTransaction) HasPendingChanges() (bool, error) {
+	staged := slices.Clone(tx.c.Changes)
+	if tx.reorderSymlinkChanges != nil {
+		finalize := *tx.reorderSymlinkChanges
+		finalize.Component = "gadget-finalize"
+		staged = append(staged, FileChange{RequestedFileChange: finalize})
+	}
+	r := ChangeSetResolver{changeset: &ChangeSet{Changes: staged}, g: &dag.AcyclicGraph{}, l: tx.log}
+	resolved, err := r.GetChanges()
+	if err != nil {
+		return false, err
+	}
+	for _, change := range resolved {
+		action := change.Action()
+		if action == FileChangeResolvedActionDoNothing {
+			continue
+		}
+		// An optional attribute the kernel does not expose cannot be
+		// created; Commit ignores that failure, so it is not a change.
+		if change.IgnoreErrors && action == FileChangeResolvedActionCreateFile {
+			continue
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
 func (tx *UsbGadgetTransaction) Commit() error {
-	tx.addFileChange("gadget-finalize", *tx.reorderSymlinkChanges)
+	// With every USB device class disabled there is no function to link and
+	// no reorder change was staged.
+	if tx.reorderSymlinkChanges != nil {
+		tx.addFileChange("gadget-finalize", *tx.reorderSymlinkChanges)
+	}
 
 	err := tx.c.Apply()
 	if err != nil {
@@ -117,7 +159,7 @@ func (u *UsbGadget) getOrderedConfigItems() orderedGadgetConfigItems {
 	}
 
 	sort.Slice(items, func(i, j int) bool {
-		return items[i].item.order < items[j].item.order
+		return u.itemOrder(items[i].key, items[i].item, u.layout) < u.itemOrder(items[j].key, items[j].item, u.layout)
 	})
 
 	return items
@@ -152,6 +194,7 @@ func (tx *UsbGadgetTransaction) WriteGadgetConfig() {
 	deps := make([]string, 0)
 	deps = append(deps, tx.kvmGadgetPath)
 
+	hasFunction := false
 	for _, val := range tx.orderedConfigItems {
 		key := val.key
 		item := val.item
@@ -161,10 +204,13 @@ func (tx *UsbGadgetTransaction) WriteGadgetConfig() {
 			tx.DisableGadgetItemConfig(item)
 			continue
 		}
+		hasFunction = hasFunction || item.isFunction()
 		deps = tx.writeGadgetItemConfig(item, deps)
 	}
 
-	tx.WriteUDC()
+	if hasFunction && !tx.attachAfterCommit {
+		tx.WriteUDC()
+	}
 }
 
 func (tx *UsbGadgetTransaction) getDisableKeys() []string {
@@ -189,7 +235,8 @@ func (tx *UsbGadgetTransaction) DisableGadgetItemConfig(item gadgetConfigItem) {
 	}
 
 	configPath := joinPath(tx.configC1Path, item.configPath)
-	_ = tx.removeFile("gadget", configPath, "remove symlink: disable gadget config")
+	key := tx.removeFile("gadget", configPath, "remove symlink: disable gadget config")
+	tx.disabledFunctionKeys = append(tx.disabledFunctionKeys, key)
 }
 
 func (tx *UsbGadgetTransaction) writeGadgetItemConfig(item gadgetConfigItem, deps []string) []string {
@@ -219,6 +266,18 @@ func (tx *UsbGadgetTransaction) writeGadgetItemConfig(item gadgetConfigItem, dep
 			component,
 			beforeChange,
 		)...)
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(item.links)) {
+		linkPath := path.Join(gadgetItemPath, name)
+		tx.addFileChange(component, RequestedFileChange{
+			Path:            linkPath,
+			ExpectedState:   FileStateSymlink,
+			ExpectedContent: []byte(joinPath(tx.kvmGadgetPath, item.links[name])),
+			Description:     "link gadget item",
+			DependsOn:       slices.Clone(files),
+		})
+		files = append(files, linkPath)
 	}
 
 	// write report descriptor if available
@@ -280,6 +339,11 @@ func (tx *UsbGadgetTransaction) writeGadgetItemConfig(item gadgetConfigItem, dep
 func (tx *UsbGadgetTransaction) writeGadgetAttrs(basePath string, attrs gadgetAttributes, component string, beforeChange []string) (files []string) {
 	files = make([]string, 0)
 	for key, val := range attrs {
+		// configfs ignores zero-byte writes. A newline clears an empty text
+		// attribute so the live gadget agrees with the saved configuration.
+		if val == "" {
+			val = "\n"
+		}
 		filePath := filepath.Join(basePath, key)
 		tx.addFileChange(component, RequestedFileChange{
 			Path:            filePath,
@@ -317,6 +381,15 @@ func (tx *UsbGadgetTransaction) addReorderSymlinkChange(path string, target stri
 }
 
 func (tx *UsbGadgetTransaction) WriteUDC() {
+	// Rebinding with a disabled function still linked enumerates it on the
+	// host, and unlinking it afterwards makes configfs unbind the gadget
+	// again, so the removals come first. With every function disabled
+	// nothing stages the reorder change, so only wait on it when it exists.
+	deps := append([]string(nil), tx.disabledFunctionKeys...)
+	if tx.reorderSymlinkChanges != nil {
+		deps = append(deps, "reorder-symlinks")
+	}
+
 	// bound the gadget to a UDC (USB Device Controller)
 	path := path.Join(tx.kvmGadgetPath, "UDC")
 	tx.addFileChange("udc", RequestedFileChange{
@@ -324,7 +397,7 @@ func (tx *UsbGadgetTransaction) WriteUDC() {
 		Path:            path,
 		ExpectedState:   FileStateFileContentMatch,
 		ExpectedContent: []byte(tx.udc),
-		DependsOn:       []string{"reorder-symlinks"},
+		DependsOn:       deps,
 		Description:     "write UDC",
 	})
 }

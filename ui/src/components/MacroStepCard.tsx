@@ -1,14 +1,18 @@
+import { ArrowDownIcon } from "@phosphor-icons/react/ArrowDown";
+import { ArrowUpIcon } from "@phosphor-icons/react/ArrowUp";
+import { TrashIcon } from "@phosphor-icons/react/Trash";
+import { XIcon } from "@phosphor-icons/react/X";
 import { useMemo } from "react";
-import { LuArrowUp, LuArrowDown, LuX, LuTrash2 } from "react-icons/lu";
 
+import { DEFAULT_DELAY } from "@/constants/macros";
+import { cx } from "@/cva.config";
+import { hidKeyBufferSize } from "@/hooks/stores";
+import { KeyboardLayout, keyLabel } from "@/keyboardLayouts";
+import { keys, modifiers } from "@/keyboardMappings";
 import { Button } from "@components/Button";
 import { Combobox, ComboboxOption } from "@components/Combobox";
-import Card from "@components/Card";
 import FieldLabel from "@components/FieldLabel";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
-import { MAX_KEYS_PER_STEP, DEFAULT_DELAY } from "@/constants/macros";
-import { KeyboardLayout } from "@/keyboardLayouts";
-import { keys, modifiers } from "@/keyboardMappings";
+import { Select } from "@components/Select";
 import { m } from "@localizations/messages.js";
 
 // Filter out modifier keys since they're handled in the modifiers section
@@ -70,15 +74,11 @@ interface MacroStepCardProps {
   onModifierChange: (modifiers: string[]) => void;
   onDelayChange: (delay: number) => void;
   isLastStep: boolean;
-  keyboard: KeyboardLayout;
+  keyboard: KeyboardLayout | null;
 }
 
 const ensureArray = <T,>(arr: T[] | null | undefined): T[] => {
   return Array.isArray(arr) ? arr : [];
-};
-
-const keyDisplay = (keyDisplayMap: Record<string, string>, key: string): string => {
-  return keyDisplayMap[key] || key;
 };
 
 export function MacroStepCard({
@@ -95,17 +95,15 @@ export function MacroStepCard({
   isLastStep,
   keyboard,
 }: Readonly<MacroStepCardProps>) {
-  const { keyDisplayMap } = keyboard;
-
   const keyOptions = useMemo(
     () =>
       Object.keys(keys)
         .filter(key => !modifierKeyPrefixes.some(prefix => key.startsWith(prefix)))
         .map(key => ({
           value: key,
-          label: keyDisplay(keyDisplayMap, key),
+          label: keyLabel(keyboard, key),
         })),
-    [keyDisplayMap],
+    [keyboard],
   );
 
   const handleModifierToggle = (optionValue: string) => {
@@ -131,10 +129,10 @@ export function MacroStepCard({
   }, [keyOptions, keyQuery, step.keys]);
 
   return (
-    <Card className="p-4">
+    <div>
       <div className="mb-2 flex items-center justify-between">
         <div className="flex items-center gap-1.5">
-          <span className="flex h-6 w-5 items-center justify-center rounded-full bg-blue-100 text-xs font-semibold text-blue-700 dark:bg-blue-900/40 dark:text-blue-200">
+          <span className="flex size-6 items-center justify-center rounded-full bg-accent/10 text-xs font-semibold text-accent-ink">
             {stepIndex + 1}
           </span>
         </div>
@@ -146,23 +144,23 @@ export function MacroStepCard({
               theme="light"
               onClick={onMoveUp}
               disabled={stepIndex === 0}
-              LeadingIcon={LuArrowUp}
+              LeadingIcon={ArrowUpIcon}
             />
             <Button
               size="XS"
               theme="light"
               onClick={onMoveDown}
               disabled={isLastStep}
-              LeadingIcon={LuArrowDown}
+              LeadingIcon={ArrowDownIcon}
             />
           </div>
           {onDelete && (
             <Button
               size="XS"
               theme="light"
-              className="text-red-500 dark:text-red-400"
+              className="text-danger-ink"
               text={m.delete()}
-              LeadingIcon={LuTrash2}
+              LeadingIcon={TrashIcon}
               onClick={onDelete}
             />
           )}
@@ -179,9 +177,9 @@ export function MacroStepCard({
             {Object.entries(groupedModifiers).map(([group, mods]) => (
               <div
                 key={group}
-                className="relative min-w-[120px] rounded-md border border-slate-200 p-2 dark:border-slate-700"
+                className="relative min-w-[120px] rounded-lg border border-line-strong p-2"
               >
-                <span className="absolute -top-2.5 left-2 bg-white px-1 text-xs font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                <span className="absolute -top-2.5 left-2 bg-surface px-1 text-xs font-medium text-ink-subtle">
                   {group}
                 </span>
                 <div className="flex flex-wrap gap-4 pt-1">
@@ -206,7 +204,15 @@ export function MacroStepCard({
           <div className="flex items-center gap-1">
             <FieldLabel
               label={m.macro_step_keys_label()}
-              description={m.macro_step_keys_description({ max: MAX_KEYS_PER_STEP })}
+              description={
+                <span
+                  className={cx(
+                    ensureArray(step.keys).length > hidKeyBufferSize && "text-danger-ink",
+                  )}
+                >
+                  {m.macro_step_keys_description({ max: hidKeyBufferSize })}
+                </span>
+              }
             />
           </div>
 
@@ -215,18 +221,17 @@ export function MacroStepCard({
               {step.keys.map((key, keyIndex) => (
                 <span
                   key={`key-${keyIndex}`}
-                  className="inline-flex items-center rounded-md bg-blue-100 px-1 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-900/40 dark:text-blue-200"
+                  className="inline-flex items-center rounded-md bg-accent/10 px-1 py-0.5 text-xs font-medium text-accent-ink"
                 >
-                  <span className="px-1">{keyDisplay(keyDisplayMap, key)}</span>
+                  <span className="px-1">{keyLabel(keyboard, key)}</span>
                   <Button
                     size="XS"
-                    className=""
                     theme="blank"
                     onClick={() => {
                       const newKeys = step.keys.filter((_, i) => i !== keyIndex);
                       onKeySelect({ value: null, keys: newKeys });
                     }}
-                    LeadingIcon={LuX}
+                    LeadingIcon={XIcon}
                   />
                 </span>
               ))}
@@ -242,12 +247,12 @@ export function MacroStepCard({
               displayValue={() => keyQuery}
               onInputChange={onKeyQueryChange}
               options={() => filteredKeys}
-              disabledMessage={m.macro_step_max_keys_reached({ max: MAX_KEYS_PER_STEP })}
+              disabledMessage={m.macro_step_max_keys_reached()}
               size="SM"
               immediate
-              disabled={ensureArray(step.keys).length >= MAX_KEYS_PER_STEP}
+              disabled={ensureArray(step.keys).length >= hidKeyBufferSize}
               placeholder={
-                ensureArray(step.keys).length >= MAX_KEYS_PER_STEP
+                ensureArray(step.keys).length >= hidKeyBufferSize
                   ? m.macro_step_max_keys_reached()
                   : m.macro_step_search_for_key()
               }
@@ -264,16 +269,16 @@ export function MacroStepCard({
             />
           </div>
           <div className="flex items-center gap-3">
-            <SelectMenuBasic
+            <Select
               size="SM"
               fullWidth
               value={step.delay.toString()}
-              onChange={e => onDelayChange(Number.parseInt(e.target.value, 10))}
+              onChange={next => onDelayChange(Number.parseInt(next, 10))}
               options={PRESET_DELAYS}
             />
           </div>
         </div>
       </div>
-    </Card>
+    </div>
   );
 }

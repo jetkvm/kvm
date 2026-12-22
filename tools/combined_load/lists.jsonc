@@ -1,0 +1,94 @@
+// JetKVM combined-load state lists. Each list starts from all variables off.
+{
+  // Focused A/B benchmark for Tailscale exit node throughput & critical-metric
+  // regression verification (video FPS/freeze/QP, HID key latency & lost keys,
+  // mouse movement loss & gap).
+  "exit-node": [
+    { "state": { "video": true, "hid": true },
+      "holdSeconds": 20 },
+    { "state": { "video": true, "tailscale": true, "hid": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true, "tailscale": true, "tailscaleExitNode": true, "hid": true },
+      "holdSeconds": 45 },
+    { "state": { "video": true, "tailscale": true, "hid": true },
+      "holdSeconds": 10 },
+    { "state": { "video": true, "hid": true },
+      "holdSeconds": 10 }
+  ],
+
+  // A/B check of the VNC server: video and HID load without and with VNC viewers.
+  "vnc": [
+    { "state": { "video": true, "hid": true },
+      "holdSeconds": 20 },
+    { "state": { "video": true, "hid": true, "vnc": true },
+      "holdSeconds": 30 },
+    { "state": { "video": true, "hid": true, "vncH264": true },
+      "holdSeconds": 30 },
+    { "state": { "video": true, "hid": true, "vnc": true, "vncH264": true },
+      "holdSeconds": 30 },
+    { "state": { "video": true, "hid": true, "vnc": true, "vncH264": true, "noisePicture": true },
+      "holdSeconds": 30 },
+    { "state": { "video": true, "hid": true },
+      "holdSeconds": 15 }
+  ],
+
+  // Default fast check across key JetKVM features including Tailscale exit node.
+  "short": [
+    { "state": { "video": true, "hid": true, "httpMountCdrom": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true, "hid": true, "upload": true },
+      "holdSeconds": 10 },
+    { "state": { "video": true, "tailscale": true, "hid": true },
+      "holdSeconds": 10 },
+    { "state": { "video": true, "tailscale": true, "tailscaleExitNode": true, "hid": true },
+      "holdSeconds": 30 },
+    { "state": { "video": true, "hid": true, "takeover": true },
+      "holdSeconds": 10 },
+    { "state": { "video": true, "hid": true, "vnc": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true },
+      "holdSeconds": 5 }
+  ],
+
+  // Broader pairwise coverage across JetKVM features.
+  "full": [
+    { "state": { "video": true },
+      "holdSeconds": 5 },
+    { "state": { "video": true, "hid": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true, "slowKeys": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true, "qualityChange": true },
+      "holdSeconds": 10 },
+    { "state": { "video": true, "hid": true, "noisePicture": true },
+      "holdSeconds": 20 },
+    { "state": { "video": true, "hid": true, "upload": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true, "hid": true, "httpMountCdrom": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true, "hid": true, "httpMountDisk": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true, "hid": true, "packetLoss": true },
+      "holdSeconds": 10 },
+    { "state": { "video": true, "takeover": true },
+      "holdSeconds": 10 },
+    { "state": { "https": true, "video": true, "hid": true, "httpsMountDisk": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true, "tailscale": true, "hid": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true, "tailscale": true, "tailscaleExitNode": true, "hid": true },
+      "holdSeconds": 45 },
+    { "state": { "video": true, "tailscale": true, "tailscaleExitNode": true, "hid": true, "noisePicture": true },
+      "holdSeconds": 20 },
+    { "state": { "video": true, "mqtt": true, "hid": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true, "hid": true, "vnc": true },
+      "holdSeconds": 20 },
+    { "state": { "video": true, "hid": true, "vncH264": true },
+      "holdSeconds": 20 },
+    { "state": { "video": true, "hid": true, "vnc": true, "upload": true },
+      "holdSeconds": 15 },
+    { "state": { "video": true, "tailscale": true, "hid": true, "vnc": true },
+      "holdSeconds": 15 }
+  ]
+}

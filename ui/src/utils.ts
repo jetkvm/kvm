@@ -1,9 +1,8 @@
-import semver from "semver";
-
-import { KeySequence } from "@hooks/stores";
-import { getLocale, locales, type LocalizedString } from "@localizations/runtime.js";
-import { m } from "@localizations/messages.js";
+import { selectCloudUiVersion } from "@/cloudVersion";
 import { CLOUD_BACKWARDS_COMPATIBLE_VERSION, CLOUD_ENABLE_VERSIONED_UI } from "@/ui.config";
+import { KeySequence } from "@hooks/stores";
+import { m } from "@localizations/messages.js";
+import { getLocale, locales, type LocalizedString } from "@localizations/runtime.js";
 
 const isInvalidDate = (date: Date) => date instanceof Date && isNaN(date.getTime());
 
@@ -105,14 +104,6 @@ export const formatters = {
     return `${firstPart}...${lastPart}`;
   },
 };
-
-export function someIterable<T>(iterable: Iterable<T>, predicate: (item: T) => boolean): boolean {
-  for (const item of iterable) {
-    if (predicate(item)) return true;
-  }
-
-  return false;
-}
 
 export const VIDEO = new Blob(
   [
@@ -257,9 +248,11 @@ export function isChromeOS() {
  * "Loading video stream..." screen. See jetkvm/kvm#1413.
  */
 export function isLinuxDesktop() {
-  const uaData = (navigator as Navigator & {
-    userAgentData?: { platform?: string };
-  }).userAgentData;
+  const uaData = (
+    navigator as Navigator & {
+      userAgentData?: { platform?: string };
+    }
+  ).userAgentData;
 
   if (uaData?.platform) return uaData.platform === "Linux";
 
@@ -273,46 +266,33 @@ export function normalizeSortOrders(macros: KeySequence[]): KeySequence[] {
   }));
 }
 
-// Retrieves a localized message by its key, with optional inputs and options.
-function getLocalizedMessage(
-  messageKey: string, // name of the message in a localization file (e.g. "some_action_error")
-  inputs?: Record<string, unknown>, // replaces variables in the message (e.g. {error: err.message})
-  options?: Record<string, unknown>, // used to override the locale (e.g. {locale: "de"})
-): LocalizedString | undefined {
-  try {
-    type MessageFn = (
-      inputs?: Record<string, unknown>,
-      options?: Record<string, unknown>,
-    ) => LocalizedString;
-    const fn = (m as unknown as Record<string, MessageFn | undefined>)[messageKey];
-    return fn ? fn(inputs, options) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 type LocaleCode = (typeof locales)[number];
 
-export function map_locale_code_to_name(
-  currentLocale: LocaleCode,
-  locale: string,
-): [string, string] {
-  if (locale === "") {
-    return [m.locale_auto(), ""];
-  }
+const nativeLocaleNames: Record<LocaleCode, string> = {
+  cy: "Cymraeg",
+  da: "Dansk",
+  de: "Deutsch",
+  en: "English",
+  es: "Español",
+  fr: "Français",
+  it: "Italiano",
+  ja: "日本語",
+  ko: "한국어",
+  nb: "Norsk (bokmål)",
+  pt: "Português",
+  ru: "Русский",
+  sk: "Slovenčina",
+  sv: "Svenska",
+  tr: "Türkçe",
+  uk: "Українська",
+  "zh-tw": "中文 (繁體)",
+  zh: "中文 (简体)",
+};
 
-  // Use the locale directly with the message function
-  // The key pattern is locale_{locale} where underscores replace hyphens
-  const messageKey = `locale_${locale.replace("-", "_")}` as const;
-  const localizedName = getLocalizedMessage(messageKey, undefined, { locale: currentLocale });
-  const nativeName = getLocalizedMessage(messageKey, undefined, { locale });
-
-  if (localizedName && nativeName) {
-    return [localizedName, nativeName];
-  }
-
-  // Fallback if locale is not found or function not available
-  return [locale, ""];
+export function map_locale_code_to_name(locale: LocaleCode | ""): [string, string] {
+  if (locale === "") return [m.locale_auto(), ""];
+  const localizedNames = m as unknown as Record<string, () => LocalizedString>;
+  return [localizedNames[`locale_${locale.replace("-", "_")}`](), nativeLocaleNames[locale]];
 }
 
 export function deleteCookie(name: string, domain?: string, path = "/") {
@@ -335,13 +315,17 @@ export function sleep(ms: number): Promise<void> {
 export function buildCloudUrl(deviceId: string, appVersion: string | undefined, path = ""): string {
   let uri = `/devices/${deviceId}${path}`;
   if (CLOUD_ENABLE_VERSIONED_UI) {
-    const version =
-      appVersion &&
-      semver.valid(appVersion) &&
-      semver.gte(appVersion, CLOUD_BACKWARDS_COMPATIBLE_VERSION)
-        ? appVersion
-        : CLOUD_BACKWARDS_COMPATIBLE_VERSION;
+    const version = selectCloudUiVersion(appVersion, CLOUD_BACKWARDS_COMPATIBLE_VERSION);
     uri = `/v/${version}${uri}`;
   }
   return new URL(uri, window.location.origin).href;
+}
+
+export function cloudAdoptUrl(appUrl: string, deviceId: string, state: string) {
+  const returnTo = new URL(window.location.href);
+  returnTo.pathname = "/adopt";
+  returnTo.search = "";
+  returnTo.hash = "";
+  returnTo.searchParams.set("state", state);
+  return `${appUrl}/signup?deviceId=${deviceId}&returnTo=${encodeURIComponent(returnTo.toString())}`;
 }

@@ -46,7 +46,7 @@ func (s *State) downloadFile(ctx context.Context, path string, url string, compo
 		return fmt.Errorf("component %s not found", component)
 	}
 
-	downloadProgress := componentUpdate.downloadProgress
+	sentPercent := 0
 
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("error removing existing file: %w", err)
@@ -101,7 +101,8 @@ func (s *State) downloadFile(ctx context.Context, path string, url string, compo
 				return fmt.Errorf("error writing to file: %w", ew)
 			}
 			progress := float32(written) / float32(totalSize)
-			if progress-downloadProgress >= 0.01 {
+			if percent := int(progress * 100); percent > sentPercent {
+				sentPercent = percent
 				componentUpdate.downloadProgress = progress
 				s.triggerComponentUpdateState(component, &componentUpdate)
 			}
@@ -116,11 +117,6 @@ func (s *State) downloadFile(ctx context.Context, path string, url string, compo
 
 	traceLogger().Msg("download finished")
 	file.Close()
-
-	traceLogger().Msg("syncing filesystem")
-	if err := syncFilesystem(); err != nil {
-		return fmt.Errorf("error syncing filesystem: %w", err)
-	}
 
 	return nil
 }

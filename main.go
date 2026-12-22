@@ -2,14 +2,14 @@ package kvm
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
-
-	"github.com/jetkvm/kvm/internal/ota"
 
 	"github.com/erikdubbelboer/gspt"
 	"github.com/gwatts/rootcerts"
@@ -27,8 +27,15 @@ func setProcTitle(status string) {
 	gspt.SetProcTitle(title)
 }
 
+const (
+	gcPercent   = 400
+	memoryLimit = 96 << 20
+)
+
 func Main() {
 	setProcTitle("starting")
+	debug.SetGCPercent(gcPercent)
+	debug.SetMemoryLimit(memoryLimit)
 
 	logger.Log().Msg("JetKVM Starting Up")
 
@@ -64,6 +71,7 @@ func Main() {
 	go runWatchdog()
 
 	// initialize usb gadget
+	initOSServices()
 	setProcTitle("initUsbGadget")
 	initUsbGadget()
 
@@ -73,6 +81,9 @@ func Main() {
 
 	http.DefaultClient.Timeout = 1 * time.Minute
 
+	// NetBird uses the system pool for gRPC and relay connections. On devices
+	// without an OS certificate bundle, use the same roots as the HTTP client.
+	x509.SetFallbackRoots(rootcerts.ServerCertPool())
 	err = rootcerts.UpdateDefaultTransport()
 	if err != nil {
 		logger.Warn().Err(err).Msg("failed to load Root CA certificates")
@@ -104,6 +115,9 @@ func Main() {
 		logger.Error().Err(err).Msg("failed to initialize mDNS")
 	}
 
+	setProcTitle("initWireguard")
+	initWireguard()
+
 	setProcTitle("initPrometheus")
 	initPrometheus()
 	if err := setInitialVirtualMediaState(); err != nil {
@@ -114,6 +128,10 @@ func Main() {
 		logger.Warn().Err(err).Msg("failed to init images folder")
 	}
 	initJiggler()
+
+	initTailscale()
+	initNetbird()
+	initVNC()
 
 	// Initialize MQTT
 	initMQTT()
@@ -140,7 +158,7 @@ func Main() {
 				continue
 			}
 
-			if currentSession != nil {
+			if currentSession != nil || vncViewers() > 0 {
 				logger.Debug().Msg("skipping update since a session is active")
 				time.Sleep(1 * time.Minute)
 				continue
@@ -152,13 +170,7 @@ func Main() {
 				continue
 			}
 
-			includePreRelease := config.IncludePreRelease
-			err = otaState.TryUpdate(context.Background(), ota.UpdateParams{
-				DeviceID:          GetDeviceID(),
-				SKU:               GetDeviceSKU(),
-				IncludePreRelease: includePreRelease,
-			})
-			if err != nil {
+			if err := tryAutoUpdate(); err != nil {
 				logger.Warn().Err(err).Msg("failed to auto update")
 			}
 
@@ -170,6 +182,7 @@ func Main() {
 	go RunWebServer()
 
 	go RunWebSecureServer()
+	go runTailscaleCertRenewal()
 	// Web secure server is started only if TLS mode is enabled
 	if config.TLSMode != "" {
 		startWebSecureServer()
@@ -188,6 +201,14 @@ func Main() {
 	<-sigs
 
 	logger.Log().Msg("JetKVM Shutting Down")
+
+	if mDNS != nil {
+		// Close the multicast sockets so we stop responding to
+		// browses immediately. Browsers age the entry out by TTL.
+		if err := mDNS.Stop(); err != nil {
+			logger.Warn().Err(err).Msg("failed to stop mDNS server")
+		}
+	}
 
 	//if fuseServer != nil {
 	//	err := setMassStorageImage(" ")

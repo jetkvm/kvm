@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jetkvm/kvm/internal/audio"
+	"github.com/jetkvm/kvm/internal/rtpclock"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 )
@@ -39,6 +40,16 @@ func stopAudio() {
 	audioMu.Lock()
 	defer audioMu.Unlock()
 	stopAudioLocked()
+}
+
+func syncAudioCapture() {
+	if !effectiveAudioEnabled() {
+		stopAudio()
+		return
+	}
+	if session := activeSession(); session != nil && session.AudioTrack != nil {
+		startAudio(session.AudioTrack)
+	}
 }
 
 // stopAudioIfOwner stops the audio capture only if it is currently bound to
@@ -87,7 +98,8 @@ func runAudioCapture(ctx context.Context, track *webrtc.TrackLocalStaticSample, 
 	audioLogger.Info().Str("codec", codec.String()).Msg("audio capture started")
 	defer audioLogger.Info().Msg("audio capture stopped")
 
-	sample := media.Sample{Duration: 20 * time.Millisecond}
+	sample := media.Sample{Duration: audio.FrameDuration}
+	lastPacket := time.Now()
 	consecutiveErrors := 0
 
 	for {
@@ -100,13 +112,6 @@ func runAudioCapture(ctx context.Context, track *webrtc.TrackLocalStaticSample, 
 		payload, err := capture.ReadEncoded(codec)
 		if err != nil {
 			if errors.Is(err, audio.ErrNoAudioData) {
-				// Partial period or idle ALSA — back off ~half a frame so we
-				// don't spin while the buffer fills.
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(10 * time.Millisecond):
-				}
 				continue
 			}
 			consecutiveErrors++
@@ -129,6 +134,14 @@ func runAudioCapture(ctx context.Context, track *webrtc.TrackLocalStaticSample, 
 		if len(payload) == 0 {
 			continue
 		}
+
+		now := time.Now()
+		if gap := rtpclock.SilenceGap(now.Sub(lastPacket), sample.Duration); gap > 0 {
+			if err := track.WriteSample(media.Sample{Duration: gap}); err != nil {
+				audioLogger.Warn().Err(err).Msg("audio clock step failed")
+			}
+		}
+		lastPacket = now
 
 		sample.Data = payload
 		if err := track.WriteSample(sample); err != nil {
@@ -165,10 +178,14 @@ func openCaptureWithBackoff(ctx context.Context) (*audio.ALSACapture, error) {
 
 // alsaCaptureDevice returns the ALSA device for the UAC1 gadget card.
 func alsaCaptureDevice() string {
+	return "hw:" + alsaGadgetCard() + ",0"
+}
+
+func alsaGadgetCard() string {
 	if card, ok := findALSACard("UAC1Gadget"); ok {
-		return "hw:" + strconv.Itoa(card) + ",0"
+		return strconv.Itoa(card)
 	}
-	return "hw:1,0"
+	return "1"
 }
 
 func findALSACard(cardID string) (int, bool) {

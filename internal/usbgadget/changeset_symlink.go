@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 
 	"github.com/rs/zerolog"
 )
@@ -48,36 +49,9 @@ func checkIfSymlinksInOrder(fc *FileChange, logger *zerolog.Logger) (FileState, 
 		return FileStateUnknown, fmt.Errorf("file is not a directory")
 	}
 
-	files, err := os.ReadDir(fc.Path)
-	symlinks := make([]symlink, 0)
+	symlinks, err := readOrderedSymlinks(fc.Path)
 	if err != nil {
-		return FileStateUnknown, fmt.Errorf("failed to read directory")
-	}
-
-	for _, file := range files {
-		if file.Type()&os.ModeSymlink != os.ModeSymlink {
-			continue
-		}
-
-		path := filepath.Join(fc.Path, file.Name())
-		target, err := os.Readlink(path)
-		if err != nil {
-			return FileStateUnknown, fmt.Errorf("failed to read symlink")
-		}
-
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(fc.Path, target)
-			newTarget, err := filepath.Abs(target)
-			if err != nil {
-				return FileStateUnknown, fmt.Errorf("failed to get absolute path")
-			}
-			target = newTarget
-		}
-
-		symlinks = append(symlinks, symlink{
-			Path:   path,
-			Target: target,
-		})
+		return FileStateUnknown, err
 	}
 
 	// compare the symlinks with the expected symlinks
@@ -88,6 +62,50 @@ func checkIfSymlinksInOrder(fc *FileChange, logger *zerolog.Logger) (FileState, 
 	l.Trace().Interface("expected", fc.ParamSymlinks).Interface("actual", symlinks).Msg("symlinks are not in order")
 
 	return FileStateSymlinkNotInOrderConfigFS, nil
+}
+
+// The gadget binds functions in symlink creation order, which is what
+// the host sees as the interface order. configfs returns directory
+// entries newest first (fs/configfs/dir.c keeps s_children as a LIFO
+// list), so read the raw directory order and reverse it. os.ReadDir
+// sorts by name and would hide the creation order.
+func readOrderedSymlinks(dirPath string) ([]symlink, error) {
+	dir, err := os.Open(dirPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open directory")
+	}
+	files, err := dir.ReadDir(-1)
+	dir.Close()
+	if err != nil {
+		return nil, fmt.Errorf("failed to read directory")
+	}
+	slices.Reverse(files)
+
+	symlinks := make([]symlink, 0)
+	for _, file := range files {
+		if file.Type()&os.ModeSymlink != os.ModeSymlink {
+			continue
+		}
+
+		path := filepath.Join(dirPath, file.Name())
+		target, err := os.Readlink(path)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read symlink")
+		}
+
+		if !filepath.IsAbs(target) {
+			target, err = filepath.Abs(filepath.Join(dirPath, target))
+			if err != nil {
+				return nil, fmt.Errorf("failed to get absolute path")
+			}
+		}
+
+		symlinks = append(symlinks, symlink{
+			Path:   path,
+			Target: target,
+		})
+	}
+	return symlinks, nil
 }
 
 func recreateSymlinks(fc *FileChange, logger *zerolog.Logger) error {

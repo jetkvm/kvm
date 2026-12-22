@@ -23,6 +23,9 @@ func (s *State) updateApp(ctx context.Context, appUpdate *componentUpdateStatus,
 	if err := s.downloadFile(ctx, appUpdatePath, appUpdate.url, "app"); err != nil {
 		return s.componentUpdateError("Error downloading app update", err, &l)
 	}
+	if err := syncFilesystem(); err != nil {
+		return s.componentUpdateError("Error syncing filesystem", err, &l)
+	}
 
 	downloadFinished := time.Now()
 	appUpdate.downloadFinishedAt = downloadFinished

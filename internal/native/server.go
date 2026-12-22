@@ -2,7 +2,6 @@ package native
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"net"
 	"os"
@@ -95,18 +94,32 @@ func RunNativeProcess(binaryName string) {
 	}
 	logger.Info().Str("videoStreamSocketPath", proxyOptions.VideoStreamUnixSocket).Msg("connected to video stream socket")
 
-	nativeOptions := proxyOptions.toNativeOptions()
-	nativeOptions.OnVideoFrameReceived = func(frame []byte, duration time.Duration) {
-		// Write 4-byte frame length prefix, then frame data
-		var frameSizeBuffer [4]byte
-		binary.LittleEndian.PutUint32(frameSizeBuffer[:], uint32(len(frame)))
-
-		if _, err := conn.Write(frameSizeBuffer[:]); err != nil {
-			logger.Fatal().Err(err).Msg("failed to write frame size to video stream socket")
+	var sockFile *os.File
+	if unixConn, ok := conn.(*net.UnixConn); ok {
+		if f, err := unixConn.File(); err == nil {
+			sockFile = f
+			defer sockFile.Close()
+			if err := videoSetTransport(int(sockFile.Fd()), proxyOptions.VideoRingFD); err != nil {
+				logger.Warn().Err(err).Int("ringFD", proxyOptions.VideoRingFD).Msg("direct C video transport unavailable, falling back to Go transport")
+			} else {
+				logger.Info().Int("ringFD", proxyOptions.VideoRingFD).Msg("direct C shared-memory video transport enabled")
+			}
+		} else {
+			logger.Warn().Err(err).Msg("failed to obtain raw fd for video stream socket")
 		}
-		if _, err := conn.Write(frame); err != nil {
+	}
+
+	nativeOptions := proxyOptions.toNativeOptions()
+	writeFrame := func(kind byte, frame []byte, pts time.Duration) {
+		if err := writeVideoFrame(conn, kind, frame, pts); err != nil {
 			logger.Fatal().Err(err).Msg("failed to write frame to video stream socket")
 		}
+	}
+	nativeOptions.OnVideoFrameReceived = func(frame []byte, pts time.Duration, codec int) {
+		writeFrame(videoFrameKind(codec), frame, pts)
+	}
+	nativeOptions.OnJPEGFrameReceived = func(frame []byte, pts time.Duration) {
+		writeFrame(videoFrameKindJPEG, frame, pts)
 	}
 	nativeOptions.OnVideoStateChange = func(state VideoState) {
 		updateProcessTitle(&state)

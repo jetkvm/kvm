@@ -3,6 +3,7 @@ package types
 import (
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/guregu/null/v6"
 )
@@ -11,8 +12,8 @@ import (
 type IPv4StaticConfig struct {
 	Address null.String `json:"address,omitempty" validate_type:"ipv4" required:"true"`
 	Netmask null.String `json:"netmask,omitempty" validate_type:"ipv4" required:"true"`
-	Gateway null.String `json:"gateway,omitempty" validate_type:"ipv4" required:"true"`
-	DNS     []string    `json:"dns,omitempty" validate_type:"ipv4" required:"true"`
+	Gateway null.String `json:"gateway,omitempty" validate_type:"ipv4"`
+	DNS     []string    `json:"dns,omitempty" validate_type:"ipv4"`
 }
 
 // IPv6StaticConfig represents static IPv6 configuration
@@ -30,8 +31,6 @@ type MDNSListenOptions struct {
 
 // NetworkConfig represents the complete network configuration for an interface
 type NetworkConfig struct {
-	DHCPClient null.String `json:"dhcp_client,omitempty" one_of:"jetdhcpc,udhcpc" default:"udhcpc"`
-
 	Hostname  null.String `json:"hostname,omitempty" validate_type:"hostname"`
 	HTTPProxy null.String `json:"http_proxy,omitempty" validate_type:"proxy"`
 	Domain    null.String `json:"domain,omitempty" validate_type:"hostname"`
@@ -39,7 +38,7 @@ type NetworkConfig struct {
 	IPv4Mode   null.String       `json:"ipv4_mode,omitempty" one_of:"dhcp,static,disabled" default:"dhcp"`
 	IPv4Static *IPv4StaticConfig `json:"ipv4_static,omitempty" required_if:"IPv4Mode=static"`
 
-	IPv6Mode   null.String       `json:"ipv6_mode,omitempty" one_of:"slaac,dhcpv6,slaac_and_dhcpv6,static,link_local,disabled" default:"slaac"`
+	IPv6Mode   null.String       `json:"ipv6_mode,omitempty" one_of:"slaac,static,link_local,disabled" default:"slaac"`
 	IPv6Static *IPv6StaticConfig `json:"ipv6_static,omitempty" required_if:"IPv6Mode=static"`
 
 	LLDPMode                null.String `json:"lldp_mode,omitempty" one_of:"disabled,basic,all" default:"basic"`
@@ -51,6 +50,13 @@ type NetworkConfig struct {
 	TimeSyncParallel        null.Int    `json:"time_sync_parallel,omitempty" default:"4"`
 	TimeSyncNTPServers      []string    `json:"time_sync_ntp_servers,omitempty" validate_type:"hostname_or_ipv4_or_ipv6" required_if:"TimeSyncOrdering=ntp_user_provided"`
 	TimeSyncHTTPUrls        []string    `json:"time_sync_http_urls,omitempty" validate_type:"url" required_if:"TimeSyncOrdering=http_user_provided"`
+}
+
+func (c *NetworkConfig) Migrate() {
+	switch c.IPv6Mode.String {
+	case "dhcpv6", "slaac_and_dhcpv6":
+		c.IPv6Mode = null.StringFrom("slaac")
+	}
 }
 
 // GetMDNSMode returns the MDNS mode configuration
@@ -84,6 +90,27 @@ func (c *NetworkConfig) GetTransportProxyFunc() func(*http.Request) (*url.URL, e
 			return proxyURL, nil
 		}
 	}
+}
+
+// Redacted returns c for logging or the diagnostics download, with the
+// password in the HTTP proxy URL masked, as in http://user:xxxxx@proxy:3128.
+// Any other proxy that contains an "@", and so may still hold credentials, is
+// replaced as a whole: one that does not parse, parses without a user, or has
+// a path, query or fragment, which is how an unescaped "/", "?" or "#" in a
+// password parses. c is returned as is when there is nothing to mask, and is
+// never changed.
+func (c *NetworkConfig) Redacted() *NetworkConfig {
+	if c == nil || !strings.Contains(c.HTTPProxy.String, "@") {
+		return c
+	}
+	redacted := *c
+	proxyURL, err := url.Parse(c.HTTPProxy.String)
+	if err == nil && proxyURL.User != nil && proxyURL.Path == "" && proxyURL.RawQuery == "" && proxyURL.Fragment == "" {
+		redacted.HTTPProxy = null.StringFrom(proxyURL.Redacted())
+	} else {
+		redacted.HTTPProxy = null.StringFrom("[redacted]")
+	}
+	return &redacted
 }
 
 // NetworkConfig interface for backward compatibility

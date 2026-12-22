@@ -1,7 +1,8 @@
-import { test, expect } from "@playwright/test";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+
+import { test, expect } from "@playwright/test";
 
 import {
   getCurrentVersion,
@@ -80,7 +81,7 @@ test.describe("OTA Upgrade to Signed Release", () => {
     await rebootDeviceViaSSH();
   });
 
-  test("current build accepts signed update", async ({ page }) => {
+  test("current build accepts signed update @ota", async ({ page }) => {
     await test.step("Verify device is running the dev build", async () => {
       await page.goto("/settings/general/update");
       await page.waitForLoadState("networkidle");
@@ -91,7 +92,7 @@ test.describe("OTA Upgrade to Signed Release", () => {
     });
 
     await test.step("Trigger signed update", async () => {
-      const updateButton = page.getByRole("button", { name: "Update Now" });
+      const updateButton = page.getByRole("button", { name: "Update now" });
       await expect(updateButton).toBeVisible({ timeout: 30000 });
       await updateButton.click();
 

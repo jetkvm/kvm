@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { Logger } from "tslog";
 
 import { useRTCStore } from "@hooks/stores";
 
 import {
   CancelKeyboardMacroReportMessage,
+  TypeTextMessage,
   HID_RPC_VERSION,
   HandshakeMessage,
   KeyboardMacroStep,
@@ -15,6 +16,7 @@ import {
   MouseReportMessage,
   PointerReportMessage,
   RpcMessage,
+  WheelReportMessage,
   unmarshalHidRpcMessage,
 } from "./hidRpc";
 
@@ -164,15 +166,12 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
     rpcHidChannel,
     rpcHidUnreliableChannel,
     rpcHidUnreliableNonOrderedChannel,
-    setRpcHidProtocolVersion,
     rpcHidProtocolVersion,
-    hidRpcDisabled,
   } = useRTCStore();
 
   const rpcHidReady = useMemo(() => {
-    if (hidRpcDisabled) return false;
     return rpcHidChannel?.readyState === "open" && rpcHidProtocolVersion !== null;
-  }, [rpcHidChannel, rpcHidProtocolVersion, hidRpcDisabled]);
+  }, [rpcHidChannel, rpcHidProtocolVersion]);
 
   const rpcHidUnreliableReady = useMemo(() => {
     return rpcHidUnreliableChannel?.readyState === "open" && rpcHidProtocolVersion !== null;
@@ -185,22 +184,19 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
   }, [rpcHidProtocolVersion, rpcHidUnreliableNonOrderedChannel?.readyState]);
 
   const rpcHidStatus = useMemo(() => {
-    if (hidRpcDisabled) return "disabled";
-
     if (!rpcHidChannel) return "N/A";
     if (rpcHidChannel.readyState !== "open") return rpcHidChannel.readyState;
     if (!rpcHidProtocolVersion) return "handshaking";
     return `ready (v${rpcHidProtocolVersion}${rpcHidUnreliableReady ? "+u" : ""})`;
-  }, [rpcHidChannel, rpcHidProtocolVersion, rpcHidUnreliableReady, hidRpcDisabled]);
+  }, [rpcHidChannel, rpcHidProtocolVersion, rpcHidUnreliableReady]);
 
   const sendMessage = useCallback(
     (
       message: RpcMessage,
       { ignoreHandshakeState, useUnreliableChannel, requireOrdered = true }: sendMessageParams = {},
-    ) => {
-      if (hidRpcDisabled) return;
-      if (rpcHidChannel?.readyState !== "open") return;
-      if (!rpcHidReady && !ignoreHandshakeState) return;
+    ): boolean => {
+      if (rpcHidChannel?.readyState !== "open") return false;
+      if (!rpcHidReady && !ignoreHandshakeState) return false;
 
       let data: Uint8Array | undefined;
       try {
@@ -208,24 +204,24 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
       } catch (e) {
         logger.error("Failed to marshal message", e);
       }
-      if (!data) return;
+      if (!data) return false;
 
       if (useUnreliableChannel) {
         if (requireOrdered && rpcHidUnreliableReady) {
           rpcHidUnreliableChannel?.send(data as unknown as ArrayBuffer);
-          return;
+          return true;
         } else if (!requireOrdered && rpcHidUnreliableNonOrderedReady) {
           rpcHidUnreliableNonOrderedChannel?.send(data as unknown as ArrayBuffer);
-          return;
+          return true;
         }
       }
 
-      rpcHidChannel?.send(data as unknown as ArrayBuffer);
+      rpcHidChannel.send(data as unknown as ArrayBuffer);
+      return true;
     },
     [
       rpcHidChannel,
       rpcHidUnreliableChannel,
-      hidRpcDisabled,
       rpcHidUnreliableNonOrderedChannel,
       rpcHidReady,
       rpcHidUnreliableReady,
@@ -247,14 +243,18 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
     [sendMessage],
   );
 
-  const lastAbsButtons = useRef(0);
+  // Button authority belongs to one channel/handshake. The first report must
+  // establish it reliably, including when a held button survives reconnect.
+  const lastAbsButtons = useMemo(
+    () => ({ current: null as number | null }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Reset button authority for each channel and handshake.
+    [rpcHidChannel, rpcHidReady],
+  );
 
   const reportAbsMouseEvent = useCallback(
     (x: number, y: number, buttons: number) => {
       const buttonsChanged = buttons !== lastAbsButtons.current;
-      lastAbsButtons.current = buttons;
-
-      sendMessage(new PointerReportMessage(x, y, buttons), {
+      const sent = sendMessage(new PointerReportMessage(x, y, buttons), {
         // Use the reliable channel for button state changes to guarantee delivery.
         // Movement-only events use the unreliable channel for lower latency;
         // lost movement packets self-correct via subsequent mousemove events,
@@ -262,21 +262,35 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
         // no such redundancy and must not be dropped.
         useUnreliableChannel: !buttonsChanged,
       });
+      if (sent) lastAbsButtons.current = buttons;
     },
-    [sendMessage],
+    [sendMessage, lastAbsButtons],
   );
 
   const reportRelMouseEvent = useCallback(
     (dx: number, dy: number, buttons: number) => {
       sendMessage(new MouseReportMessage(dx, dy, buttons));
+      lastAbsButtons.current = null;
+    },
+    [sendMessage, lastAbsButtons],
+  );
+
+  const reportWheelEvent = useCallback(
+    (deltaY: number, deltaX: number) => {
+      sendMessage(new WheelReportMessage(deltaY, deltaX));
     },
     [sendMessage],
   );
 
   const reportKeyboardMacroEvent = useCallback(
-    (steps: KeyboardMacroStep[]) => {
-      sendMessage(new KeyboardMacroReportMessage(false, steps.length, steps));
-    },
+    (run: number, steps: KeyboardMacroStep[]) =>
+      sendMessage(new KeyboardMacroReportMessage(run, steps.length, steps)),
+    [sendMessage],
+  );
+
+  const reportTypeText = useCallback(
+    (text: string, delay: number, flags = 0, run = 0) =>
+      sendMessage(new TypeTextMessage(flags, run, delay, text)),
     [sendMessage],
   );
 
@@ -289,8 +303,7 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
   }, [sendMessage]);
 
   useEffect(() => {
-    if (!rpcHidChannel) return;
-    if (hidRpcDisabled) return;
+    if (!rpcHidChannel || !onHidRpcMessage) return;
 
     const messageHandler = (e: MessageEvent) => {
       if (typeof e.data === "string") {
@@ -310,28 +323,21 @@ export function useHidRpc(onHidRpcMessage?: (payload: RpcMessage) => void) {
       // setting `esbuild.pure` doesn't work
       /* @__PURE__ */ logger.debug("Received message", message);
 
-      onHidRpcMessage?.(message);
-    };
-
-    const errorHandler = (e: Event) => {
-      console.error(`Error on rpcHidChannel '${rpcHidChannel.label}': ${e}`);
+      onHidRpcMessage(message);
     };
 
     rpcHidChannel.addEventListener("message", messageHandler);
-    rpcHidChannel.addEventListener("error", errorHandler);
-
-    return () => {
-      rpcHidChannel.removeEventListener("message", messageHandler);
-      rpcHidChannel.removeEventListener("error", errorHandler);
-    };
-  }, [rpcHidChannel, onHidRpcMessage, setRpcHidProtocolVersion, hidRpcDisabled]);
+    return () => rpcHidChannel.removeEventListener("message", messageHandler);
+  }, [rpcHidChannel, onHidRpcMessage]);
 
   return {
     reportKeyboardEvent,
     reportKeypressEvent,
     reportAbsMouseEvent,
     reportRelMouseEvent,
+    reportWheelEvent,
     reportKeyboardMacroEvent,
+    reportTypeText,
     cancelOngoingKeyboardMacro,
     reportKeypressKeepAlive,
     rpcHidProtocolVersion,

@@ -20,13 +20,13 @@ type Native struct {
 	displayRotation      uint16
 	defaultQualityFactor float64
 	onVideoStateChange   func(state VideoState)
-	onVideoFrameReceived func(frame []byte, duration time.Duration)
+	onVideoFrameReceived func(frame []byte, pts time.Duration, codec int)
+	onJPEGFrameReceived  func(frame []byte, pts time.Duration)
 	onIndevEvent         func(event string)
 	onRpcEvent           func(event string)
 	sleepModeSupported   bool
 	videoLock            sync.Mutex
 	screenLock           sync.Mutex
-	extraLock            sync.Mutex
 }
 
 type NativeOptions struct {
@@ -36,7 +36,10 @@ type NativeOptions struct {
 	DefaultQualityFactor float64
 	MaxRestartAttempts   uint
 	OnVideoStateChange   func(state VideoState)
-	OnVideoFrameReceived func(frame []byte, duration time.Duration)
+	OnVideoFrameReceived func(frame []byte, pts time.Duration, codec int)
+	OnVideoFrameBuffer   func(frame *FrameBuffer, pts time.Duration, codec int)
+	OnJPEGFrameReceived  func(frame []byte, pts time.Duration)
+	OnJPEGFrameBuffer    func(frame *FrameBuffer, pts time.Duration)
 	OnIndevEvent         func(event string)
 	OnRpcEvent           func(event string)
 	OnNativeRestart      func()
@@ -78,9 +81,14 @@ func NewNative(opts NativeOptions) *Native {
 
 	onVideoFrameReceived := opts.OnVideoFrameReceived
 	if onVideoFrameReceived == nil {
-		onVideoFrameReceived = func(frame []byte, duration time.Duration) {
-			nativeLogger.Trace().Interface("frame", frame).Dur("duration", duration).Msg("video frame received")
+		onVideoFrameReceived = func(frame []byte, pts time.Duration, _ int) {
+			nativeLogger.Trace().Interface("frame", frame).Dur("pts", pts).Msg("video frame received")
 		}
+	}
+
+	onJPEGFrameReceived := opts.OnJPEGFrameReceived
+	if onJPEGFrameReceived == nil {
+		onJPEGFrameReceived = func(frame []byte, pts time.Duration) {}
 	}
 
 	onIndevEvent := opts.OnIndevEvent
@@ -114,6 +122,7 @@ func NewNative(opts NativeOptions) *Native {
 		defaultQualityFactor: defaultQualityFactor,
 		onVideoStateChange:   onVideoStateChange,
 		onVideoFrameReceived: onVideoFrameReceived,
+		onJPEGFrameReceived:  onJPEGFrameReceived,
 		onIndevEvent:         onIndevEvent,
 		onRpcEvent:           onRpcEvent,
 		sleepModeSupported:   sleepModeSupported,
@@ -125,7 +134,9 @@ func NewNative(opts NativeOptions) *Native {
 func (n *Native) Start() error {
 	// set up singleton
 	setInstance(n)
-	setUpNativeHandlers()
+	if err := setUpNativeHandlers(); err != nil {
+		return err
+	}
 
 	// start the native video
 	go n.handleLogChan()
