@@ -26,7 +26,8 @@ import (
 )
 
 const (
-	maxFrameSize                   = 1920 * 1080
+	// maxFrameSize fits a full 1920x1200 frame at 1.5 bytes per pixel.
+	maxFrameSize                   = 1920 * 1200 * 3 / 2
 	videoFrameHeaderSize           = 4 + 8 + 1
 	videoFrameKindH264        byte = 0
 	videoFrameKindJPEG        byte = 1
