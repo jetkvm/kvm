@@ -32,6 +32,7 @@ const (
 var (
 	errScreenshotServiceVideo = errors.New("a screenshot is not available while OS Services sends the video. A person can turn off Video in the OS Services settings of the web UI. An Admin token can call setOsServicesSettings with settings {\"video_enabled\": false}")
 	errScreenshotSwitching    = errors.New("the video is switching between OS Services and the HDMI capture. Try again in a few seconds")
+	errScreenshotNoPicture    = errors.New("the connected computer sends no picture. Its display can be asleep. A key press can wake it")
 	errScreenshotNoAnswer     = errors.New("OS Services did not send the screenshot")
 	errScreenshotWrongImage   = errors.New("OS Services sent a screenshot that is not the image it describes")
 )
@@ -67,8 +68,10 @@ func (s *osServicesService) snapshotStream() (osservices.State, error) {
 			return st, errScreenshotServiceVideo
 		case st.Source == osservices.SourceGuest && st.StreamStarted:
 			return st, nil
-		case !s.video.owned.Load() || time.Now().After(deadline):
+		case !s.video.owned.Load():
 			return st, errScreenshotSwitching
+		case time.Now().After(deadline):
+			return st, errScreenshotNoPicture
 		}
 		time.Sleep(osServicesTick)
 	}

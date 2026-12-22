@@ -805,6 +805,33 @@ func TestVideoIdleKeepsTheDisplay(t *testing.T) {
 	}
 }
 
+func TestVideoViewerReturnsKeepTheRetryBudget(t *testing.T) {
+	h := videoOpen(t, settings1080p())
+	for i := 0; i < 5; i++ {
+		h.v.noViewer = false
+		h.videoSwitchShown()
+		if h.v.presents != i+1 {
+			t.Fatalf("presents %d", h.v.presents)
+		}
+		for range 3 {
+			h.videoWait(3000)
+			h.videoIdle()
+			h.videoStatus(false, false, 0, 0, 0, 0)
+			h.videoWait(1000)
+			h.v.noViewer = false
+			h.s.DisplayStatus(true, true)
+			h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+			h.videoStatus(true, true, 1920, 1080, 30, 0)
+		}
+		h.videoIdle()
+		h.videoWait(1000)
+		h.videoReconnect()
+	}
+	if h.s.recovery.blocked || len(h.s.recovery.startsMS) != 0 {
+		t.Fatalf("shown switches counted: %+v", h.s.recovery)
+	}
+}
+
 func TestVideoViewerReturnsDuringIdleStop(t *testing.T) {
 	h := hevcShow(t)
 	h.videoIdle()

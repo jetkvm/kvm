@@ -591,6 +591,7 @@ type Session struct {
 	videoDisplayHeld    bool
 	recovery            videoRecovery
 	videoSwitchRefunded bool
+	videoShownMS        int64
 	videoPTSValid       bool
 	videoPTSUS          uint64
 	VideoCounters       VideoCounters

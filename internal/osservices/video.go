@@ -22,6 +22,9 @@ func (s *Session) videoCodecOffered() bool {
 func (s *Session) setSource(source VideoSource) {
 	s.videoSource = source
 	s.videoSourceMS = s.nowMS()
+	if source == SourceGuest && s.videoShownMS == 0 {
+		s.videoShownMS = s.videoSourceMS
+	}
 	s.notifyState()
 }
 
@@ -150,6 +153,7 @@ func (s *Session) videoStartSwitch() {
 	refusal := videoBlocked
 	if s.recovery.allow(s.nowMS()) {
 		s.videoSwitchRefunded = false
+		s.videoShownMS = 0
 		s.VideoCounters.Switches++
 		// Each switch starts at the static targets.
 		kbps, _ := videoTargets(&s.settings)
@@ -1005,7 +1009,7 @@ func (s *Session) videoAdapt(now int64) {
 
 func (s *Session) videoTick(now int64) {
 	elapsed := now - s.videoSourceMS
-	if s.videoSource == SourceGuest && elapsed >= videoRetryShownMS {
+	if s.videoSource == SourceGuest && now-s.videoShownMS >= videoRetryShownMS {
 		s.videoRefundSwitch()
 	}
 	switch {
