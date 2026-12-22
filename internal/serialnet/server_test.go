@@ -1052,3 +1052,75 @@ func TestClientCannotChangeTheLineWhileItIsBeingReplaced(t *testing.T) {
 		t.Fatalf("applied %+v, want 57600 baud with 7 data bits last", modes)
 	}
 }
+
+func TestStopWaitsForInputAndRefusesItAfterwards(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	var writes atomic.Int32
+	s := NewServer(NewHub(), Deps{
+		Write: func([]byte, string) {
+			writes.Add(1)
+			close(started)
+			<-release
+		},
+		BindAddr: func(int) string { return "127.0.0.1:0" },
+	})
+	if err := s.Apply(true, ser2netSettings(ProtocolRaw, 1)); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.register(transportTCP, "test", anyGeneration, func() {})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	go s.toUART(c, []byte("a"))
+	<-started
+	stopped := make(chan struct{})
+	go func() {
+		s.Stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+		t.Fatal("Stop returned while the client's input was still being written")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	<-stopped
+
+	// The port may have a new owner by now; a late read must not reach it,
+	// even once the service is back.
+	if err := s.Apply(true, ser2netSettings(ProtocolRaw, 1)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Stop)
+	s.toUART(c, []byte("late"))
+	if err := s.admitted(c, func() error { return nil }); !errors.Is(err, errDisabled) {
+		t.Fatalf("a dropped client's break was admitted: %v", err)
+	}
+	if n := writes.Load(); n != 1 {
+		t.Fatalf("%d writes reached the UART, want 1", n)
+	}
+}
+
+func TestWebConsoleSendsNoOutputAfterLoginEnds(t *testing.T) {
+	var loggedOut atomic.Bool
+	s, _, url := webAuthServer(t, WebAuth{Valid: func() bool { return !loggedOut.Load() }})
+	// Only the output itself can notice the login has ended.
+	s.webAuthInterval = time.Hour
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ws.CloseNow() }()
+	waitClients(t, s, 1)
+	waitSubscribers(t, s, 1)
+
+	loggedOut.Store(true)
+	s.hub.Broadcast([]byte("secret"))
+	_, p, err := ws.Read(ctx)
+	if websocket.CloseStatus(err) != CloseSessionExpired {
+		t.Fatalf("read %q, %v; want the session closed and no output", p, err)
+	}
+}

@@ -67,7 +67,12 @@ interface SerialNetworkStatus {
 const SERIAL_NETWORK_STATUS_POLL_MS = 3000;
 
 // Ports the device already serves on; the device refuses them too.
-const RESERVED_SER2NET_PORTS: Record<number, string> = { 22: "SSH", 80: "HTTP", 443: "HTTPS" };
+const RESERVED_SER2NET_PORTS: Record<number, string> = {
+  22: "SSH",
+  80: "HTTP",
+  443: "HTTPS",
+  5900: "VNC",
+};
 
 type View = { name: "main" } | { name: "settings" } | { name: "command"; id?: string };
 
