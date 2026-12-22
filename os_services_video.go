@@ -315,10 +315,10 @@ func (v *guestVideo) writer() {
 			pts += step
 			// The timing log has the frame when the track sent packets
 			// for it.
-			_, sent := session.videoTap.Last()
-			if err := session.writeVideoFrame(videoClockService, data, pts); err != nil {
+			timestamp, sent, err := session.writeVideoFrame(videoClockService, data, pts)
+			if err != nil {
 				osServicesLogger.Debug().Err(err).Msg("cannot write service video")
-			} else if timestamp, now := session.videoTap.Last(); now != sent {
+			} else if sent {
 				timinglog.Frame(timestamp, f.received)
 			}
 		}

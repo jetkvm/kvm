@@ -39,11 +39,33 @@ FetchContent_Declare(
     )
 FetchContent_MakeAvailable(lvgl)
 
+set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    boringssl
+    GIT_REPOSITORY https://github.com/google/boringssl.git
+    GIT_TAG 0.20261208.0
+    GIT_SHALLOW 1
+    UPDATE_DISCONNECTED 1
+    )
+FetchContent_GetProperties(boringssl)
+if(NOT boringssl_POPULATED)
+    FetchContent_Populate(boringssl)
+    add_subdirectory(${boringssl_SOURCE_DIR} ${boringssl_BINARY_DIR} EXCLUDE_FROM_ALL)
+endif()
+foreach(target crypto fipsmodule)
+    target_compile_definitions(${target} PRIVATE OPENSSL_STATIC_ARMCAP OPENSSL_STATIC_ARMCAP_NEON)
+    target_compile_options(${target} PRIVATE
+        -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard -ffunction-sections -fdata-sections
+        $<$<COMPILE_LANGUAGE:C,CXX>:-Wno-error>
+        $<$<COMPILE_LANGUAGE:CXX>:-Wno-attributes>)
+endforeach()
+
 # Get source files, excluding CMake generated files
 file(GLOB_RECURSE sources CONFIGURE_DEPENDS "*.c" "ui/*.c")
 list(FILTER sources EXCLUDE REGEX "CMakeFiles.*CompilerId.*\\.c$")
 # Exclude main.c from library sources (it's used for the binary target)
 list(FILTER sources EXCLUDE REGEX "main\\.c$")
+list(FILTER sources EXCLUDE REGEX "boringssl-src")
 
 add_library(jknative STATIC ${sources} ${CMAKE_CURRENT_SOURCE_DIR}/ctrl.h)
 
@@ -81,3 +103,7 @@ target_link_libraries(jknative-bin PRIVATE
 
 install(TARGETS jknative DESTINATION lib)
 install(TARGETS jknative-bin DESTINATION bin)
+add_dependencies(jknative crypto)
+install(CODE "execute_process(COMMAND ${CMAKE_STRIP} --strip-debug $<TARGET_FILE:crypto>)")
+install(FILES $<TARGET_FILE:crypto> DESTINATION lib RENAME libboringcrypto.a)
+install(DIRECTORY ${boringssl_SOURCE_DIR}/include/openssl DESTINATION include)
