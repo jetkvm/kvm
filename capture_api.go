@@ -102,9 +102,10 @@ func callBounded(name string, fn func() error) (late <-chan error, err error) {
 	}
 }
 
-// settleAfterAbandonedStart reconciles the pipeline after a start that timed out
-// and finished later. Acquisition had already failed and released everything,
-// so nothing else would notice that the start went through.
+// settleAfterAbandonedStart reconciles the pipeline after a native call (a
+// start, or waking the capture chip) that timed out and finished later. The
+// caller had already moved on, so nothing else would notice that it went
+// through. It leaves video alone while a recording or another owner needs it.
 func settleAfterAbandonedStart(late <-chan error) {
 	if late == nil {
 		return
@@ -129,9 +130,12 @@ func settleVideoLocked(reason string) {
 		return
 	}
 	if getActiveSessions() > 0 {
-		// A viewer is connected. If its tab is hidden, its pause was set aside
-		// while recording; apply it now.
-		if videoPausedBy != nil && videoPauseForHiddenTab {
+		// A viewer is connected. If it paused the video, that pause may have been
+		// set aside while recording (a hidden tab), or undone by a start that
+		// finished late (any pause, including an upload or virtual media dialog
+		// that needs the encoder down); apply it again now. Stopping is harmless
+		// when the video is already down.
+		if videoPausedBy != nil {
 			_ = withTimeout("stopping video", nativeInstance.VideoStop)
 		}
 		return
@@ -206,7 +210,10 @@ func startNativeVideoForCaptureLocked() error {
 		undo()
 		return err
 	}
-	_ = withTimeout("waking the capture chip", func() error { return nativeInstance.VideoSetSleepMode(false) })
+	// An abandoned wake can finish after the idle timer has put the chip back to
+	// sleep, which would leave it awake with nobody using it; settle reconciles.
+	late, _ := callBounded("waking the capture chip", func() error { return nativeInstance.VideoSetSleepMode(false) })
+	settleAfterAbandonedStart(late)
 	// The codec setter only changes the setting, and starting an encoder that is
 	// already running is a no-op. After an H.265 viewer leaves, a screenshot can
 	// have started the encoder with the retained H.265 setting, so stop it first
