@@ -40,7 +40,8 @@ type extensionPort struct {
 	sink       Sink
 	settings   consoleSettings
 	// lineModeFailed is set when applying the saved line settings to the UART
-	// failed, so that saving the same settings again tries again.
+	// failed, on a save or when restoring them after a client's session, so
+	// that saving the same settings again tries again.
 	lineModeFailed bool
 }
 
@@ -216,8 +217,15 @@ func (e *extensionPort) setLineMode(mode *serial.Mode) error {
 		return err
 	}
 	if err := e.port.SetMode(mode); err != nil {
+		// A client's session is over and the saved settings didn't come back.
+		if e.settings.mode != nil && *mode == *e.settings.mode {
+			e.lineModeFailed = true
+		}
 		return err
 	}
+	// The UART took a mode since the last failure, so nothing is pending: a
+	// client's override must not be undone by a later, unrelated save.
+	e.lineModeFailed = false
 	serialPortTracker.SetMode(*mode)
 	return nil
 }

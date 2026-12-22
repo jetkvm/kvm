@@ -63,7 +63,7 @@ var (
 	errLineModeBusy = errors.New("line settings are in use by another client")
 
 	// Ports the device already serves on.
-	reservedPorts = map[int]string{22: "SSH", 80: "HTTP", 443: "HTTPS"}
+	reservedPorts = map[int]string{22: "SSH", 80: "HTTP", 443: "HTTPS", 5900: "VNC"}
 )
 
 var (
@@ -245,6 +245,12 @@ type Server struct {
 	// settings it never connected with.
 	gen uint64
 
+	// admit is held for reading while a client's input, break or line
+	// change reaches the UART, and for writing while clients are dropped. So
+	// once Stop or Apply returns, nothing from a dropped client can reach the
+	// port, including whatever holds it next. Lock order: admit, lineMu, mu.
+	admit sync.RWMutex
+
 	// lineMu guards the RFC 2217 line-settings lease: the first client to
 	// change the UART's line settings owns them until it disconnects, and
 	// other clients can't change them in the meantime. Lock order: lineMu,
@@ -301,6 +307,8 @@ func NewServer(hub *Hub, deps Deps) *Server {
 // extension is loaded). A change drops connected clients; re-applying the
 // same settings keeps them.
 func (s *Server) Apply(active bool, st Settings) error {
+	s.admit.Lock()
+	defer s.admit.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -347,6 +355,8 @@ func (s *Server) Apply(active bool, st Settings) error {
 
 // Stop closes the listener and drops every network client.
 func (s *Server) Stop() {
+	s.admit.Lock()
+	defer s.admit.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.stopLocked()
@@ -436,12 +446,33 @@ func (s *Server) dropLocked(c *client) {
 	logger.Info().Str("transport", c.transport).Str("remote", c.remote).Msg("serial network client disconnected")
 }
 
-func (s *Server) toUART(p []byte, transport string) {
+// connected reports whether c is still a client; it isn't once dropped.
+func (s *Server) connected(c *client) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.clients[c]
+	return ok
+}
+
+// admitted runs op, which acts on the UART for c, unless c has been dropped.
+func (s *Server) admitted(c *client, op func() error) error {
+	s.admit.RLock()
+	defer s.admit.RUnlock()
+	if !s.connected(c) {
+		return errDisabled
+	}
+	return op()
+}
+
+func (s *Server) toUART(c *client, p []byte) {
 	if len(p) == 0 || s.write == nil {
 		return
 	}
-	bytesTotal.WithLabelValues(transport, "to_uart").Add(float64(len(p)))
-	s.write(p, transport)
+	_ = s.admitted(c, func() error {
+		bytesTotal.WithLabelValues(c.transport, "to_uart").Add(float64(len(p)))
+		s.write(p, c.transport)
+		return nil
+	})
 }
 
 func (s *Server) acceptLoop(ln net.Listener, protocol string, gen uint64) {
@@ -493,10 +524,14 @@ func (s *Server) serveTCP(conn net.Conn, protocol string, gen uint64) {
 
 	var tn *telnetSession
 	if protocol == ProtocolRFC2217 {
+		var sendBreak func() error
+		if s.sendBreak != nil {
+			sendBreak = func() error { return s.admitted(client, s.sendBreak) }
+		}
 		tn = newTelnetSession(
 			s.currentLineMode(),
 			func(change func(*serial.Mode)) (serial.Mode, error) { return s.setLineModeFor(client, change) },
-			s.sendBreak,
+			sendBreak,
 			sub.purge,
 		)
 		defer s.releaseLineMode(client)
@@ -513,6 +548,10 @@ func (s *Server) serveTCP(conn net.Conn, protocol string, gen uint64) {
 		for {
 			select {
 			case p := <-sub.ch:
+				// A dropped client's socket may not be closed yet.
+				if !s.connected(client) {
+					return
+				}
 				bytesTotal.WithLabelValues(transportTCP, "from_uart").Add(float64(len(p)))
 				if tn != nil {
 					p = telnetEscapeIAC(p)
@@ -540,7 +579,7 @@ func (s *Server) serveTCP(conn net.Conn, protocol string, gen uint64) {
 					}
 				}
 			}
-			s.toUART(data, transportTCP)
+			s.toUART(client, data)
 		}
 		if err != nil {
 			break
@@ -576,6 +615,8 @@ func (s *Server) currentLineModeLocked() serial.Mode {
 // from under another. A change that changes nothing is not a change: it
 // claims nothing and just reports the settings.
 func (s *Server) setLineModeFor(c *client, change func(*serial.Mode)) (serial.Mode, error) {
+	s.admit.RLock()
+	defer s.admit.RUnlock()
 	s.lineMu.Lock()
 	defer s.lineMu.Unlock()
 
@@ -591,10 +632,7 @@ func (s *Server) setLineModeFor(c *client, change func(*serial.Mode)) (serial.Mo
 	if s.lineOwner != nil && s.lineOwner != c {
 		return current, errLineModeBusy
 	}
-	s.mu.Lock()
-	_, connected := s.clients[c]
-	s.mu.Unlock()
-	if !connected {
+	if !s.connected(c) {
 		return current, errDisabled
 	}
 	if err := s.setMode(m); err != nil {
@@ -684,6 +722,15 @@ func (s *Server) ServeWeb(ctx context.Context, ws *websocket.Conn, remote string
 					return
 				}
 			case p := <-sub.ch:
+				// Output must stop with the login, not at the next tick.
+				if !auth.valid() {
+					_ = ws.Close(CloseSessionExpired, "session expired")
+					return
+				}
+				// A dropped client's socket may not be closed yet.
+				if !s.connected(client) {
+					return
+				}
 				bytesTotal.WithLabelValues(transportWeb, "from_uart").Add(float64(len(p)))
 				wctx, wcancel := context.WithTimeout(ctx, clientWriteTimeout)
 				err := ws.Write(wctx, websocket.MessageBinary, p)
@@ -712,6 +759,6 @@ func (s *Server) ServeWeb(ctx context.Context, ws *websocket.Conn, remote string
 		if auth.Activity != nil {
 			auth.Activity()
 		}
-		s.toUART(p, transportWeb)
+		s.toUART(client, p)
 	}
 }

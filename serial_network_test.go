@@ -142,6 +142,7 @@ func TestRejectedSerialSettingsAreNotSaved(t *testing.T) {
 		"parity":    func(s *SerialSettings) { s.Parity = "sometimes" },
 		"stop bits": func(s *SerialSettings) { s.StopBits = "3" },
 		"port":      func(s *SerialSettings) { s.Ser2NetPort = 80 },
+		"VNC port":  func(s *SerialSettings) { s.Ser2NetPort = vncPort },
 	} {
 		s := validSerialSettings()
 		s.NetworkMode = serialnet.ModeSer2Net
@@ -442,4 +443,64 @@ func TestSavingLineSettingsEndsAClientsOverride(t *testing.T) {
 	applied := len(port.setModes())
 	_ = conn.Close()
 	waitFor(t, "the session to end", func() bool { return len(port.setModes()) > applied })
+}
+
+func TestSavingAgainRetriesAFailedRestoreAfterAClientsSession(t *testing.T) {
+	current := useRecordingExtensionPort(t)
+	if err := extPort.activate("serial-console"); err != nil {
+		t.Fatal(err)
+	}
+	port := current()
+	saved := validSerialSettings()
+	if err := setSerialSettings(saved); err != nil {
+		t.Fatal(err)
+	}
+	configured := extPort.configuredMode()
+	if err := extPort.setLineMode(&serial.Mode{BaudRate: 19200, DataBits: 8}); err != nil {
+		t.Fatal(err)
+	}
+	port.mu.Lock()
+	port.failSetMode = 1
+	port.mu.Unlock()
+	if err := extPort.setLineMode(&configured); err == nil {
+		t.Fatal("the restore did not fail")
+	}
+
+	if err := setSerialSettings(saved); err != nil {
+		t.Fatal(err)
+	}
+	if modes := port.setModes(); modes[len(modes)-1] != configured {
+		t.Fatalf("saving again did not restore the line settings: %v", modes)
+	}
+}
+
+func TestAClientsChangeAfterAFailedSaveSurvivesAnUnrelatedSave(t *testing.T) {
+	current := useRecordingExtensionPort(t)
+	if err := extPort.activate("serial-console"); err != nil {
+		t.Fatal(err)
+	}
+	port := current()
+	saved := validSerialSettings()
+	if err := setSerialSettings(saved); err != nil {
+		t.Fatal(err)
+	}
+	saved.BaudRate = 57600
+	port.mu.Lock()
+	port.failSetMode = 1
+	port.mu.Unlock()
+	if err := setSerialSettings(saved); err == nil {
+		t.Fatal("the failure was not reported")
+	}
+	if err := extPort.setLineMode(&serial.Mode{BaudRate: 19200, DataBits: 8}); err != nil {
+		t.Fatal(err)
+	}
+	before := len(port.setModes())
+
+	saved.EnableEcho = !saved.EnableEcho
+	if err := setSerialSettings(saved); err != nil {
+		t.Fatal(err)
+	}
+	if modes := port.setModes(); len(modes) != before {
+		t.Fatalf("an unrelated save undid the client's line settings: %v", modes[before:])
+	}
 }
