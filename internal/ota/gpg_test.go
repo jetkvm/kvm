@@ -99,22 +99,10 @@ func (c *statusCodeHTTPClient) Do(req *http.Request) (*http.Response, error) {
 }
 
 // newGPGVerifierWithMock creates a GPGVerifier with the given mock HTTP client factory.
-// It also overrides the keyservers list to use a single test URL pattern.
 func newGPGVerifierWithMock(t *testing.T, clientFactory func() HttpClient) *GPGVerifier {
 	t.Helper()
 	logger := zerolog.New(os.Stdout).Level(zerolog.DebugLevel)
-	v := NewGPGVerifier(&logger, clientFactory)
-
-	// Override keyservers to a single test pattern so we control all requests
-	t.Cleanup(func() {
-		keyservers = []string{
-			"https://keys.openpgp.org/vks/v1/by-fingerprint/%s",
-			"https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x%s",
-		}
-	})
-	keyservers = []string{"https://test-keyserver.example.com/keys/%s"}
-
-	return v
+	return NewGPGVerifier(&logger, clientFactory)
 }
 
 func TestFetchPublicKey_CachesKey(t *testing.T) {
@@ -237,14 +225,6 @@ func TestFetchPublicKey_KeyserverFallback(t *testing.T) {
 	v := NewGPGVerifier(&logger, func() HttpClient { return mock })
 	v.rootKeyFP = extractFingerprintFromArmoredKey(t, armoredKey)
 
-	// Override keyservers to have two entries so the fallback is exercised
-	origKeyservers := keyservers
-	t.Cleanup(func() { keyservers = origKeyservers })
-	keyservers = []string{
-		"https://bad-keyserver.example.com/keys/%s",
-		"https://good-keyserver.example.com/keys/%s",
-	}
-
 	ctx := context.Background()
 	key, err := v.FetchPublicKey(ctx)
 	require.NoError(t, err, "should succeed via fallback keyserver")
@@ -262,7 +242,7 @@ func TestFetchPublicKey_AllKeyserversFail(t *testing.T) {
 	assert.Error(t, err, "should fail when all keyservers fail")
 	assert.Nil(t, key)
 	assert.Contains(t, err.Error(), "all keyservers failed")
-	assert.Equal(t, int32(1), callCount.Load(), "should have tried the one test keyserver")
+	assert.Equal(t, int32(len(keyservers)), callCount.Load(), "should have tried every keyserver once")
 }
 
 func TestFetchPublicKey_CachedKeyIsValid(t *testing.T) {
@@ -539,5 +519,5 @@ func TestFetchPublicKey_RejectsFingerprintMismatch(t *testing.T) {
 	require.Error(t, err, "fetch should fail when fetched key fingerprint doesn't match pinned fingerprint")
 	assert.Nil(t, key)
 	assert.Contains(t, err.Error(), "does not match expected fingerprint")
-	assert.Equal(t, int32(1), callCount.Load(), "should have tried keyserver once")
+	assert.Equal(t, int32(len(keyservers)), callCount.Load(), "should have tried every keyserver once")
 }

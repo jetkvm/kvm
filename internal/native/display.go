@@ -16,9 +16,22 @@ func (n *Native) initUI() {
 }
 
 func (n *Native) tickUI() {
+	const (
+		minWait = 5 * time.Millisecond
+		maxWait = 33 * time.Millisecond
+	)
+	timer := time.NewTimer(minWait)
+	defer timer.Stop()
 	for {
-		uiTick()
-		time.Sleep(5 * time.Millisecond)
+		waitMs := uiTick()
+		wait := time.Duration(waitMs) * time.Millisecond
+		if wait < minWait {
+			wait = minWait
+		} else if wait > maxWait {
+			wait = maxWait
+		}
+		timer.Reset(wait)
+		<-timer.C
 	}
 }
 

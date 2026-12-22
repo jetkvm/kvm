@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+
 import { HID_KEY, callJsonRpc, tapKey, ensureRpcReady } from "../helpers";
 import { waitForKeyboardReady, KEY } from "./remote-agent";
 import { agent, mountKey, registerSharedSession, remoteHostExec } from "./shared";
@@ -24,7 +25,7 @@ test.describe("Remote Host Agent: virtual media", () => {
     const stateBefore = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as null | object;
     expect(stateBefore).toBeNull();
 
-    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz.iso";
+    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz-legacy.iso";
     await callJsonRpc(sharedPage, "mountWithHTTP", { url: NETBOOT_XYZ_URL, mode: "CDROM" });
 
     const stateAfter = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as {
@@ -84,21 +85,20 @@ test.describe("Remote Host Agent: virtual media", () => {
 
     const baselineMounts = new Set((await agent!.getMounts()).map(mountKey));
 
-    await sharedPage.getByRole("button", { name: "Virtual Media" }).click();
-    await sharedPage.getByRole("button", { name: "Add New Media" }).click();
-    await sharedPage.getByRole("button", { name: "Continue" }).click();
-    await sharedPage.getByPlaceholder("https://example.com/image.iso").fill(MISSING_IMAGE_URL);
-    await sharedPage.getByRole("button", { name: "Mount URL" }).click();
+    await sharedPage.getByRole("button", { name: "Virtual media" }).click();
+    const media = sharedPage.getByRole("dialog", { name: "Virtual media" });
+    await media.getByRole("combobox").fill(MISSING_IMAGE_URL);
+    await media.getByRole("button", { name: "Mount", exact: true }).last().click();
 
-    await expect(sharedPage.getByRole("heading", { name: "Mount Error" })).toBeVisible();
-    await expect(sharedPage.getByText(MISSING_IMAGE_ERROR)).toBeVisible();
+    await expect(media.getByRole("alert")).toContainText(MISSING_IMAGE_ERROR);
 
     const stateAfter = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as null | object;
     expect(stateAfter).toBeNull();
 
     await agent!.waitForMount(mount => !baselineMounts.has(mountKey(mount)), false, 5_000);
 
-    await sharedPage.getByRole("button", { name: "Close" }).click();
+    await sharedPage.keyboard.press("Escape");
+    await expect(media).toBeHidden();
     await ensureRpcReady(sharedPage);
   });
 
@@ -119,7 +119,7 @@ test.describe("Remote Host Agent: virtual media", () => {
     expect(preEvents.length, "keyboard should work before disk mount").toBeGreaterThan(0);
 
     // Mount as Disk mode — this triggers USB rebind (unlike CDROM which skips it)
-    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz.iso";
+    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz-legacy.iso";
     await callJsonRpc(sharedPage, "mountWithHTTP", { url: NETBOOT_XYZ_URL, mode: "Disk" });
 
     const stateAfter = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as {
@@ -169,7 +169,7 @@ test.describe("Remote Host Agent: virtual media", () => {
     expect(preEvents.length, "keyboard should work before EBUSY test").toBeGreaterThan(0);
 
     // Mount ISO as CDROM
-    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz.iso";
+    const NETBOOT_XYZ_URL = "https://boot.netboot.xyz/ipxe/netboot.xyz-legacy.iso";
     await callJsonRpc(sharedPage, "mountWithHTTP", { url: NETBOOT_XYZ_URL, mode: "CDROM" });
 
     const vmState = (await callJsonRpc(sharedPage, "getVirtualMediaState")) as {

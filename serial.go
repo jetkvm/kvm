@@ -3,6 +3,7 @@ package kvm
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,7 +26,113 @@ var (
 	btnPWRState bool
 )
 
-func runATXControl(port io.Reader, stop <-chan struct{}) {
+const atxSilenceTimeout = 10 * time.Second
+
+type atxTimer interface {
+	Stop() bool
+}
+
+var (
+	atxBoardSilent atomic.Bool
+	atxAfterFunc   = func(d time.Duration, f func()) atxTimer { return time.AfterFunc(d, f) }
+)
+
+func broadcastATXState(state ATXState) {
+	if currentSession != nil {
+		writeJSONRPCEvent("atxState", state, currentSession)
+	}
+	if mqttManager != nil {
+		mqttManager.publishATXState(state)
+	}
+}
+
+func currentATXState() ATXState {
+	return ATXState{
+		Power:      ledPWRState.Load(),
+		HDD:        ledHDDState.Load(),
+		Responding: !atxBoardSilent.Load(),
+	}
+}
+
+type atxLink struct {
+	mu      sync.Mutex
+	timer   atxTimer
+	gen     uint64
+	stopped bool
+
+	sendMu sync.Mutex
+}
+
+func startATXLink() *atxLink {
+	l := &atxLink{}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	atxBoardSilent.Store(false)
+	l.armLocked()
+	return l
+}
+
+func (l *atxLink) armLocked() {
+	if l.timer != nil {
+		l.timer.Stop()
+	}
+	l.gen++
+	gen := l.gen
+	l.timer = atxAfterFunc(atxSilenceTimeout, func() { l.expire(gen) })
+}
+
+func (l *atxLink) expire(gen uint64) {
+	l.mu.Lock()
+	if l.stopped || gen != l.gen {
+		l.mu.Unlock()
+		return
+	}
+	atxBoardSilent.Store(true)
+	l.mu.Unlock()
+
+	serialLogger.Warn().Dur("timeout", atxSilenceTimeout).Msg("ATX extension board sends no status")
+	l.broadcast(gen)
+}
+
+func (l *atxLink) received() {
+	l.mu.Lock()
+	if l.stopped {
+		l.mu.Unlock()
+		return
+	}
+	l.armLocked()
+	gen := l.gen
+	cameBack := atxBoardSilent.Swap(false)
+	l.mu.Unlock()
+
+	if cameBack {
+		serialLogger.Info().Msg("ATX extension board sends status again")
+	}
+	l.broadcast(gen)
+}
+
+func (l *atxLink) broadcast(gen uint64) {
+	l.sendMu.Lock()
+	defer l.sendMu.Unlock()
+
+	l.mu.Lock()
+	current := !l.stopped && gen == l.gen
+	l.mu.Unlock()
+
+	if current {
+		broadcastATXState(currentATXState())
+	}
+}
+
+func (l *atxLink) stop() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.stopped = true
+	l.timer.Stop()
+	atxBoardSilent.Store(false)
+}
+
+func runATXControl(port io.Reader, stop <-chan struct{}, link *atxLink) {
 	scopedLogger := serialLogger.With().Str("service", "atx_control").Logger()
 
 	reader := bufio.NewReader(port)
@@ -52,19 +159,6 @@ func runATXControl(port io.Reader, stop <-chan struct{}) {
 		newBtnRSTState := line[2] == '1'
 		newBtnPWRState := line[3] == '1'
 
-		atxState := ATXState{
-			Power: newLedPWRState,
-			HDD:   newLedHDDState,
-		}
-
-		if currentSession != nil {
-			writeJSONRPCEvent("atxState", atxState, currentSession)
-		}
-
-		if mqttManager != nil {
-			mqttManager.publishATXState(atxState)
-		}
-
 		if newLedHDDState != ledHDDState.Load() ||
 			newLedPWRState != ledPWRState.Load() ||
 			newBtnRSTState != btnRSTState ||
@@ -82,6 +176,8 @@ func runATXControl(port io.Reader, stop <-chan struct{}) {
 			btnRSTState = newBtnRSTState
 			btnPWRState = newBtnPWRState
 		}
+
+		link.received()
 	}
 }
 
@@ -282,9 +378,7 @@ var defaultMode = &serial.Mode{
 	StopBits: serial.OneStopBit,
 }
 
-var serialPortMode = defaultMode
-
-var serialConfig = SerialSettings{
+var defaultSerialSettings = SerialSettings{
 	BaudRate:           defaultMode.BaudRate,
 	DataBits:           defaultMode.DataBits,
 	Parity:             "none",
@@ -301,6 +395,9 @@ var serialConfig = SerialSettings{
 }
 
 const serialSettingsPath = "/userdata/serialSettings.json"
+
+// Keep each file operation and its port update together across concurrent RPCs.
+var serialSettingsMu sync.Mutex
 
 type Terminator struct {
 	Label string `json:"label"` // Terminator label
@@ -338,48 +435,29 @@ type DCMsg struct {
 	Data json.RawMessage `json:"data"`           // string for "serial", object for "system"
 }
 
-func getSerialSettings() (SerialSettings, error) {
-	switch defaultMode.StopBits {
-	case serial.OneStopBit:
-		serialConfig.StopBits = "1"
-	case serial.OnePointFiveStopBits:
-		serialConfig.StopBits = "1.5"
-	case serial.TwoStopBits:
-		serialConfig.StopBits = "2"
-	}
+func getSerialSettings(path string) (SerialSettings, error) {
+	serialSettingsMu.Lock()
+	defer serialSettingsMu.Unlock()
 
-	switch defaultMode.Parity {
-	case serial.NoParity:
-		serialConfig.Parity = "none"
-	case serial.OddParity:
-		serialConfig.Parity = "odd"
-	case serial.EvenParity:
-		serialConfig.Parity = "even"
-	case serial.MarkParity:
-		serialConfig.Parity = "mark"
-	case serial.SpaceParity:
-		serialConfig.Parity = "space"
+	file, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		// The file is absent before the first save and after a factory reset.
+		applyConsoleSettings(defaultSerialSettings, defaultMode)
+		return defaultSerialSettings, nil
 	}
-
-	file, err := os.Open(serialSettingsPath)
 	if err != nil {
-		logger.Info().Msg("SerialSettings file doesn't exist, using default")
-		return serialConfig, err
+		return SerialSettings{}, err
 	}
 	defer file.Close()
 
-	// load and merge the default config with the user config
 	var loadedConfig SerialSettings
 	if err := json.NewDecoder(file).Decode(&loadedConfig); err != nil {
-		logger.Warn().Err(err).Msg("SerialSettings file JSON parsing failed")
-		return serialConfig, nil
+		return SerialSettings{}, fmt.Errorf("failed to decode serial settings: %w", err)
 	}
-
-	serialConfig = loadedConfig // Update global config
 
 	// Apply settings to serial port, when opening the extension
 	var stopBits serial.StopBits
-	switch serialConfig.StopBits {
+	switch loadedConfig.StopBits {
 	case "1":
 		stopBits = serial.OneStopBit
 	case "1.5":
@@ -389,7 +467,7 @@ func getSerialSettings() (SerialSettings, error) {
 	}
 
 	var parity serial.Parity
-	switch serialConfig.Parity {
+	switch loadedConfig.Parity {
 	case "none":
 		parity = serial.NoParity
 	case "odd":
@@ -402,19 +480,20 @@ func getSerialSettings() (SerialSettings, error) {
 		parity = serial.SpaceParity
 	}
 
-	serialPortMode = &serial.Mode{
-		BaudRate: serialConfig.BaudRate,
-		DataBits: serialConfig.DataBits,
+	applyConsoleSettings(loadedConfig, &serial.Mode{
+		BaudRate: loadedConfig.BaudRate,
+		DataBits: loadedConfig.DataBits,
 		StopBits: stopBits,
 		Parity:   parity,
-	}
-
-	applyConsoleSettings()
+	})
 
 	return loadedConfig, nil
 }
 
 func setSerialSettings(newSettings SerialSettings) error {
+	serialSettingsMu.Lock()
+	defer serialSettingsMu.Unlock()
+
 	logger.Trace().Str("path", serialSettingsPath).Msg("Saving config")
 
 	file, err := os.Create(serialSettingsPath)
@@ -456,25 +535,21 @@ func setSerialSettings(newSettings SerialSettings) error {
 	default:
 		return fmt.Errorf("invalid parity: %s", newSettings.Parity)
 	}
-	serialPortMode = &serial.Mode{
+	applyConsoleSettings(newSettings, &serial.Mode{
 		BaudRate: newSettings.BaudRate,
 		DataBits: newSettings.DataBits,
 		StopBits: stopBits,
 		Parity:   parity,
-	}
-
-	serialConfig = newSettings // Update global config
-
-	applyConsoleSettings()
+	})
 
 	return nil
 }
 
-func applyConsoleSettings() {
+func applyConsoleSettings(settings SerialSettings, mode *serial.Mode) {
 	extPort.setConsoleSettings(consoleSettings{
-		mode: serialPortMode,
-		echo: serialConfig.EnableEcho,
-		norm: normalizationOptions(serialConfig),
+		mode: mode,
+		echo: settings.EnableEcho,
+		norm: normalizationOptions(settings),
 	})
 }
 
@@ -561,7 +636,7 @@ func handleSerialChannelMessage(msg webrtc.DataChannelMessage) {
 				return
 			}
 
-			// Write to UART (echo controlled by serialConfig.EnableEcho inside mux)
+			// Write to UART. The mux handles echo.
 			mux.Enqueue([]byte(s), "webrtc", true, TXUser)
 
 		default:

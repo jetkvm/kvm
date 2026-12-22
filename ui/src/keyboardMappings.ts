@@ -265,18 +265,20 @@ export const modifiers = {
   AltGr: 0x40,
 } as Record<string, number>;
 
-export const hidKeyToModifierMask = {
-  0xe0: modifiers.ControlLeft,
-  0xe1: modifiers.ShiftLeft,
-  0xe2: modifiers.AltLeft,
-  0xe3: modifiers.MetaLeft,
-  0xe4: modifiers.ControlRight,
-  0xe5: modifiers.ShiftRight,
-  0xe6: modifiers.AltRight, // can also be AltGr
-  0xe7: modifiers.MetaRight,
-} as Record<number, number>;
-
 export const latchingKeys = ["CapsLock", "ScrollLock", "NumLock", "Meta", "Compose", "Kana"];
+
+export function downKeyNames(state: { modifier: number; keys: number[] }): string[] {
+  const mask = state.modifier || 0;
+  const codes = state.keys || [];
+  return [
+    ...Object.entries(modifiers)
+      .filter(([, bit]) => (mask & bit) !== 0)
+      .map(([name]) => name),
+    ...Object.entries(keys)
+      .filter(([, code]) => codes.includes(code))
+      .map(([name]) => name),
+  ];
+}
 
 export function decodeModifiers(modifier: number) {
   return {
@@ -286,4 +288,54 @@ export function decodeModifiers(modifier: number) {
     isMetaActive: (modifier & (modifiers.MetaLeft | modifiers.MetaRight)) !== 0,
     isAltGrActive: (modifier & modifiers.AltGr) !== 0,
   };
+}
+
+export function eventKeyCode(e: KeyboardEvent) {
+  const key = e.key;
+  let code = e.code;
+
+  if (code == "IntlBackslash" && ["`", "~"].includes(key)) {
+    code = "Backquote";
+  } else if (code == "Backquote" && ["§", "±"].includes(key)) {
+    code = "IntlBackslash";
+  }
+  // For Japanese 106/109
+  else if (code === "IntlYen") {
+    code = "Yen";
+  } else if (code === "IntlRo") {
+    code = "KeyRO";
+  } else if (code === "Convert") {
+    code = "Henkan";
+  } else if (code === "NonConvert") {
+    code = "Muhenkan";
+  } else if (key === "Shift" && code === "") {
+    // Microsoft IME fix
+    code = "ShiftRight";
+  }
+
+  return code;
+}
+
+export function isEditableTarget(target: EventTarget | null) {
+  const element = target as HTMLElement | null;
+  return (
+    !!element &&
+    (element.isContentEditable || element.tagName === "INPUT" || element.tagName === "TEXTAREA")
+  );
+}
+
+// Firefox fires `paste` for Ctrl+Shift+V only while a text field has the focus.
+export function lendFocus(field: HTMLElement | null) {
+  const owner = document.activeElement;
+  if (!field || isEditableTarget(owner)) return () => {};
+  field.focus({ preventScroll: true });
+  return () => {
+    if (document.activeElement !== field) return;
+    if (owner instanceof HTMLElement) owner.focus({ preventScroll: true });
+    if (document.activeElement === field) field.blur();
+  };
+}
+
+export function isTypingField(target: EventTarget | null) {
+  return (target as HTMLElement | null)?.dataset?.typingField !== undefined;
 }

@@ -36,10 +36,26 @@ jobs:
           go-version: "1.26.10"
       - name: Build frontend
         run: make frontend
+      - name: Run UI unit tests
+        run: npx playwright install firefox && npm run test:unit
+        env:
+          # Playwright 1.57 has no Firefox build for Ubuntu 26.04.
+          PLAYWRIGHT_HOST_PLATFORM_OVERRIDE: ubuntu24.04-x64
+        working-directory: ui
       - name: Build application
         run: ./scripts/ci_helper.sh make build_dev
       - name: Run tests
-        run: go test ./... -json > testreport.json
+        id: tests
+        run: GODEBUG=gotestjsonbuildtext=1 go test -race ./... -json > testreport.json
+      - name: Run WireGuard interface tests
+        run: |
+          go test -race -c -o wireguard.test ./internal/wireguard/
+          sudo ./wireguard.test -test.v
+      - name: Run Tailscale forwarding and packet filter tests
+        run: |
+          go test -race -c -o tailscale.test ./internal/tailscale/
+          sudo ./tailscale.test -test.v -test.run 'TestForwarding|TestKernelTSFilter'
       - uses: becheran/go-testreport@v0.3.2
+        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
         with:
           input: testreport.json

@@ -1,0 +1,49 @@
+name: diagnostics-reminder
+
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the actions and change nothing
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: diagnostics-reminder
+  cancel-in-progress: false
+
+jobs:
+  remind:
+    name: Ask for diagnostics on recovery mode issues
+    if: >-
+      github.event_name == 'schedule'
+      || github.event_name == 'workflow_dispatch'
+      || (github.event.issue.title == 'Recovery Mode: unknown process issue'
+          && !github.event.issue.pull_request)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check the issues
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+        run: |
+          args=()
+          if [[ "$DRY_RUN" == true ]]; then args+=(--dry-run); fi
+          if [[ -n "$ISSUE" ]]; then args+=("$ISSUE"); fi
+          scripts/diagnostics_reminder.sh "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

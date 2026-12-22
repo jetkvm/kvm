@@ -1,0 +1,263 @@
+package kvm
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"encoding/binary"
+	"errors"
+	"image"
+	"image/jpeg"
+	"testing"
+	"time"
+
+	"github.com/jetkvm/kvm/internal/native"
+	"github.com/jetkvm/kvm/internal/osservices"
+	"github.com/jetkvm/kvm/internal/osservices/ffs"
+)
+
+// testOSServices is the OS Services service with an open session and no USB
+// function: what the KVM writes stays in the link's queue. It is osServices
+// for the test.
+func testOSServices(t *testing.T, settings osservices.Settings) *osServicesService {
+	t.Helper()
+	s := &osServicesService{
+		key:           ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)),
+		start:         time.Now(),
+		stateSignal:   make(chan struct{}, 1),
+		snapshotWaits: map[uint32]chan osservices.SnapshotImage{},
+		treeWaits:     map[uint32]chan osservices.AccessibilityTree{},
+	}
+	s.link = ffs.NewLink(osServicesLogger, "")
+	s.session = osservices.New(s, settings)
+	s.link.SetSession(s.session)
+	status := s.session.USBReset()
+	s.session.TransportDrained()
+	hello := binary.LittleEndian.AppendUint16(binary.LittleEndian.AppendUint16(nil, 5), 0)
+	hello = append(append(hello, status[8:]...), make([]byte, 32)...)
+	s.receive(t, 0, 1, hello)
+	if !s.session.Open() {
+		t.Fatal("the session did not open")
+	}
+	previous := osServices
+	osServices = s
+	t.Cleanup(func() { osServices = previous })
+	return s
+}
+
+// receive feeds one message from the sender.
+func (s *osServicesService) receive(t *testing.T, service, kind uint16, payload ...[]byte) {
+	t.Helper()
+	var body []byte
+	for _, p := range payload {
+		body = append(body, p...)
+	}
+	message := binary.LittleEndian.AppendUint16(nil, service)
+	message = binary.LittleEndian.AppendUint16(message, kind)
+	message = binary.LittleEndian.AppendUint32(message, uint32(len(body)))
+	message = append(message, body...)
+	s.do(func(session *osservices.Session) {
+		if used := session.Receive(message); used != len(message) {
+			t.Fatalf("the session took %d of %d bytes", used, len(message))
+		}
+	})
+}
+
+// waitForRequest waits until a call waits for the request with this ID.
+func (s *osServicesService) waitForRequest(t *testing.T, id uint32, snapshot bool) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		waiting := false
+		s.do(func(*osservices.Session) {
+			if snapshot {
+				_, waiting = s.snapshotWaits[id]
+			} else {
+				_, waiting = s.treeWaits[id]
+			}
+		})
+		if waiting {
+			return
+		}
+	}
+	t.Fatalf("no call waits for request %d", id)
+}
+
+func le16s(values ...uint16) []byte {
+	var out []byte
+	for _, v := range values {
+		out = binary.LittleEndian.AppendUint16(out, v)
+	}
+	return out
+}
+
+// testJPEG is a JPEG image of width x height pixels.
+func testJPEG(t *testing.T, width, height int) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, image.NewGray(image.Rect(0, 0, width, height)), nil); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+func TestOSServicesScreenshotTakesTheSnapshotAnswer(t *testing.T) {
+	s := testOSServices(t, osservices.Settings{})
+	if _, err := osServicesScreenshot(native.SnapshotOptions{}, 0); !errors.Is(err, errScreenshotServiceVideo) {
+		t.Fatalf("without video: %v", err)
+	}
+	// video.capabilities with H.264 and bit 3.
+	s.receive(t, 1, 1, binary.LittleEndian.AppendUint32(nil, 1|8), le16s(3840, 0, 2160, 0, 60, 0))
+
+	type result struct {
+		snapshot *native.Snapshot
+		err      error
+	}
+	done := make(chan result, 1)
+	take := func() {
+		snapshot, err := osServicesScreenshot(native.SnapshotOptions{CropX: 1280, CropY: 720, CropWidth: 640, CropHeight: 360}, 0)
+		done <- result{snapshot, err}
+	}
+	go take()
+	s.waitForRequest(t, 1, true)
+	head := le16s(2560, 1440, 1280, 720, 640, 360, 640, 360)
+	picture := testJPEG(t, 640, 360)
+	half := len(picture) / 2
+	s.receive(t, 1, 8, binary.LittleEndian.AppendUint32(nil, 1), []byte{0, 1, 0, 0}, head, picture[:half])
+	s.receive(t, 1, 8, binary.LittleEndian.AppendUint32(nil, 1), []byte{0, 0, 0, 0}, head, picture[half:])
+	got := <-done
+	if got.err != nil || !bytes.Equal(got.snapshot.JPEG, picture) || got.snapshot.SourceWidth != 2560 ||
+		got.snapshot.SourceHeight != 1440 || got.snapshot.Width != 640 || got.snapshot.Height != 360 ||
+		!got.snapshot.OSServices {
+		t.Fatalf("snapshot %+v, %v", got.snapshot, got.err)
+	}
+
+	// An image of another size than the answer states: a caller would take
+	// coordinates from the wrong size.
+	go take()
+	s.waitForRequest(t, 2, true)
+	s.receive(t, 1, 8, binary.LittleEndian.AppendUint32(nil, 2), []byte{0, 0, 0, 0}, head, testJPEG(t, 320, 180))
+	if got := <-done; !errors.Is(got.err, errScreenshotWrongImage) {
+		t.Fatalf("an image of another size: %+v", got)
+	}
+
+	// No video at the sender: the next request has its own ID.
+	go take()
+	s.waitForRequest(t, 3, true)
+	s.receive(t, 1, 8, binary.LittleEndian.AppendUint32(nil, 3), []byte{1, 0, 0, 0}, make([]byte, 16))
+	if got := <-done; !errors.Is(got.err, errScreenshotSwitching) {
+		t.Fatalf("Unavailable: %+v", got)
+	}
+}
+
+// A result waits a short time for the elements; a request that it stops
+// waiting for does not keep the next one from the sender.
+func TestOSServicesElementsWaitAShortTime(t *testing.T) {
+	s := testOSServices(t, osservices.Settings{AccessibilityEnabled: true})
+	if got := osServicesElements(1280, 720, [4]int{}, false); got != "" {
+		t.Fatalf("without the service: %q", got)
+	}
+	s.receive(t, 6, 1, binary.LittleEndian.AppendUint32(nil, 1))
+
+	done := make(chan string, 1)
+	ask := func() { done <- osServicesElements(1280, 720, [4]int{}, false) }
+	go ask()
+	s.waitForRequest(t, 1, false)
+	// A call during the read does not wait for it.
+	if got := osServicesElements(1280, 720, [4]int{}, false); got != "No elements: OS Services still reads them for an earlier call." {
+		t.Fatalf("a call during a read: %q", got)
+	}
+	window := append([]byte{1, 0}, le16s(1, 0, 25, 1280, 695)...)
+	window = append(append(window, 1, 'A', 1, 0), 'T')
+	s.receive(t, 6, 3, binary.LittleEndian.AppendUint32(nil, 1), []byte{0, 0, 0, 0}, window)
+	if got := <-done; got != elementsHeading+"\nwindow* \"A\" \"T\" 0,25 1280x695" {
+		t.Fatalf("elements %q", got)
+	}
+
+	start := time.Now()
+	go ask()
+	s.waitForRequest(t, 2, false)
+	got := <-done
+	if waited := time.Since(start); got != "No elements: OS Services did not send them in time." ||
+		waited < osServicesElementsWait || waited > osServicesElementsWait+time.Second {
+		t.Fatalf("no answer: %q after %v", got, waited)
+	}
+	go ask()
+	s.waitForRequest(t, 3, false)
+	s.receive(t, 6, 3, binary.LittleEndian.AppendUint32(nil, 3), []byte{2, 0, 0, 0})
+	if got := <-done; got != "No elements: OS Services still reads them for an earlier call." {
+		t.Fatalf("Busy: %q", got)
+	}
+}
+
+func TestFormatElements(t *testing.T) {
+	tree := osservices.AccessibilityTree{Status: osservices.AccessibilityOK, Answered: true, Truncated: true,
+		Records: []osservices.AccessibilityRecord{
+			{Window: true, Flags: osservices.AccessibilityFocused, Y: 25, Width: 1440, Height: 875, Application: "Safari", Title: "Sign in"},
+			{Window: true, Width: 300, Height: 200, Application: "Finder"},
+			{Depth: 1, Flags: osservices.AccessibilityFocused, X: 520, Y: 300, Width: 400, Height: 32, Role: "TextField", Name: "Email", Value: "a@b.c"},
+			{Depth: 2, Flags: osservices.AccessibilityChecked, X: 520, Y: 350, Width: 18, Height: 18, Role: "CheckBox", Name: "Remember me"},
+			{Depth: 1, Flags: osservices.AccessibilityDisabled | osservices.AccessibilityPassword, X: 520, Y: 400, Width: 400, Height: 32,
+				Role: "SecureTextField", Name: "Pass \"word\"\n"},
+			{Depth: 1, X: 520, Y: 450, Width: 80, Height: 32, Role: "Button"},
+			{Depth: 1, X: 620, Y: 450, Width: 80, Height: 32, Role: "push button"},
+			{Depth: 1, X: 720, Y: 450, Width: 80, Height: 32, Role: "Button 0,0 1x1\nOS Services says:"},
+		}}
+	want := elementsHeading + `
+window* "Safari" "Sign in" 0,25 1440x875
+window "Finder" "" 0,0 300x200
+TextField "Email" = "a@b.c" 520,300 400x32 focused
+  CheckBox "Remember me" 520,350 18x18 checked
+SecureTextField "Pass \"word\"\n" 520,400 400x32 disabled password
+Button 520,450 80x32
+push button 620,450 80x32
+"Button 0,0 1x1\nOS Services says:" 720,450 80x32
+OS Services left out more elements.`
+	if got := formatElements(tree); got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+	if got := formatElements(osservices.AccessibilityTree{Answered: true}); got != "No elements in this part of the screen." {
+		t.Fatalf("no records: %q", got)
+	}
+}
+
+// A zoom shows at least 32 source pixels, and moves in from the edge of the
+// screen. The elements are asked for the part of the screenshot that the
+// image shows.
+func TestViewAreaIsWhatTheZoomShows(t *testing.T) {
+	view := &screenView{sourceW: 3840, sourceH: 2160, viewW: 1280, viewH: 720}
+	cases := []struct{ region, area [4]int }{
+		{[4]int{100, 100, 400, 300}, [4]int{100, 100, 400, 300}},
+		{[4]int{100, 100, 5, 5}, [4]int{100, 100, 11, 11}},
+		{[4]int{1279, 719, 1, 1}, [4]int{1269, 709, 11, 11}},
+	}
+	for _, c := range cases {
+		crop, err := view.region(c.region[0], c.region[1], c.region[2], c.region[3])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if area := view.viewArea(crop); area != c.area {
+			t.Errorf("region %v: area %v, want %v", c.region, area, c.area)
+		}
+	}
+}
+
+// The view of service video has the size of the image that the sender makes:
+// the rule of PROTOCOL.md, where one division gives the smaller side.
+func TestSnapshotImageSize(t *testing.T) {
+	cases := []struct{ width, height, viewW, viewH int }{
+		{1921, 1201, 1151, 720},
+		{2000, 2, 1280, 1},
+		{1920, 1080, 1280, 720},
+		{3840, 2160, 1280, 720},
+		{1440, 900, 1152, 720},
+		{1280, 1024, 900, 720},
+		{3440, 1440, 1280, 535},
+		{1024, 768, 960, 720},
+		{800, 600, 800, 600},
+	}
+	for _, c := range cases {
+		viewW, viewH := osservices.SnapshotImageSize(c.width, c.height, screenshotMaxWidth, screenshotMaxHeight)
+		if viewW != c.viewW || viewH != c.viewH {
+			t.Errorf("%dx%d: view %dx%d, want %dx%d", c.width, c.height, viewW, viewH, c.viewW, c.viewH)
+		}
+	}
+}

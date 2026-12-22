@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 import {
   callJsonRpc,
@@ -7,7 +8,6 @@ import {
   waitForWebRTCReady,
   withRpcPage,
 } from "./helpers";
-import type { Page } from "@playwright/test";
 
 interface NetworkSettings {
   time_sync_mode?: string;

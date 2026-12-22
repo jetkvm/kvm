@@ -1,8 +1,11 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 
-import { useJsonRpc } from "./useJsonRpc";
+import { useMouseMode, useMouseStore, useSettingsStore } from "./stores";
 import { useHidRpc } from "./useHidRpc";
-import { useMouseStore, useSettingsStore } from "./stores";
+
+export type PointerSample = Pick<MouseEvent, "offsetX" | "offsetY" | "buttons">;
+
+export type MouseMotion = PointerSample & Pick<MouseEvent, "movementX" | "movementY">;
 
 export interface AbsMouseMoveHandlerProps {
   videoClientWidth: number;
@@ -13,46 +16,53 @@ export interface AbsMouseMoveHandlerProps {
 
 export default function useMouse() {
   // states
-  const { setMousePosition, setMouseMove } = useMouseStore();
-  const [blockWheelEvent, setBlockWheelEvent] = useState(false);
+  const setMousePosition = useMouseStore(state => state.setMousePosition);
+  const setMouseMove = useMouseStore(state => state.setMouseMove);
+  const mouseMode = useMouseMode();
+  // Wheel throttling must not restart the listener and drop queued movement.
+  const nextScrollAt = useRef(0);
 
-  const { mouseMode, scrollThrottling, invertScroll } = useSettingsStore();
+  const { scrollThrottling, invertScroll } = useSettingsStore();
 
   // Track last absolute mouse position for resetMousePosition
   const lastAbsPos = useRef({ x: 0, y: 0 });
 
   // RPC hooks
-  const { send } = useJsonRpc();
-  const { reportAbsMouseEvent, reportRelMouseEvent, rpcHidReady } = useHidRpc();
+  const { reportAbsMouseEvent, reportRelMouseEvent, reportWheelEvent } = useHidRpc();
   // Mouse-related
 
   const sendRelMouseMovement = useCallback(
     (x: number, y: number, buttons: number) => {
-      if (mouseMode !== "relative") return;
       // if we ignore the event, double-click will not work
       // if (x === 0 && y === 0 && buttons === 0) return;
       // Keep L/R/M/X1/X2; drop pen-eraser and any future high bits.
       const b = buttons & 0x1f;
-      if (rpcHidReady) {
-        reportRelMouseEvent(x, y, b);
-      } else {
-        // kept for backward compatibility
-        send("relMouseReport", { dx: x, dy: y, buttons: b });
-      }
+      let dx = Math.trunc(x);
+      let dy = Math.trunc(y);
+      do {
+        const stepX = Math.max(-127, Math.min(127, dx));
+        const stepY = Math.max(-127, Math.min(127, dy));
+        reportRelMouseEvent(stepX, stepY, b);
+        dx -= stepX;
+        dy -= stepY;
+      } while (dx !== 0 || dy !== 0);
       setMouseMove({ x, y, buttons: b });
     },
-    [send, reportRelMouseEvent, setMouseMove, mouseMode, rpcHidReady],
+    [reportRelMouseEvent, setMouseMove],
+  );
+
+  const releaseRelMouseButtons = useCallback(
+    () => sendRelMouseMovement(0, 0, 0),
+    [sendRelMouseMovement],
   );
 
   const getRelMouseMoveHandler = useCallback(
-    () => (e: MouseEvent) => {
-      if (mouseMode !== "relative") return;
-
+    () => (e: MouseMotion) => {
       // Send mouse movement
       const { buttons } = e;
       sendRelMouseMovement(e.movementX, e.movementY, buttons);
     },
-    [sendRelMouseMovement, mouseMode],
+    [sendRelMouseMovement],
   );
 
   const sendAbsMouseMovement = useCallback(
@@ -60,22 +70,17 @@ export default function useMouse() {
       if (mouseMode !== "absolute") return;
       // Keep L/R/M/X1/X2; drop pen-eraser and any future high bits.
       const b = buttons & 0x1f;
-      if (rpcHidReady) {
-        reportAbsMouseEvent(x, y, b);
-      } else {
-        // kept for backward compatibility
-        send("absMouseReport", { x, y, buttons: b });
-      }
+      reportAbsMouseEvent(x, y, b);
       // We set that for the debug info bar
       setMousePosition(x, y);
       lastAbsPos.current = { x, y };
     },
-    [send, reportAbsMouseEvent, setMousePosition, mouseMode, rpcHidReady],
+    [reportAbsMouseEvent, setMousePosition, mouseMode],
   );
 
   const getAbsMouseMoveHandler = useCallback(
     ({ videoClientWidth, videoClientHeight, videoWidth, videoHeight }: AbsMouseMoveHandlerProps) =>
-      (e: MouseEvent) => {
+      (e: PointerSample) => {
         if (!videoClientWidth || !videoClientHeight) return;
         if (mouseMode !== "absolute") return;
 
@@ -118,35 +123,33 @@ export default function useMouse() {
     [mouseMode, sendAbsMouseMovement],
   );
 
-  const getMouseWheelHandler = useCallback(
-    () => (e: WheelEvent) => {
-      if (scrollThrottling && blockWheelEvent) {
-        return;
-      }
+  const scrollBy = useCallback(
+    (stepsY: number, stepsX: number) => {
+      if (scrollThrottling && performance.now() < nextScrollAt.current) return;
 
-      const clampWheel = (delta: number): number => {
-        const isAccel = Math.abs(delta) >= 100;
-        const scrollValue = isAccel ? delta / 100 : Math.sign(delta);
-        return Math.max(-127, Math.min(127, scrollValue));
-      };
+      const clamp = (steps: number) => Math.max(-127, Math.min(127, steps));
 
       // Negate Y: browser deltaY positive = scroll down, HID Wheel positive = scroll up
-      const wheelY = (invertScroll ? 1 : -1) * clampWheel(e.deltaY);
+      const wheelY = (invertScroll ? 1 : -1) * clamp(stepsY);
       // X conventions already match (positive = right), but macOS Natural Scrolling
       // inverts both axes at OS level, so we negate X to counteract when inverted
-      const wheelX = (invertScroll ? -1 : 1) * clampWheel(e.deltaX);
+      const wheelX = (invertScroll ? -1 : 1) * clamp(stepsX);
 
       if (wheelY === 0 && wheelX === 0) return;
 
-      send("wheelReport", { wheelY, wheelX });
+      reportWheelEvent(wheelY, wheelX);
 
-      // Apply blocking delay based of throttling settings
-      if (scrollThrottling && !blockWheelEvent) {
-        setBlockWheelEvent(true);
-        setTimeout(() => setBlockWheelEvent(false), scrollThrottling);
-      }
+      if (scrollThrottling) nextScrollAt.current = performance.now() + scrollThrottling;
     },
-    [send, blockWheelEvent, scrollThrottling, invertScroll],
+    [reportWheelEvent, scrollThrottling, invertScroll],
+  );
+
+  const getMouseWheelHandler = useCallback(
+    () => (e: WheelEvent) => {
+      const steps = (delta: number) => (Math.abs(delta) >= 100 ? delta / 100 : Math.sign(delta));
+      scrollBy(steps(e.deltaY), steps(e.deltaX));
+    },
+    [scrollBy],
   );
 
   const resetMousePosition = useCallback(() => {
@@ -157,6 +160,8 @@ export default function useMouse() {
     getRelMouseMoveHandler,
     getAbsMouseMoveHandler,
     getMouseWheelHandler,
+    scrollBy,
     resetMousePosition,
+    releaseRelMouseButtons,
   };
 }

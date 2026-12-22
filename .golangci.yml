@@ -25,7 +25,7 @@ linters:
         path: _test.go
       - linters:
           - forbidigo
-        path: cmd/main.go
+        path: ^cmd/
       - linters:
           - gochecknoinits
         path: internal/logging/sse.go

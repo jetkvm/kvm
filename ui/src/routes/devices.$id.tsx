@@ -1,70 +1,76 @@
+import { FocusTrap } from "focus-trap-react";
+import { motion, AnimatePresence } from "framer-motion";
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Outlet,
   useLoaderData,
   useLocation,
-  useNavigate,
   useOutlet,
   useParams,
   useSearchParams,
 } from "react-router";
 import type { LoaderFunction, LoaderFunctionArgs, Params } from "react-router";
-import { useInterval } from "usehooks-ts";
-import { FocusTrap } from "focus-trap-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useInterval, useMediaQuery } from "usehooks-ts";
 
-import { cx } from "@/cva.config";
-import { CLOUD_API } from "@/ui.config";
 import api from "@/api";
+import { cx } from "@/cva.config";
 import { checkAuth, isInCloud, isOnDevice } from "@/main";
+import { CLOUD_API } from "@/ui.config";
+import type { VersionInfo as LocalVersion } from "@/utils/jsonrpc";
+import { NavbarBrand, NavbarUser } from "@components/Header";
+import { Sheet } from "@components/Sheet";
+import TypingField from "@components/TypingField";
+import WebRTCVideo from "@components/WebRTCVideo";
 import {
   KeyboardLedState,
   KeysDownState,
   NetworkState,
   OtaState,
   PostRebootAction,
+  StorageDownloadState,
   USBStates,
   useHidStore,
+  useStorageDownloadStore,
   useNetworkStateStore,
   User,
   useRTCStore,
+  useSettingsStore,
   useUiStore,
   useUpdateStore,
   useVideoStore,
+  RpcVideoState,
   VideoState,
   useFailsafeModeStore,
-  useSettingsStore,
+  useAgentStore,
+  AgentActivity,
   useCapability,
   useDeviceStore,
 } from "@hooks/stores";
-import {
-  holdRpcEvents,
-  JsonRpcRequest,
-  JsonRpcResponse,
-  RpcMethodNotFound,
-  useJsonRpc,
-} from "@hooks/useJsonRpc";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import type { VersionInfo as LocalVersion } from "@hooks/useVersion";
 import { useHiddenVideoStreamPause } from "@hooks/useHiddenVideoStreamPause";
-import WebRTCVideo from "@components/WebRTCVideo";
-import DashboardNavbar from "@components/Header";
+import { holdRpcEvents, JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import usePhoneLayout from "@hooks/usePhoneLayout";
 const ConnectionStatsSidebar = lazy(() => import("@components/sidebar/connectionStats"));
 const Terminal = lazy(() => import("@components/Terminal"));
 const UpdateInProgressStatusCard = lazy(() => import("@components/UpdateInProgressStatusCard"));
-import Modal from "@components/Modal";
-import { FailSafeModeOverlay } from "@components/FailSafeModeOverlay";
-import {
-  ConnectionFailedOverlay,
-  LoadingConnectionOverlay,
-  PeerConnectionDisconnectedOverlay,
-  RebootingOverlay,
-} from "@components/VideoOverlay";
-import { m } from "@localizations/messages.js";
-import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
-import useKeyboard from "@hooks/useKeyboard";
+import { pathUsage, type PathBaselines } from "@/connection/quality";
+import { useConnectionStatsStore } from "@/connection/store";
+import { useConnectionStats } from "@/connection/useConnectionStats";
+import { useDiagnosisEngine } from "@/diagnosis/useDiagnosisEngine";
+import notifications from "@/notifications";
 import { registerTestHandlers, cleanupTestHooks } from "@/test/testHooks";
 import { useSignaling } from "@/webrtc/signaling";
+import { FailSafeModeOverlay } from "@components/FailSafeModeOverlay";
+import GuestFileTransferStatusCard from "@components/GuestFileTransferStatusCard";
+import GuestUpdateStatusCard from "@components/GuestUpdateStatusCard";
+import Modal from "@components/Modal";
+import { syncUsbDevices } from "@components/UsbDeviceFixes";
+import type { UsbDeviceConfig } from "@components/UsbDeviceSetting";
+import { RebootingOverlay } from "@components/VideoOverlay";
+import { doRpcHidHandshake, useHidRpc } from "@hooks/useHidRpc";
+import { useHostMediaStore } from "@hooks/useHostMedia";
+import useKeyboard, { handleKeyboardMessage } from "@hooks/useKeyboard";
+import { m } from "@localizations/messages.js";
 
 export type AuthMode = "password" | "noPassword" | null;
 
@@ -111,6 +117,11 @@ const cloudLoader = async (params: Params<string>): Promise<CloudLoaderResp> => 
   return { user, iceConfig, deviceName: device.name || device.id } as CloudLoaderResp;
 };
 
+function openDataChannel(peerConnection: RTCPeerConnection | null, label: string) {
+  if (!peerConnection || peerConnection.signalingState === "closed") return null;
+  return peerConnection.createDataChannel(label);
+}
+
 const loader: LoaderFunction = ({ params }: LoaderFunctionArgs) => {
   return isOnDevice ? deviceLoader() : cloudLoader(params);
 };
@@ -129,40 +140,29 @@ export default function KvmIdRoute() {
   const params = useParams() as { id: string };
   useHiddenVideoStreamPause();
   const {
-    sidebarView,
-    setSidebarView,
+    connectionStatsOpen,
+    setConnectionStatsOpen,
     disableVideoFocusTrap,
     setDisableVideoFocusTrap,
     rebootState,
     setRebootState,
-    isEmbedMode,
-    setEmbedMode,
+    setUsbSerialConsoleEnabled,
   } = useUiStore();
-  const [queryParams, setQueryParams] = useSearchParams();
-  const hasEmbedParam = queryParams.has("embed");
+  const [queryParams] = useSearchParams();
 
-  // Latch embed mode once from ?embed query param — persists across in-app
-  // navigation even if the query param is lost (e.g. opening settings)
-  useEffect(() => {
-    if (hasEmbedParam && !isEmbedMode) {
-      setEmbedMode(true);
-    }
-  }, [hasEmbedParam, isEmbedMode, setEmbedMode]);
-
-  const settingsHideHeaderBar = useSettingsStore(state => state.hideHeaderBar);
-  const settingsHideStatusBar = useSettingsStore(state => state.hideStatusBar);
-  const hideHeaderBar = isEmbedMode || settingsHideHeaderBar;
-  const hideStatusBar = isEmbedMode || settingsHideStatusBar;
+  const typeByCharacter = useSettingsStore(state => state.typeByCharacter);
+  const [typingField, setTypingField] = useState<HTMLTextAreaElement | null>(null);
+  const isPhone = usePhoneLayout();
+  // The 400px sidebar needs to leave 432px for the action bar with an account menu.
+  const sidebarFits = useMediaQuery("(min-width: 832px)");
+  const statsInSheet = isPhone || !sidebarFits;
 
   const {
     peerConnection,
     setPeerConnection,
-    peerConnectionState,
     setMediaStream,
     bumpMediaStreamTrackVersion,
     setRpcDataChannel,
-    isTurnServerInUse,
-    setTurnServerInUse,
     rpcDataChannel,
     setTransceiver,
     setRpcHidChannel,
@@ -176,8 +176,8 @@ export default function KvmIdRoute() {
   const location = useLocation();
   const [displayHostname, setDisplayHostname] = useState<string | null>(null);
 
-  const navigate = useNavigate();
-  const { otaState, setOtaState, setModalView } = useUpdateStore();
+  const { otaState, setOtaState } = useUpdateStore();
+  const setStorageDownload = useStorageDownloadStore(state => state.setDownload);
 
   // Everything that must be part of the initial offer is attached here; the
   // signaling adapter owns the peer connection itself.
@@ -203,7 +203,19 @@ export default function KvmIdRoute() {
       setTransceiver(pc.addTransceiver("video", { direction: "recvonly" }));
       // Always offer audio; the backend gates it on device config and leaves
       // the m-line inactive when disabled.
-      pc.addTransceiver("audio", { direction: "recvonly" });
+      const hostMedia = useHostMediaStore.getState();
+      hostMedia.stopAll();
+      hostMedia.setAudioSender(pc.addTransceiver("audio", { direction: "sendrecv" }).sender);
+
+      const rpcHidChannel = pc.createDataChannel("hidrpc");
+      rpcHidChannel.binaryType = "arraybuffer";
+      rpcHidChannel.onclose = () => console.log("rpcHidChannel has closed");
+      rpcHidChannel.onerror = (ev: Event) =>
+        console.error(`Error on rpcHidChannel '${rpcHidChannel.label}': ${ev.type}`);
+      rpcHidChannel.onopen = () => {
+        setRpcHidChannel(rpcHidChannel);
+      };
+      doRpcHidHandshake(rpcHidChannel, setRpcHidProtocolVersion);
 
       const rpcDataChannel = pc.createDataChannel("rpc");
       holdRpcEvents(rpcDataChannel);
@@ -216,16 +228,6 @@ export default function KvmIdRoute() {
       rpcDataChannel.onopen = () => {
         setRpcDataChannel(rpcDataChannel);
       };
-
-      const rpcHidChannel = pc.createDataChannel("hidrpc");
-      rpcHidChannel.binaryType = "arraybuffer";
-      rpcHidChannel.onclose = () => console.log("rpcHidChannel has closed");
-      rpcHidChannel.onerror = (ev: Event) =>
-        console.error(`Error on rpcHidChannel '${rpcHidChannel.label}': ${ev.type}`);
-      rpcHidChannel.onopen = () => {
-        setRpcHidChannel(rpcHidChannel);
-      };
-      doRpcHidHandshake(rpcHidChannel, setRpcHidProtocolVersion);
 
       const rpcHidUnreliableChannel = pc.createDataChannel("hidrpc-unreliable-ordered", {
         ordered: true,
@@ -271,31 +273,40 @@ export default function KvmIdRoute() {
     ],
   );
 
+  useEffect(() => {
+    if (!peerConnection) return;
+    const { audioSender } = useHostMediaStore.getState();
+    return () => {
+      const current = useHostMediaStore.getState();
+      if (current.audioSender !== audioSender) return;
+      current.setAudioSender(null);
+      current.stopAll();
+    };
+  }, [peerConnection]);
+
   // We only use STUN or TURN servers if we're in the cloud
   const iceServers = useMemo(
     () => (isInCloud && iceConfig?.iceServers ? [iceConfig.iceServers] : undefined),
     [iceConfig?.iceServers],
   );
 
-  const {
-    connect: setupPeerConnection,
-    loadingMessage,
-    connectionFailed,
-  } = useSignaling({
+  const { connect: setupPeerConnection, socketOpen } = useSignaling({
     deviceId: params.id,
     iceServers,
     onPeerConnection: attachPeerConnection,
   });
 
-  // Cleanup effect
-  const { clearInboundRtpStats, clearCandidatePairStats } = useRTCStore();
+  useConnectionStats();
+  useDiagnosisEngine({
+    deviceId: params.id,
+    socketOpen,
+    paused: location.pathname.includes("other-session"),
+  });
 
   // For some reason, we have to have this unmount separate from the cleanup effect above
   useEffect(() => {
     return () => {
-      clearInboundRtpStats();
-      clearCandidatePairStats();
-      setSidebarView(null);
+      setConnectionStatsOpen(false);
       setPeerConnection(null);
       setRpcDataChannel(null);
       setRpcHidChannel(null);
@@ -304,12 +315,11 @@ export default function KvmIdRoute() {
       setRpcHidProtocolVersion(null);
       setTerminalChannel(null);
       setCapabilities(null);
+      useUiStore.getState().setActiveExtension("");
     };
   }, [
-    clearCandidatePairStats,
-    clearInboundRtpStats,
     setPeerConnection,
-    setSidebarView,
+    setConnectionStatsOpen,
     setRpcDataChannel,
     setRpcHidChannel,
     setRpcHidUnreliableChannel,
@@ -319,71 +329,65 @@ export default function KvmIdRoute() {
     setCapabilities,
   ]);
 
-  // TURN server usage detection
-  useEffect(() => {
-    if (peerConnectionState !== "connected") return;
-    const { localCandidateStats, remoteCandidateStats } = useRTCStore.getState();
-
-    const lastLocalStat = Array.from(localCandidateStats).pop();
-    if (!lastLocalStat?.length) return;
-    const localCandidateIsUsingTurn = lastLocalStat[1].candidateType === "relay"; // [0] is the timestamp, which we don't care about here
-
-    const lastRemoteStat = Array.from(remoteCandidateStats).pop();
-    if (!lastRemoteStat?.length) return;
-    const remoteCandidateIsUsingTurn = lastRemoteStat[1].candidateType === "relay"; // [0] is the timestamp, which we don't care about here
-
-    setTurnServerInUse(localCandidateIsUsingTurn || remoteCandidateIsUsingTurn);
-  }, [peerConnectionState, setTurnServerInUse]);
-
-  // TURN server usage reporting
-  const lastBytesReceived = useRef<number>(0);
-  const lastBytesSent = useRef<number>(0);
+  const relayReportPeer = useRef<RTCPeerConnection | null>(null);
+  const relayBaselines = useRef<PathBaselines>(new Map());
 
   useInterval(() => {
-    // Don't report usage if we're not using the turn server
-    if (!isTurnServerInUse) return;
-    const { candidatePairStats } = useRTCStore.getState();
+    const { last, peerConnection: statsPeer } = useConnectionStatsStore.getState();
+    if (!last?.relayed) return;
 
-    const lastCandidatePair = Array.from(candidatePairStats).pop();
-    const report = lastCandidatePair?.[1];
-    if (!report) return;
-
-    let bytesReceivedDelta = 0;
-    let bytesSentDelta = 0;
-
-    if (report.bytesReceived) {
-      bytesReceivedDelta = report.bytesReceived - lastBytesReceived.current;
-      lastBytesReceived.current = report.bytesReceived;
+    if (relayReportPeer.current !== statsPeer) {
+      relayReportPeer.current = statsPeer;
+      relayBaselines.current = new Map();
     }
 
-    if (report.bytesSent) {
-      bytesSentDelta = report.bytesSent - lastBytesSent.current;
-      lastBytesSent.current = report.bytesSent;
-    }
-
-    // Fire and forget
     api
-      .POST(`${CLOUD_API}/webrtc/turn_activity`, {
-        bytesReceived: bytesReceivedDelta,
-        bytesSent: bytesSentDelta,
-      })
-      .catch(() => {
-        // we don't care about errors here, but we don't want unhandled promise rejections
-      });
+      .POST(`${CLOUD_API}/webrtc/turn_activity`, pathUsage(relayBaselines.current, last))
+      .catch(() => {});
   }, 10000);
 
-  const { setNetworkState } = useNetworkStateStore();
-  const { setHdmiState } = useVideoStore();
-  const { keyboardLedState, setKeyboardLedState, keysDownState, setKeysDownState, setUsbState } =
-    useHidStore();
-  const setHidRpcDisabled = useRTCStore(state => state.setHidRpcDisabled);
-  const { setFailsafeMode } = useFailsafeModeStore();
+  const setNetworkState = useNetworkStateStore(state => state.setNetworkState);
+  const applyVideoState = useVideoStore(state => state.applyVideoState);
+  const setOsServicesSettings = useVideoStore(state => state.setOsServicesSettings);
+  const resetOsServicesSettings = useVideoStore(state => state.resetOsServicesSettings);
+
+  // The session negotiated H.265 and the OS Services sender shows video
+  // without it. The codec of a session is fixed, and a new session takes
+  // H.264 for this sender, so the page loads again, as it does after a change
+  // of the codec setting. At most one reload a minute, so that a KVM that
+  // keeps reporting the state cannot make the page load in a loop.
+  const browserCodecNotOffered = useVideoStore(
+    state => state.osServices.browserCodecNotOffered === true,
+  );
+  useEffect(() => {
+    if (!browserCodecNotOffered) return;
+    const key = "osServicesCodecReload";
+    let last = 0;
+    try {
+      last = Number(sessionStorage.getItem(key)) || 0;
+    } catch {
+      // Without storage the page reloads without the limit.
+    }
+    if (Date.now() - last < 60_000) return;
+    try {
+      sessionStorage.setItem(key, String(Date.now()));
+    } catch {
+      // See above.
+    }
+    window.location.reload();
+  }, [browserCodecNotOffered]);
+  const setKeyboardLedState = useHidStore(state => state.setKeyboardLedState);
+  const setKeysDownState = useHidStore(state => state.setKeysDownState);
+  const setUsbState = useHidStore(state => state.setUsbState);
+  const { isFailsafeMode, reason: failsafeReason, setFailsafeMode } = useFailsafeModeStore();
+  const applyAgentActivity = useAgentStore(state => state.applyActivity);
+  const setPersonControl = useAgentStore(state => state.setPersonControl);
 
   // Keyboard handler for E2E tests
   const { handleKeyPress, pauseKeepAlive } = useKeyboard();
+  const rpcHidProtocolVersion = useRTCStore(state => state.rpcHidProtocolVersion);
 
-  // Mouse handler for E2E tests
-  const { reportAbsMouseEvent, rpcHidReady } = useHidRpc();
+  const { reportAbsMouseEvent, reportWheelEvent } = useHidRpc(handleKeyboardMessage);
 
   const [hasUpdated, setHasUpdated] = useState(false);
   const { navigateTo } = useDeviceUiNavigation();
@@ -400,9 +404,22 @@ export default function KvmIdRoute() {
     }
 
     if (resp.method === "videoInputState") {
-      const hdmiState = resp.params as Parameters<VideoState["setHdmiState"]>[0];
-      console.debug("Setting HDMI state", hdmiState);
-      setHdmiState(hdmiState);
+      applyVideoState(resp.params as unknown as RpcVideoState);
+    }
+
+    if (resp.method === "apiActivity") {
+      applyAgentActivity(resp.params as unknown as AgentActivity);
+    }
+
+    if (resp.method === "apiAccessState") {
+      const access = resp.params as unknown as { enabled: boolean; personControl: boolean };
+      setPersonControl(access.enabled && access.personControl);
+    }
+
+    if (resp.method === "osServicesSettings") {
+      setOsServicesSettings(
+        resp.params as unknown as Parameters<VideoState["setOsServicesSettings"]>[0],
+      );
     }
 
     if (resp.method === "networkState") {
@@ -424,6 +441,10 @@ export default function KvmIdRoute() {
       setKeysDownState(downState);
     }
 
+    if (resp.method === "storageDownloadState") {
+      setStorageDownload(resp.params as StorageDownloadState);
+    }
+
     if (resp.method === "otaState") {
       const otaState = resp.params as OtaState;
       console.debug("Setting OTA state", otaState);
@@ -437,7 +458,6 @@ export default function KvmIdRoute() {
         setHasUpdated(false);
 
         if (otaState.error) {
-          setModalView("error");
           navigateTo("/settings/general/update");
           return;
         }
@@ -457,11 +477,14 @@ export default function KvmIdRoute() {
 
     if (resp.method === "willReboot") {
       const action = resp.params as PostRebootAction | undefined;
+      const welcome =
+        location.pathname === "/welcome/update" &&
+        action?.redirectTo === "/settings/general/update";
       setRebootState({
         isRebooting: true,
         postRebootAction: {
           healthCheck: action?.healthCheck || "/device/status",
-          redirectTo: action?.redirectTo || "/",
+          redirectTo: welcome ? "/welcome/https" : action?.redirectTo || "/",
         },
       });
       navigateTo("/");
@@ -494,26 +517,28 @@ export default function KvmIdRoute() {
     if (rpcDataChannel?.readyState !== "open") setCapabilities(null);
   }, [rpcDataChannel?.readyState, setCapabilities]);
 
-  // Mouse movement handler for E2E tests (needs send from useJsonRpc)
-  const handleAbsMouseMove = useCallback(
-    (x: number, y: number, buttons: number) => {
-      if (rpcHidReady) {
-        reportAbsMouseEvent(x, y, buttons);
-      } else {
-        send("absMouseReport", { x, y, buttons });
-      }
-    },
-    [reportAbsMouseEvent, rpcHidReady, send],
-  );
-
   useEffect(() => {
     if (rpcDataChannel?.readyState !== "open") return;
+    // A new connection may be a restarted device whose OS Services settings
+    // sequence starts over; the settings page reloads through its own RPC.
+    resetOsServicesSettings();
     console.log("Requesting video state");
     send("getVideoState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) return;
-      const hdmiState = resp.result as Parameters<VideoState["setHdmiState"]>[0];
-      console.debug("Setting HDMI state", hdmiState);
-      setHdmiState(hdmiState);
+      applyVideoState(resp.result as RpcVideoState);
+    });
+
+    send("getApiAccess", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp) return;
+      const access = resp.result as { enabled: boolean; personControl: boolean };
+      setPersonControl(access.enabled && access.personControl);
+    });
+
+    send("getUsbDevices", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp) return;
+      const devices = resp.result as UsbDeviceConfig;
+      syncUsbDevices(devices);
+      setUsbSerialConsoleEnabled(devices.serial_console === true);
     });
 
     console.log("Requesting network settings");
@@ -526,7 +551,26 @@ export default function KvmIdRoute() {
         setDisplayHostname(null);
       }
     });
-  }, [rpcDataChannel?.readyState, send, setHdmiState]);
+  }, [
+    rpcDataChannel?.readyState,
+    send,
+    applyVideoState,
+    resetOsServicesSettings,
+    setPersonControl,
+    setUsbSerialConsoleEnabled,
+  ]);
+
+  // A download the firmware started before this session holds video off;
+  // the overlay says why. Only a device with removable storage downloads to
+  // it, and the capability arrives after the channel opens.
+  const removableStorage = useCapability("removable_storage");
+  useEffect(() => {
+    if (rpcDataChannel?.readyState !== "open" || !removableStorage) return;
+    send("getStorageDownloadState", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp) return;
+      setStorageDownload(resp.result as StorageDownloadState);
+    });
+  }, [rpcDataChannel?.readyState, removableStorage, send, setStorageDownload]);
 
   const [needLedState, setNeedLedState] = useState(true);
 
@@ -547,7 +591,7 @@ export default function KvmIdRoute() {
       }
       setNeedLedState(false);
     });
-  }, [rpcDataChannel?.readyState, send, setKeyboardLedState, keyboardLedState, needLedState]);
+  }, [rpcDataChannel?.readyState, send, setKeyboardLedState, needLedState]);
 
   const [needKeyDownState, setNeedKeyDownState] = useState(true);
 
@@ -559,14 +603,7 @@ export default function KvmIdRoute() {
 
     send("getKeyDownState", {}, (resp: JsonRpcResponse) => {
       if ("error" in resp) {
-        // -32601 means the method is not supported
-        if (resp.error.code === RpcMethodNotFound) {
-          // if we don't support key down state, we know key press is also not available
-          console.warn("Failed to get key down state, switching to old-school", resp.error);
-          setHidRpcDisabled(true);
-        } else {
-          console.error("Failed to get key down state", resp.error);
-        }
+        console.error("Failed to get key down state", resp.error);
       } else {
         const downState = resp.result as KeysDownState;
         console.debug("Keyboard key down state", downState);
@@ -574,21 +611,14 @@ export default function KvmIdRoute() {
       }
       setNeedKeyDownState(false);
     });
-  }, [
-    keysDownState,
-    needKeyDownState,
-    rpcDataChannel?.readyState,
-    send,
-    setKeysDownState,
-    setHidRpcDisabled,
-  ]);
+  }, [needKeyDownState, rpcDataChannel?.readyState, send, setKeysDownState]);
 
   // When the update is successful, we need to refresh the client javascript and show a success modal
   useEffect(() => {
     if (queryParams.get("updateSuccess")) {
       navigateTo("/settings/general/update", { state: { updateSuccess: true } });
     }
-  }, [navigate, navigateTo, queryParams, setModalView, setQueryParams]);
+  }, [navigateTo, queryParams]);
 
   // Serial console - still created via useEffect for now
   const [serialConsole, setSerialConsole] = useState<RTCDataChannel | null>(null);
@@ -597,8 +627,7 @@ export default function KvmIdRoute() {
   // after a reconnect, so it is closed and replaced rather than kept.
   const extensions = useCapability("extensions");
   useEffect(() => {
-    const channel =
-      peerConnection && extensions ? peerConnection.createDataChannel("serial") : null;
+    const channel = extensions ? openDataChannel(peerConnection, "serial") : null;
     setSerialConsole(channel);
     return () => channel?.close();
   }, [peerConnection, extensions]);
@@ -607,19 +636,21 @@ export default function KvmIdRoute() {
   const [cdcACMConsole, setCdcACMConsole] = useState<RTCDataChannel | null>(null);
 
   const usbSerial = useCapability("usb_serial");
+  const usbSerialConsoleEnabled = useUiStore(state => state.usbSerialConsoleEnabled);
+  const cdcACMWanted = usbSerial && usbSerialConsoleEnabled;
   useEffect(() => {
-    const channel = peerConnection && usbSerial ? peerConnection.createDataChannel("cdcacm") : null;
+    const channel = cdcACMWanted ? openDataChannel(peerConnection, "cdcacm") : null;
     setCdcACMConsole(channel);
     return () => channel?.close();
-  }, [peerConnection, usbSerial]);
+  }, [peerConnection, cdcACMWanted]);
 
   // KVM terminal data channel, published once open. The previous channel
   // stays in the store until the replacement opens, so the terminal does not
   // unmount during a reconnect; the route teardown clears it.
   const shell = useCapability("shell");
   useEffect(() => {
-    if (!peerConnection || !shell) return;
-    const channel = peerConnection.createDataChannel("terminal");
+    const channel = shell ? openDataChannel(peerConnection, "terminal") : null;
+    if (!channel) return;
     channel.onclose = () => console.log("terminalDataChannel has closed");
     channel.onerror = (ev: Event) =>
       console.error(`Error on terminalDataChannel '${channel.label}': ${ev.type}`);
@@ -627,16 +658,66 @@ export default function KvmIdRoute() {
     return () => channel.close();
   }, [peerConnection, shell, setTerminalChannel]);
 
+  // A guest terminal channel is a shell running on the guest, so it exists
+  // only while the panel is shown: hiding the panel ends the shell, and a
+  // shell that ends collapses the panel, with the KVM's closing line as a
+  // notice. Only a device with OS Services has one.
+  const osServices = useCapability("os_services");
+  const terminalType = useUiStore(state => state.terminalType);
+  const setTerminalType = useUiStore(state => state.setTerminalType);
+  const [guestTerminalChannel, setGuestTerminalChannel] = useState<RTCDataChannel | null>(null);
+  const guestTerminalBacklog = useRef<(string | ArrayBuffer | Blob)[]>([]);
+  useEffect(() => {
+    const channel =
+      terminalType === "guest" && osServices
+        ? openDataChannel(peerConnection, "guest-terminal")
+        : null;
+    if (!channel) return;
+    // Shell output is binary; as array buffers it is written in the order
+    // it arrived, which a Blob's asynchronous read would not keep.
+    channel.binaryType = "arraybuffer";
+    // Output can arrive before the panel's terminal listens (the guest's
+    // prompt, or the reason the KVM refused); it is held for the panel.
+    guestTerminalBacklog.current = [];
+    channel.onmessage = e => guestTerminalBacklog.current.push(e.data);
+    channel.onopen = () => setGuestTerminalChannel(channel);
+    channel.onerror = (ev: Event) =>
+      console.error(`Error on guest terminal channel '${channel.label}': ${ev.type}`);
+    // The KVM's last text line before it closes says why the session is
+    // over; the panel is gone by then, so it becomes a notice. A close with
+    // no line (the KVM refused the terminal for want of memory) gets one too.
+    let closingLine: string | null = null;
+    channel.addEventListener("message", e => {
+      if (typeof e.data !== "string") return;
+      const line = /^\r\n\[(.*)\]\r\n$/.exec(e.data);
+      if (line) closingLine = line[1];
+    });
+    channel.onclose = () => {
+      if (closingLine === "The shell exited") notifications.success(closingLine);
+      else notifications.error(closingLine ?? m.guest_terminal_closed());
+      setTerminalType("none");
+    };
+    return () => {
+      // A channel this effect has given up must not report in later.
+      channel.onopen = null;
+      channel.onmessage = null;
+      channel.onclose = null;
+      channel.close();
+      setGuestTerminalChannel(null);
+    };
+  }, [terminalType, peerConnection, osServices, setTerminalType]);
+
   // Register E2E test hooks
   useEffect(() => {
     registerTestHandlers({
       handleKeyPress,
       pauseKeepAlive,
-      handleAbsMouseMove,
+      handleAbsMouseMove: reportAbsMouseEvent,
+      handleWheel: reportWheelEvent,
       getKeyboardLedState: () => useHidStore.getState().keyboardLedState,
       getKeysDownState: () => useHidStore.getState().keysDownState,
       getPeerConnectionState: () => useRTCStore.getState().peerConnectionState,
-      getRpcHidProtocolVersion: () => useRTCStore.getState().rpcHidProtocolVersion,
+      getRpcHidProtocolVersion: () => rpcHidProtocolVersion,
       getMediaStream: () => useRTCStore.getState().mediaStream,
       getHdmiState: () => useVideoStore.getState().hdmiState,
       getVideoElement: () => useVideoStore.getState().videoElement,
@@ -645,7 +726,13 @@ export default function KvmIdRoute() {
       getPeerConnection: () => useRTCStore.getState().peerConnection,
     });
     return cleanupTestHooks;
-  }, [handleKeyPress, pauseKeepAlive, handleAbsMouseMove]);
+  }, [
+    handleKeyPress,
+    pauseKeepAlive,
+    reportAbsMouseEvent,
+    reportWheelEvent,
+    rpcHidProtocolVersion,
+  ]);
 
   const outlet = useOutlet();
   const onModalClose = useCallback(() => {
@@ -659,9 +746,7 @@ export default function KvmIdRoute() {
     }
   }, [navigateTo, location.pathname, setDisableVideoFocusTrap]);
 
-  const { isFailsafeMode, reason: failsafeReason } = useFailsafeModeStore();
-
-  const ConnectionStatusElement = useMemo(() => {
+  const videoScreen = useMemo(() => {
     const isOtherSession = location.pathname.includes("other-session");
     if (isOtherSession) return null;
 
@@ -680,26 +765,6 @@ export default function KvmIdRoute() {
       return <FailSafeModeOverlay reason={failsafeReason} />;
     }
 
-    const hasConnectionFailed =
-      connectionFailed || ["failed", "closed"].includes(peerConnectionState ?? "");
-
-    const isPeerConnectionLoading =
-      ["connecting", "new"].includes(peerConnectionState ?? "") || peerConnection === null;
-
-    const isDisconnected = peerConnectionState === "disconnected";
-
-    if (peerConnectionState === "connected") return null;
-    if (isDisconnected) {
-      return <PeerConnectionDisconnectedOverlay show={true} />;
-    }
-
-    if (hasConnectionFailed)
-      return <ConnectionFailedOverlay show={true} setupPeerConnection={setupPeerConnection} />;
-
-    if (isPeerConnectionLoading) {
-      return <LoadingConnectionOverlay show={true} text={loadingMessage} />;
-    }
-
     return null;
   }, [
     location.pathname,
@@ -708,17 +773,32 @@ export default function KvmIdRoute() {
     params.id,
     isFailsafeMode,
     failsafeReason,
-    connectionFailed,
-    peerConnectionState,
-    peerConnection,
-    setupPeerConnection,
-    loadingMessage,
   ]);
+
+  const typingTextField = <TypingField ref={setTypingField} />;
+
+  const account = (
+    <NavbarUser
+      isLoggedIn={authMode === "password" || !!user}
+      userEmail={user?.email}
+      picture={user?.picture}
+      links={isOnDevice ? [] : [{ title: "Cloud devices", to: "/devices" }]}
+    />
+  );
+
+  if (location.pathname.startsWith("/welcome/")) {
+    return (
+      <>
+        <title>JetKVM</title>
+        <Outlet context={{ setupPeerConnection }} />
+      </>
+    );
+  }
 
   return (
     <>
       <title>{displayHostname ? `${displayHostname} - JetKVM` : "JetKVM"}</title>
-      {!isEmbedMode && !outlet && otaState.updating && (
+      {!outlet && otaState.updating && (
         <AnimatePresence>
           <motion.div
             className="pointer-events-none fixed inset-0 top-16 z-10 mx-auto flex h-full w-full max-w-xl translate-y-8 items-start justify-center"
@@ -731,59 +811,57 @@ export default function KvmIdRoute() {
           </motion.div>
         </AnimatePresence>
       )}
+      {!outlet && osServices && <GuestFileTransferStatusCard />}
+      {!outlet && osServices && <GuestUpdateStatusCard />}
       <div className="relative h-full">
-        {!hideHeaderBar && (
-          <FocusTrap
-            paused={disableVideoFocusTrap}
-            focusTrapOptions={{
-              allowOutsideClick: true,
-              escapeDeactivates: false,
-              fallbackFocus: "#videoFocusTrap",
-            }}
-          >
-            <div className="absolute top-0">
-              <button className="absolute top-0" tabIndex={-1} id="videoFocusTrap" />
-            </div>
-          </FocusTrap>
-        )}
-
-        <div
-          className={cx("grid h-full select-none", {
-            "grid-rows-(--grid-headerBody)": !hideHeaderBar,
-          })}
+        <FocusTrap
+          paused={
+            disableVideoFocusTrap ||
+            isPhone ||
+            terminalType !== "none" ||
+            (statsInSheet && connectionStatsOpen)
+          }
+          focusTrapOptions={{
+            allowOutsideClick: true,
+            escapeDeactivates: false,
+            fallbackFocus: "#videoFocusTrap",
+          }}
         >
-          {!hideHeaderBar && (
-            <DashboardNavbar
-              primaryLinks={isOnDevice ? [] : [{ title: "Cloud Devices", to: "/devices" }]}
-              showConnectionStatus={true}
-              isLoggedIn={authMode === "password" || !!user}
-              userEmail={user?.email}
-              picture={user?.picture}
-              kvmName={deviceName ?? m.jetkvm_device()}
-              hostname={displayHostname}
-            />
-          )}
+          <div className="absolute top-0">
+            <button className="absolute top-0" tabIndex={-1} id="videoFocusTrap" />
+            {typingTextField}
+          </div>
+        </FocusTrap>
 
+        <div className="grid h-full select-none">
           <div className="relative flex h-full w-full overflow-hidden">
-            {isFailsafeMode && failsafeReason === "native" ? null : (
+            {isFailsafeMode && failsafeReason === "native" ? (
+              <>
+                <FailSafeModeOverlay reason={failsafeReason} />
+                <div className="absolute top-3 right-3">{account}</div>
+              </>
+            ) : (
               <WebRTCVideo
-                hasConnectionIssues={!!ConnectionStatusElement}
-                hideStatusBar={hideStatusBar}
+                screen={videoScreen}
+                onRetryConnection={setupPeerConnection}
+                deviceName={deviceName ?? displayHostname}
+                barLead={<NavbarBrand />}
+                barTrail={account}
+                typingField={typeByCharacter && !isPhone ? typingField : null}
+                pasteField={typingField}
               />
             )}
-            <div
-              style={{ animationDuration: "500ms" }}
-              className="pointer-events-none absolute inset-0 flex animate-slideUpFade items-center justify-center p-4"
-            >
-              <div className="relative h-full max-h-[720px] w-full max-w-7xl rounded-md">
-                {isFailsafeMode && failsafeReason ? (
-                  <FailSafeModeOverlay reason={failsafeReason} />
-                ) : (
-                  !!ConnectionStatusElement && ConnectionStatusElement
-                )}
-              </div>
-            </div>
-            <SidebarContainer sidebarView={sidebarView} />
+            {statsInSheet ? (
+              <Sheet
+                open={connectionStatsOpen}
+                onClose={() => setConnectionStatsOpen(false)}
+                label={m.connection_stats_sidebar()}
+              >
+                <ConnectionStatsSidebar />
+              </Sheet>
+            ) : (
+              <SidebarContainer open={connectionStatsOpen} />
+            )}
           </div>
         </div>
       </div>
@@ -800,7 +878,11 @@ export default function KvmIdRoute() {
           if (e.key === "Escape") navigateTo("/");
         }}
       >
-        <Modal open={outlet !== null} onClose={onModalClose}>
+        <Modal
+          open={outlet !== null}
+          onClose={onModalClose}
+          placement={/\/settings(\/|$)/.test(location.pathname) ? "fill" : "top"}
+        >
           {/* The 'used by other session' modal needs to have access to the connectWebRTC function */}
           <Outlet context={{ setupPeerConnection }} />
         </Modal>
@@ -810,36 +892,43 @@ export default function KvmIdRoute() {
         <Terminal type="kvm" dataChannel={terminalChannel} title={m.kvm_terminal()} />
       )}
 
+      {guestTerminalChannel && (
+        <Terminal
+          type="guest"
+          dataChannel={guestTerminalChannel}
+          backlog={guestTerminalBacklog}
+          title={m.guest_terminal()}
+        />
+      )}
+
       {serialConsole && (
         <Terminal type="serial" dataChannel={serialConsole} title={m.serial_console()} />
       )}
 
       {cdcACMConsole && (
-        <Terminal type="cdcacm" dataChannel={cdcACMConsole} title="USB Serial Console" />
+        <Terminal
+          type="cdcacm"
+          dataChannel={cdcACMConsole}
+          title={m.extension_usb_serial_console()}
+        />
       )}
     </>
   );
 }
 
-interface SidebarContainerProps {
-  readonly sidebarView: string | null;
-}
-
-function SidebarContainer(props: SidebarContainerProps) {
-  const { sidebarView } = props;
+function SidebarContainer({ open }: { open: boolean }) {
   return (
     <div
-      className={cx(
-        "flex shrink-0 border-l border-l-slate-800/20 transition-all duration-500 ease-in-out dark:border-l-slate-300/20",
-        { "border-x-transparent": !sidebarView },
-      )}
-      style={{ width: sidebarView ? "493px" : 0 }}
+      className={cx("flex shrink-0 border-l border-line transition-all duration-500 ease-in-out", {
+        "border-x-transparent": !open,
+      })}
+      style={{ width: open ? "400px" : 0 }}
     >
-      <div className="relative w-[493px] shrink-0">
+      <div className="relative w-[400px] shrink-0">
         <AnimatePresence>
-          {sidebarView === "connection-stats" && (
+          {open && (
             <motion.div
-              className="absolute inset-0"
+              className="absolute inset-0 flex flex-col"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}

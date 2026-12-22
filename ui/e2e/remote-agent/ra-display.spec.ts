@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+
 import {
   callJsonRpc,
   waitForWebRTCReady,
@@ -8,6 +9,7 @@ import {
   skipWithoutDeviceShell,
   skipWithoutCapability,
 } from "../helpers";
+import { waitForDecodedFrames } from "../helpers/video";
 import { connectedDisplayConnectors, waitForKeyboardReady } from "./remote-agent";
 import { agent, registerSharedSession, remoteHostSetDPMS } from "./shared";
 
@@ -15,9 +17,9 @@ test.describe.configure({ mode: "serial" });
 
 // 1366x768 at 60 Hz, with an 85.5 MHz pixel clock.
 const EDID_1366x768 =
-  "00ffffffffffff0028b401000100000001220103802213780aee95a3544c99260f50540000000101010101010101010101010101010166" +
+  "00ffffffffffff000d2401000100000001220103802213780aee95a3544c99260f50540000000101010101010101010101010101010166" +
   "2156aa51002030468f350058c21000001e000000fc004a65744b564d20313336367837000000fd00384c1e530a00202020202020200000" +
-  "0010002020202020202020202020202000d0";
+  "00100020202020202020202020202020007b";
 
 let sharedPage: Page;
 registerSharedSession(page => (sharedPage = page));
@@ -264,24 +266,43 @@ test.describe("Remote Host Agent: display", () => {
     }
   });
 
-  // ═══════════════════════════════════════════
-  // PANEL VISIBILITY: HIDE HEADER BAR / STATUS BAR
-  // ═══════════════════════════════════════════
+  test("video: a session that takes over shows the picture in less than 1.5 seconds", async () => {
+    test.setTimeout(90_000);
+    await sharedPage.goto("/", { waitUntil: "networkidle" });
+    await waitForWebRTCReady(sharedPage);
+    await waitForDecodedFrames(sharedPage);
 
-  test("panel-visibility: hide and show header and status bars via appearance settings", async () => {
-    const checkboxFor = (label: string) => sharedPage.getByRole("checkbox", { name: label });
+    for (let takeover = 1; takeover <= 3; takeover++) {
+      await sharedPage.waitForTimeout(1000 + takeover * 700);
+      await sharedPage.goto("/", { waitUntil: "domcontentloaded" });
+      const firstFrameMs = await sharedPage.evaluate(async () => {
+        const until = async (ready: () => unknown) => {
+          while (!(await ready())) await new Promise(resolve => setTimeout(resolve, 20));
+        };
+        await until(() => window.__kvmTestHooks?.isWebRTCConnected());
+        const connected = performance.now();
+        await until(
+          async () =>
+            ((await window.__kvmTestHooks!.getInboundVideoStats())?.framesDecoded ?? 0) > 0,
+        );
+        return performance.now() - connected;
+      });
+      expect(firstFrameMs, `takeover ${takeover}`).toBeLessThan(1500);
+      await sharedPage.waitForLoadState("networkidle");
+    }
+    await ensureRpcReady(sharedPage);
+  });
 
-    const headerBar = sharedPage.locator('img[alt=""]').first();
+  test("panel-visibility: hide and show the status bar via appearance settings", async () => {
+    const hideStatusBar = sharedPage.getByRole("switch", { name: "Hide status bar" });
+    const statusBar = sharedPage.getByText("Caps Lock").first();
 
     await sharedPage.evaluate(() => {
       const stored = localStorage.getItem("settings");
       if (stored) {
         const parsed = JSON.parse(stored);
         if (parsed.state) {
-          delete parsed.state.hideHeaderBar;
           delete parsed.state.hideStatusBar;
-          delete parsed.state.showHeaderBar;
-          delete parsed.state.showStatusBar;
           localStorage.setItem("settings", JSON.stringify(parsed));
         }
       }
@@ -289,30 +310,21 @@ test.describe("Remote Host Agent: display", () => {
 
     await sharedPage.goto("/", { waitUntil: "networkidle" });
     await waitForWebRTCReady(sharedPage);
-    await expect(headerBar).toBeVisible({ timeout: 5000 });
+    await expect(statusBar).toBeVisible({ timeout: 5000 });
 
     await sharedPage.goto("/settings/appearance", { waitUntil: "networkidle" });
-    await checkboxFor("Hide header bar").check();
+    await hideStatusBar.check();
 
     await sharedPage.goto("/", { waitUntil: "networkidle" });
     await waitForWebRTCReady(sharedPage);
-    await expect(headerBar).not.toBeVisible({ timeout: 5000 });
+    await expect(statusBar).not.toBeVisible({ timeout: 5000 });
 
     await sharedPage.goto("/settings/appearance", { waitUntil: "networkidle" });
-    await checkboxFor("Hide status bar").check();
+    await hideStatusBar.uncheck();
 
     await sharedPage.goto("/", { waitUntil: "networkidle" });
     await waitForWebRTCReady(sharedPage);
-    await expect(headerBar).not.toBeVisible({ timeout: 5000 });
-    await expect(sharedPage.getByText("Caps Lock").first()).not.toBeVisible({ timeout: 5000 });
-
-    await sharedPage.goto("/settings/appearance", { waitUntil: "networkidle" });
-    await checkboxFor("Hide header bar").uncheck();
-    await checkboxFor("Hide status bar").uncheck();
-
-    await sharedPage.goto("/", { waitUntil: "networkidle" });
-    await waitForWebRTCReady(sharedPage);
-    await expect(headerBar).toBeVisible({ timeout: 5000 });
+    await expect(statusBar).toBeVisible({ timeout: 5000 });
   });
 
   // ═══════════════════════════════════════════

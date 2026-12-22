@@ -1,5 +1,3 @@
-//go:build linux && arm
-
 package kvm
 
 import (
@@ -35,6 +33,7 @@ func setupMetricsAuthTest(t *testing.T, authMode string) func(metricsRequest) *h
 		LocalAuthMode:  authMode,
 		LocalAuthToken: metricsTestToken,
 		HashedPassword: string(hash),
+		ExtraHostnames: []string{"example.com", "kvm.local"},
 	}
 	passwordRateLimiter = NewRateLimiter()
 	t.Cleanup(func() {
@@ -132,6 +131,7 @@ func TestMetricsBasicAuthOnDeviceWithoutPasswordDoesNotLockOutSetup(t *testing.T
 	}
 
 	req := httptest.NewRequest(http.MethodPost, "/device/setup", strings.NewReader("not json"))
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	setupRouter().ServeHTTP(rec, req)
 	expectStatus(t, rec, http.StatusBadRequest, "setup with an invalid body after the scrapes")

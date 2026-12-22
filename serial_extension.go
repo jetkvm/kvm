@@ -2,9 +2,13 @@ package kvm
 
 import (
 	"errors"
+	"os"
+	"strconv"
+	"syscall"
 
 	"github.com/jetkvm/kvm/internal/sync"
 	"go.bug.st/serial"
+	"golang.org/x/sys/unix"
 )
 
 var errSerialPortClosed = errors.New("serial port is not open")
@@ -23,6 +27,7 @@ type extensionPort struct {
 	extension  string
 	stop       chan struct{}
 	readerDone <-chan struct{}
+	atx        *atxLink
 	mux        *SerialMux
 	broker     *ConsoleBroker
 	sink       Sink
@@ -40,8 +45,33 @@ func newExtensionPort(open func(mode *serial.Mode) (serial.Port, error)) *extens
 }
 
 var extPort = newExtensionPort(func(mode *serial.Mode) (serial.Port, error) {
-	return serial.Open(serialPortPath, mode)
+	return openSerialPort(serialPortPath, mode)
 })
+
+func openSerialPort(path string, mode *serial.Mode) (serial.Port, error) {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+
+	port, err := serial.Open(path, mode)
+	if err != nil {
+		return nil, err
+	}
+	setCloseOnExecFromFd3()
+	return port, nil
+}
+
+func setCloseOnExecFromFd3() {
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		serialLogger.Warn().Err(err).Msg("cannot list descriptors to set close-on-exec")
+		return
+	}
+	for _, e := range entries {
+		if fd, err := strconv.Atoi(e.Name()); err == nil && fd > 2 {
+			unix.CloseOnExec(fd)
+		}
+	}
+}
 
 func (e *extensionPort) activate(extension string) error {
 	e.mu.Lock()
@@ -80,7 +110,9 @@ func (e *extensionPort) start(extension string) error {
 
 	switch extension {
 	case "atx-power":
-		e.readerDone = startPortReader(func() { runATXControl(port, stop) })
+		link := startATXLink()
+		e.atx = link
+		e.readerDone = startPortReader(func() { runATXControl(port, stop, link) })
 	case "dc-power":
 		registerDCMetrics()
 		e.readerDone = startPortReader(func() { runDCControl(port, stop) })
@@ -114,7 +146,10 @@ func (e *extensionPort) deactivate() {
 	if e.readerDone != nil {
 		<-e.readerDone
 	}
-	e.port, e.stop, e.readerDone, e.mux, e.broker = nil, nil, nil, nil, nil
+	if e.atx != nil {
+		e.atx.stop()
+	}
+	e.port, e.stop, e.readerDone, e.mux, e.broker, e.atx = nil, nil, nil, nil, nil, nil
 }
 
 func startPortReader(run func()) <-chan struct{} {

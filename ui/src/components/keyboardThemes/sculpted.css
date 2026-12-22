@@ -1,0 +1,83 @@
+/* Each key's side walls pick up the hue of its face, including accent keys. */
+:is([data-vk-theme="rally"], [data-vk-theme="phosphor"], [data-vk-theme="lagoon"]) {
+  --vk-jitter: 0.3;
+  --vk-font: "Helvetica Neue", Arial, sans-serif;
+  --vk-well-floor: #131923;
+  --vk-well-high: rgb(0 0 0 / 40%);
+  --vk-well-low: rgb(255 255 255 / 28%);
+  --top-rim: rgb(255 255 255 / 28%);
+  --top-shade: linear-gradient(105deg, #0001, transparent 38%, #fff1 76%, #0001);
+
+  & .vk-key {
+    --wall-t: color-mix(in srgb, var(--top), white 22%);
+    --wall-l: color-mix(in srgb, var(--top), black 12%);
+    --wall-r: color-mix(in srgb, var(--top), black 24%);
+    --wall-b: color-mix(in srgb, var(--top), black 38%);
+  }
+
+  & .vk-main {
+    font-size: calc(var(--u) * 0.205);
+    font-weight: 600;
+    line-height: 1.05;
+    text-align: center;
+  }
+
+  & .vk-key:is([data-char], [data-code^="Arrow"]) .vk-main {
+    font-size: calc(var(--u) * 0.33);
+  }
+
+  & .vk-key[data-dual] .vk-main,
+  & .vk-shift {
+    left: 13%;
+    font-size: calc(var(--u) * 0.255);
+  }
+
+  & .vk-shift {
+    top: 6%;
+    color: inherit;
+  }
+
+  & .vk-altgr,
+  & .vk-key[data-dual] .vk-main {
+    bottom: 6%;
+  }
+
+  & .vk-altgr {
+    right: 9%;
+    font-size: calc(var(--u) * 0.22);
+  }
+
+  & .vk-altgr,
+  & .vk-dead {
+    color: var(--secondary-ink);
+  }
+
+  & .vk-key[data-enter] .vk-main {
+    margin: 0 0 48% 16%;
+  }
+
+  & .vk-lock {
+    display: grid;
+    justify-items: center;
+    padding-top: 1.3cqw;
+    font: 600 1.08cqw / 1 var(--vk-font);
+  }
+
+  & .vk-lock::after {
+    top: 0;
+    width: 0.76cqw;
+    height: 0.76cqw;
+    border-radius: 50%;
+    background: #222b30;
+    box-shadow:
+      inset 0 0.15cqw 0.2cqw #0009,
+      0 1px #fff4;
+  }
+
+  & .vk-lock[data-on]::after {
+    background: var(--lamp);
+    box-shadow:
+      inset 0 1px #fffa,
+      0 0 0.65cqw var(--lamp);
+  }
+}

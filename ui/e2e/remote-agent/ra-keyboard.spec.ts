@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+
 import {
   HID_KEY,
   callJsonRpc,
@@ -11,9 +12,9 @@ import {
   getLedState,
   waitForLedState,
 } from "../helpers";
+import { captureKeyboard } from "./keyboard-capture";
 import { waitForKeyboardReady, KEY, type KeyboardEvent as RAKeyboardEvent } from "./remote-agent";
 import { ALL_SCAN_KEYS, agent, registerSharedSession } from "./shared";
-import { captureKeyboard } from "./keyboard-capture";
 
 test.describe.configure({ mode: "serial" });
 
@@ -633,6 +634,31 @@ test.describe("Remote Host Agent: keyboard", () => {
     }
     const aPresses = events.filter(ev => ev.code === KEY.A && ev.type === "key_press");
     expect(aPresses.length, "A should have been pressed").toBeGreaterThanOrEqual(1);
+  });
+
+  test("keyboard: Ctrl+Shift+V and Ctrl+Shift+C reach a target without OS Services", async () => {
+    const video = (await callJsonRpc(sharedPage, "getVideoState")) as {
+      osServices?: { clipboard?: boolean };
+    };
+    test.skip(video.osServices?.clipboard === true, "OS Services takes these shortcuts");
+
+    await sharedPage.bringToFront();
+    await agent!.clearKeyboardEvents();
+    await sharedPage.keyboard.press("Control+Shift+KeyV");
+    await sharedPage.keyboard.press("Control+Shift+KeyC");
+    await new Promise(r => setTimeout(r, 300));
+
+    const presses = (await agent!.getKeyboardEvents())
+      .filter(ev => ev.type === "key_press")
+      .map(ev => ev.code);
+    expect(presses).toEqual([
+      KEY.LEFT_CTRL,
+      KEY.LEFT_SHIFT,
+      KEY.V,
+      KEY.LEFT_CTRL,
+      KEY.LEFT_SHIFT,
+      KEY.C,
+    ]);
   });
 
   test("keepalive: modifier released before non-modifier (reversed release order)", async () => {

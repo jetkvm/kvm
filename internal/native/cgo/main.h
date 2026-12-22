@@ -11,7 +11,7 @@
 #include "ctrl.h"
 
 void jetkvm_c_log_handler(int level, const char *filename, const char *funcname, int line, const char *message);
-void jetkvm_video_handler(const uint8_t *frame, ssize_t len, uint64_t pts_us);
+void jetkvm_video_handler(const uint8_t *frame, ssize_t len, uint64_t pts_us, int codec);
 void jetkvm_video_state_handler(jetkvm_video_state_t *state);
 void jetkvm_indev_handler(int code);
 void jetkvm_rpc_handler(const char *method, const char *params);

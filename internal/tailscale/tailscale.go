@@ -16,13 +16,26 @@ const commandTimeout = 10 * time.Second
 const DefaultControlURL = "https://controlplane.tailscale.com"
 
 type Status struct {
-	Installed    bool     `json:"installed"`
-	Running      bool     `json:"running"`
-	BackendState string   `json:"backendState,omitempty"`
-	AuthURL      string   `json:"authURL,omitempty"`
-	ControlURL   string   `json:"controlURL,omitempty"`
-	Self         *Peer    `json:"self,omitempty"`
-	Health       []string `json:"health,omitempty"`
+	HasStoredState bool      `json:"hasStoredState"`
+	Installed      bool      `json:"installed"`
+	Builtin        bool      `json:"builtin"`
+	Enabled        bool      `json:"enabled"`
+	Running        bool      `json:"running"`
+	BackendState   string    `json:"backendState,omitempty"`
+	AuthURL        string    `json:"authURL,omitempty"`
+	ControlURL     string    `json:"controlURL,omitempty"`
+	Tailnet        string    `json:"tailnet,omitempty"`
+	Self           *Peer     `json:"self,omitempty"`
+	Health         []string  `json:"health,omitempty"`
+	CertDomains    []string  `json:"certDomains,omitempty"`
+	ExitNode       *ExitNode `json:"exitNode,omitempty"`
+	Error          string    `json:"error,omitempty"`
+}
+
+type ExitNode struct {
+	Enabled  bool   `json:"enabled"`
+	Approved bool   `json:"approved"`
+	Error    string `json:"error,omitempty"`
 }
 
 type Peer struct {
@@ -49,8 +62,7 @@ type rawPeer struct {
 }
 
 func isInstalled() bool {
-	_, err := exec.LookPath("tailscale")
-	return err == nil
+	return DefaultScriptInstall.Installed()
 }
 
 // Package-level vars for deterministic unit tests.
@@ -60,7 +72,7 @@ var (
 		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 		defer cancel()
 
-		output, err := exec.CommandContext(ctx, "tailscale", args...).CombinedOutput()
+		output, err := exec.CommandContext(ctx, DefaultScriptInstall.binary(), args...).CombinedOutput()
 		if err != nil {
 			cmd := "tailscale " + strings.Join(args, " ")
 			return nil, fmt.Errorf("%s: %w: %s", cmd, err, strings.TrimSpace(string(output)))

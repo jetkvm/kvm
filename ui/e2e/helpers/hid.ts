@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+
 import {
   waitForDecodedFrames,
   waitForVideoDimensions,
@@ -107,6 +108,33 @@ export async function sendAbsMouseMove(
     },
     { x, y, buttons },
   );
+}
+
+export async function sendWheel(page: Page, deltaY: number, deltaX: number): Promise<void> {
+  await page.evaluate(
+    ({ deltaY, deltaX }) => {
+      const hooks = window.__kvmTestHooks;
+      if (!hooks) throw new Error("Test hooks not available");
+      hooks.sendWheel(deltaY, deltaX);
+    },
+    { deltaY, deltaX },
+  );
+}
+
+export async function storeMouseMode(page: Page, mode: "absolute" | "relative"): Promise<void> {
+  await page.evaluate(mouseMode => {
+    const settings = JSON.parse(localStorage.getItem("settings") ?? '{"state":{},"version":0}');
+    settings.state.mouseMode = mouseMode;
+    localStorage.setItem("settings", JSON.stringify(settings));
+  }, mode);
+}
+
+export async function storeInputLockExplained(page: Page, explained: boolean): Promise<void> {
+  await page.evaluate(inputLockExplained => {
+    const settings = JSON.parse(localStorage.getItem("settings") ?? '{"state":{},"version":0}');
+    settings.state.inputLockExplained = inputLockExplained;
+    localStorage.setItem("settings", JSON.stringify(settings));
+  }, explained);
 }
 
 export async function captureVideoRegionFingerprint(

@@ -9,6 +9,7 @@
 
 /* Dark mode uses CSS selector instead of prefers-color-scheme */
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant field (&:has([data-field], button[role="combobox"], textarea, input:not([type="checkbox"], [type="radio"])));
 
 @theme {
   --font-sans:
@@ -17,34 +18,49 @@
   --font-display:
     "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
     sans-serif;
-  --font-serif: "Inter", serif;
   --font-mono: "Source Code Pro Variable", monospace;
-  --font-weight-bold: 650;
-  --font-weight-extrabold: 700;
+  --font-weight-normal: 380;
+  --font-weight-medium: 450;
+  --font-weight-semibold: 570;
+  --font-weight-bold: 665;
+
+  --color-canvas: oklch(98.75% 0.002 255);
+  --color-column: var(--color-white);
+  --color-surface: oklch(97% 0.005 255);
+  --color-surface-hover: oklch(96% 0.007 255);
+  --color-surface-strong: oklch(92.2% 0.013 255);
+  --color-control: var(--color-white);
+  --color-line: color-mix(in oklch, var(--color-slate-950) 10%, transparent);
+  --color-line-strong: color-mix(in oklch, var(--color-slate-800) 18%, transparent);
+  --color-ink: var(--color-slate-950);
+  --color-ink-muted: var(--color-slate-600);
+  --color-ink-subtle: var(--color-slate-500);
+  --color-ink-faint: var(--color-slate-400);
+  --color-accent: var(--color-blue-700);
+  --color-accent-ink: var(--color-blue-700);
+  --color-danger: var(--color-red-600);
+  --color-danger-ink: var(--color-red-700);
 
   --grid-layout: auto 1fr auto;
   --grid-headerBody: auto 1fr;
   --grid-bodyFooter: 1fr auto;
-  --grid-sidebar: 1fr minmax(360px, 25%);
 
-  --breakpoint-xs: 480px;
   --breakpoint-2xl: 1440px;
-  --breakpoint-3xl: 1920px;
-  --breakpoint-4xl: 2560px;
 
   /* Migrated animations */
   --animate-enter: enter 0.2s ease-out;
   --animate-leave: leave 0.15s ease-in forwards;
-  --animate-fadeInScale: fadeInScale 1s ease-out forwards;
-  --animate-fadeInScaleFloat: fadeInScaleFloat 1s ease-out forwards, float 3s ease-in-out infinite;
-  --animate-fadeIn: fadeIn 1s ease-out forwards;
-  --animate-slideUpFade: slideUpFade 1s ease-out forwards;
+  --animate-appear: appear 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-rise: rise 1350ms var(--ease-out-expo) both;
+  --animate-arrive: arrive 1550ms var(--ease-out-expo) both;
+  --animate-drop: drop 220ms var(--ease-out-expo) backwards;
+  --animate-lockPointer: lockPointer 7s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  --animate-agentClick: agentClick 0.7s ease-out forwards;
+  --animate-agentTrail: agentTrail 2.5s ease-out forwards;
+  --animate-agentFade: agentFade 1.5s ease-out forwards;
 
   --container-8xl: 88rem;
-  --container-9xl: 96rem;
-  --container-10xl: 104rem;
-  --container-11xl: 112rem;
-  --container-12xl: 120rem;
 
   /* Migrated keyframes */
   @keyframes enter {
@@ -55,6 +71,56 @@
     100% {
       opacity: 1;
       transform: scale(1);
+    }
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+      filter: blur(4px);
+    }
+  }
+
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(16px) scale(0.96);
+    }
+  }
+
+  @keyframes drop {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
+  }
+
+  @keyframes lockPointer {
+    0%,
+    100% {
+      translate: 0 0;
+    }
+    22% {
+      translate: 62px -18px;
+    }
+    46% {
+      translate: 70px 34px;
+    }
+    70% {
+      translate: -38px 38px;
+    }
+    86% {
+      translate: -40px -14px;
+    }
+  }
+
+  @keyframes appear {
+    0% {
+      opacity: 0;
+    }
+    100% {
+      opacity: 1;
     }
   }
 
@@ -69,101 +135,286 @@
     }
   }
 
-  @keyframes fadeInScale {
+  @keyframes agentClick {
     0% {
-      opacity: 0;
-      transform: scale(0.98);
+      opacity: 1;
+      transform: scale(0.2);
     }
     100% {
-      opacity: 1;
+      opacity: 0;
       transform: scale(1);
     }
   }
 
-  @keyframes fadeInScaleFloat {
+  @keyframes agentTrail {
     0% {
-      opacity: 0;
-      transform: scale(0.98) translateY(10px);
-    }
-    100% {
       opacity: 1;
-      transform: scale(1) translateY(0);
+      stroke-dashoffset: 1;
     }
-  }
-
-  @keyframes float {
-    0%,
-    100% {
-      transform: translateY(0);
-    }
-    50% {
-      transform: translateY(-10px);
-    }
-  }
-
-  @keyframes fadeIn {
-    0% {
-      opacity: 0;
-      transform: translateY(10px);
+    8% {
+      opacity: 1;
+      stroke-dashoffset: 0;
     }
     70% {
-      opacity: 0.8;
-      transform: translateY(1px);
+      opacity: 1;
+      stroke-dashoffset: 0;
     }
     100% {
-      opacity: 1;
-      transform: translateY(0);
+      opacity: 0;
+      stroke-dashoffset: 0;
     }
   }
 
-  @keyframes fadeInStill {
-    0% {
+  @keyframes agentFade {
+    0%,
+    60% {
+      opacity: 1;
+    }
+    100% {
       opacity: 0;
     }
-    100% {
-      opacity: 1;
-    }
-  }
-
-  @keyframes slideUpFade {
-    0% {
-      opacity: 0;
-      transform: translateY(20px);
-    }
-    100% {
-      opacity: 1;
-      transform: translateY(0);
-    }
   }
 }
 
-/* If we don't ignore this, Prettier will add a space between the value and the `ms`. Rendering the utility invalid. */
-/* prettier-ignore */
-@utility max-width-* {
-  max-width: --modifier(--container-*, [length], [*]);
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* If we don't ignore this, Prettier will add a space between the value and the `ms`. Rendering the utility invalid. */
-/* prettier-ignore */
-@utility animation-delay-* {
-  animation-delay: --value(integer)ms;
+@layer base {
+  fieldset {
+    min-inline-size: 0;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
+  :root {
+    --panel-shadow:
+      0 0 0 1px rgb(15 23 42 / 0.08), 0 30px 60px -12px rgb(15 23 42 / 0.22),
+      0 18px 36px -18px rgb(15 23 42 / 0.28);
+    --well-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.05), inset 0 1px 2px rgb(15 23 42 / 0.07);
+  }
+
+  .dark {
+    --color-canvas: oklch(15% 0.03 262);
+    --color-column: oklch(19.5% 0.034 263);
+    --color-surface: oklch(23.5% 0.036 262);
+    --color-surface-hover: oklch(26% 0.038 262);
+    --color-surface-strong: oklch(31% 0.04 261);
+    --color-control: oklch(24.5% 0.037 262);
+    --color-line: color-mix(in oklch, var(--color-white) 10%, transparent);
+    --color-line-strong: color-mix(in oklch, var(--color-white) 18%, transparent);
+    --color-ink: var(--color-white);
+    --color-ink-muted: var(--color-slate-300);
+    --color-ink-subtle: var(--color-slate-400);
+    --color-ink-faint: var(--color-slate-500);
+    --color-accent: var(--color-blue-600);
+    --color-accent-ink: var(--color-blue-400);
+    --color-danger: var(--color-red-600);
+    --color-danger-ink: var(--color-red-400);
+
+    --panel-shadow:
+      0 0 0 1px rgb(255 255 255 / 0.1), 0 30px 60px -12px rgb(0 0 0 / 0.6),
+      0 18px 36px -18px rgb(0 0 0 / 0.7);
+    --well-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.04), inset 0 1px 2px rgb(0 0 0 / 0.4);
+  }
 }
 
-/* If we don't ignore this, Prettier will add a space between the value and the `ms`. Rendering the utility invalid. */
-/* prettier-ignore */
-@utility animation-duration-* {
-  animation-duration: --value(integer)ms;
+@keyframes submenuPush {
+  from {
+    translate: 0 calc(var(--submenu-push) * -1);
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+@keyframes submenuPull {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(var(--submenu-pull) * -1));
+  }
+}
+
+@keyframes submenuOuterIn {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes submenuInnerIn {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes submenuOuterOut {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+@keyframes submenuInnerOut {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@utility submenu-motion {
+  animation-duration: 260ms;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  animation-fill-mode: both;
+}
+
+@utility stagger-after {
+  @media (prefers-reduced-motion: no-preference) {
+    & ~ *:not([data-settings-panel]) {
+      animation: var(--animate-appear);
+    }
+    & ~ *:nth-child(3) {
+      animation-delay: 25ms;
+    }
+    & ~ *:nth-child(4) {
+      animation-delay: 50ms;
+    }
+    & ~ *:nth-child(5) {
+      animation-delay: 75ms;
+    }
+    & ~ *:nth-child(6) {
+      animation-delay: 100ms;
+    }
+    & ~ *:nth-child(n + 7) {
+      animation-delay: 125ms;
+    }
+  }
+}
+
+@utility stagger-in {
+  @media (prefers-reduced-motion: no-preference) {
+    & > * {
+      animation: var(--animate-appear);
+    }
+    & > *:nth-child(3) {
+      animation-delay: 25ms;
+    }
+    & > *:nth-child(4) {
+      animation-delay: 50ms;
+    }
+    & > *:nth-child(5) {
+      animation-delay: 75ms;
+    }
+    & > *:nth-child(6) {
+      animation-delay: 100ms;
+    }
+    & > *:nth-child(n + 7) {
+      animation-delay: 125ms;
+    }
+  }
+}
+
+@utility shadow-panel {
+  box-shadow: var(--panel-shadow);
+}
+
+@utility well {
+  border-radius: var(--radius-lg);
+  background-color: var(--color-surface);
+  box-shadow: var(--well-shadow);
+}
+
+@utility slider {
+  height: 8px;
+  cursor: pointer;
+  appearance: none;
+  border-radius: 4px;
+  background-color: var(--color-surface-strong);
+
+  &::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    appearance: none;
+    border-radius: 50%;
+    background-color: var(--color-accent);
+    box-shadow:
+      0 0 0 2px var(--color-column),
+      0 1px 3px rgb(15 23 42 / 0.35);
+  }
+
+  &::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 50%;
+    background-color: var(--color-accent);
+    box-shadow:
+      0 0 0 2px var(--color-column),
+      0 1px 3px rgb(15 23 42 / 0.35);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 4px;
+  }
+}
+
+@property --button-emphasis-top {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+
+@utility button-emphasis {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: var(--color-white);
+  background-color: color-mix(in oklch, var(--emphasis), white 30%);
+  box-shadow:
+    0 0 0 1px color-mix(in oklch, var(--emphasis), black 10%),
+    var(--shadow-xs);
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    --button-emphasis-top: color-mix(in oklch, var(--emphasis), white 15%);
+    background-image: linear-gradient(to bottom, var(--button-emphasis-top), var(--emphasis));
+    box-shadow: inset 0 1px 0 0 color-mix(in oklch, var(--emphasis), white 30%);
+    transition: --button-emphasis-top 200ms ease-out;
+  }
+
+  :where(.group):hover &::before {
+    --button-emphasis-top: color-mix(in oklch, var(--emphasis), white 30%);
+  }
 }
 
 html {
   @apply scroll-smooth;
-  font-feature-settings:
-    "liga" 1,
-    "calt" 1,
-    "cv11" 1,
-    "ss01" 1,
-    "ss03" 1;
+  font-feature-settings: "cv01", "ss03";
   font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 html,
@@ -174,193 +425,12 @@ body {
   overscroll-behavior: none;
 }
 
-@property --grid-color-start {
-  syntax: "<color>";
-  initial-value: oklch(97% 0.014 254.604 / 10); /* var(--color-blue-50/10) */
-  inherits: false;
-}
-
-@property --grid-color-end {
-  syntax: "<color>";
-  initial-value: oklch(97% 0.014 254.604 / 100); /* var(--color-blue-50/100) */
-  inherits: false;
-}
-
-.grid-card {
-  background-image: linear-gradient(to top right, var(--grid-color-start), var(--grid-color-end));
-  transition:
-    --grid-color-start 300ms cubic-bezier(0.4, 0, 0.2, 1),
-    --grid-color-end 300ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.group:hover .grid-card {
-  --grid-color-start: oklch(from var(--color-blue-100) l c h / 50);
-  --grid-color-end: oklch(from var(--color-blue-50) l c h / 50);
-}
-
 video::-webkit-media-controls {
   display: none !important;
 }
 
-.hg-theme-default {
-  @apply font-display! font-normal;
-}
-
-.hg-theme-default .hg-button {
-  @apply border border-b! border-slate-800/25 border-b-slate-800/25! shadow-xs!;
-}
-
-.hg-theme-default .hg-button span {
-  @apply truncate;
-}
-
-.keyboardContainer {
-  display: flex;
-  background-color: rgba(0, 0, 0, 0.1);
-  justify-content: center;
-  width: 1024px;
-  margin: 0 auto;
-  border-radius: 5px;
-}
-
-.simple-keyboard.hg-theme-default {
-  display: inline-block;
-}
-
-.simple-keyboard-main.simple-keyboard {
-  @apply w-full md:w-[80%];
-  background: none;
-}
-
-.simple-keyboard-main.simple-keyboard .hg-row:first-child {
-  @apply mb-[10px];
-}
-
-.simple-keyboard-arrows.simple-keyboard {
-  @apply self-end;
-  background: none;
-}
-
-.simple-keyboard .hg-button.selectedButton {
-  background: rgba(5, 25, 70, 0.53);
-  @apply text-white;
-}
-
-.simple-keyboard .hg-button.emptySpace {
-  @apply pointer-events-none;
-  background: none;
-  border: none;
-  box-shadow: none;
-}
-
-.simple-keyboard-arrows .hg-row {
-  justify-content: center;
-}
-
-.simple-keyboard-arrows .hg-button {
-  @apply flex w-[50px] items-center justify-center;
-}
-
-.controlArrows {
-  @apply flex w-full items-center justify-between md:w-1/5;
-  flex-flow: column;
-}
-
-.simple-keyboard-control.simple-keyboard {
-  background: none;
-}
-
-.simple-keyboard-control.simple-keyboard .hg-row:first-child {
-  margin-bottom: 10px;
-}
-
-.controlArrows .simple-keyboard-control.simple-keyboard .hg-row:first-child {
-  @apply mb-[4px] md:mb-[10px];
-}
-
-.hg-button {
-  @apply dark:bg-slate-800! dark:text-white;
-}
-
-.simple-keyboard-control .hg-button {
-  @apply flex w-[50px] items-center justify-center;
-}
-
-.numPad {
-  @apply flex items-end;
-}
-
-.simple-keyboard-numpad.simple-keyboard {
-  background: none;
-}
-
-.simple-keyboard-numpad.simple-keyboard {
-  @apply w-[160px];
-}
-
-.simple-keyboard-numpad.simple-keyboard .hg-button {
-  @apply flex w-[50px] items-center justify-center;
-}
-
-.simple-keyboard-numpadEnd.simple-keyboard {
-  @apply w-[50px];
-  background: none;
-  margin: 0;
-  padding: 5px 5px 5px 0;
-}
-
-.simple-keyboard-numpadEnd.simple-keyboard .hg-button {
-  @apply flex items-center justify-center;
-}
-
-.simple-keyboard-numpadEnd .hg-button.hg-standardBtn.hg-button-plus {
-  @apply h-[85px];
-}
-
-.simple-keyboard-numpadEnd.simple-keyboard .hg-button.hg-button-enter {
-  @apply h-[85px];
-}
-
-.simple-keyboard.hg-theme-default .hg-button.hg-selectedButton {
-  background: rgba(5, 25, 70, 0.53);
-  @apply text-white;
-}
-
-.hg-button.hg-standardBtn[data-skbtn="Space"] {
-  @apply md:w-[350px]!;
-}
-
-.hg-theme-default .hg-row .combination-key {
-  @apply inline-flex h-auto! w-auto! grow-0 py-1 text-xs;
-}
-
-.hg-theme-default .hg-row .down-key {
-  background: rgb(28, 28, 28);
-  @apply font-bold! text-white!;
-}
-
-.hg-theme-default .hg-row .hg-button-container,
-.hg-theme-default .hg-row .hg-button:not(:last-child) {
-  @apply mr-[2px]! md:mr-[5px]!;
-}
-
-/* Reduce font size for selected keys when keyboard is detached */
-.keyboard-detached .simple-keyboard-main.simple-keyboard {
-  min-width: calc(14 * 7ch);
-}
-
-.keyboard-detached .simple-keyboard.hg-theme-default div.hg-button {
-  text-wrap: auto;
-  text-align: center;
-  min-width: 6ch;
-}
-.keyboard-detached .simple-keyboard.hg-theme-default .hg-button span {
-  font-size: 50%;
-}
-
-/* Hide the scrollbar by setting the scrollbar color to the background color */
 .xterm .xterm-viewport {
-  scrollbar-color: var(--color-gray-900) #002b36;
+  scrollbar-color: var(--color-slate-500) transparent;
   scrollbar-width: thin;
 }
 

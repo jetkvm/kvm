@@ -16,7 +16,7 @@ Welcome to JetKVM development! This guide will help you get started quickly, whe
 ### Prerequisites
 
 - **A JetKVM device** (for full development)
-- **[Go 1.24.4+](https://go.dev/doc/install)** and **[Node.js 22.21.1](https://nodejs.org/en/download/)**
+- **[Go 1.26.6+](https://go.dev/doc/install)** and **[Node.js 22.21.1](https://nodejs.org/en/download/)**
 - **[Git](https://git-scm.com/downloads)** for version control
 - **[SSH access](https://jetkvm.com/docs/advanced-usage/developing#developer-mode)** to your JetKVM device
 
@@ -106,6 +106,7 @@ tail -f /userdata/jetkvm/last.log
 ├── internal/                 # Internal Go packages
 │   ├── confparser/           # Configuration file implementation
 │   ├── hidrpc/               # HIDRPC implementation for HID devices (keyboard, mouse, etc.)
+│   ├── keyboard/             # Keyboard layouts (layouts/*.json) and macro key codes
 │   ├── logging/              # Logging implementation
 │   ├── mdns/                 # mDNS implementation
 │   ├── native/               # CGO / Native code glue layer (on-device hardware)
@@ -122,7 +123,7 @@ tail -f /userdata/jetkvm/last.log
 ├── pkg/                      # External packages that have customizations
 │   ├── myip/                 # Get public IP information
 │   └── nmlite/               # Network link manager
-├── resource/                 # netboot iso and other resources
+├── resource/                 # Script that runs the Go tests on the device
 ├── scripts/                  # Bash shell scripts for building and deploying
 └── static/                   #  (react client build output)
 └── ui/                       # React frontend
@@ -134,7 +135,6 @@ tail -f /userdata/jetkvm/last.log
         ├── assets/           # UI in-page images
         ├── components/       # UI components
         ├── hooks/            # Hooks (stores, RPC handling, virtual devices)
-        ├── keyboardLayouts/  # Keyboard layout definitions
         ├── paraglide/        #  (localization compiled messages output)
         ├── providers/        # Feature flags
         └── routes/           # Pages (login, settings, etc.)
@@ -144,7 +144,9 @@ tail -f /userdata/jetkvm/last.log
 
 - `web.go` - Add new API endpoints here
 - `config.go` - Add new settings here
-- `tailscale.go` - Tailscale status and control-server logic
+- `tailscale.go` - Built-in Tailscale client lifecycle and RPC methods
+- `netbird.go` - Built-in NetBird client lifecycle and RPC methods (the client itself is in `internal/netbird`)
+- `wireguard.go` - WireGuard settings and status (the tunnel itself is in `internal/wireguard`)
 - `ui/src/routes/` - Add new pages here
 - `ui/src/components/` - Add new UI components here
 
@@ -238,8 +240,8 @@ The code and GDB server will be deployed automatically.
 # Run all tests
 ./dev_deploy.sh -r <IP> --run-go-tests
 
-# Frontend linting
-cd ui && npm run lint
+# Frontend checks, the same three that CI runs
+cd ui && npm run format:check && npm run lint && npm run typecheck
 ```
 
 ### API Testing
@@ -251,20 +253,107 @@ curl -X POST http://<IP>/auth/password-local \
   -d '{"password": "test123"}'
 ```
 
-### Tailscale control server testing
+### Tailscale
 
-JetKVM exposes Tailscale control-server configuration through JSON-RPC so self-hosted control planes (for example Headscale) can be used.
+JetKVM embeds the Tailscale client (`tsnet`) in the app process. `internal/tailscale` creates the `tailscale0` TUN device, starts the client with its state in `/userdata/jetkvm/tailscale`, and gives the interface the addresses that the control server assigns. The web UI, WebRTC and SSH are then reachable on the tailnet address without other changes.
 
-- `getTailscaleStatus` returns current state and effective `controlURL`
-- `getTailscaleControlURL` returns the effective control server URL
+JSON-RPC methods:
+
+- `getTailscaleStatus` returns the state, the login URL, the tailnet addresses and the effective `controlURL`
+- `setTailscaleEnabled` starts or stops the built-in client and persists the choice
+- `loginTailscale` joins with an auth key; an empty key requests a new login URL
+- `logoutTailscale` removes the device from the tailnet
 - `setTailscaleControlURL` updates and persists the URL (empty value resets to default)
+- `setTailscaleExitNode` offers or withdraws the JetKVM as an exit node and persists the choice
+
+The device sends a `tailscaleStatus` event on each state change.
 
 Notes:
 
-- URLs must be `http://` or `https://` and include a host.
-- Query strings, fragments, user info, and non-root paths are rejected.
-- Control server changes are applied with `tailscale set --login-server=...`.
-- When apply fails, the previous configured URL is restored and not persisted.
+- Control server URLs must be `http://` or `https://` and include a host. Query strings, fragments, user info, and non-root paths are rejected.
+- A control server change logs the built-in client out of the previous server.
+- A Tailscale installed with the install script (`/userdata/tailscale`) keeps working. The built-in client cannot be enabled while that installation exists; its control server changes are applied with `tailscale set --login-server=...`.
+- Log upload to Tailscale is off (`TS_NO_LOGS_NO_SUPPORT`).
+
+Exit node:
+
+- `tsnet` resets its preferences at each start, so the app sets the two default routes (`0.0.0.0/0` and `::/0`) after each start when `tailscale_exit_node` is set in the config.
+- With a kernel TUN device, `tsnet` gives exit node traffic to the kernel. `internal/tailscale/forward.go` loads the nftables modules, adds the table `inet jetkvm-exit-node` and turns on IPv4 and IPv6 forwarding. The forward chain drops all traffic that does not enter through `tailscale0` or answer it, and the postrouting chain masquerades traffic from `tailscale0`. The table and the forwarding setting are removed when the exit node or the client is turned off.
+- `getTailscaleStatus` has `exitNode` (`enabled`, `approved`, `error`) only for the built-in client while the tunnel interface exists. `approved` is true when the control server allows the routes. A tailnet admin approves the exit node in the admin console; on Headscale, use `headscale nodes approve-routes`.
+- Tailscale does not let exit node clients reach the local network of the JetKVM.
+- On Linux with the `wireguard` kernel module, `internal/tailscale/kernel_wg_linux.go` backs `tailscale0` with kernel `wireguard.ko` (NEON ChaCha20 / ARM Poly1305) while keeping Tailscale's `magicsock` control plane, STUN, Disco, and DERP fallback (via a per-peer loopback UDP bridge). A stateless `nftables` raw table (`inet jetkvm-wg-mux`) steers WireGuard UDP packets (types 1–4) between port `41641` and kernel WireGuard's port while leaving Disco/STUN on `41641`. `fq_codel` and elevated app thread priority keep 1080p60 video and HID responsive alongside ~25–27 Mbit/s exit-node traffic (~44–47 Mbit/s standalone). If `wireguard.ko` is unavailable (or `JETKVM_TAILSCALE_USERSPACE=1` is set), it falls back to a userspace TUN device via `tsnet`.
+- `TestForwardingServesOnlyTheTunnel` needs root. It runs in its own network namespace: `go test -c -o tailscale.test ./internal/tailscale/ && sudo ./tailscale.test -test.v -test.run TestForwarding`.
+
+To test the join flow on a device, give the Playwright runner an auth key. The runner must be a member of the same tailnet:
+
+```sh
+JETKVM_URL=http://device-under-test \
+TAILSCALE_AUTHKEY=tskey-auth-... \
+TAILSCALE_CONTROL_URL=https://headscale.example.com \
+./node_modules/.bin/playwright test --project=ui tailscale.spec.ts
+```
+
+`TAILSCALE_CONTROL_URL` is optional. Without `TAILSCALE_AUTHKEY`, only the enable and login-link test runs.
+
+### NetBird
+
+JetKVM embeds the NetBird client (`github.com/netbirdio/netbird/client/embed`) in the app process. `internal/netbird` keeps its state in `/userdata/jetkvm/netbird` and runs the tunnel on a kernel WireGuard interface (`wt0`).
+
+JSON-RPC methods:
+
+- `getNetbirdStatus` returns the state (`stopped`, `connecting`, `needs-login` or `connected`), the login URL, the addresses, the DNS name, the end of the login and the effective `managementURL`
+- `setNetbirdEnabled` starts or stops the client and persists the choice
+- `loginNetbird` joins with a setup key; an empty key requests a browser login URL
+- `logoutNetbird` removes the device from the NetBird network
+- `setNetbirdManagementURL` updates and persists the server URL (empty value resets to NetBird Cloud) and logs out of the previous server
+
+The device sends a `netbirdStatus` event on each state change.
+
+Notes:
+
+- A browser login expires after the time that the NetBird account sets (24 hours by default). The device then shows `needs-login`. A device that joined with a setup key has no such limit.
+- The access rules of the NetBird account apply on the device through nftables. The system image has no `modules.alias`, so the kernel does not load the nftables modules on demand; `internal/netbird` loads the ones that the client needs.
+- The client does not change the DNS settings of the device, does not route traffic for other devices, and does not use the network routes or exit nodes of the account. The NetBird SSH server, VNC server, remote jobs and metrics upload are off.
+- NetBird and Tailscale can run at the same time. Both use addresses from `100.64.0.0/10`. The NetBird network is a `/16` in that range and its route is the more specific one, so a Tailscale device with an address in the same `/16` cannot reach the JetKVM over Tailscale while NetBird is on.
+- NetBird sets the name of a device when the device joins. A later hostname change on the JetKVM does not rename it.
+- `go.mod` replaces NetBird with [jetkvm/netbird](https://github.com/jetkvm/netbird/tree/v0.85.1-jetkvm), which is v0.85.1 with [netbirdio/netbird#8945](https://github.com/netbirdio/netbird/pull/8945). Without that change, NetBird does not compile with the version of `pion/stun` that the app uses. Remove the `replace` when a NetBird release contains it.
+
+To test the join flow on a device, give the Playwright runner a setup key. The runner must be a peer in the same network:
+
+```sh
+JETKVM_URL=http://device-under-test \
+NETBIRD_SETUP_KEY=... \
+NETBIRD_MANAGEMENT_URL=https://netbird.example.com \
+./node_modules/.bin/playwright test --project=ui netbird.spec.ts
+```
+
+`NETBIRD_MANAGEMENT_URL` is optional. Without `NETBIRD_SETUP_KEY`, only the enable and login-link test runs.
+
+### WireGuard testing
+
+JetKVM can run a kernel WireGuard interface (`wg0`) so the device can be reached over a self-hosted VPN. The settings are stored under `wireguard_config` in `/userdata/kvm_config.json` and exposed through JSON-RPC:
+
+- `getWireguardSettings` returns the settings with the private and preshared keys masked
+- `setWireguardSettings` validates and applies the settings, and saves them only when the tunnel could be set up; after a failure the previous tunnel is restored
+- `generateWireguardKey` replaces the device's private key in the same way and returns the public key
+- `getWireguardStatus` returns the interface state, public key and per-peer handshake and traffic, an endpoint name that does not resolve (`unresolvedHost`) and a peer that does not answer (`unanswered`)
+- `parseWireguardConfig` parses a `.conf` (wg-quick format) without saving it; options that the device does not use (`DNS`, `Table`, `PostUp` and the like) are skipped
+
+Notes:
+
+- The kernel needs the WireGuard module (`CONFIG_WIREGUARD`). Without it, turning WireGuard on fails with an error that says so.
+- The allowed IPs of a peer say which addresses can reach the device through that peer. `0.0.0.0/0` and `::/0` are accepted, so a normal client config file works as it is. They do not send the device's own traffic through the VPN: the routes are in a table that only traffic from the tunnel addresses uses.
+- The device only answers connections that come in through the tunnel; it cannot start a connection to an address in the VPN. The tunnel addresses are set as `/32` or `/128` and the allowed IPs are routed in table `19019`, which an `ip rule` uses for traffic from the tunnel addresses only. The rules and routes are marked with protocol `245`, and the interface with the alias `jetkvm-wireguard`; only marked ones are ever removed, so a WireGuard interface set up by hand is left alone unless WireGuard is turned on in the UI, which takes it over. The main routing table is not changed, so replies to clients that reach the device over the LAN keep going out over the LAN.
+- The MTU of `wg0` is `1420` unless the settings give another value from `1280` to `1500`.
+- An imported peer with an endpoint and no keepalive gets a keepalive of 25 seconds. The device sends nothing into the tunnel by itself, so without a keepalive it never starts the handshake, and a router in front of it closes the path that the server answers on. A client config from UniFi has no keepalive line, and one from wg-easy has `PersistentKeepalive = 0`.
+- An endpoint without a port uses `51820`. Host name endpoints of peers with a keepalive are resolved again while the peer has no recent handshake.
+- The private and preshared keys are masked in `getWireguardSettings` and in the diagnostics download.
+- Check the tunnel on the device with `ip addr show wg0`, `ip rule` and `ip route show table all | grep wg0` (BusyBox `ip` does not take a table number this large).
+
+Tests:
+
+- `internal/wireguard/manager_linux_test.go` sets up real interfaces, rules and routes and sends traffic through a tunnel between two network namespaces. It needs root and skips without it: `go test -c -o /tmp/wireguard.test ./internal/wireguard/ && sudo /tmp/wireguard.test -test.v`. The test binary moves itself into a private network namespace, so the machine's own network is not changed.
+- `ui/e2e/wireguard.spec.ts` sets the tunnel up on the settings page of a real device and loads the web UI through it. Its peer is `e2e/wireguard-peer`, a userspace WireGuard that needs no root; the test builds it with `go build`. The device must reach the machine that runs the test over UDP.
 
 
 ### End to End Testing
@@ -325,9 +414,9 @@ short reads fail instead of accepting an incomplete image.
 Static checks:
 
 ```sh
-# From ui/
-./node_modules/.bin/tsc -p tsconfig.e2e.json
-./node_modules/.bin/oxlint -c .oxlintrc.json e2e --tsconfig tsconfig.e2e.json
+# From ui/. Both cover src, e2e and tests.
+npm run typecheck
+npm run lint
 # From the repository root
 (cd e2e/remote-agent && go test -race ./...)
 ```
@@ -643,6 +732,26 @@ If you enable the [Sherlock](https://inlang.com/m/r7kp499g/app-inlang-ideExtensi
    - **Note** you will get an error _DB has been closed_, ignore that message, we're not using a database.
    - **Note** you likely will get errors while running this command due to rate limits and such (it uses anonymous Google Translate).
    Just keep running the command over and over... it'll translate a bunch each time until it says _Machine translate complete_.
+
+### Adding a keyboard layout
+
+Keyboard layouts are JSON files in _internal/keyboard/layouts_. The device serves them to the UI, which uses them for paste, macros, the virtual keyboard and Type by character. Do not edit the files by hand.
+
+Each layout has one file from the Windows layout data on [kbdlayout.info](https://kbdlayout.info). When Linux or macOS types the layout differently, the layout also has a file in _layouts/linux_ or _layouts/macos_. The device uses the file of the target system that is set in **Settings > Keyboard**, or the system that OS Services reports.
+
+The Linux and macOS files come from two tables in _cmd/keyboard-layouts_:
+
+- _linux.json_: read by _xkb.py_ from xkeyboard-config with libxkbcommon (pc105, the en_US.UTF-8 Compose table). Run it on Linux with `libxkbcommon` and `xkb-data` installed.
+- _macos.json_: read by _macos.swift_ from the Apple layouts with `UCKeyTranslate` (ANSI keyboard type). Run it on a Mac.
+
+To add a layout:
+
+1. Find the layout on kbdlayout.info and note its name in the URL (for example `kbdpl1` for Polish (Programmers)).
+2. Add a line to `sources` in _cmd/keyboard-layouts/main.go_: the layout id (for example `pl-PL`), the kbdlayout.info name, the key shape (`ansi`, `iso` or `jis`), the name shown in the UI, the xkb layout (for example `pl` or `ca:multix`) and the Apple layout (the part after `com.apple.keylayout.`, for example `PolishPro`). Leave the Apple layout empty when macOS has no matching layout.
+3. On Linux, run `go run ./cmd/keyboard-layouts -read linux`. On a Mac, run `go run ./cmd/keyboard-layouts -read macos`. Each run reads all the layouts of that system into its table. Then run `go run ./cmd/keyboard-layouts` to write the layout files.
+4. Run `go test ./internal/keyboard/ ./cmd/keyboard-layouts/`. The tests type every character of every file on the table of its system and check that the files match the tables.
+
+When one character is on more than one key in the same layer, typing uses a letter key first, then the first key in row order. If Linux and Windows agree on a different key, set it in the `prefer` map of that source line.
 
 ### Other notes
 

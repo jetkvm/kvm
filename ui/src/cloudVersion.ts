@@ -11,10 +11,16 @@ export function selectCloudUiVersion(
   appVersion: string | undefined,
   backwardsCompatibleVersion: string,
 ): string {
-  if (appVersion?.endsWith("-mini")) return appVersion;
+  if (appVersion && /^[\w.+-]+-mini$/.test(appVersion)) return appVersion;
   return appVersion &&
     semver.valid(appVersion) &&
     semver.gte(appVersion, backwardsCompatibleVersion)
     ? appVersion
     : backwardsCompatibleVersion;
+}
+
+export function versionedCloudPath(pathname: string, version: string): string | null {
+  const versioned = /^\/v\/([^/]+)(\/.*)?$/.exec(pathname);
+  if (versioned?.[1] === version) return null;
+  return `/v/${version}${versioned ? (versioned[2] ?? "/") : pathname}`;
 }

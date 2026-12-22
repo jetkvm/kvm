@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+
 import {
   DWC3_PATH,
   HID_KEY,
@@ -42,6 +43,13 @@ test.describe.configure({ mode: "serial" });
 let sharedPage: Page;
 registerSharedSession(page => (sharedPage = page));
 
+async function openExtensionPopover() {
+  await sharedPage.getByRole("button", { name: "Extension", exact: true }).click();
+  const popover = sharedPage.getByRole("dialog", { name: "Extension", exact: true });
+  await expect(popover).toBeVisible();
+  return popover;
+}
+
 test.describe("Remote Host Agent: USB gadget", () => {
   // ═══════════════════════════════════════════
   // USB: DEVICE PRESENCE + SWITCHING + DESCRIPTORS
@@ -58,17 +66,13 @@ test.describe("Remote Host Agent: USB gadget", () => {
     expect(device!.id).toBe(ID_DEFAULT);
 
     const devices = await agent!.getJetKVMInputDevices();
-    const types = devices.map(d => d.type);
-    expect(types).toContain("keyboard");
-    expect(types).toContain("absolute_mouse");
-    expect(types).toContain("relative_mouse");
-    expect(devices.length).toBe(3);
+    expect(devices.map(d => d.type).sort()).toEqual([
+      "absolute_mouse",
+      "keyboard",
+      "relative_mouse",
+    ]);
 
-    const afterDevices = await setUsbDevicesAndWait(USB_DEVICES_KEYBOARD_ONLY, ["keyboard"]);
-    const afterTypes = afterDevices.map(d => d.type);
-    expect(afterTypes).toContain("keyboard");
-    expect(afterTypes).not.toContain("absolute_mouse");
-    expect(afterTypes).not.toContain("relative_mouse");
+    await setUsbDevicesAndWait(USB_DEVICES_KEYBOARD_ONLY, ["keyboard"]);
 
     // Restore default devices
     await setUsbDevicesAndWait(USB_DEVICES_DEFAULT, [
@@ -168,16 +172,12 @@ test.describe("Remote Host Agent: USB gadget", () => {
     await sharedPage.reload({ waitUntil: "networkidle" });
     await waitForWebRTCReady(sharedPage);
 
-    // Verify the USB Serial Console button is visible
-    const cdcButton = sharedPage.getByRole("button", { name: "USB Serial Console" });
-    await expect(cdcButton).toBeVisible({ timeout: 5000 });
-
-    // Click the button to open the terminal
-    await cdcButton.click();
-    await new Promise(r => setTimeout(r, 1000));
+    const extension = await openExtensionPopover();
+    await extension.getByRole("button", { name: "Open", exact: true }).click();
+    await expect(extension).toBeHidden();
 
     const cdcPanel = sharedPage
-      .getByRole("heading", { name: "USB Serial Console", exact: true })
+      .getByRole("heading", { name: "USB serial console", exact: true })
       .locator("../..");
     const cdcInput = cdcPanel.locator("textarea.xterm-helper-textarea");
     await expect(cdcInput).toBeFocused();
@@ -269,9 +269,11 @@ test.describe("Remote Host Agent: USB gadget", () => {
     // Verify button is gone after disabling
     await sharedPage.reload({ waitUntil: "networkidle" });
     await waitForWebRTCReady(sharedPage);
-    await expect(sharedPage.getByRole("button", { name: "USB Serial Console" })).not.toBeVisible({
-      timeout: 5000,
-    });
+    const extensionAfter = await openExtensionPopover();
+    await expect(extensionAfter.getByText("USB serial console", { exact: true })).toHaveCount(0);
+    await expect(extensionAfter.getByRole("button", { name: "Open", exact: true })).toHaveCount(0);
+    await sharedPage.keyboard.press("Escape");
+    await expect(extensionAfter).toBeHidden();
   });
 
   test("usb: relative mouse works when the absolute mouse is disabled at boot, and all devices work after a runtime re-enable", async () => {
@@ -280,11 +282,7 @@ test.describe("Remote Host Agent: USB gadget", () => {
     const relMoveReachesHost = () =>
       expect(async () => {
         const events = await agent!.expectMouseMove(async () => {
-          await callJsonRpc(sharedPage, "relMouseReport", {
-            dx: 8,
-            dy: 0,
-            buttons: 0,
-          });
+          await callJsonRpc(sharedPage, "relMouseReport", { dx: 8, dy: 0, buttons: 0 });
         }, 2000);
         expect(events.some(ev => ev.type === "mouse_move_rel")).toBe(true);
       }).toPass({ timeout: 30_000 });
@@ -548,11 +546,14 @@ test.describe("Remote Host Agent: USB gadget", () => {
       wakeAfterSeconds: 90,
     });
 
-    // Keyboard/mouse HID endpoints have wakeup_on_write=0; only the dedicated
-    // wake HID (sent via the wakeHost RPC) can wake the host from S3.
+    // Keyboard/mouse HID endpoints have wakeup_on_write=0; only the remote
+    // wakeup of the wakeHost RPC can wake the host from S3.
     await callJsonRpc(sharedPage, "relMouseReport", { dx: 8, dy: 0, buttons: 0 });
     await callJsonRpc(sharedPage, "relMouseReport", { dx: 0, dy: 0, buttons: 1 });
     await callJsonRpc(sharedPage, "relMouseReport", { dx: 0, dy: 0, buttons: 0 });
+    await callJsonRpc(sharedPage, "absMouseReport", { x: 16384, y: 16384, buttons: 0 });
+    await callJsonRpc(sharedPage, "absMouseReport", { x: 16384, y: 16384, buttons: 1 });
+    await callJsonRpc(sharedPage, "absMouseReport", { x: 16384, y: 16384, buttons: 0 });
     await callJsonRpc(sharedPage, "keyboardReport", {
       keys: [0x2c, 0, 0, 0, 0, 0],
       modifier: 0,

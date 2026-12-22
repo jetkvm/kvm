@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jetkvm/kvm/internal/sync"
+	"github.com/jetkvm/kvm/internal/timinglog"
 
 	"github.com/rs/xid"
 	"github.com/rs/zerolog"
@@ -26,34 +27,7 @@ var keyboardConfig = gadgetConfigItem{
 		"wakeup_on_write": "0",
 	},
 	reportDesc: keyboardReportDesc,
-}
-
-var wakeHIDConfig = gadgetConfigItem{
-	order:      1003,
-	device:     "hid.usb3",
-	path:       []string{"functions", "hid.usb3"},
-	configPath: []string{"hid.usb3"},
-	attrs: gadgetAttributes{
-		"protocol":        "0",
-		"subclass":        "0",
-		"report_length":   "1",
-		"no_out_endpoint": "1",
-		"wakeup_on_write": "1",
-	},
-	reportDesc: wakeReportDesc,
-}
-
-var wakeReportDesc = []byte{
-	0x06, 0x00, 0xff, // USAGE_PAGE (Vendor Defined 0xff00)
-	0x09, 0x01, // USAGE (1)
-	0xa1, 0x01, // COLLECTION (Application)
-	0x15, 0x00, //   LOGICAL_MINIMUM (0)
-	0x26, 0xff, 0x00, //   LOGICAL_MAXIMUM (255)
-	0x75, 0x08, //   REPORT_SIZE (8)
-	0x95, 0x01, //   REPORT_COUNT (1)
-	0x09, 0x01, //   USAGE (1)
-	0x81, 0x02, //   INPUT (Data,Var,Abs)
-	0xc0, // END_COLLECTION
+	in:         []endpointUse{endpointData},
 }
 
 // Source: https://www.kernel.org/doc/Documentation/usb/gadget_hid.txt
@@ -170,6 +144,13 @@ func (u *UsbGadget) updateKeyboardState(state byte) {
 
 func (u *UsbGadget) SetOnKeyboardStateChange(f func(state KeyboardState)) {
 	u.onKeyboardStateChange = &f
+}
+
+func (u *UsbGadget) WithKeyboardState(f func(state KeyboardState)) {
+	u.keyboardStateLock.Lock()
+	defer u.keyboardStateLock.Unlock()
+
+	f(getKeyboardState(u.keyboardState))
 }
 
 func (u *UsbGadget) GetKeyboardState() KeyboardState {
@@ -351,13 +332,6 @@ func (u *UsbGadget) closeKeyboardHidFileLocked() {
 	}
 }
 
-func (u *UsbGadget) closeWakeHidFileLocked() {
-	if u.wakeHidFile != nil {
-		u.wakeHidFile.Close()
-		u.wakeHidFile = nil
-	}
-}
-
 func (u *UsbGadget) openKeyboardHidFileLocked(forceReopen bool) error {
 	if forceReopen {
 		u.closeKeyboardHidFileLocked()
@@ -384,26 +358,6 @@ func (u *UsbGadget) openKeyboardHidFileLocked(forceReopen bool) error {
 	u.keyboardStateCancel = cancel
 	u.listenKeyboardEvents(ctx, file)
 
-	return nil
-}
-
-func (u *UsbGadget) openWakeHidFileLocked(forceReopen bool) error {
-	if forceReopen {
-		u.closeWakeHidFileLocked()
-	} else if u.wakeHidFile != nil {
-		return nil
-	}
-
-	path, err := u.hidDevicePath("wake_hid")
-	if err != nil {
-		return err
-	}
-	file, err := u.openWithTimeout(path, os.O_WRONLY, 0666, 3*time.Second)
-	if err != nil {
-		return fmt.Errorf("failed to open %s: %w", path, err)
-	}
-
-	u.wakeHidFile = file
 	return nil
 }
 
@@ -477,48 +431,41 @@ var keyboardMutex sync.Mutex
 // keyboardWriteHidFileLocked writes a keyboard HID report to the device.
 // Caller MUST hold keyboardMutex.
 func (u *UsbGadget) keyboardWriteHidFileLocked(modifier byte, keys []byte) error {
+	_, err := u.keyboardWriteReportLocked(modifier, keys)
+	return err
+}
+
+// keyboardWriteReportLocked is keyboardWriteHidFileLocked that also tells
+// whether the host took the report. Caller MUST hold keyboardMutex.
+func (u *UsbGadget) keyboardWriteReportLocked(modifier byte, keys []byte) (bool, error) {
 	u.hidLifecycle.RLock()
 	defer u.hidLifecycle.RUnlock()
 	u.keyboardLock.Lock()
 	defer unlockWithLog(&u.keyboardLock, u.log, "keyboardHidFile wrote")
 
 	if !u.enabledDevices.Keyboard {
-		return nil
+		return false, nil
 	}
 
 	if err := u.openKeyboardHidFileLocked(false); err != nil {
-		return err
+		return false, err
 	}
 
-	_, err := u.writeWithTimeout(u.keyboardHidFile, append([]byte{modifier, 0x00}, keys[:hidKeyBufferSize]...))
+	report := append([]byte{modifier, 0x00}, keys[:hidKeyBufferSize]...)
+	n, err := u.writeWithTimeout(u.keyboardHidFile, report)
 	if err != nil {
 		u.logWithSuppression("keyboardWriteHidFile", 100, u.log, err, "failed to write to the keyboard")
 		u.closeKeyboardHidFileLocked()
-		return err
+		return false, err
+	}
+	// A write that timed out has no error and wrote no report.
+	written := n == len(report)
+	if written {
+		timinglog.Key(keys[0], time.Now())
+		u.keyboardReportWritten()
 	}
 	u.resetLogSuppressionCounter("keyboardWriteHidFile")
-	return nil
-}
-
-func (u *UsbGadget) wakeWriteHidFile(report byte) error {
-	u.hidLifecycle.RLock()
-	defer u.hidLifecycle.RUnlock()
-
-	u.wakeHidLock.Lock()
-	defer unlockWithLog(&u.wakeHidLock, u.log, "wakeHidFile wrote")
-
-	if err := u.openWakeHidFileLocked(false); err != nil {
-		return err
-	}
-
-	_, err := u.writeWithTimeout(u.wakeHidFile, []byte{report})
-	if err != nil {
-		u.logWithSuppression("wakeWriteHidFile", 100, u.log, err, "failed to write to the wake device")
-		u.closeWakeHidFileLocked()
-		return err
-	}
-	u.resetLogSuppressionCounter("wakeWriteHidFile")
-	return nil
+	return written, nil
 }
 
 func (u *UsbGadget) UpdateKeysDown(modifier byte, keys []byte) KeysDownState {
@@ -572,14 +519,6 @@ func (u *UsbGadget) KeyboardReport(modifier byte, keys []byte) error {
 	return err
 }
 
-func (u *UsbGadget) WakeReport(active bool) error {
-	var report byte
-	if active {
-		report = 1
-	}
-	return u.wakeWriteHidFile(report)
-}
-
 const (
 	// https://www.usb.org/sites/default/files/documents/hut1_2.pdf
 	// Dynamic Flags (DV)
@@ -620,10 +559,10 @@ var KeyCodeToMaskMap = map[byte]byte{
 func (u *UsbGadget) keypressReport(key byte, press bool) (KeysDownState, error) {
 	defer u.resetUserInputTime()
 
-	l := u.log.With().Uint8("key", key).Bool("press", press).Logger()
-	if l.GetLevel() <= zerolog.DebugLevel {
-		requestID := xid.New()
-		l = l.With().Str("requestID", requestID.String()).Logger()
+	var requestID string
+	traceEnabled := u.log.GetLevel() <= zerolog.TraceLevel
+	if u.log.GetLevel() <= zerolog.DebugLevel {
+		requestID = xid.New().String()
 	}
 
 	// Hold keyboardMutex for the entire read-compute-write-update sequence.
@@ -637,10 +576,14 @@ func (u *UsbGadget) keypressReport(key byte, press bool) (KeysDownState, error) 
 	// in the client/browser-side code in useKeyboard.ts so make sure to keep
 	// them in sync.
 	var state = u.GetKeysDownState()
-	l.Trace().Interface("state", state).Msg("got keys down state")
+	if traceEnabled {
+		u.log.Trace().Uint8("key", key).Bool("press", press).Str("requestID", requestID).Interface("state", state).Msg("got keys down state")
+	}
 
 	modifier := state.Modifier
-	keys := append([]byte(nil), state.Keys...)
+	var keysBuf [hidKeyBufferSize]byte
+	copy(keysBuf[:], state.Keys)
+	keys := keysBuf[:]
 
 	if mask, exists := KeyCodeToMaskMap[key]; exists {
 		// If the key is a modifier key, we update the keyboardModifier state
@@ -678,14 +621,14 @@ func (u *UsbGadget) keypressReport(key byte, press bool) (KeysDownState, error) 
 		// If we reach here it means we didn't find an empty slot or the key in the buffer
 		if overrun {
 			if press {
-				l.Error().Msg("keyboard buffer overflow, key not added")
+				u.log.Error().Uint8("key", key).Bool("press", press).Str("requestID", requestID).Msg("keyboard buffer overflow, key not added")
 				// Fill all key slots with ErrorRollOver (0x01) to indicate overflow
 				for i := range keys {
 					keys[i] = hidErrorRollOver
 				}
 			} else {
 				// If we are releasing a key, and we didn't find it in a slot, who cares?
-				l.Warn().Msg("key not found in buffer, nothing to release")
+				u.log.Warn().Uint8("key", key).Bool("press", press).Str("requestID", requestID).Msg("key not found in buffer, nothing to release")
 			}
 		}
 	}
@@ -718,6 +661,55 @@ func (u *UsbGadget) KeypressReport(key byte, press bool) error {
 	}
 
 	return err
+}
+
+const tapShiftReleaseAttempts = 3
+
+// TapShift writes a Shift press and a Shift release on top of the keys that
+// are down, and leaves the tracked keys-down state as it is.
+func (u *UsbGadget) TapShift() error {
+	if !u.HasKeyboard() {
+		return fmt.Errorf("the USB keyboard is turned off")
+	}
+	defer u.resetUserInputTime()
+
+	keyboardMutex.Lock()
+	defer keyboardMutex.Unlock()
+
+	state := u.GetKeysDownState()
+	keys := make([]byte, hidKeyBufferSize)
+	copy(keys, state.Keys)
+
+	shift := byte(ModifierMaskLeftShift)
+	if state.Modifier&shift != 0 {
+		shift = ModifierMaskRightShift
+	}
+	if state.Modifier&shift != 0 {
+		return nil
+	}
+
+	var written bool
+	var err error
+	for _, modifier := range []byte{state.Modifier, state.Modifier | shift} {
+		written, err = u.keyboardWriteReportLocked(modifier, keys)
+		if err != nil {
+			return err
+		}
+		if !written {
+			return fmt.Errorf("the host did not take the Shift press")
+		}
+	}
+
+	for range tapShiftReleaseAttempts {
+		written, err = u.keyboardWriteReportLocked(state.Modifier, keys)
+		if written {
+			return nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("the host did not take the Shift release")
 }
 
 func (u *UsbGadget) KeyboardWriteTimeoutStreak() int {
@@ -765,5 +757,6 @@ func (u *UsbGadget) VerifyKeyboardWritable() error {
 	}
 
 	u.resetHidWriteTimeoutStreak(file.Name())
+	u.keyboardReportWritten()
 	return nil
 }

@@ -1,232 +1,253 @@
-import { useInterval } from "usehooks-ts";
-import { LuCopy } from "react-icons/lu";
-import { useState } from "react";
+import { CheckCircleIcon } from "@phosphor-icons/react/CheckCircle";
+import { CopyIcon } from "@phosphor-icons/react/Copy";
+import { WarningIcon } from "@phosphor-icons/react/Warning";
 
-import { m } from "@localizations/messages.js";
-import { useRTCStore, useUiStore } from "@hooks/stores";
-import { createChartArray, Metric } from "@components/Metric";
-import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
-import SidebarHeader from "@components/SidebarHeader";
-import { someIterable } from "@/utils";
-import { GridCard } from "@components/Card";
-import { Button } from "@components/Button";
-import { useCopyToClipboard } from "@components/useCopyToClipBoard";
+import {
+  assess,
+  measure,
+  type Point,
+  questionNames,
+  reportText,
+  type Verdict,
+} from "@/connection/quality";
+import { useConnectionStatsStore } from "@/connection/store";
+import { cx } from "@/cva.config";
 import notifications from "@/notifications";
+import { Button } from "@components/Button";
+import { CheckMark, type CheckState, checkTone } from "@components/CheckList";
+import { Metric } from "@components/Metric";
+import { SettingsSection } from "@components/SettingsSection";
+import SidebarHeader from "@components/SidebarHeader";
+import { useCopyToClipboard } from "@components/useCopyToClipBoard";
+import { ScreenHeading } from "@components/VideoScreen";
+import { useUiStore } from "@hooks/stores";
+import { m } from "@localizations/messages.js";
 
-export default function ConnectionStatsSidebar() {
-  const { sidebarView, setSidebarView } = useUiStore();
-  const {
-    mediaStream,
-    peerConnection,
-    inboundRtpStats: inboundVideoRtpStats,
-    appendInboundRtpStats: appendInboundVideoRtpStats,
-    candidatePairStats: iceCandidatePairStats,
-    appendCandidatePairStats,
-    appendLocalCandidateStats,
-    appendRemoteCandidateStats,
-    appendDiskDataChannelStats,
-  } = useRTCStore();
-
-  const [remoteIPAddress, setRemoteIPAddress] = useState<string | null>(null);
-
-  useInterval(function collectWebRTCStats() {
-    (async () => {
-      if (!mediaStream) return;
-
-      const videoTrack = mediaStream.getVideoTracks()[0];
-      if (!videoTrack) return;
-
-      const stats = await peerConnection?.getStats();
-      let successfulLocalCandidateId: string | null = null;
-      let successfulRemoteCandidateId: string | null = null;
-
-      stats?.forEach(report => {
-        if (report.type === "inbound-rtp" && report.kind === "video") {
-          appendInboundVideoRtpStats(report);
-        } else if (report.type === "candidate-pair" && report.nominated) {
-          if (report.state === "succeeded") {
-            successfulLocalCandidateId = report.localCandidateId;
-            successfulRemoteCandidateId = report.remoteCandidateId;
-          }
-          appendCandidatePairStats(report);
-        } else if (report.type === "local-candidate") {
-          // We only want to append the local candidate stats that were used in nominated candidate pair
-          if (successfulLocalCandidateId === report.id) {
-            appendLocalCandidateStats(report);
-          }
-        } else if (report.type === "remote-candidate") {
-          if (successfulRemoteCandidateId === report.id) {
-            appendRemoteCandidateStats(report);
-            setRemoteIPAddress(report.address);
-          }
-        } else if (report.type === "data-channel" && report.label === "disk") {
-          appendDiskDataChannelStats(report);
-        }
-      });
-    })();
-  }, 500);
-
-  const jitterBufferDelay = createChartArray(inboundVideoRtpStats, "jitterBufferDelay");
-  const jitterBufferEmittedCount = createChartArray(
-    inboundVideoRtpStats,
-    "jitterBufferEmittedCount",
+function Row({ label, value, state }: { label: string; value: string; state?: CheckState }) {
+  return (
+    <div className="flex items-center justify-between gap-x-4 text-[13px] leading-5">
+      <span
+        className={cx("flex min-w-0 items-center gap-x-2", state ? checkTone(state) : "text-ink")}
+      >
+        {state && <CheckMark state={state} />}
+        <span className="truncate">{label}</span>
+      </span>
+      <span className="shrink-0 truncate text-ink-muted tabular-nums select-all">{value}</span>
+    </div>
   );
+}
 
-  const jitterBufferAvgDelayData = jitterBufferDelay.map((d, idx) => {
-    if (idx === 0) return { date: d.date, metric: null };
-    const prevDelay = jitterBufferDelay[idx - 1]?.metric as number | null | undefined;
-    const currDelay = d.metric as number | null | undefined;
-    const prevCountEmitted =
-      (jitterBufferEmittedCount[idx - 1]?.metric as number | null | undefined) ?? null;
-    const currCountEmitted =
-      (jitterBufferEmittedCount[idx]?.metric as number | null | undefined) ?? null;
+const measured = (value: number | null | undefined, unit: string, digits = 0) =>
+  value == null ? "" : `${value.toFixed(digits)}${unit}`;
 
-    if (
-      prevDelay == null ||
-      currDelay == null ||
-      prevCountEmitted == null ||
-      currCountEmitted == null
-    ) {
-      return { date: d.date, metric: null };
-    }
-
-    const deltaDelay = currDelay - prevDelay;
-    const deltaEmitted = currCountEmitted - prevCountEmitted;
-
-    // Guard counter resets or no emitted frames
-    if (deltaDelay < 0 || deltaEmitted <= 0) {
-      return { date: d.date, metric: null };
-    }
-
-    const valueMs = Math.round((deltaDelay / deltaEmitted) * 1000);
-    return { date: d.date, metric: valueMs };
-  });
-
-  const { copy } = useCopyToClipboard();
+function VerdictSummary({ verdict, points }: { verdict: Verdict; points: Point[] }) {
+  const names = questionNames();
+  const stoppedAt = verdict.status === "problem" ? verdict.question : Infinity;
+  const ms = m.connection_stats_unit_milliseconds();
+  const percent = m.connection_stats_unit_percent();
+  const used = points.length > 0 ? measure(points) : null;
+  const values = [
+    measured(used?.rtt, ms),
+    measured(used?.loss, percent, 1),
+    measured(used?.jitter, ms),
+    measured(used?.dropped, percent),
+  ];
 
   return (
-    <div className="grid h-full grid-rows-(--grid-headerBody) shadow-xs">
-      <SidebarHeader title={m.connection_stats_sidebar()} setSidebarView={setSidebarView} />
-      <div className="h-full space-y-4 overflow-y-scroll bg-white px-4 py-2 pb-8 dark:bg-slate-900">
+    <div
+      className="space-y-4"
+      data-testid="connection-verdict"
+      data-status={verdict.status}
+      data-question={verdict.status === "problem" ? verdict.question : undefined}
+    >
+      {verdict.status === "waiting" && (
+        <ScreenHeading
+          busy
+          title={m.connection_quality_waiting_title()}
+          description={m.connection_quality_waiting_summary()}
+        />
+      )}
+      {verdict.status === "good" && (
+        <ScreenHeading
+          Icon={CheckCircleIcon}
+          tone="ok"
+          title={m.connection_quality_good_title()}
+          description={m.connection_quality_good_summary()}
+        />
+      )}
+      {verdict.status === "problem" && (
+        <ScreenHeading Icon={WarningIcon} title={verdict.title} description={verdict.summary} />
+      )}
+
+      {verdict.status === "problem" && (
+        <ol className="divide-y divide-line rounded-xl bg-surface">
+          {verdict.steps.map((step, index) => (
+            <li key={step} className="flex gap-x-3 px-4 py-3">
+              <span className="mt-px flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-surface-strong text-[11px] font-medium text-ink-muted tabular-nums">
+                {index + 1}
+              </span>
+              <span className="text-[13px] leading-5 text-ink">{step}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      <SettingsSection className="*:py-2.5 md:*:py-2.5">
+        {names.map((name, index) => {
+          const question = index + 1;
+          const state: CheckState =
+            verdict.status === "waiting" || question > stoppedAt
+              ? "pending"
+              : question < stoppedAt
+                ? "passed"
+                : "failed";
+          return <Row key={name} label={name} value={values[index]} state={state} />;
+        })}
+      </SettingsSection>
+    </div>
+  );
+}
+
+function Heading({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="px-1">
+      <h3 className="text-[15px] leading-6 font-semibold text-ink md:text-sm md:leading-5">
+        {title}
+      </h3>
+      <p className="text-[13px] leading-5 text-ink-subtle md:text-[12.5px]">{description}</p>
+    </div>
+  );
+}
+
+export default function ConnectionStatsSidebar() {
+  const setConnectionStatsOpen = useUiStore(state => state.setConnectionStatsOpen);
+  const points = useConnectionStatsStore(state => state.points);
+  const last = useConnectionStatsStore(state => state.last);
+  const { copy } = useCopyToClipboard();
+
+  const verdict = assess(points, last?.relayed ?? false);
+  const latest = points.at(-1);
+  const kbps = latest?.kbps;
+  const ms = m.connection_stats_unit_milliseconds();
+
+  const copyReport = async () => {
+    if (await copy(reportText(points, last, verdict))) {
+      notifications.success(m.connection_stats_copy_report_success());
+    } else {
+      notifications.error(m.connection_stats_copy_report_error());
+    }
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-column">
+      <SidebarHeader
+        title={m.connection_stats_sidebar()}
+        onClose={() => setConnectionStatsOpen(false)}
+        action={
+          <Button
+            size="XS"
+            theme="blank"
+            LeadingIcon={CopyIcon}
+            text={m.connection_stats_copy_report()}
+            onClick={copyReport}
+          />
+        }
+      />
+      <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 pt-2 pb-8 md:pt-5">
         <div className="space-y-4">
-          {sidebarView === "connection-stats" && (
-            <div className="space-y-8">
-              {/* Connection Group */}
-              <div className="space-y-3">
-                <SettingsSectionHeader
-                  title={m.connection_stats_connection()}
-                  description={m.connection_stats_connection_description()}
-                />
-                {remoteIPAddress && (
-                  <div className="flex items-center justify-between">
-                    <div className="text-sm text-slate-600 dark:text-slate-400">
-                      {m.connection_stats_remote_ip_address()}
-                    </div>
-                    <div className="flex items-center">
-                      <GridCard cardClassName="rounded-r-none">
-                        <div className="flex h-[34px] items-center px-3 font-mono text-xs text-black select-all dark:text-white">
-                          {remoteIPAddress}
-                        </div>
-                      </GridCard>
-                      <Button
-                        className="rounded-l-none border-l-slate-800/30 dark:border-slate-300/20"
-                        size="SM"
-                        type="button"
-                        theme="light"
-                        LeadingIcon={LuCopy}
-                        onClick={async () => {
-                          if (await copy(remoteIPAddress)) {
-                            notifications.success(
-                              m.connection_stats_remote_ip_address_copy_success({
-                                ip: remoteIPAddress,
-                              }),
-                            );
-                          } else {
-                            notifications.error(m.connection_stats_remote_ip_address_copy_error());
-                          }
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-                <Metric
-                  title={m.connection_stats_round_trip_time()}
-                  description={m.connection_stats_round_trip_time_description()}
-                  stream={iceCandidatePairStats}
-                  metric="currentRoundTripTime"
-                  map={x => ({
-                    date: x.date,
-                    metric: x.metric != null ? Math.round(x.metric * 1000) : null,
-                  })}
-                  domain={[0, 600]}
-                  unit={m.connection_stats_unit_milliseconds()}
-                />
-              </div>
+          <VerdictSummary verdict={verdict} points={points} />
+          <SettingsSection className="*:py-2.5 md:*:py-2.5">
+            <Row
+              label={m.connection_stats_path()}
+              value={
+                !last
+                  ? "-"
+                  : last.relayed
+                    ? m.connection_stats_path_relayed()
+                    : m.connection_stats_path_direct()
+              }
+            />
+            <Row
+              label={m.connection_stats_remote_ip_address()}
+              value={last?.remoteAddress ?? "-"}
+            />
+            <Row
+              label={m.connection_stats_video_format()}
+              value={
+                last?.codec && last.width && last.height
+                  ? `${last.codec} ${last.width}x${last.height}`
+                  : "-"
+              }
+            />
+            <Row
+              label={m.connection_stats_bitrate()}
+              value={
+                kbps == null ? "-" : `${Math.round(kbps)}${m.connection_stats_unit_kilobits()}`
+              }
+            />
+          </SettingsSection>
+        </div>
 
-              {/* Video Group */}
-              <div className="space-y-3">
-                <SettingsSectionHeader
-                  title={m.connection_stats_video()}
-                  description={m.connection_stats_video_description()}
-                />
+        <div className="space-y-3">
+          <Heading
+            title={m.connection_stats_connection()}
+            description={m.connection_stats_connection_description()}
+          />
+          <Metric
+            title={m.connection_stats_round_trip_time()}
+            description={m.connection_stats_round_trip_time_description()}
+            points={points}
+            metric="rttMs"
+            minTop={50}
+            unit={ms}
+          />
+          <Metric
+            title={m.connection_stats_packet_loss()}
+            description={m.connection_stats_packet_loss_description()}
+            points={points}
+            metric="lossPercent"
+            minTop={5}
+            unit={m.connection_stats_unit_percent()}
+          />
+          <Metric
+            title={m.connection_stats_network_stability()}
+            description={m.connection_stats_network_stability_description()}
+            points={points}
+            metric="jitterMs"
+            minTop={10}
+            unit={ms}
+          />
+        </div>
 
-                {/* RTP Jitter */}
-                <Metric
-                  title={m.connection_stats_network_stability()}
-                  badge={m.connection_stats_badge_jitter()}
-                  badgeTheme="light"
-                  description={m.connection_stats_network_stability_description()}
-                  stream={inboundVideoRtpStats}
-                  metric="jitter"
-                  map={x => ({
-                    date: x.date,
-                    metric: x.metric != null ? Math.round(x.metric * 1000) : null,
-                  })}
-                  domain={[0, 10]}
-                  unit={m.connection_stats_unit_milliseconds()}
-                />
-
-                {/* Playback Delay */}
-                <Metric
-                  title={m.connection_stats_playback_delay()}
-                  description={m.connection_stats_playback_delay_description()}
-                  badge={m.connection_stats_badge_jitter_buffer_avg_delay()}
-                  badgeTheme="light"
-                  data={jitterBufferAvgDelayData}
-                  gate={inboundVideoRtpStats}
-                  supported={
-                    someIterable(inboundVideoRtpStats, ([, x]) => x.jitterBufferDelay != null) &&
-                    someIterable(
-                      inboundVideoRtpStats,
-                      ([, x]) => x.jitterBufferEmittedCount != null,
-                    )
-                  }
-                  domain={[0, 30]}
-                  unit={m.connection_stats_unit_milliseconds()}
-                />
-
-                {/* Packets Lost */}
-                <Metric
-                  title={m.connection_stats_packets_lost()}
-                  description={m.connection_stats_packets_lost_description()}
-                  stream={inboundVideoRtpStats}
-                  metric="packetsLost"
-                  domain={[0, 100]}
-                  unit={m.connection_stats_unit_packets()}
-                />
-
-                {/* Frames Per Second */}
-                <Metric
-                  title={m.connection_stats_frames_per_second()}
-                  description={m.connection_stats_frames_per_second_description()}
-                  stream={inboundVideoRtpStats}
-                  metric="framesPerSecond"
-                  domain={[0, 80]}
-                  unit={m.connection_stats_unit_frames_per_second()}
-                />
-              </div>
-            </div>
-          )}
+        <div className="space-y-3">
+          <Heading
+            title={m.connection_stats_video()}
+            description={m.connection_stats_video_description()}
+          />
+          <Metric
+            title={m.connection_stats_frames_per_second()}
+            description={m.connection_stats_frames_per_second_description()}
+            points={points}
+            metric="fps"
+            minTop={60}
+            unit={m.connection_stats_unit_frames_per_second()}
+          />
+          <Metric
+            title={m.connection_stats_bitrate()}
+            description={m.connection_stats_bitrate_description()}
+            points={points}
+            metric="kbps"
+            minTop={1000}
+            unit={m.connection_stats_unit_kilobits()}
+          />
+          <Metric
+            title={m.connection_stats_playback_delay()}
+            description={m.connection_stats_playback_delay_description()}
+            points={points}
+            metric="playbackDelayMs"
+            minTop={30}
+            unit={ms}
+          />
         </div>
       </div>
     </div>

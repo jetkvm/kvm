@@ -1,32 +1,38 @@
-import { useCallback, useEffect, useState } from "react";
-import { useCapability } from "@hooks/stores";
-import { useLoaderData, useNavigate, type LoaderFunction } from "react-router";
-import { ShieldCheckIcon } from "@heroicons/react/24/outline";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Navigate, useLoaderData, type LoaderFunction } from "react-router";
 
-import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { GridCard } from "@components/Card";
-import { Button, LinkButton } from "@components/Button";
-import { InputFieldWithLabel } from "@components/InputField";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
-import { SettingsItem } from "@components/SettingsItem";
-import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
-import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
-import { TextAreaWithLabel } from "@components/TextArea";
 import api from "@/api";
+import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
 import { DEVICE_API } from "@/ui.config";
-import { isOnDevice } from "@/main";
+import { Button } from "@components/Button";
+import { ConfirmDialog, DialogList } from "@components/ConfirmDialog";
+import { Select } from "@components/Select";
+import { SettingsItem } from "@components/SettingsItem";
+import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { SettingsSection } from "@components/SettingsSection";
+import Switch from "@components/Switch";
+import {
+  certState,
+  type TailscaleCertState,
+  TailscaleHttpsDialog,
+  TailscaleHttpsState,
+  tailnetName,
+  tailnetState,
+} from "@components/TailscaleHttps";
+import { TextAreaWithLabel } from "@components/TextArea";
+import { type LocalAccess, type TailscaleStatus, useCapability } from "@hooks/stores";
+import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
+import { JsonRpcRequest, JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 import { LocalDevice } from "./devices.$id";
-import { CloudState } from "./adopt";
 
 export interface TLSState {
-  mode: "self-signed" | "custom" | "disabled";
+  mode: "self-signed" | "custom" | "disabled" | "tailscale";
   certificate?: string;
   privateKey?: string;
+  tailscale?: TailscaleCertState;
 }
 
 const loader: LoaderFunction = async () => {
@@ -39,116 +45,156 @@ const loader: LoaderFunction = async () => {
   return null;
 };
 
+const sessionTimeoutChoices = ["0", "5", "15", "30", "60"];
+
+function sessionTimeoutLabel(minutes: string) {
+  if (minutes === "0") return m.access_session_timeout_off();
+  if (minutes === "60") return m.access_session_timeout_1_hour();
+  return m.access_session_timeout_minutes({ minutes });
+}
+
+function sessionTimeoutOptions(current: string) {
+  const choices = sessionTimeoutChoices.includes(current)
+    ? sessionTimeoutChoices
+    : [...sessionTimeoutChoices, current].sort((a, b) => Number(a) - Number(b));
+  return choices.map(value => ({ value, label: sessionTimeoutLabel(value) }));
+}
+
 export default function SettingsAccessIndexRoute() {
   const loaderData = useLoaderData() as LocalDevice | null;
 
   const { navigateTo } = useDeviceUiNavigation();
-  const navigate = useNavigate();
 
-  const { send } = useJsonRpc();
-
-  const [isAdopted, setAdopted] = useState(false);
-  const [deviceId, setDeviceId] = useState<string | null>(null);
-  const [cloudApiUrl, setCloudApiUrl] = useState("");
-  const [cloudAppUrl, setCloudAppUrl] = useState("");
-
-  // Use a simple string identifier for the selected provider
-  const [selectedProvider, setSelectedProvider] = useState<string>("jetkvm");
   const [tlsMode, setTlsMode] = useState<string>("unknown");
+  const [savedTlsMode, setSavedTlsMode] = useState("unknown");
+  const [tailscaleCert, setTailscaleCert] = useState<TailscaleCertState | undefined>();
+  const [tailscaleStatus, setTailscaleStatus] = useState<TailscaleStatus | null>(null);
+  const [confirmTailscale, setConfirmTailscale] = useState(false);
+  const [localAccess, setLocalAccess] = useState<LocalAccess | null>(null);
+  const [confirmLocalAccessOff, setConfirmLocalAccessOff] = useState(false);
+  const [isSavingLocalAccess, setIsSavingLocalAccess] = useState(false);
+  const localAccessEvents = useRef(0);
+
+  const onEvent = useCallback((event: JsonRpcRequest) => {
+    if (event.method === "localAccess") {
+      localAccessEvents.current++;
+      setLocalAccess(event.params as LocalAccess);
+    } else if (event.method === "tlsState") {
+      setTailscaleCert((event.params as TLSState).tailscale);
+    } else if (event.method === "tailscaleStatus") {
+      setTailscaleStatus(event.params as TailscaleStatus);
+    }
+  }, []);
+  const { send } = useJsonRpc(onEvent);
+
   const tls = useCapability("tls");
   const [tlsCert, setTlsCert] = useState<string>("");
   const [tlsKey, setTlsKey] = useState<string>("");
+  const [sessionTimeout, setSessionTimeout] = useState<string>("0");
+  const [hostnames, setHostnames] = useState<string | null>(null);
+  const [hostnamesError, setHostnamesError] = useState<string | null>(null);
 
-  const getCloudState = useCallback(() => {
-    send("getCloudState", {}, (resp: JsonRpcResponse) => {
-      if ("error" in resp) return console.error(resp.error);
-      const cloudState = resp.result as CloudState;
-      setAdopted(cloudState.connected);
-      setCloudApiUrl(cloudState.url);
-
-      if (cloudState.appUrl) setCloudAppUrl(cloudState.appUrl);
-
-      // Find if the API URL matches any of our predefined providers
-      const isAPIJetKVMProd = cloudState.url === "https://api.jetkvm.com";
-      const isAppJetKVMProd = cloudState.appUrl === "https://app.jetkvm.com";
-
-      if (isAPIJetKVMProd && isAppJetKVMProd) {
-        setSelectedProvider("jetkvm");
-      } else {
-        setSelectedProvider("custom");
-      }
+  useEffect(() => {
+    send("getLocalAuthSessionTimeout", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp) return;
+      setSessionTimeout(String(resp.result as number));
     });
   }, [send]);
 
+  useEffect(() => {
+    setIsSavingLocalAccess(false);
+    setConfirmLocalAccessOff(false);
+    const eventsBefore = localAccessEvents.current;
+    send("getLocalAccess", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp || localAccessEvents.current !== eventsBefore) return;
+      setLocalAccess(resp.result as LocalAccess);
+    });
+  }, [send]);
+
+  const changeLocalAccess = async (enabled: boolean) => {
+    setIsSavingLocalAccess(true);
+    const sent = await send("setLocalAccess", { enabled }, (resp: JsonRpcResponse) => {
+      setIsSavingLocalAccess(false);
+      setConfirmLocalAccessOff(false);
+      if ("error" in resp) {
+        notifications.error(
+          m.access_local_access_update_failed({
+            error: resp.error.data || resp.error.message || m.unknown_error(),
+          }),
+        );
+      }
+    });
+    if (!sent) {
+      setIsSavingLocalAccess(false);
+      setConfirmLocalAccessOff(false);
+    }
+  };
+
+  const hostnamesRead = useRef(0);
+  useEffect(() => {
+    const read = ++hostnamesRead.current;
+    setHostnames(null);
+    send("getExtraHostnames", {}, (resp: JsonRpcResponse) => {
+      if (read !== hostnamesRead.current) return;
+      if ("error" in resp) return console.error(resp.error);
+      setHostnames((resp.result as string[]).join("\n"));
+    });
+  }, [send]);
+
+  const saveExtraHostnames = () => {
+    if (hostnames === null) return;
+    hostnamesRead.current++;
+    const list = hostnames
+      .split("\n")
+      .map(name => name.trim())
+      .filter(name => name !== "");
+    send("setExtraHostnames", { hostnames: list }, (resp: JsonRpcResponse) => {
+      if ("error" in resp) {
+        setHostnamesError(String(resp.error.data || resp.error.message || m.unknown_error()));
+        return;
+      }
+      hostnamesRead.current++;
+      setHostnamesError(null);
+      setHostnames((resp.result as string[]).join("\n"));
+      notifications.success(m.access_extra_hostnames_updated());
+    });
+  };
+
+  const handleSessionTimeoutChange = (value: string) => {
+    send(
+      "setLocalAuthSessionTimeout",
+      { timeoutMinutes: parseInt(value, 10) },
+      (resp: JsonRpcResponse) => {
+        if ("error" in resp) {
+          notifications.error(
+            m.access_session_timeout_update_failed({
+              error: String(resp.error.data || ""),
+            }),
+          );
+          return;
+        }
+        setSessionTimeout(value);
+        notifications.success(m.access_session_timeout_updated());
+      },
+    );
+  };
+
+  const tlsRead = useRef(0);
   const getTLSState = useCallback(() => {
+    const read = ++tlsRead.current;
     send("getTLSState", {}, (resp: JsonRpcResponse) => {
+      if (read !== tlsRead.current) return;
       if ("error" in resp) return console.error(resp.error);
       const tlsState = resp.result as TLSState;
 
       setTlsMode(tlsState.mode);
+      setSavedTlsMode(tlsState.mode);
+      setTailscaleCert(tlsState.tailscale);
       if (tlsState.certificate) setTlsCert(tlsState.certificate);
       if (tlsState.privateKey) setTlsKey(tlsState.privateKey);
     });
   }, [send]);
 
-  const deregisterDevice = () => {
-    send("deregisterDevice", {}, (resp: JsonRpcResponse) => {
-      if ("error" in resp) {
-        notifications.error(
-          m.access_failed_deregister({ error: resp.error.data || m.unknown_error() }),
-        );
-        return;
-      }
-
-      getCloudState();
-      // In cloud mode, we need to navigate to the device overview page, as we don't have a connection anymore
-      if (!isOnDevice) navigate("/");
-      return;
-    });
-  };
-
-  const onCloudAdoptClick = useCallback(
-    (cloudApiUrl: string, cloudAppUrl: string) => {
-      if (!deviceId) {
-        notifications.error(m.access_no_device_id());
-        return;
-      }
-
-      send("setCloudUrl", { apiUrl: cloudApiUrl, appUrl: cloudAppUrl }, (resp: JsonRpcResponse) => {
-        if ("error" in resp) {
-          notifications.error(
-            m.access_failed_update_cloud_url({ error: resp.error.data || m.unknown_error() }),
-          );
-          return;
-        }
-
-        const returnTo = new URL(window.location.href);
-        returnTo.pathname = "/adopt";
-        returnTo.search = "";
-        returnTo.hash = "";
-        window.location.href =
-          cloudAppUrl + "/signup?deviceId=" + deviceId + `&returnTo=${returnTo.toString()}`;
-      });
-    },
-    [deviceId, send],
-  );
-
-  // Handle provider selection change
-  const handleProviderChange = (value: string) => {
-    setSelectedProvider(value);
-
-    // If selecting a predefined provider, update both URLs
-    if (value === "jetkvm") {
-      setCloudApiUrl("https://api.jetkvm.com");
-      setCloudAppUrl("https://app.jetkvm.com");
-    } else {
-      if (cloudApiUrl || cloudAppUrl) return;
-      setCloudApiUrl("");
-      setCloudAppUrl("");
-    }
-  };
-
-  // Function to update TLS state - accepts a mode parameter
   const updateTlsState = useCallback(
     (mode: string, cert?: string, key?: string) => {
       const state = { mode } as TLSState;
@@ -159,151 +205,114 @@ export default function SettingsAccessIndexRoute() {
 
       send("setTLSState", { state }, (resp: JsonRpcResponse) => {
         if ("error" in resp) {
+          setTlsMode(savedTlsMode);
           notifications.error(
-            m.access_failed_update_tls({ error: resp.error.data || m.unknown_error() }),
+            m.access_failed_update_tls({
+              error: resp.error.data || m.unknown_error(),
+            }),
           );
           return;
         }
 
+        setSavedTlsMode(mode);
+        if (mode === "tailscale") {
+          getTLSState();
+          return;
+        }
         notifications.success(m.access_tls_updated());
       });
     },
-    [send],
+    [getTLSState, savedTlsMode, send],
   );
 
-  // Handle TLS mode change
+  const tailnet = tailnetState(tailscaleStatus);
+
   const handleTlsModeChange = (value: string) => {
+    tlsRead.current++;
     setTlsMode(value);
 
-    // For "disabled" and "self-signed" modes, immediately apply the settings
-    if (value !== "custom") {
-      updateTlsState(value);
-    }
+    if (value !== "tailscale" && value !== "custom") updateTlsState(value);
   };
 
-  const handleTlsCertChange = (value: string) => {
-    setTlsCert(value);
-  };
-
-  const handleTlsKeyChange = (value: string) => {
-    setTlsKey(value);
-  };
-
-  // Update the custom TLS settings button click handler
   const handleCustomTlsUpdate = () => {
     updateTlsState(tlsMode, tlsCert, tlsKey);
   };
 
-  // Fetch device ID and cloud state on component mount
   useEffect(() => {
-    getCloudState();
-    if (tls) getTLSState();
-
-    send("getDeviceID", {}, (resp: JsonRpcResponse) => {
-      if ("error" in resp) return console.error(resp.error);
-      setDeviceId(resp.result as string);
+    if (!tls) return;
+    getTLSState();
+    send("getTailscaleStatus", {}, (resp: JsonRpcResponse) => {
+      if ("error" in resp) return;
+      setTailscaleStatus(resp.result as TailscaleStatus);
     });
-  }, [send, getCloudState, getTLSState, tls]);
+  }, [getTLSState, send, tls]);
+
+  if (!loaderData?.authMode) return <Navigate to="cloud" replace />;
 
   return (
-    <div className="space-y-4">
+    <>
       <SettingsPageHeader title={m.access_title()} description={m.access_description()} />
 
-      {loaderData?.authMode && (
-        <>
-          <div className="space-y-4">
-            <SettingsSectionHeader
-              title={m.access_local_title()}
-              description={m.access_local_description()}
+      {localAccess && (
+        <SettingsSection>
+          <SettingsItem
+            title={m.access_local_access_title()}
+            description={
+              localAccess.enabled && !localAccess.remoteSession
+                ? m.access_local_access_local_session()
+                : m.access_local_access_description()
+            }
+          >
+            <Switch
+              aria-label={m.access_local_access_title()}
+              checked={localAccess.enabled}
+              disabled={isSavingLocalAccess || (localAccess.enabled && !localAccess.remoteSession)}
+              onChange={e => {
+                if (e.target.checked) void changeLocalAccess(true);
+                else setConfirmLocalAccessOff(true);
+              }}
             />
-            <>
-              {tls && (
-                <SettingsItem
-                  title={m.access_https_mode_title()}
-                  badge="Experimental"
-                  description={m.access_https_description()}
-                >
-                  <SelectMenuBasic
-                    size="SM"
-                    value={tlsMode}
-                    onChange={e => handleTlsModeChange(e.target.value)}
-                    disabled={tlsMode === "unknown"}
-                    options={[
-                      { value: "disabled", label: m.access_tls_disabled() },
-                      { value: "self-signed", label: m.access_tls_self_signed() },
-                      { value: "custom", label: m.access_tls_custom() },
-                    ]}
-                  />
-                </SettingsItem>
-              )}
+          </SettingsItem>
+        </SettingsSection>
+      )}
 
-              {tls && tlsMode === "custom" && (
-                <NestedSettingsGroup className="mt-4">
-                  <SettingsItem
-                    title={m.access_tls_certificate_title()}
-                    description={m.access_tls_certificate_description()}
-                  />
-                  <TextAreaWithLabel
-                    label={m.access_certificate_label()}
-                    rows={3}
-                    placeholder={"-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"}
-                    value={tlsCert}
-                    onChange={e => handleTlsCertChange(e.target.value)}
-                  />
-                  <TextAreaWithLabel
-                    label={m.access_private_key_label()}
-                    description={m.access_private_key_description()}
-                    rows={3}
-                    placeholder={"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"}
-                    value={tlsKey}
-                    onChange={e => handleTlsKeyChange(e.target.value)}
-                  />
-                  <div className="flex items-center gap-x-2">
-                    <Button
-                      size="SM"
-                      theme="primary"
-                      text={m.access_update_tls_settings()}
-                      onClick={handleCustomTlsUpdate}
-                    />
-                  </div>
-                </NestedSettingsGroup>
-              )}
+      <SettingsSection>
+        <SettingsItem
+          title={m.access_authentication_mode_title()}
+          description={
+            loaderData.authMode === "password"
+              ? m.access_auth_mode_password()
+              : m.access_auth_mode_no_password()
+          }
+          action={
+            loaderData.authMode === "password" ? (
+              <Button
+                size="SM"
+                theme="light"
+                text={m.access_disable_protection()}
+                onClick={() => {
+                  navigateTo("./local-auth", { state: { init: "deletePassword" } });
+                }}
+              />
+            ) : (
+              <Button
+                size="SM"
+                theme="light"
+                text={m.access_enable_password()}
+                onClick={() => {
+                  navigateTo("./local-auth", { state: { init: "createPassword" } });
+                }}
+              />
+            )
+          }
+        />
 
-              <SettingsItem
-                title={m.access_authentication_mode_title()}
-                description={
-                  loaderData.authMode === "password"
-                    ? m.access_auth_mode_password()
-                    : m.access_auth_mode_no_password()
-                }
-              >
-                {loaderData.authMode === "password" ? (
-                  <Button
-                    size="SM"
-                    theme="light"
-                    text={m.access_disable_protection()}
-                    onClick={() => {
-                      navigateTo("./local-auth", { state: { init: "deletePassword" } });
-                    }}
-                  />
-                ) : (
-                  <Button
-                    size="SM"
-                    theme="light"
-                    text={m.access_enable_password()}
-                    onClick={() => {
-                      navigateTo("./local-auth", { state: { init: "createPassword" } });
-                    }}
-                  />
-                )}
-              </SettingsItem>
-            </>
-
-            {loaderData.authMode === "password" && (
-              <SettingsItem
-                title={m.access_change_password_title()}
-                description={m.access_change_password_description()}
-              >
+        {loaderData.authMode === "password" && (
+          <>
+            <SettingsItem
+              title={m.access_change_password_title()}
+              description={m.access_change_password_description()}
+              action={
                 <Button
                   size="SM"
                   theme="light"
@@ -312,144 +321,157 @@ export default function SettingsAccessIndexRoute() {
                     navigateTo("./local-auth", { state: { init: "updatePassword" } });
                   }}
                 />
-              </SettingsItem>
-            )}
-          </div>
-          <div className="h-px w-full bg-slate-800/10 dark:bg-slate-300/20" />
-        </>
-      )}
+              }
+            />
+            <SettingsItem
+              title={m.access_session_timeout_title()}
+              description={m.access_session_timeout_description()}
+            >
+              <Select
+                size="SM"
+                value={sessionTimeout}
+                onChange={next => handleSessionTimeoutChange(next)}
+                options={sessionTimeoutOptions(sessionTimeout)}
+              />
+            </SettingsItem>
+          </>
+        )}
+      </SettingsSection>
 
-      <div className="space-y-4">
-        <SettingsSectionHeader title="Remote" description={m.access_remote_description()} />
+      {tls && (
+        <SettingsSection>
+          <SettingsItem
+            title={m.access_https_mode_title()}
+            badge={m.experimental()}
+            description={m.access_https_description()}
+          >
+            <Select
+              size="SM"
+              data-testid="tls-mode-select"
+              value={tlsMode}
+              onChange={next => handleTlsModeChange(next)}
+              disabled={tlsMode === "unknown"}
+              options={[
+                { value: "disabled", label: m.access_tls_disabled() },
+                { value: "self-signed", label: m.access_tls_self_signed() },
+                { value: "tailscale", label: m.access_tls_tailscale() },
+                { value: "custom", label: m.access_tls_custom() },
+              ]}
+            />
+          </SettingsItem>
 
-        <div className="space-y-4">
-          {!isAdopted && (
+          {tlsMode === "tailscale" && (
+            <TailscaleHttpsState
+              facts={{
+                tailnet,
+                cert: savedTlsMode === "tailscale" ? certState(tailscaleCert) : "off",
+                name: tailscaleCert?.domain ?? tailnetName(tailscaleStatus),
+                retryAfter: tailscaleCert?.retryAfter,
+                openedOnName: window.location.hostname === tailscaleCert?.domain,
+              }}
+              actions={{
+                onTurnOn: () => setConfirmTailscale(true),
+                onRetry: () => send("retryTailscaleCertificate", {}),
+                onTailscaleSettings: () => navigateTo("./tailscale"),
+              }}
+            />
+          )}
+
+          {tlsMode === "custom" && (
             <>
               <SettingsItem
-                title={m.access_cloud_provider_title()}
-                description={m.access_cloud_provider_description()}
-              >
-                <SelectMenuBasic
+                title={m.access_tls_certificate_title()}
+                description={m.access_tls_certificate_description()}
+              />
+              <TextAreaWithLabel
+                label={m.access_certificate_label()}
+                rows={3}
+                placeholder={"-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"}
+                value={tlsCert}
+                onChange={e => setTlsCert(e.target.value)}
+              />
+              <TextAreaWithLabel
+                label={m.access_private_key_label()}
+                description={m.access_private_key_description()}
+                rows={3}
+                placeholder={"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"}
+                value={tlsKey}
+                onChange={e => setTlsKey(e.target.value)}
+              />
+              <div className="flex items-center gap-x-2">
+                <Button
                   size="SM"
-                  value={selectedProvider}
-                  onChange={e => handleProviderChange(e.target.value)}
-                  options={[
-                    { value: "jetkvm", label: m.access_provider_jetkvm() },
-                    { value: "custom", label: m.access_provider_custom() },
-                  ]}
+                  theme="primary"
+                  text={m.access_update_tls_settings()}
+                  onClick={handleCustomTlsUpdate}
                 />
-              </SettingsItem>
-
-              {selectedProvider === "custom" && (
-                <NestedSettingsGroup className="mt-4">
-                  <div className="flex items-end gap-x-2">
-                    <InputFieldWithLabel
-                      size="SM"
-                      label={m.access_cloud_api_url_label()}
-                      value={cloudApiUrl}
-                      onChange={e => setCloudApiUrl(e.target.value)}
-                      placeholder="https://api.example.com"
-                    />
-                  </div>
-                  <div className="flex items-end gap-x-2">
-                    <InputFieldWithLabel
-                      size="SM"
-                      label={m.access_cloud_app_url_label()}
-                      value={cloudAppUrl}
-                      onChange={e => setCloudAppUrl(e.target.value)}
-                      placeholder="https://app.example.com"
-                    />
-                  </div>
-                </NestedSettingsGroup>
-              )}
+              </div>
             </>
           )}
+        </SettingsSection>
+      )}
 
-          {/* Show security info for JetKVM Cloud */}
-          {selectedProvider === "jetkvm" && (
-            <GridCard>
-              <div className="flex items-start gap-x-4 p-4">
-                <ShieldCheckIcon className="mt-1 h-8 w-8 shrink-0 text-blue-600 dark:text-blue-500" />
-                <div className="space-y-3">
-                  <div className="space-y-2">
-                    <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                      {m.access_cloud_security_title()}
-                    </h3>
-                    <div>
-                      <ul className="list-disc space-y-1 pl-5 text-xs text-slate-700 dark:text-slate-300">
-                        <li>{m.access_security_encryption()}</li>
-                        <li>{m.access_security_zero_trust()}</li>
-                        <li>{m.access_security_oidc()}</li>
-                        <li>{m.access_security_streams()}</li>
-                      </ul>
-                    </div>
-
-                    <div className="text-xs text-slate-700 dark:text-slate-300">
-                      {m.access_security_open_source()}{" "}
-                      <a
-                        href="https://github.com/jetkvm"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-blue-600 hover:text-blue-800 dark:text-blue-500 dark:hover:text-blue-400"
-                      >
-                        {m.access_github_link()}
-                      </a>
-                      .
-                    </div>
-                  </div>
-                  <hr className="block w-full border-slate-800/20 dark:border-slate-300/20" />
-
-                  <div>
-                    <LinkButton
-                      to="https://jetkvm.com/docs/networking/remote-access"
-                      size="SM"
-                      theme="light"
-                      text={m.access_learn_security()}
-                    />
-                  </div>
-                </div>
-              </div>
-            </GridCard>
-          )}
-
-          {!isAdopted ? (
-            <div className="flex items-end gap-x-2">
-              <Button
-                onClick={() => onCloudAdoptClick(cloudApiUrl, cloudAppUrl)}
-                size="SM"
-                theme="primary"
-                text={m.access_adopt_kvm()}
-              />
-            </div>
-          ) : (
-            <div>
-              <div className="space-y-2">
-                <p className="text-sm text-slate-600 dark:text-slate-300">
-                  {m.access_adopted_message()}
-                </p>
-                <div>
-                  <Button
-                    size="SM"
-                    theme="light"
-                    text={m.access_deregister()}
-                    className="text-red-600"
-                    onClick={() => {
-                      if (deviceId) {
-                        if (window.confirm(m.access_confirm_deregister())) {
-                          deregisterDevice();
-                        }
-                      } else {
-                        notifications.error(m.access_no_device_id());
-                      }
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
+      <SettingsSection>
+        <SettingsItem
+          title={m.access_extra_hostnames_title()}
+          description={m.access_extra_hostnames_description()}
+        />
+        <TextAreaWithLabel
+          id="extra-hostnames"
+          label={m.access_extra_hostnames_label()}
+          rows={3}
+          placeholder={"kvm.example.lan"}
+          value={hostnames ?? ""}
+          disabled={hostnames === null}
+          error={hostnamesError}
+          aria-invalid={hostnamesError !== null}
+          onChange={e => {
+            setHostnames(e.target.value);
+            setHostnamesError(null);
+          }}
+        />
+        <div className="flex items-center gap-x-2">
+          <Button
+            size="SM"
+            theme="primary"
+            text={m.access_extra_hostnames_save()}
+            disabled={hostnames === null}
+            onClick={saveExtraHostnames}
+          />
         </div>
-      </div>
-    </div>
+      </SettingsSection>
+
+      <ConfirmDialog
+        open={confirmLocalAccessOff}
+        onClose={() => setConfirmLocalAccessOff(false)}
+        variant="danger"
+        title={m.access_local_access_dialog_title()}
+        description={m.access_local_access_dialog_description()}
+        confirmText={m.access_local_access_dialog_confirm()}
+        isConfirming={isSavingLocalAccess}
+        onConfirm={() => void changeLocalAccess(false)}
+      >
+        <DialogList
+          title={m.access_local_access_dialog_way_back()}
+          items={[
+            {
+              when: m.access_local_access_dialog_way_back_where(),
+              then: m.access_local_access_dialog_way_back_path(),
+            },
+          ]}
+        />
+      </ConfirmDialog>
+
+      <TailscaleHttpsDialog
+        open={confirmTailscale}
+        name={tailnetName(tailscaleStatus)}
+        onClose={() => setConfirmTailscale(false)}
+        onConfirm={() => {
+          setConfirmTailscale(false);
+          updateTlsState("tailscale");
+        }}
+      />
+    </>
   );
 }
 

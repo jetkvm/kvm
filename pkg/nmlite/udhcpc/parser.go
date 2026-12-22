@@ -1,7 +1,6 @@
 package udhcpc
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -17,7 +16,9 @@ import (
 type Lease struct {
 	types.DHCPLease
 	// from https://udhcp.busybox.net/README.udhcpc
-	isEmpty map[string]bool
+	isEmpty  map[string]bool
+	modified time.Time
+	observed bool
 }
 
 func (l *Lease) setIsEmpty(m map[string]bool) {
@@ -45,37 +46,43 @@ func (l *Lease) ToDHCPLease() *types.DHCPLease {
 
 // SetLeaseExpiry sets the lease expiry time.
 func (l *Lease) SetLeaseExpiry() (time.Time, error) {
-	if l.Uptime == 0 || l.LeaseTime == 0 {
-		return time.Time{}, fmt.Errorf("uptime or lease time isn't set")
+	now := time.Now()
+	return l.setLeaseExpiry(now, now)
+}
+
+func (l *Lease) setLeaseExpiry(now, projected time.Time) (time.Time, error) {
+	if l.LeaseTime <= 0 || l.Uptime < 0 {
+		return time.Time{}, fmt.Errorf("invalid DHCP lease duration or uptime")
 	}
 
-	// get the uptime of the device
-
-	file, err := os.Open("/proc/uptime")
-	if err != nil {
-		return time.Time{}, fmt.Errorf("failed to open uptime file: %w", err)
-	}
-	defer file.Close()
-
-	var uptime time.Duration
-
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		text := scanner.Text()
-		parts := strings.Split(text, " ")
-		uptime, err = time.ParseDuration(parts[0] + "s")
-
+	// Charge the time spent waiting for the watcher against the lease.
+	// Keep the resulting deadline on the monotonic clock across time sync.
+	var age time.Duration
+	if l.Uptime > 0 {
+		data, err := os.ReadFile("/proc/uptime")
 		if err != nil {
-			return time.Time{}, fmt.Errorf("failed to parse uptime: %w", err)
+			return time.Time{}, err
 		}
+		seconds, _, _ := strings.Cut(string(data), " ")
+		uptime, err := time.ParseDuration(seconds + "s")
+		if err != nil {
+			return time.Time{}, err
+		}
+		age = uptime - l.Uptime
+	} else if l.observed {
+		// The system script writes the file on bind and renewal without uptime.
+		// A write before a clock rollback can appear to be in the future.
+		// Use the older age and reject timestamps ahead of both clocks.
+		age = max(now.Sub(l.modified), projected.Sub(l.modified))
+	} else {
+		return time.Time{}, fmt.Errorf("missing DHCP lease acquisition time")
 	}
-
-	relativeLeaseRemaining := (l.Uptime + l.LeaseTime) - uptime
-	leaseExpiry := time.Now().Add(relativeLeaseRemaining)
-
-	l.LeaseExpiry = &leaseExpiry
-
-	return leaseExpiry, nil
+	if age < 0 {
+		return time.Time{}, fmt.Errorf("DHCP lease acquisition time is in the future")
+	}
+	expiry := now.Add(l.LeaseTime - age)
+	l.LeaseExpiry = &expiry
+	return expiry, nil
 }
 
 // UnmarshalDHCPCLease unmarshals a lease from a string.

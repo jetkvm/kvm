@@ -1,7 +1,9 @@
-import * as fs from "fs";
 import { exec } from "child_process";
+import * as fs from "fs";
 import { promisify } from "util";
+
 import { test } from "@playwright/test";
+
 import { getDeviceHost, waitForDeviceReady } from "./device";
 
 const execAsync = promisify(exec);
@@ -96,7 +98,9 @@ export async function sshExec(cmd: string, ignoreErrors = false): Promise<string
 }
 
 export async function resetConfigViaSSH(): Promise<void> {
-  await sshExec("rm -f /userdata/kvm_config.json");
+  await sshExec(
+    "rm -rf /userdata/kvm_config.json /userdata/jetkvm/tailscale /userdata/jetkvm/netbird",
+  );
   await sshExec("sync");
 }
 
@@ -201,12 +205,16 @@ export async function rebootDeviceViaSSH(waitForReady = true): Promise<void> {
   }
 }
 
-export async function deployBinaryToDevice(binaryPath: string): Promise<void> {
-  if (!fs.existsSync(binaryPath)) {
-    throw new Error(`Binary not found: ${binaryPath}`);
+export async function copyFileToDevice(localPath: string, remotePath: string): Promise<void> {
+  if (!fs.existsSync(localPath)) {
+    throw new Error(`File not found: ${localPath}`);
   }
 
   const host = getDeviceHost();
-  const sshCmd = `ssh ${SSH_OPTS} root@${host} "cat > /userdata/jetkvm/jetkvm_app.update"`;
-  await execAsync(`${sshCmd} < "${binaryPath}"`);
+  const sshCmd = `ssh ${SSH_OPTS} root@${host} ${shellSingleQuote(`cat > ${shellSingleQuote(remotePath)}`)}`;
+  await execAsync(`${sshCmd} < ${shellSingleQuote(localPath)}`, { timeout: 120_000 });
+}
+
+export async function deployBinaryToDevice(binaryPath: string): Promise<void> {
+  await copyFileToDevice(binaryPath, "/userdata/jetkvm/jetkvm_app.update");
 }

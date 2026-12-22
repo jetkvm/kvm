@@ -1,0 +1,62 @@
+[data-vk-theme="lagoon"] {
+  --vk-lip-1: #7edbdccc;
+  --vk-lip-2: #126780;
+  --vk-lip-3: #044866;
+  --vk-case-edge: inset 0 2px 2px #fff9, inset 0 0 9px #66fbff, inset 0 -3px 4px #004863;
+  --vk-well-floor: transparent;
+  --vk-well-high: transparent;
+  --vk-well-low: transparent;
+  --vk-glare: 0.36;
+  --vk-gap: 0.065;
+  --vk-wall-t: 0.03;
+  --vk-wall-s: 0.045;
+  --vk-wall-b: 0.105;
+  --vk-sculpt: 0;
+  --vk-travel: 0.045;
+  --lamp: #c1fffb;
+  --top: #e5fcfa;
+  --top-shade: linear-gradient(165deg, #fffc, transparent 38%, #006b9324);
+  --vk-ink: #00475c;
+  --secondary-ink: #643182;
+  padding: 0 3% 3%;
+  border-radius: 4% / 9%;
+  background:
+    linear-gradient(115deg, transparent 25%, #e0fffd4d 39%, transparent 48%),
+    repeating-linear-gradient(90deg, #004a6126 0 1px, transparent 1px 4px),
+    radial-gradient(ellipse at 38% 30%, #1bb3bb, #00788f 64%, #084668);
+  color: #defdfd;
+
+  & .vk-bezel {
+    height: 6.8cqw;
+    align-items: center;
+  }
+
+  & .vk-badge {
+    margin-left: 1.3cqw;
+    font: 600 2.05cqw / 1 var(--vk-font);
+    letter-spacing: -0.045em;
+    text-shadow: 0 1px 1px #004868;
+  }
+
+  & .vk-key[data-tone="b"] {
+    --top: #8de3e1;
+  }
+
+  & .vk-key[data-tone="c"] {
+    --top: #15466e;
+    --vk-ink: #f2ffff;
+  }
+
+  & .vk-key:not([data-enter]) :is(.vk-cap, .vk-top) {
+    border-radius: calc(var(--u) * 0.26);
+  }
+
+  & .vk-cap {
+    box-shadow: 0 calc(var(--u) * 0.07) calc(var(--u) * 0.07) #003a52bd;
+  }
+
+  & .vk-key[data-down] {
+    --top: #fff5b8;
+    --vk-ink: #00475c;
+  }
+}

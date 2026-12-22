@@ -1,8 +1,11 @@
-import React from "react";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
-import { ChevronDownIcon } from "@heroicons/react/16/solid";
+import { CaretDownIcon } from "@phosphor-icons/react/CaretDown";
+import React from "react";
 
 import { cx } from "@/cva.config";
+import { btnVariants, iconVariants } from "@components/buttonVariants";
+import LoadingSpinner from "@components/LoadingSpinner";
+import { m } from "@localizations/messages.js";
 
 export interface SplitButtonMenuItem {
   label: string;
@@ -10,32 +13,16 @@ export interface SplitButtonMenuItem {
   onClick: () => void;
   active?: boolean;
   disabled?: boolean;
+  // A second line under the label, such as why the item is disabled.
+  description?: string;
 }
 
-const baseStyles = cx(
-  "h-[28px] font-display text-xs leading-tight font-medium select-none",
-  "outline-hidden transition-all duration-200",
-);
+type SplitButtonSize = "XS" | "SM";
+type SplitButtonTheme = "light" | "primary";
 
-const lightTheme = cx(
-  "border border-slate-800/30 bg-white text-black shadow-xs",
-  "dark:border-slate-300/20 dark:bg-slate-800 dark:text-white",
-);
-
-const lightHover = cx(
-  "hover:bg-blue-50/80 dark:hover:bg-slate-700",
-  "active:bg-blue-100/60 dark:active:bg-slate-600",
-);
-
-const primaryClass = cx(
-  baseStyles,
-  lightTheme,
-  lightHover,
-  "inline-flex cursor-pointer items-center gap-x-1.5 rounded-l-sm border-r-0 px-2",
-  "disabled:pointer-events-none disabled:opacity-50",
-);
-
-const iconClass = "h-3.5 shrink-0 text-black dark:text-white";
+const half = "group cursor-pointer outline-hidden";
+const face = "relative inline-flex group-focus-visible:z-10 group-active:translate-y-0";
+const caretPadding = { XS: "px-1", SM: "px-1.5" };
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const SplitButtonPrimary = React.forwardRef<
@@ -43,63 +30,93 @@ export const SplitButtonPrimary = React.forwardRef<
   {
     icon?: React.FC<{ className: string | undefined }>;
     label: string;
-    className?: string;
+    theme?: SplitButtonTheme;
+    size?: SplitButtonSize;
+    loading?: boolean;
   } & React.ButtonHTMLAttributes<HTMLButtonElement>
->(({ icon: Icon, label, className, ...props }, ref) => (
-  <button ref={ref} type="button" {...props} className={cx(primaryClass, className)}>
-    {Icon && <Icon className={iconClass} />}
-    <span className="truncate">{label}</span>
+>(({ icon: Icon, label, theme = "light", size = "XS", loading, disabled, ...props }, ref) => (
+  <button
+    ref={ref}
+    type="button"
+    {...props}
+    disabled={disabled || loading}
+    aria-busy={loading || undefined}
+    className={half}
+  >
+    <span className={cx(btnVariants({ size, theme }), face, "rounded-r-none")}>
+      {loading && (
+        <LoadingSpinner className={cx(iconVariants({ theme }), "absolute inset-0 m-auto size-4")} />
+      )}
+      <span className={cx("flex min-w-0 items-center gap-x-1.5", loading && "invisible")}>
+        {Icon && <Icon className={cx(iconVariants({ size, theme }), "shrink-0")} />}
+        <span className="truncate">{label}</span>
+      </span>
+    </span>
   </button>
 ));
 
 SplitButtonPrimary.displayName = "SplitButtonPrimary";
 
-export function SplitButtonGroup({
-  children,
-  className,
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return <div className={cx("inline-flex", className)}>{children}</div>;
+export function SplitButtonGroup({ children }: { children: React.ReactNode }) {
+  return <div className="inline-flex">{children}</div>;
 }
 
-export function SplitButtonCaret({ menuItems }: { menuItems: SplitButtonMenuItem[] }) {
+export function SplitButtonCaret({
+  menuItems,
+  theme = "light",
+  size = "XS",
+  disabled,
+  "data-testid": testId,
+}: {
+  menuItems: SplitButtonMenuItem[];
+  theme?: SplitButtonTheme;
+  size?: SplitButtonSize;
+  disabled?: boolean;
+  "data-testid"?: string;
+}) {
   return (
     <Menu as="div" className="relative">
       <MenuButton
-        className={cx(
-          baseStyles,
-          lightTheme,
-          lightHover,
-          "inline-flex cursor-pointer items-center rounded-r-sm px-1",
-          "border-l-slate-800/15 dark:border-l-slate-300/10",
-          "disabled:pointer-events-none disabled:opacity-50",
-        )}
+        disabled={disabled}
+        data-testid={testId}
+        aria-label={m.action_bar_more()}
+        className={half}
       >
-        <ChevronDownIcon className="size-3.5 text-black dark:text-white" />
+        <span
+          className={cx(
+            btnVariants({ size, theme }),
+            face,
+            "rounded-l-none",
+            caretPadding[size],
+            theme === "light" && "-ml-px",
+          )}
+        >
+          <CaretDownIcon weight="bold" className={cx(iconVariants({ size, theme }), "size-3")} />
+        </span>
       </MenuButton>
 
       <MenuItems
-        anchor="bottom end"
+        anchor={{ to: "bottom end", gap: 4, padding: 8 }}
         transition
         className={cx(
-          "z-20 mt-1 min-w-[160px] origin-top-right rounded-md",
-          "border border-slate-800/20 bg-white shadow-lg dark:border-slate-300/20 dark:bg-slate-800",
-          "transition duration-200 ease-out data-closed:scale-95 data-closed:opacity-0",
+          "z-20 max-w-xs min-w-[160px] origin-top-right rounded-xl bg-column p-1 shadow-panel outline-none",
+          "data-[anchor^=top]:origin-bottom-right",
+          "transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]",
+          "data-closed:scale-[0.97] data-closed:opacity-0",
+          "data-leave:duration-100 data-leave:ease-out data-leave:data-closed:scale-100",
+          "motion-reduce:transition-none",
         )}
       >
-        <div className="p-1">
+        <div>
           {menuItems.map(item => (
             <MenuItem key={item.label}>
               <button
                 type="button"
                 className={cx(
-                  "flex w-full items-center gap-x-2 rounded-sm px-2 py-1.5 text-xs font-medium",
-                  "text-slate-700 dark:text-slate-200",
-                  "data-focus:bg-blue-50 dark:data-focus:bg-slate-700",
-                  item.active && "bg-blue-50 text-blue-700 dark:bg-slate-700 dark:text-blue-400",
-                  item.disabled && "pointer-events-none opacity-50",
+                  "flex w-full cursor-pointer items-center gap-x-2 rounded-md px-2 py-1.5 text-xs font-medium text-ink",
+                  "data-focus:bg-surface-strong/70",
+                  item.active && "text-accent-ink",
+                  item.disabled && "pointer-events-none text-ink-faint",
                 )}
                 disabled={item.disabled}
                 onClick={item.onClick}
@@ -108,13 +125,18 @@ export function SplitButtonCaret({ menuItems }: { menuItems: SplitButtonMenuItem
                   <item.icon
                     className={cx(
                       "h-3.5 shrink-0",
-                      item.active
-                        ? "text-blue-700 dark:text-blue-400"
-                        : "text-slate-500 dark:text-slate-400",
+                      item.active ? "text-accent-ink" : "text-ink-subtle",
                     )}
                   />
                 )}
-                <span>{item.label}</span>
+                {item.description ? (
+                  <span className="flex flex-col gap-y-0.5 text-left">
+                    <span>{item.label}</span>
+                    <span className="font-normal text-ink-subtle">{item.description}</span>
+                  </span>
+                ) : (
+                  <span>{item.label}</span>
+                )}
               </button>
             </MenuItem>
           ))}

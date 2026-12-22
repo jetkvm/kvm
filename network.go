@@ -5,11 +5,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"reflect"
+	"slices"
 	"time"
 
 	"github.com/jetkvm/kvm/internal/confparser"
-	"github.com/jetkvm/kvm/internal/mdns"
 	"github.com/jetkvm/kvm/internal/network/types"
 	"github.com/jetkvm/kvm/internal/ota"
 	"github.com/jetkvm/kvm/pkg/myip"
@@ -42,34 +41,6 @@ type PostRebootAction struct {
 func toRpcNetworkSettings(config *types.NetworkConfig) *RpcNetworkSettings {
 	return &RpcNetworkSettings{
 		NetworkConfig: *config,
-	}
-}
-
-func getMdnsOptions() *mdns.MDNSOptions {
-	if networkManager == nil {
-		return nil
-	}
-
-	var ipv4, ipv6 bool
-	switch config.NetworkConfig.MDNSMode.String {
-	case "auto":
-		ipv4 = true
-		ipv6 = true
-	case "ipv4_only":
-		ipv4 = true
-	case "ipv6_only":
-		ipv6 = true
-	}
-
-	return &mdns.MDNSOptions{
-		LocalNames: []string{
-			networkManager.Hostname(),
-			networkManager.FQDN(),
-		},
-		ListenOptions: &mdns.MDNSListenOptions{
-			IPv4: ipv4,
-			IPv6: ipv6,
-		},
 	}
 }
 
@@ -167,7 +138,7 @@ func initNetwork() error {
 	nc := config.NetworkConfig
 
 	nm := nmlite.NewNetworkManager(context.Background(), networkLogger)
-	networkLogger.Info().Interface("networkConfig", nc).Str("hostname", nc.Hostname.String).Str("domain", nc.Domain.String).Msg("initializing network manager")
+	networkLogger.Info().Interface("networkConfig", nc.Redacted()).Str("hostname", nc.Hostname.String).Str("domain", nc.Domain.String).Msg("initializing network manager")
 	_ = setHostname(nm, nc.Hostname.String, nc.Domain.String)
 	nm.SetOnInterfaceStateChange(networkStateChanged)
 	if err := nm.AddInterface(NetIfName, nc); err != nil {
@@ -226,10 +197,17 @@ func setHostname(nm *nmlite.NetworkManager, hostname, domain string) error {
 	return nm.SetHostname(hostname, domain)
 }
 
+func sameIPv4Static(a, b *types.IPv4StaticConfig) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Address == b.Address && a.Netmask == b.Netmask && a.Gateway == b.Gateway && slices.Equal(a.DNS, b.DNS)
+}
+
 func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (rebootRequired bool, postRebootAction *ota.PostRebootAction) {
 	l := networkLogger.With().
-		Interface("old", oldConfig).
-		Interface("new", newConfig).
+		Interface("old", oldConfig.Redacted()).
+		Interface("new", newConfig.Redacted()).
 		Logger()
 
 	oldIPv4Mode := oldConfig.IPv4Mode.String
@@ -252,7 +230,7 @@ func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (re
 	}
 
 	// IPv4 static config changes require reboot
-	if !reflect.DeepEqual(oldConfig.IPv4Static, newConfig.IPv4Static) {
+	if newIPv4Mode == "static" && !sameIPv4Static(oldConfig.IPv4Static, newConfig.IPv4Static) {
 		rebootRequired = true
 
 		// Handle IP change for redirect (only if both are not nil and IP changed)
@@ -272,12 +250,7 @@ func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (re
 	// IPv6 mode change requires reboot
 	if newConfig.IPv6Mode.String != oldConfig.IPv6Mode.String {
 		rebootRequired = true
-		l.Info().Msg("IPv6 mode changed with udhcpc, reboot required")
-	}
-
-	if newConfig.Hostname.String != oldConfig.Hostname.String {
-		rebootRequired = true
-		l.Info().Msg("Hostname changed, reboot required")
+		l.Info().Msg("IPv6 mode changed, reboot required")
 	}
 
 	return rebootRequired, postRebootAction
@@ -297,7 +270,7 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 
 	l := networkLogger.With().
 		Str("interface", NetIfName).
-		Interface("newConfig", netConfig).
+		Interface("newConfig", netConfig.Redacted()).
 		Logger()
 
 	l.Debug().Msg("setting new config")
@@ -311,6 +284,7 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 		writeJSONRPCEvent("willReboot", postRebootAction, currentSession)
 	}
 
+	previousHostname := config.NetworkConfig.Hostname.String
 	_ = setHostname(networkManager, netConfig.Hostname.String, netConfig.Domain.String)
 
 	s := networkManager.SetInterfaceConfig(NetIfName, netConfig)
@@ -344,9 +318,20 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 		if err := hwReboot(true, postRebootAction, 0); err != nil {
 			return nil, err
 		}
+	} else if hostname := newConfig.Hostname.String; hostname != previousHostname {
+		l.Info().Str("from", previousHostname).Str("to", hostname).Msg("hostname changed, applying it without a reboot")
+		go applyHostname()
 	}
 
 	return toRpcNetworkSettings(newConfig), nil
+}
+
+func applyHostname() {
+	if session := currentSession; session != nil {
+		writeJSONRPCEvent("networkState", rpcGetNetworkState(), session)
+	}
+	restartMdns()
+	restartTailscaleForHostname()
 }
 
 func rpcRenewDHCPLease() error {
@@ -367,17 +352,4 @@ func rpcGetPublicIPAddresses(refresh bool) ([]myip.PublicIP, error) {
 	}
 
 	return publicIPState.GetAddresses(), nil
-}
-
-func rpcCheckPublicIPAddresses() error {
-	if publicIPState == nil {
-		return fmt.Errorf("public IP state not initialized")
-	}
-
-	// Only check public IPs when cloud is adopted.
-	if config.CloudToken == "" || config.CloudURL == "" {
-		return fmt.Errorf("cloud is not enabled")
-	}
-
-	return publicIPState.ForceUpdate()
 }

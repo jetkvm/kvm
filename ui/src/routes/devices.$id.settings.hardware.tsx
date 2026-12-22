@@ -1,16 +1,18 @@
 import { useEffect, useState } from "react";
 
-import { BacklightSettings, useSettingsStore } from "@hooks/stores";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { Checkbox } from "@components/Checkbox";
-import { SelectMenuBasic } from "@components/SelectMenuBasic";
+import notifications from "@/notifications";
+import {
+  DisplayScheduleTimezone,
+  DisplayWindowSetting,
+  useDisplaySchedule,
+} from "@components/DisplayScheduleSetting";
+import { Select } from "@components/Select";
 import { SettingsItem } from "@components/SettingsItem";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
-import { SettingsSectionHeader } from "@components/SettingsSectionHeader";
-import { NestedSettingsGroup } from "@components/NestedSettingsGroup";
-import { UsbDeviceSetting } from "@components/UsbDeviceSetting";
-import { UsbInfoSetting } from "@components/UsbInfoSetting";
-import notifications from "@/notifications";
+import { SettingsSection } from "@components/SettingsSection";
+import Switch from "@components/Switch";
+import { BacklightSettings, useSettingsStore } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 import { m } from "@localizations/messages.js";
 
 export default function SettingsHardwareRoute() {
@@ -34,6 +36,7 @@ export default function SettingsHardwareRoute() {
   };
 
   const { backlightSettings, setBacklightSettings } = useSettingsStore();
+  const schedule = useDisplaySchedule();
 
   const handleBacklightSettingsChange = (settings: BacklightSettings) => {
     // If the user has set the display to dim after it turns off, set the dim_after
@@ -125,33 +128,32 @@ export default function SettingsHardwareRoute() {
   }, [send, setDisplayRotation]);
 
   return (
-    <div className="space-y-4">
-      <SettingsPageHeader title={m.hardware_title()} description={m.hardware_page_description()} />
-      <div className="space-y-4">
+    <>
+      <SettingsPageHeader
+        title={m.settings_screen_and_power()}
+        description={m.hardware_page_description()}
+      />
+
+      <SettingsSection footer={m.hardware_display_schedule_note()}>
         <SettingsItem
           title={m.hardware_display_orientation_title()}
           description={m.hardware_display_orientation_description()}
         >
-          <SelectMenuBasic
+          <Select
             size="SM"
-            label=""
             value={settings.displayRotation.toString()}
             options={[
               { value: "270", label: m.hardware_display_orientation_normal() },
               { value: "90", label: m.hardware_display_orientation_inverted() },
             ]}
-            onChange={e => {
-              handleDisplayRotationChange(e.target.value);
+            onChange={next => {
+              handleDisplayRotationChange(next);
             }}
           />
         </SettingsItem>
-        <SettingsItem
-          title={m.hardware_display_brightness_title()}
-          description={m.hardware_display_brightness_description()}
-        >
-          <SelectMenuBasic
+        <SettingsItem title={m.hardware_display_brightness_title()}>
+          <Select
             size="SM"
-            label=""
             value={backlightSettings.max_brightness.toString()}
             options={[
               { value: "0", label: m.hardware_display_brightness_off() },
@@ -159,41 +161,39 @@ export default function SettingsHardwareRoute() {
               { value: "35", label: m.hardware_display_brightness_medium() },
               { value: "64", label: m.hardware_display_brightness_high() },
             ]}
-            onChange={e => {
-              handleBacklightMaxBrightnessChange(Number.parseInt(e.target.value));
+            onChange={next => {
+              handleBacklightMaxBrightnessChange(Number.parseInt(next));
             }}
           />
         </SettingsItem>
         {backlightSettings.max_brightness != 0 && (
-          <NestedSettingsGroup>
-            <SettingsItem
-              title={m.hardware_dim_display_after_title()}
-              description={m.hardware_dim_display_after_description()}
-            >
-              <SelectMenuBasic
+          <>
+            <SettingsItem title={m.hardware_dim_display_after_title()}>
+              <Select
                 size="SM"
-                label=""
                 value={backlightSettings.dim_after.toString()}
                 options={[
                   { value: "0", label: m.hardware_time_never() },
                   { value: "60", label: m.hardware_time_1_minute() },
+                  { value: "120", label: m.hardware_time_2_minutes() },
                   { value: "300", label: m.hardware_time_5_minutes() },
                   { value: "600", label: m.hardware_time_10_minutes() },
                   { value: "1800", label: m.hardware_time_30_minutes() },
                   { value: "3600", label: m.hardware_time_1_hour() },
                 ]}
-                onChange={e => {
-                  handleBacklightDimAfterChange(Number.parseInt(e.target.value));
+                onChange={next => {
+                  handleBacklightDimAfterChange(Number.parseInt(next));
                 }}
               />
             </SettingsItem>
-            <SettingsItem
-              title={m.hardware_turn_off_display_after_title()}
-              description={m.hardware_turn_off_display_after_description()}
-            >
-              <SelectMenuBasic
+            <DisplayWindowSetting
+              name="dim"
+              title={m.hardware_display_schedule_dim_between_title()}
+              state={schedule}
+            />
+            <SettingsItem title={m.hardware_turn_off_display_after_title()}>
+              <Select
                 size="SM"
-                label=""
                 value={backlightSettings.off_after.toString()}
                 options={[
                   { value: "0", label: m.hardware_time_never() },
@@ -202,39 +202,36 @@ export default function SettingsHardwareRoute() {
                   { value: "1800", label: m.hardware_time_30_minutes() },
                   { value: "3600", label: m.hardware_time_1_hour() },
                 ]}
-                onChange={e => {
-                  handleBacklightOffAfterChange(Number.parseInt(e.target.value));
+                onChange={next => {
+                  handleBacklightOffAfterChange(Number.parseInt(next));
                 }}
               />
             </SettingsItem>
-          </NestedSettingsGroup>
+            <DisplayWindowSetting
+              name="off"
+              title={m.hardware_display_schedule_off_between_title()}
+              state={schedule}
+            />
+            <DisplayScheduleTimezone state={schedule} />
+          </>
         )}
-        <p className="text-xs text-slate-600 dark:text-slate-400">
-          {m.hardware_display_wake_up_note()}
-        </p>
-      </div>
+      </SettingsSection>
 
-      <div className="space-y-4">
-        <div className="h-px w-full bg-slate-800/10 dark:bg-slate-300/20" />
-        <SettingsSectionHeader
-          title={m.hardware_power_saving_title()}
-          description={m.hardware_power_saving_description()}
-        />
+      <SettingsSection
+        title={m.hardware_power_saving_title()}
+        description={m.hardware_power_saving_description()}
+      >
         <SettingsItem
           badge={m.experimental()}
           title={m.hardware_power_saving_hdmi_sleep_title()}
           description={m.hardware_power_saving_hdmi_sleep_description()}
         >
-          <Checkbox
+          <Switch
             checked={powerSavingEnabled}
             onChange={e => handlePowerSavingChange(e.target.checked)}
           />
         </SettingsItem>
-      </div>
-
-      <UsbDeviceSetting />
-
-      <UsbInfoSetting />
-    </div>
+      </SettingsSection>
+    </>
   );
 }

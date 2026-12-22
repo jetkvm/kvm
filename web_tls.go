@@ -27,9 +27,20 @@ var (
 )
 
 type TLSState struct {
-	Mode        string `json:"mode"`
-	Certificate string `json:"certificate"`
-	PrivateKey  string `json:"privateKey"`
+	Mode        string              `json:"mode"`
+	Certificate string              `json:"certificate"`
+	PrivateKey  string              `json:"privateKey"`
+	Tailscale   *TailscaleCertState `json:"tailscale,omitempty"`
+}
+
+var certStoreSetup sync.Mutex
+
+func ensureCertStore() {
+	certStoreSetup.Lock()
+	defer certStoreSetup.Unlock()
+	if certStore == nil {
+		initCertStore()
+	}
 }
 
 func initCertStore() {
@@ -37,39 +48,47 @@ func initCertStore() {
 		websecureLogger.Warn().Msg("TLS store already initialized, it should not be initialized again")
 		return
 	}
-	certStore = websecure.NewCertStore(tlsStorePath, websecureLogger)
-	certStore.LoadCertificates()
+	store := websecure.NewCertStore(tlsStorePath, websecureLogger)
+	store.LoadCertificates()
 
 	certSigner = websecure.NewSelfSigner(
-		certStore,
+		store,
 		websecureLogger,
 		webSecureSelfSignedDefaultDomain,
 		webSecureSelfSignedOrganization,
 		webSecureSelfSignedOU,
 		webSecureSelfSignedCAName,
 	)
+	certStore = store
 }
 
 func getCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	switch config.TLSMode {
 	case "self-signed":
-		if isTimeSyncNeeded() || !timeSync.IsSyncSuccess() {
-			return nil, fmt.Errorf("time is not synced")
-		}
-		return certSigner.GetCertificate(info)
+		return selfSignedCertificate(info)
 	case "custom":
 		return certStore.GetCertificate(webSecureCustomCertificateName), nil
+	case tlsModeTailscale:
+		if cert := tailscaleCert.certificateFor(info.ServerName); cert != nil {
+			return cert, nil
+		}
+		return selfSignedCertificate(info)
 	}
 
 	websecureLogger.Info().Msg("TLS mode is disabled but WebSecure is running, returning nil")
 	return nil, nil
 }
 
+func selfSignedCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	if !certSigner.HasCertificate(info) && (isTimeSyncNeeded() || !timeSync.IsSyncSuccess()) {
+		return nil, fmt.Errorf("time is not synced")
+	}
+	return certSigner.GetCertificate(info)
+}
+
 func getTLSState() TLSState {
-	s := TLSState{}
+	s := TLSState{Mode: "disabled"}
 	switch config.TLSMode {
-	case "disabled":
-		s.Mode = "disabled"
 	case "custom":
 		s.Mode = "custom"
 		cert := certStore.GetCertificate(webSecureCustomCertificateName)
@@ -88,12 +107,18 @@ func getTLSState() TLSState {
 		}
 	case "self-signed":
 		s.Mode = "self-signed"
+	case tlsModeTailscale:
+		s.Mode = tlsModeTailscale
+		s.Tailscale = tailscaleCert.snapshot()
 	}
 
 	return s
 }
 
 func setTLSState(s TLSState) error {
+	tlsStateLock.Lock()
+	defer tlsStateLock.Unlock()
+
 	var isChanged = false
 
 	switch s.Mode {
@@ -107,9 +132,7 @@ func setTLSState(s TLSState) error {
 			isChanged = true
 		}
 		// parse pem to cert and key
-		if certStore == nil {
-			initCertStore()
-		}
+		ensureCertStore()
 		err, _ := certStore.ValidateAndSaveCertificate(webSecureCustomCertificateName, s.Certificate, s.PrivateKey, true)
 		// warn doesn't matter as ... we don't know the hostname yet
 		if err != nil {
@@ -121,6 +144,12 @@ func setTLSState(s TLSState) error {
 			isChanged = true
 		}
 		config.TLSMode = "self-signed"
+	case tlsModeTailscale:
+		if config.TLSMode == "" {
+			isChanged = true
+		}
+		config.TLSMode = tlsModeTailscale
+		tailscaleCert.ensure(true)
 	default:
 		return fmt.Errorf("invalid TLS mode: %s", s.Mode)
 	}
@@ -138,18 +167,23 @@ func setTLSState(s TLSState) error {
 		startWebSecureServer()
 	}
 
+	// The advertised Bonjour port follows TLS state (443 when on,
+	// 80 when off), so refresh the mDNS service when it flips.
+	restartMdns()
+
 	return nil
 }
 
 var (
-	startTLS       = make(chan struct{})
+	startTLS       = make(chan chan struct{})
 	stopTLS        = make(chan struct{})
 	tlsServiceLock = sync.Mutex{}
+	tlsStateLock   = sync.Mutex{}
 	tlsStarted     = false
 )
 
 // RunWebSecureServer runs a web server with TLS.
-func runWebSecureServer() {
+func runWebSecureServer(listening chan<- struct{}) {
 	tlsServiceLock.Lock()
 	defer tlsServiceLock.Unlock()
 
@@ -164,7 +198,6 @@ func runWebSecureServer() {
 	bindAddress := getBindAddress(443)
 
 	server := &http.Server{
-		Addr:              bindAddress,
 		Handler:           r,
 		ReadHeaderTimeout: webReadHeaderTimeout,
 		TLSConfig: &tls.Config{
@@ -176,16 +209,21 @@ func runWebSecureServer() {
 	websecureLogger.Info().Str("bindAddress", bindAddress).Bool("loopbackOnly", config.LocalLoopbackOnly).Msg("Starting websecure server")
 
 	go func() {
-		for range stopTLS {
-			websecureLogger.Info().Msg("Shutting down websecure server")
-			err := server.Shutdown(context.Background())
-			if err != nil {
-				websecureLogger.Error().Err(err).Msg("failed to shutdown websecure server")
-			}
+		<-stopTLS
+		websecureLogger.Info().Msg("Shutting down websecure server")
+		err := server.Shutdown(context.Background())
+		if err != nil {
+			websecureLogger.Error().Err(err).Msg("failed to shutdown websecure server")
 		}
 	}()
 
-	err := server.ListenAndServeTLS("", "")
+	ln, err := listenWeb(bindAddress)
+	if err != nil {
+		panic(err)
+	}
+	close(listening)
+
+	err = server.ServeTLS(ln, "", "")
 	if !errors.Is(err, http.ErrServerClosed) {
 		panic(err)
 	}
@@ -204,15 +242,15 @@ func startWebSecureServer() {
 		websecureLogger.Info().Msg("Websecure server is already running, not starting it again")
 		return
 	}
-	startTLS <- struct{}{}
+	listening := make(chan struct{})
+	startTLS <- listening
+	<-listening
 }
 
 func RunWebSecureServer() {
-	for range startTLS {
+	for listening := range startTLS {
 		websecureLogger.Info().Msg("Starting websecure server, as we have received a start signal")
-		if certStore == nil {
-			initCertStore()
-		}
-		go runWebSecureServer()
+		ensureCertStore()
+		go runWebSecureServer(listening)
 	}
 }

@@ -27,18 +27,26 @@ func getUdcs() []string {
 	return udcs
 }
 
+func (u *UsbGadget) WakeHost() error {
+	return os.WriteFile(path.Join(udcClassPath, u.udc, "srp"), []byte("1"), 0200)
+}
+
+func (u *UsbGadget) IsBusSuspended() bool {
+	link, err := os.ReadFile(path.Join("/sys/kernel/debug/usb", u.udc, "link_state"))
+	return err == nil && strings.HasSuffix(strings.TrimSpace(string(link)), "Suspend")
+}
+
 // hidgDevicePath is the chardev used to verify HID function health after rebind.
 const hidgDevicePath = "/dev/hidg0"
 
-func rebindUsb(udc string, ignoreUnbindError bool) error {
-	_ = softDisconnect(udc)
+func (u *UsbGadget) rebindController(ignoreUnbindError bool) error {
+	_ = softDisconnect(u.udc)
 
-	err := os.WriteFile(path.Join(dwc3Path, "unbind"), []byte(udc), 0644)
+	err := os.WriteFile(path.Join(dwc3Path, "unbind"), []byte(u.udc), 0644)
 	if err != nil && !ignoreUnbindError {
 		return err
 	}
-	err = os.WriteFile(path.Join(dwc3Path, "bind"), []byte(udc), 0644)
-	if err != nil {
+	if err := u.bindController(); err != nil {
 		return err
 	}
 
@@ -48,14 +56,32 @@ func rebindUsb(udc string, ignoreUnbindError bool) error {
 	// Verify the chardev is functional; if not, rebind once more with a
 	// brief pause to allow the kernel to finish cleanup.
 	if !isHidgChardevHealthy() {
-		_ = os.WriteFile(path.Join(dwc3Path, "unbind"), []byte(udc), 0644)
+		_ = os.WriteFile(path.Join(dwc3Path, "unbind"), []byte(u.udc), 0644)
 		time.Sleep(100 * time.Millisecond)
-		if err := os.WriteFile(path.Join(dwc3Path, "bind"), []byte(udc), 0644); err != nil {
+		if err := u.bindController(); err != nil {
 			return fmt.Errorf("retry bind after hidg verification failed: %w", err)
 		}
 	}
 
 	return nil
+}
+
+func (u *UsbGadget) bindController() error {
+	refreshed, err := u.refreshCameraFunction()
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path.Join(dwc3Path, "bind"), []byte(u.udc), 0644); err != nil {
+		return err
+	}
+	if refreshed {
+		return u.attachGadget()
+	}
+	return nil
+}
+
+func (u *UsbGadget) attachGadget() error {
+	return os.WriteFile(path.Join(u.kvmGadgetPath, "UDC"), []byte(u.udc), 0644)
 }
 
 func softConnectPath(udc string) string {
@@ -132,18 +158,21 @@ func isHidgChardevHealthy() bool {
 }
 
 func (u *UsbGadget) rebindUsb(ignoreUnbindError bool) error {
+	if !u.hasFunction() {
+		return nil
+	}
 	u.log.Info().Str("udc", u.udc).Msg("rebinding USB gadget to UDC")
 	// f_hid re-initialises the same cdev on every bind. Descriptors left open
 	// from the previous bind would drop the fresh refcount to zero when they
 	// are finally closed, and every open after that fails with ENXIO.
 	u.ResetHIDFiles()
-	if err := rebindUsb(u.udc, ignoreUnbindError); err != nil {
+	if err := u.rebindController(ignoreUnbindError); err != nil {
 		return err
 	}
 	u.resetHidHandover()
 	time.Sleep(100 * time.Millisecond)
 	if !u.IsGadgetAttachedToUDC() {
-		return os.WriteFile(path.Join(u.kvmGadgetPath, "UDC"), []byte(u.udc), 0644)
+		return u.attachGadget()
 	}
 	return nil
 }
@@ -178,7 +207,8 @@ func (u *UsbGadget) withHIDRebind(rebind func() error) error {
 // GetUsbState returns the current state of the USB gadget
 func (u *UsbGadget) GetUsbState() (state string) {
 	stateFile := path.Join(udcClassPath, u.udc, "state")
-	stateBytes, err := os.ReadFile(stateFile)
+	var buf [64]byte
+	n, err := readSysfsSmall(stateFile, buf[:])
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "not attached"
@@ -187,7 +217,7 @@ func (u *UsbGadget) GetUsbState() (state string) {
 		}
 		return "unknown"
 	}
-	return strings.TrimSpace(string(stateBytes))
+	return strings.TrimSpace(string(buf[:n]))
 }
 
 // IsUDCBound checks if the UDC state is bound.
@@ -233,8 +263,7 @@ func (u *UsbGadget) SetEmulationEnabled(enabled bool) error {
 
 // BindUDC binds the gadget to the UDC.
 func (u *UsbGadget) BindUDC() error {
-	err := os.WriteFile(path.Join(dwc3Path, "bind"), []byte(u.udc), 0644)
-	if err != nil {
+	if err := u.bindController(); err != nil {
 		return fmt.Errorf("error binding UDC: %w", err)
 	}
 	return nil

@@ -1,15 +1,21 @@
 package audio
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 const (
+	frameMilliseconds    = 20
+	FrameDuration        = frameMilliseconds * time.Millisecond
 	CaptureSampleRate    = 48000
 	CaptureChannels      = 2
-	CaptureFrameSize     = 960
-	PCMUFrameSize        = 160
+	CaptureFrameSize     = CaptureSampleRate * frameMilliseconds / 1000
+	captureBufferFrames  = CaptureSampleRate * 80 / 1000
+	PCMUFrameSize        = 8000 * frameMilliseconds / 1000
 	G722InputSampleRate  = 16000
-	G722InputFrameSize   = 320
-	G722EncodedFrameSize = 160
+	G722InputFrameSize   = G722InputSampleRate * frameMilliseconds / 1000
+	G722EncodedFrameSize = G722InputFrameSize / 2
 )
 
 type Codec int

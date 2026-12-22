@@ -21,7 +21,6 @@ var (
 	}
 	usbDevices = &Devices{
 		AbsoluteMouse: true,
-		RelativeMouse: true,
 		Keyboard:      true,
 		MassStorage:   true,
 	}

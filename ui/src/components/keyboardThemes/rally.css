@@ -1,0 +1,65 @@
+[data-vk-theme="rally"] {
+  --vk-lip-1: #bbbdba;
+  --vk-lip-2: #24344a;
+  --vk-lip-3: #152034;
+  --vk-case-edge: inset 0 2px 1px #fffc, inset 0 -2px 1px #19253d42;
+  --vk-gap: 0.032;
+  --vk-wall-b: 0.22;
+  --vk-glare: 0.12;
+  --lamp: #ff551b;
+  --top: #f9f4e3;
+  --vk-ink: #162a48;
+  --secondary-ink: #ac3418;
+  padding: 0 2.8% 3%;
+  border-radius: 1.3% / 3%;
+  background: var(--vk-grain), linear-gradient(#e9e9df, #d6d5ca);
+  background-blend-mode: soft-light;
+  color: #172d4e;
+
+  & .vk-bezel {
+    height: 7.3cqw;
+    align-items: center;
+    gap: 2cqw;
+  }
+
+  & .vk-badge {
+    font: italic 900 2.25cqw / 1 var(--vk-font);
+    letter-spacing: -0.07em;
+  }
+
+  & .vk-bezel::after {
+    height: 1.55cqw;
+    flex: 1;
+    background: linear-gradient(
+      110deg,
+      #193559 72%,
+      transparent 72% 73%,
+      #ef5124 73% 80%,
+      transparent 80% 81%,
+      #ffad30 81%
+    );
+    content: "";
+    transform: skewX(-20deg);
+  }
+
+  & .vk-locks {
+    order: 1;
+  }
+
+  & .vk-key[data-tone="b"] {
+    --top: #233d60;
+    --vk-ink: #fff9e9;
+  }
+
+  & .vk-key[data-tone="c"] {
+    --top: #ff602d;
+    --vk-ink: #231826;
+  }
+
+  & .vk-key[data-code="Space"] .vk-top::after {
+    width: 48%;
+    height: calc(var(--u) * 0.06);
+    background: #1d3759;
+    content: "";
+  }
+}

@@ -23,6 +23,8 @@ type Devices struct {
 	MassStorage   bool `json:"mass_storage"`
 	SerialConsole bool `json:"serial_console"`
 	Audio         bool `json:"audio"`
+	Camera        bool `json:"camera"`
+	Microphone    bool `json:"microphone"`
 }
 
 // Config is a struct that represents the customizations for a USB gadget.
@@ -75,13 +77,16 @@ type UsbGadget struct {
 
 	keyboardHidFile *os.File
 	keyboardLock    sync.Mutex
-	wakeHidFile     *os.File
-	wakeHidLock     sync.Mutex
 	absMouseHidFile *os.File
 	absMouseLock    sync.Mutex
 	absMousePressed bool
+	absMouseButtons uint8
+	absMouseX       int
+	absMouseY       int
 	relMouseHidFile *os.File
 	relMouseLock    sync.Mutex
+	relMousePressed bool
+	relMouseButtons uint8
 
 	keyboardState byte          // keyboard latched state (NumLock, CapsLock, ScrollLock, Compose, Kana)
 	keysDownState KeysDownState // keyboard dynamic state (modifier keys and pressed keys)
@@ -93,16 +98,30 @@ type UsbGadget struct {
 	keyboardStateCtx    context.Context
 	keyboardStateCancel context.CancelFunc
 
-	enabledDevices Devices
+	enabledDevices   Devices
+	effectiveDevices Devices
+	layout           endpointLayout
 
 	strictMode bool // only intended for testing for now
 
 	absMouseAccumulatedWheelY float64
 
-	lastUserInput time.Time
+	lastUserInput     time.Time
+	lastUserInputLock sync.RWMutex
 
 	tx     *UsbGadgetTransaction
 	txLock sync.Mutex
+
+	// externalReady: the registered external function (FunctionFS) is
+	// ready, so the configuration links it.
+	externalReady bool
+	// externalPrepared: the external function's driver holds the instance
+	// open, with the descriptors for externalSpareIN. externalMustRelease:
+	// its Release failed, so the driver is stopped but still open, and the
+	// next configuration releases it first.
+	externalPrepared    bool
+	externalSpareIN     bool
+	externalMustRelease bool
 
 	onKeyboardStateChange *func(state KeyboardState)
 	onKeysDownChange      *func(state KeysDownState)
@@ -112,8 +131,10 @@ type UsbGadget struct {
 	logSuppressionCounter map[string]int
 	logSuppressionLock    sync.Mutex
 
-	hidWriteTimeoutStreaks map[string]int
-	hidWriteStreakLock     sync.Mutex
+	hidWriteTimeoutStreaks    map[string]int
+	keyboardReportQueued      bool
+	hidWriteRecoveryAttempted bool
+	hidWriteStreakLock        sync.Mutex
 }
 
 const configFSPath = "/sys/kernel/config"
@@ -141,15 +162,19 @@ func newUsbGadget(name string, configMap map[string]gadgetConfigItem, enabledDev
 
 	keyboardCtx, keyboardCancel := context.WithCancel(context.Background())
 
+	configMap = deepCopyConfigMap(configMap)
+	if f := registeredExternalFunction(); f != nil {
+		configMap[f.Key] = f.configItem()
+	}
+
 	g := &UsbGadget{
 		name:                 name,
 		kvmGadgetPath:        path.Join(gadgetPath, name),
 		configC1Path:         path.Join(gadgetPath, name, "configs/c.1"),
-		configMap:            deepCopyConfigMap(configMap),
+		configMap:            configMap,
 		customConfig:         *config,
 		configLock:           sync.Mutex{},
 		keyboardLock:         sync.Mutex{},
-		wakeHidLock:          sync.Mutex{},
 		absMouseLock:         sync.Mutex{},
 		relMouseLock:         sync.Mutex{},
 		txLock:               sync.Mutex{},
@@ -167,6 +192,8 @@ func newUsbGadget(name string, configMap map[string]gadgetConfigItem, enabledDev
 		logSuppressionCounter: make(map[string]int),
 
 		absMouseAccumulatedWheelY: 0,
+		absMouseX:                 absMouseMax / 2,
+		absMouseY:                 absMouseMax / 2,
 	}
 	if err := g.Init(); err != nil {
 		logger.Error().Err(err).Msg("failed to init USB gadget")
@@ -208,10 +235,6 @@ func (u *UsbGadget) Close() error {
 		u.keyboardHidFile.Close()
 		u.keyboardHidFile = nil
 	}
-	if u.wakeHidFile != nil {
-		u.wakeHidFile.Close()
-		u.wakeHidFile = nil
-	}
 	if u.absMouseHidFile != nil {
 		u.absMouseHidFile.Close()
 		u.absMouseHidFile = nil
@@ -231,10 +254,6 @@ func (u *UsbGadget) ResetHIDFiles() {
 	u.keyboardLock.Lock()
 	u.closeKeyboardHidFileLocked()
 	unlockWithLog(&u.keyboardLock, u.log, "keyboardHidFile reset")
-
-	u.wakeHidLock.Lock()
-	u.closeWakeHidFileLocked()
-	unlockWithLog(&u.wakeHidLock, u.log, "wakeHidFile reset")
 
 	u.absMouseLock.Lock()
 	if u.absMouseHidFile != nil {

@@ -294,6 +294,11 @@ func (im *InterfaceManager) GetMACAddress() string {
 	return im.state.MACAddress
 }
 
+// DHCPLease4 returns the current lease from the running IPv4 client.
+func (im *InterfaceManager) DHCPLease4() *types.DHCPLease {
+	return im.dhcpClient.Lease4()
+}
+
 // GetState returns the current interface state
 func (im *InterfaceManager) GetState() *types.InterfaceState {
 	im.stateMu.RLock()

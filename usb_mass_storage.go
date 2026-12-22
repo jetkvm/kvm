@@ -16,7 +16,6 @@ import (
 
 	"github.com/jetkvm/kvm/internal/imagedownload"
 	"github.com/jetkvm/kvm/internal/sync"
-	"github.com/jetkvm/kvm/resource"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -41,6 +40,7 @@ func rebindAndRecoverHID(context string) error {
 }
 
 func setMassStorageMode(cdrom bool) error {
+	osServicesNoteKVMRestart()
 	mode := "0"
 	if cdrom {
 		mode = "1"
@@ -90,26 +90,11 @@ func ejectMassStorageImage() error {
 
 	logger.Warn().Err(err).Msg("eject failed with EBUSY, force-ejecting via controller rebind")
 
+	osServicesNoteKVMRestart()
 	setUSBRecoveryTimer(time.Now())
 	defer func() { setUSBRecoveryTimer(time.Now()) }()
 	if ejectErr := gadget.ForceEjectMassStorageImage(); ejectErr != nil {
 		return fmt.Errorf("%w, %w", err, ejectErr)
-	}
-	return nil
-}
-
-func mountImage(imagePath string) error {
-	err := ejectMassStorageImage()
-	if err != nil {
-		return fmt.Errorf("remove mass storage image error: %w", err)
-	}
-	err = gadget.SetMassStorageImage(imagePath)
-	if err != nil {
-		return fmt.Errorf("set mass storage image error: %w", err)
-	}
-	err = gadget.SetMassStorageImage(imagePath)
-	if err != nil {
-		return fmt.Errorf("set Mass Storage Image Error: %w", err)
 	}
 	return nil
 }
@@ -124,48 +109,6 @@ func initImagesFolder() error {
 		return fmt.Errorf("failed to create images folder: %w", err)
 	}
 	return nil
-}
-
-func rpcMountBuiltInImage(filename string) error {
-	logger.Info().Str("filename", filename).Msg("Mount Built-In Image")
-	if err := initImagesFolder(); err != nil {
-		return err
-	}
-
-	filename, err := sanitizeFilename(filename)
-	if err != nil {
-		return fmt.Errorf("invalid filename: %w", err)
-	}
-
-	imagePath := filepath.Join(imagesFolder, filename)
-
-	// Check if the file exists in the imagesFolder
-	if _, err := os.Stat(imagePath); err == nil {
-		return mountImage(imagePath)
-	}
-
-	// If not, try to find it in ResourceFS
-	file, err := resource.ResourceFS.Open(filename)
-	if err != nil {
-		return fmt.Errorf("image %s not found in built-in resources: %w", filename, err)
-	}
-	defer file.Close()
-
-	// Create the file in imagesFolder
-	outFile, err := os.Create(imagePath)
-	if err != nil {
-		return fmt.Errorf("failed to create image file: %w", err)
-	}
-	defer outFile.Close()
-
-	// Copy the content
-	_, err = io.Copy(outFile, file)
-	if err != nil {
-		return fmt.Errorf("failed to write image file: %w", err)
-	}
-
-	// Mount the newly created image
-	return mountImage(imagePath)
 }
 
 func getMassStorageCDROMEnabled() (bool, error) {
@@ -287,6 +230,8 @@ type VirtualMediaSource string
 const (
 	HTTP    VirtualMediaSource = "HTTP"
 	Storage VirtualMediaSource = "Storage"
+	// Builtin is a disc the firmware makes: the OS Services installer.
+	Builtin VirtualMediaSource = "Builtin"
 )
 
 type VirtualMediaMode string
@@ -378,6 +323,9 @@ func getInitialVirtualMediaState() (*VirtualMediaState, error) {
 			return nil, fmt.Errorf("failed to get file info: %w", err)
 		}
 		initialState.Size = info.Size()
+		if diskPath == builtinInstallerPath {
+			initialState.Source = Builtin
+		}
 	}
 
 	return initialState, nil
@@ -761,6 +709,58 @@ func (p pendingUpload) write(data []byte) (int, error) {
 	return p.File.Write(data)
 }
 
+const (
+	uploadBufferSize = 256 << 10
+	uploadBuffers    = 8
+)
+
+func (p pendingUpload) receive(r io.Reader, interruptRead func()) (written int64, err error) {
+	free := make(chan []byte, uploadBuffers)
+	for range uploadBuffers {
+		free <- make([]byte, uploadBufferSize)
+	}
+	full := make(chan []byte, uploadBuffers)
+	var writeErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for data := range full {
+			var n int
+			n, writeErr = p.write(data)
+			written += int64(n)
+			if writeErr != nil {
+				interruptRead()
+				return
+			}
+			free <- data[:uploadBufferSize]
+		}
+	}()
+
+	for err == nil {
+		select {
+		case <-done:
+			return written, writeErr
+		case buffer := <-free:
+			var n int
+			for n < len(buffer) && err == nil {
+				var read int
+				read, err = r.Read(buffer[n:])
+				n += read
+			}
+			full <- buffer[:n]
+		}
+	}
+	close(full)
+	<-done
+	if writeErr != nil {
+		return written, writeErr
+	}
+	if err == io.EOF {
+		return written, nil
+	}
+	return written, err
+}
+
 type UploadProgress struct {
 	Size                 int64
 	AlreadyUploadedBytes int64
@@ -831,29 +831,18 @@ func handleUploadHttp(c *gin.Context) {
 	totalBytesWritten := pendingUpload.AlreadyUploadedBytes
 	defer func() { finishUpload(uploadId, pendingUpload, totalBytesWritten) }()
 
-	reader := c.Request.Body
-	buffer := make([]byte, 32*1024)
-	for {
-		n, err := reader.Read(buffer)
-		if err != nil && err != io.EOF {
-			logger.Warn().Err(err).Str("uploadId", uploadId).Msg("failed to read from request body")
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read upload data"})
-			return
-		}
-
-		if n > 0 {
-			bytesWritten, err := pendingUpload.write(buffer[:n])
-			if err != nil {
-				logger.Warn().Err(err).Str("uploadId", uploadId).Msg("failed to write to file")
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to write upload data"})
-				return
-			}
-			totalBytesWritten += int64(bytesWritten)
-		}
-
-		if err == io.EOF {
-			break
-		}
+	written, err := pendingUpload.receive(c.Request.Body, func() {
+		_ = http.NewResponseController(c.Writer).SetReadDeadline(time.Now())
+	})
+	totalBytesWritten += written
+	if err != nil {
+		logger.Warn().Err(err).Str("uploadId", uploadId).Msg("failed to receive the upload")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to receive upload data"})
+		return
+	}
+	if totalBytesWritten != pendingUpload.Size {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "The upload does not match the size of the file"})
+		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Upload completed"})

@@ -1,14 +1,10 @@
-import {
-  captureHardwareState,
-  configureTestUSB,
-  restoreHardwareState,
-  type HardwareState,
-} from "../helpers/hardware-state";
 // Session, host helpers and constants shared by the remote-agent specs.
 // Every spec registers one page and WebRTC session per file through
 // registerSharedSession() and runs its tests against it in serial mode.
 import { execSync } from "child_process";
+
 import { test, expect, type Page } from "@playwright/test";
+
 import {
   SSH_OPTS,
   ensureNoPasswordViaAPI,
@@ -20,6 +16,12 @@ import {
   restartAppViaSSH,
   semverGte,
 } from "../helpers";
+import {
+  captureHardwareState,
+  configureTestUSB,
+  restoreHardwareState,
+  type HardwareState,
+} from "../helpers/hardware-state";
 import {
   createRemoteAgent,
   waitForKeyboardReady,
@@ -65,7 +67,15 @@ export function remoteHostExec(cmd: string, timeoutMs = 15000): string {
 }
 
 export function getRemoteHostTtyACM(): string {
-  return remoteHostExec('sh -lc "ls -1 /dev/ttyACM* 2>/dev/null | head -1 || true"', 5000).trim();
+  const listing = remoteHostExec(
+    `sh -c 'for t in /sys/class/tty/ttyACM*; do [ -e "$t" ] && echo "\${t##*/} $(cat $t/device/../idVendor):$(cat $t/device/../idProduct)"; done 2>/dev/null; true'`,
+    5000,
+  );
+  const jetkvmTty = listing
+    .split("\n")
+    .map(line => line.trim().split(" "))
+    .find(([, id]) => id === ID_DEFAULT)?.[0];
+  return jetkvmTty ? `/dev/${jetkvmTty}` : "";
 }
 
 export async function waitForRemoteHostTtyACM(
@@ -126,7 +136,7 @@ export function mountKey(mount: MountInfo): string {
 
 export function enableRemoteHostUSBWake(options: { includeRootHub?: boolean } = {}): void {
   // Keep parent/root hub wake disabled by default so the tests exercise the
-  // JetKVM wake-capable HID function instead of generic USB bus activity.
+  // remote wakeup of the JetKVM device instead of generic USB bus activity.
   const enableParentHub = options.includeRootHub
     ? 'p=$(dirname "$(readlink -f "$d")")/power/wakeup; [ -f "$p" ] && echo enabled | sudo tee "$p" > /dev/null; '
     : "";
@@ -265,8 +275,8 @@ export async function recoverRemoteHostAfterUSBWakeTest(
 
 export async function wakeRemoteHostWithWakeButton(page: Page, timeoutMs = 45000): Promise<void> {
   await waitForNoSignalOverlay(page);
-  const wakeButton = page.getByRole("button", { name: /^try to wake$/i }).first();
-  await expect(wakeButton).toBeVisible({ timeout: 10000 });
+  const wakeButton = page.getByRole("button", { name: /^wake$/i }).first();
+  await expect(wakeButton).toBeVisible({ timeout: 20000 });
   await wakeButton.click();
 
   const deadline = Date.now() + timeoutMs;
@@ -277,7 +287,7 @@ export async function wakeRemoteHostWithWakeButton(page: Page, timeoutMs = 45000
     await new Promise(r => setTimeout(r, 1000));
   }
 
-  throw new Error(`Host did not wake within ${timeoutMs}ms after clicking Try to wake`);
+  throw new Error(`Host did not wake within ${timeoutMs}ms after clicking Wake`);
 }
 
 export async function sendBrowserInputThatMustNotWakeHost(page: Page): Promise<void> {
@@ -382,6 +392,8 @@ export const USB_DEVICES_DEFAULT = {
   relative_mouse: true,
   mass_storage: true,
   audio: true,
+  camera: true,
+  microphone: true,
 };
 
 export const USB_DEVICES_KEYBOARD_ONLY = {
@@ -389,13 +401,6 @@ export const USB_DEVICES_KEYBOARD_ONLY = {
   absolute_mouse: false,
   relative_mouse: false,
   mass_storage: false,
-};
-
-export const USB_DEVICES_REL_MOUSE_ONLY = {
-  keyboard: true,
-  absolute_mouse: false,
-  relative_mouse: true,
-  mass_storage: true,
 };
 
 export const ID_DEFAULT = "1d6b:0104";
