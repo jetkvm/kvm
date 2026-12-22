@@ -781,6 +781,7 @@ func TestVideoIdleKeepsTheDisplay(t *testing.T) {
 	h.registerVideo(3840, 2160, 60)
 	h.videoIdle()
 	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.videoStatus(false, false, 0, 0, 0, 0)
 	h.videoWait(videoSwitchTimeoutMS)
 	h.s.DisplayStatus(true, true)
 	h.expectNone()

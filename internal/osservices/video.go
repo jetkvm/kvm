@@ -423,7 +423,7 @@ func (s *Session) handleEnabledStatus(payload []byte) {
 
 func (s *Session) handleDisabledStatus(payload []byte) {
 	s.videoSenderEnabled = false
-	if s.videoDisablePending && s.videoSource == SourceGuest {
+	if s.videoSource == SourceGuest && !s.videoStreamStarted {
 		s.videoDisablePending = false
 		return
 	}
