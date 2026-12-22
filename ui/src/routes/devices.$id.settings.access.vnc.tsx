@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Navigate } from "react-router";
 
 import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
@@ -23,7 +24,7 @@ function viewerDetail(viewer: VncViewer) {
 }
 
 export default function SettingsAccessVncRoute() {
-  const { state, refresh, apply, send } = useVncState();
+  const { state, unavailable, refresh, apply, send } = useVncState();
   const deviceAddress = useNetworkStateStore(network => network.ipv4_address);
   const [busy, setBusy] = useState<string | null>(null);
   const [password, setPassword] = useState("");
@@ -59,6 +60,8 @@ export default function SettingsAccessVncRoute() {
     setPassword("");
     setForm(null);
   };
+
+  if (unavailable) return <Navigate to="../.." replace />;
 
   if (state === null) {
     return <SettingsPageHeader title={m.vnc_title()} description={m.vnc_description()} />;

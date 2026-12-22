@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { VncState } from "@hooks/stores";
+import { useRTCStore, type VncState } from "@hooks/stores";
 import { type JsonRpcRequest, useJsonRpc } from "@hooks/useJsonRpc";
 
 export function useVncState() {
+  const channel = useRTCStore(store => store.rpcDataChannel);
   const [state, setState] = useState<VncState | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const revision = useRef(0);
@@ -20,8 +21,14 @@ export function useVncState() {
     const request = ++revision.current;
     void send("getVNCState", {}, resp => {
       if (revision.current !== request) return;
-      setUnavailable("error" in resp);
-      if ("error" in resp) return;
+      if ("error" in resp) {
+        if (resp.error.code === -32601) {
+          setUnavailable(true);
+          setState(null);
+        }
+        return;
+      }
+      setUnavailable(false);
       setState(resp.result as VncState);
     });
   }, [send]);
@@ -30,6 +37,12 @@ export function useVncState() {
     revision.current++;
     setState(next);
   }, []);
+
+  useEffect(() => {
+    // Settings stays mounted across disconnects. Wait for a snapshot from this channel.
+    setState(null);
+    setUnavailable(false);
+  }, [channel]);
 
   useEffect(refresh, [refresh]);
 
