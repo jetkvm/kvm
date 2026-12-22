@@ -80,16 +80,7 @@ func (vncVideo) Hold() {
 
 func (vncVideo) Release() {
 	vncVideoHeld.Store(false)
-	screenshotMu.Lock()
-	screenshot := !screenshotUntil.IsZero()
-	screenshotMu.Unlock()
-	if screenshot || !stopVideoUnlessBrowserWatches() {
-		return
-	}
-	if getActiveSessions() == 0 {
-		_ = applyHostDisplayAdvertisement("vnc_viewers_gone")
-		startVideoSleepModeTicker()
-	}
+	releaseVideo("vnc_viewers_gone")
 }
 
 func (vncVideo) SetJPEGStream(enabled bool, fps, quality int) error {
@@ -137,9 +128,7 @@ func startVNCVideoLocked() {
 
 func setNativeVideoCodecLocked(codec int) {
 	if int(nativeVideoCodec.Load()) != codec {
-		if vncVideoHeld.Load() {
-			_ = nativeInstance.VideoStop()
-		}
+		_ = nativeInstance.VideoStop()
 		if server := vncServer.Load(); server != nil {
 			server.RestartVideo()
 		}

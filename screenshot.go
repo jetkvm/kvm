@@ -66,23 +66,9 @@ func releaseScreenshotVideo() {
 		return
 	}
 	screenshotUntil = time.Time{}
-	if !stopVideoUnlessBrowserWatches() {
-		return
-	}
-	if getActiveSessions() == 0 {
-		_ = applyHostDisplayAdvertisement("screenshot_done")
-		startVideoSleepModeTicker()
-	}
-}
-
-func stopVideoUnlessBrowserWatches() bool {
 	videoPauseMu.Lock()
 	defer videoPauseMu.Unlock()
-	if vncVideoHeld.Load() || (getActiveSessions() > 0 && videoPausedBy == nil) {
-		return false
-	}
-	_ = nativeInstance.VideoStop()
-	return true
+	releaseVideoLocked("screenshot_done")
 }
 
 func captureScreenshot(opts native.SnapshotOptions) (*native.Snapshot, error) {

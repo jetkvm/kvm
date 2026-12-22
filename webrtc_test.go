@@ -45,7 +45,7 @@ func TestStartNativeVideoForSessionSetsCodecBeforeStart(t *testing.T) {
 		{
 			name:  "h265",
 			codec: webrtc.MimeTypeH265,
-			want:  []string{"set-codec:1", "start"},
+			want:  []string{"stop", "set-codec:1", "start"},
 		},
 	}
 
@@ -54,8 +54,10 @@ func TestStartNativeVideoForSessionSetsCodecBeforeStart(t *testing.T) {
 			originalNative := nativeInstance
 			recorder := &recordingNative{}
 			nativeInstance = recorder
+			originalCodec := nativeVideoCodec.Swap(videoCodecH264)
 			t.Cleanup(func() {
 				nativeInstance = originalNative
+				nativeVideoCodec.Store(originalCodec)
 			})
 
 			startNativeVideoForSession(&Session{codecMimeType: tt.codec})

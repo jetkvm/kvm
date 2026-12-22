@@ -37,7 +37,11 @@ func TestVideoPauseRetainsSessionOwnership(t *testing.T) {
 	oldNative, oldCurrent, oldPause := nativeInstance, currentSession, videoPausedBy
 	n := &pauseRecordingNative{}
 	nativeInstance, currentSession, videoPausedBy = n, b, nil
-	t.Cleanup(func() { nativeInstance, currentSession, videoPausedBy = oldNative, oldCurrent, oldPause })
+	oldCodec := nativeVideoCodec.Swap(videoCodecH264)
+	t.Cleanup(func() {
+		nativeInstance, currentSession, videoPausedBy = oldNative, oldCurrent, oldPause
+		nativeVideoCodec.Store(oldCodec)
+	})
 	pause := func(s *Session, value string) {
 		onRPCMessage(webrtc.DataChannelMessage{Data: []byte(`{"jsonrpc":"2.0","method":"setVideoStreamPaused","params":{"hiddenTab":false,"paused":` + value + `},"id":1}`)}, s)
 	}
@@ -47,12 +51,12 @@ func TestVideoPauseRetainsSessionOwnership(t *testing.T) {
 		t.Fatalf("replacement resumed another session's pause: owner=%p calls=%v", videoPausedBy, n.calls)
 	}
 	pause(a, "false")
-	if videoPausedBy != nil || !reflect.DeepEqual(n.calls, []string{"stop", "h265", "start"}) {
+	if videoPausedBy != nil || !reflect.DeepEqual(n.calls, []string{"stop", "stop", "h265", "start"}) {
 		t.Fatalf("owner resume did not use current session codec: owner=%p calls=%v", videoPausedBy, n.calls)
 	}
 	pause(b, "true")
 	releaseVideoPause(a)
-	if videoPausedBy != b || len(n.calls) != 4 {
+	if videoPausedBy != b || len(n.calls) != 5 {
 		t.Fatal("late old-session teardown released replacement pause")
 	}
 }
@@ -69,9 +73,11 @@ func TestAdmittedVideoPauseCannotOutliveClosedCaller(t *testing.T) {
 			n := &pauseRecordingNative{}
 			nativeInstance, currentSession, videoPausedBy = n, b, nil
 			oldHandler := rpcHandlers["setVideoStreamPaused"]
+			oldCodec := nativeVideoCodec.Swap(videoCodecH264)
 			t.Cleanup(func() {
 				nativeInstance, currentSession, videoPausedBy = oldNative, oldCurrent, oldPause
 				rpcHandlers["setVideoStreamPaused"] = oldHandler
+				nativeVideoCodec.Store(oldCodec)
 			})
 			admitted, cleanupDone, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
 			rpcHandlers["setVideoStreamPaused"] = RPCHandler{
@@ -103,7 +109,7 @@ func TestAdmittedVideoPauseCannotOutliveClosedCaller(t *testing.T) {
 			if videoPausedBy != nil || len(n.calls) != 0 {
 				t.Fatalf("late closed caller mutated video: owner=%p calls=%v", videoPausedBy, n.calls)
 			}
-			if err := rpcSetVideoStreamPaused(b, false, false); err != nil || !reflect.DeepEqual(n.calls, []string{"h265", "start"}) {
+			if err := rpcSetVideoStreamPaused(b, false, false); err != nil || !reflect.DeepEqual(n.calls, []string{"stop", "h265", "start"}) {
 				t.Fatalf("replacement could not resume: err=%v calls=%v", err, n.calls)
 			}
 		})

@@ -22,26 +22,31 @@ function unwrapCjsDefault(exports: typeof pkg | { default: typeof pkg }) {
 
 const useWebSocket = unwrapCjsDefault(pkg);
 
-/**
- * Removes H.265 from each video transceiver's preferred codec list so the
- * generated SDP offer does not advertise it. Called immediately before
- * createOffer() on Linux only — see jetkvm/kvm#1413 for context.
- */
-function stripH265FromVideoTransceivers(pc: RTCPeerConnection) {
-  try {
-    const caps = RTCRtpReceiver.getCapabilities?.("video");
-    if (!caps) return;
-    const filtered = caps.codecs.filter(c => c.mimeType !== "video/H265");
-    if (filtered.length === caps.codecs.length) return;
+const deviceCodecs = {
+  video: ["video/H264", "video/H265"],
+  audio: ["audio/G722", "audio/PCMU"],
+};
 
-    for (const t of pc.getTransceivers()) {
-      // addTransceiver("video", ...) populates receiver.track with kind "video".
-      if (t.receiver.track?.kind !== "video") continue;
-      t.setCodecPreferences(filtered);
+/**
+ * Offers only the codecs that the device sends. The device takes 60 ms longer
+ * to answer when the offer has all codecs of the browser. On Linux the offer
+ * has no H.265: see jetkvm/kvm#1413.
+ */
+function offerDeviceCodecs(pc: RTCPeerConnection) {
+  for (const transceiver of pc.getTransceivers()) {
+    const kind = transceiver.receiver.track.kind as keyof typeof deviceCodecs;
+    const codecs = (RTCRtpReceiver.getCapabilities?.(kind)?.codecs ?? []).filter(
+      ({ mimeType, sdpFmtpLine }) =>
+        deviceCodecs[kind].includes(mimeType) &&
+        !(mimeType === "video/H265" && isLinuxDesktop()) &&
+        !(mimeType === "video/H264" && !sdpFmtpLine?.includes("packetization-mode=1")),
+    );
+    if (codecs.length === 0) continue;
+    try {
+      transceiver.setCodecPreferences(codecs);
+    } catch (e) {
+      console.warn("[setupPeerConnection] setCodecPreferences failed", e);
     }
-    console.debug("[setupPeerConnection] Linux: stripped H.265 from video codec preferences");
-  } catch (e) {
-    console.warn("[setupPeerConnection] setCodecPreferences failed", e);
   }
 }
 
@@ -480,9 +485,7 @@ export const useWebSocketSignaling: SignalingHook = ({
         console.debug("[setupPeerConnection] Creating offer");
         makingOffer.current = true;
 
-        if (isLinuxDesktop()) {
-          stripH265FromVideoTransceivers(pc);
-        }
+        offerDeviceCodecs(pc);
 
         const offer = await pc.createOffer();
         if (!isCurrentPeer(pc)) return;

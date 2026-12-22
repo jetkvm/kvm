@@ -13,6 +13,7 @@ import (
 	"github.com/jetkvm/kvm/internal/osservices"
 	"github.com/jetkvm/kvm/internal/osservices/ffs"
 	"github.com/jetkvm/kvm/internal/usbgadget"
+	"github.com/jetkvm/kvm/internal/videosend"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -103,6 +104,11 @@ func useSessionTestGlobals(t *testing.T) *sessionVideoNative {
 	usbStateLock.Unlock()
 	t.Cleanup(func() {
 		waitForKeyframeRequests(t, recorder, keyframeBefore)
+		videoPauseMu.Lock()
+		if videoIdleTimer != nil {
+			videoIdleTimer.Stop()
+		}
+		videoPauseMu.Unlock()
 		usbStateLock.Lock()
 		usbState = originalUSBState
 		usbStateLock.Unlock()
@@ -316,6 +322,56 @@ func TestOfferWithH264GetsVideoAfterSessionWithoutVideo(t *testing.T) {
 	waitForSessions(t, 0)
 }
 
+func TestBrowserGetsTheVideoFromBeforeTheConnection(t *testing.T) {
+	useSessionTestGlobals(t)
+	unit := func(header, id byte) []byte { return []byte{0, 0, 0, 1, header, 0x88, 0x80 | id} }
+
+	session := &Session{codecMimeType: webrtc.MimeTypeH264}
+	session.videoSender, _ = videosend.New()
+	for id, header := range []byte{0x41, 0x65, 0x41, 0x65, 0x41, 0x41} {
+		if _, sent, err := session.writeVideoFrame(videoClockHardware, unit(header, byte(id)), time.Duration(id)*20*time.Millisecond); sent || err != nil {
+			t.Fatalf("frame %d before the connection: sent %v, error %v", id, sent, err)
+		}
+	}
+	var ids []byte
+	for _, frame := range session.earlyVideo {
+		ids = append(ids, frame.data[6]&0x7f)
+	}
+	if !slices.Equal(ids, []byte{3, 4, 5}) {
+		t.Fatalf("kept frames %v, want the last keyframe and the frames after it", ids)
+	}
+
+	browser := connectBrowser(t, offerH264)
+	waitForVideoStart(t, browser.session)
+	browser.session.videoClockMu.Lock()
+	browser.session.videoStarted, browser.session.videoReady = false, false
+	browser.session.videoClockMu.Unlock()
+	for id, header := range []byte{0x65, 0x41, 0x41} {
+		if _, sent, err := browser.session.writeVideoFrame(videoClockHardware, unit(header, byte(id)), time.Duration(id)*20*time.Millisecond); sent || err != nil {
+			t.Fatalf("frame %d: sent %v, error %v", id, sent, err)
+		}
+	}
+	browser.session.startVideo()
+	var track *webrtc.TrackRemote
+	select {
+	case track = <-browser.tracks:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the browser received no video")
+	}
+	_ = track.SetReadDeadline(time.Now().Add(10 * time.Second))
+	for id := range byte(3) {
+		packet, _, err := track.ReadRTP()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if payload := packet.Payload; payload[len(payload)-1] != 0x80|id {
+			t.Fatalf("packet %d has the payload %x", id, payload)
+		}
+	}
+	browser.close(t)
+	waitForSessions(t, 0)
+}
+
 func TestSessionWithoutVideoLeavesOSServicesCodec(t *testing.T) {
 	useSessionTestGlobals(t)
 	service := &osServicesService{start: time.Now(), stateSignal: make(chan struct{}, 1)}
@@ -345,5 +401,64 @@ func TestSessionWithoutVideoLeavesOSServicesCodec(t *testing.T) {
 	service.browserChanged(&Session{codecMimeType: webrtc.MimeTypeH264, VideoTrack: track})
 	if got := codec(); got != osservices.CodecH264 {
 		t.Errorf("after an H.264 session, OS Services codec = %s, want H.264", got)
+	}
+}
+
+func waitForVideoStart(t *testing.T, session *Session) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		session.videoClockMu.Lock()
+		ready := session.videoReady
+		session.videoClockMu.Unlock()
+		if ready {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the session did not start its video")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+type sleepRecordingNative struct {
+	native.EmptyNativeInterface
+	slept chan struct{}
+}
+
+func (n *sleepRecordingNative) VideoSleepModeSupported() bool { return true }
+
+func (n *sleepRecordingNative) VideoSetSleepMode(enabled bool) error {
+	if enabled {
+		close(n.slept)
+	}
+	return nil
+}
+
+func TestCaptureDoesNotSleepWhileItWaitsForTheNextViewer(t *testing.T) {
+	useSessionTestGlobals(t)
+	recorder := nativeInstance
+	sleeper := &sleepRecordingNative{slept: make(chan struct{})}
+	nativeInstance = sleeper
+	config.VideoSleepAfterSec = 1
+	t.Cleanup(func() {
+		stopVideoSleepModeTicker()
+		nativeInstance = recorder
+	})
+
+	onLastSessionDisconnected()
+	select {
+	case <-sleeper.slept:
+		t.Fatal("the capture went to sleep during the hold")
+	case <-time.After(1500 * time.Millisecond):
+	}
+
+	videoPauseMu.Lock()
+	videoIdleTimer.Reset(0)
+	videoPauseMu.Unlock()
+	select {
+	case <-sleeper.slept:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the capture did not sleep after the hold")
 	}
 }
