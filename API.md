@@ -364,6 +364,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getPublicIPAddresses` | `refresh`: boolean | object[] |
 | `getSSHKeyState` |  | string |
 | `getSerialCommandHistory` |  | string[] |
+| `getSerialNetworkStatus` |  | object |
 | `getSerialSettings` |  | object |
 | `getStreamQualityFactor` |  | number |
 | `getSupportedVideoCodecs` |  | string[] |

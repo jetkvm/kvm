@@ -929,6 +929,13 @@ func rpcSetActiveExtension(extensionId string) error {
 	if err := SaveConfig(); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
+	// Failures show up in getSerialNetworkStatus; the extension itself
+	// still loads.
+	if extensionId == "serial-console" {
+		_ = mountSerialConsole()
+	} else {
+		_ = unmountSerialConsole()
+	}
 
 	// Re-publish MQTT HA Discovery for the new extension
 	if mqttManager != nil {
@@ -1741,6 +1748,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"setATXPowerAction":          {Func: rpcSetATXPowerAction, Params: []string{"action"}, Role: APIRoleControl},
 	"getSerialSettings":          {Func: rpcGetSerialSettings},
 	"setSerialSettings":          {Func: rpcSetSerialSettings, Params: []string{"settings"}},
+	"getSerialNetworkStatus":     {Func: rpcGetSerialNetworkStatus},
 	"sendCustomCommand":          {Func: rpcSendCustomCommand, Params: []string{"command"}},
 	"getSerialCommandHistory":    {Func: rpcGetSerialCommandHistory},
 	"setSerialCommandHistory":    {Func: rpcSetSerialCommandHistory, Params: []string{"commandHistory"}},
