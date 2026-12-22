@@ -43,13 +43,14 @@ func (e *engine) packetize(st *stream, frame []byte, first, timestamp uint32) in
 		C.uint32_t(first), C.uint32_t(timestamp), C.uint32_t(st.ssrc), C.uint8_t(st.payloadType), C.uint8_t(st.playoutDelayID)))
 }
 
-// takePayload returns the payload of a packet that pion sends.
-func (e *engine) takePayload(index uint32) []byte {
+func (e *engine) payload(index uint32) []byte {
 	var n C.uint32_t
 	p := C.videosend_payload(e.c, C.uint32_t(index), &n)
-	payload := C.GoBytes(unsafe.Pointer(p), C.int(n))
+	return C.GoBytes(unsafe.Pointer(p), C.int(n))
+}
+
+func (e *engine) forget(index uint32) {
 	C.videosend_forget(e.c, C.uint32_t(index))
-	return payload
 }
 
 func (e *engine) send(r *route, first uint32, count int) error {
