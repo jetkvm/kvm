@@ -304,11 +304,13 @@ static int send_batch(videosend_t *s, int fd, const struct sockaddr *addr, sockl
     }
 
     int result = 0;
+    bool segmentation = s->segmentation;
+    bool rejected = false;
     uint32_t i = 0;
     while (i < count)
     {
         uint32_t n = 1;
-        while (s->segmentation && i + n < count && iov[i + n].iov_len <= iov[i].iov_len &&
+        while (segmentation && i + n < count && iov[i + n].iov_len <= iov[i].iov_len &&
                iov[i + n - 1].iov_len == iov[i].iov_len)
             n++;
 
@@ -334,11 +336,15 @@ static int send_batch(videosend_t *s, int fd, const struct sockaddr *addr, sockl
         int err = send_message(fd, &msg);
         if (err != 0 && err != EAGAIN && n > 1)
         {
-            s->segmentation = false;
+            // Retry this batch as single packets, the next batch may segment again.
+            segmentation = false;
+            rejected = err == EINVAL || err == EIO || err == EOPNOTSUPP;
             continue;
         }
         if (err != 0)
             result = err;
+        else if (rejected)
+            s->segmentation = false; // Single packets pass, so segmentation itself is unusable.
         i += n;
     }
     return result;
