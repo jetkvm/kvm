@@ -425,6 +425,8 @@ static bool frame_clock_next_encode(const frame_clock_t *clock, RK_U64 *encode_a
     *encode_at = clock->start_us + clock->period_us + scanout_us + ENCODE_LEAD_GUARD_US - encode_us;
     return true;
 }
+static bool venc_update_bitrate(void);
+
 static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, int32_t height, int32_t fps)
 {
     int32_t ret;
@@ -458,6 +460,8 @@ static int32_t venc_start(int32_t bitrate, int32_t max_bitrate, int32_t width, i
     pthread_mutex_lock(&venc_mutex);
     venc_running = true;
     pthread_mutex_unlock(&venc_mutex);
+    if (calculate_bitrate(quality_factor, width, height) != bitrate)
+        venc_update_bitrate();
     venc_read_thread = malloc(sizeof(pthread_t));
     if (pthread_create(venc_read_thread, NULL, venc_read_stream, NULL) != 0)
     {
@@ -2120,7 +2124,9 @@ static bool detect_format(void)
 
 static bool same_mode(const struct v4l2_bt_timings *a, const struct v4l2_bt_timings *b)
 {
-    return a->width == b->width && a->height == b->height && a->pixelclock == b->pixelclock;
+    return a->width == b->width && a->height == b->height && a->pixelclock == b->pixelclock &&
+           V4L2_DV_BT_FRAME_WIDTH(a) == V4L2_DV_BT_FRAME_WIDTH(b) &&
+           V4L2_DV_BT_FRAME_HEIGHT(a) == V4L2_DV_BT_FRAME_HEIGHT(b);
 }
 
 static bool is_detected_mode(const struct v4l2_bt_timings *bt)
