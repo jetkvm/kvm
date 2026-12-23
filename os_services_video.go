@@ -129,6 +129,11 @@ func (s *osServicesService) DisplayPresent(width, height, serial uint32) bool {
 			return
 		}
 		v.restartGeneration++
+		if captureHoldsVideo() {
+			// The host sees its display change under the recording, so the clip
+			// is not of one display.
+			captureInterruptions.Add(1)
+		}
 		// The hardware capture is off before the display changes, so that
 		// it does not follow the target to the mode of the KVM display.
 		// The stop does nothing when no capture runs.
@@ -164,6 +169,9 @@ func (s *osServicesService) DisplayRestore() {
 		// changes the display, and the display stays owned.
 		if v.edid.Load() != "" {
 			return
+		}
+		if captureHoldsVideo() {
+			captureInterruptions.Add(1)
 		}
 		if err := changeHostDisplay("os_services_restore"); err != nil {
 			osServicesLogger.Warn().Err(err).Msg("cannot restore the hardware capture's EDID")

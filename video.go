@@ -66,7 +66,7 @@ func isHostDisplayAdvertised() bool {
 }
 
 func shouldAdvertiseHostDisplayLocked() bool {
-	return !config.HideDisplayWhenIdle || getActiveSessions() > 0 || vncVideoHeld.Load() || osServicesDisplayEDID() != ""
+	return !config.HideDisplayWhenIdle || getActiveSessions() > 0 || vncVideoHeld.Load() || captureHoldsVideo() || osServicesDisplayEDID() != ""
 }
 
 func setHostDisplayAdvertised(enabled bool, reason string, force bool) error {
@@ -228,10 +228,12 @@ func doVideoSleepModeTicker(ctx context.Context, duration time.Duration) {
 	for {
 		select {
 		case <-timer.C:
+			// The check and the sleep call share videoPauseMu, the lock a
+			// recording takes its lease under, so one cannot start in between.
 			videoPauseMu.Lock()
-			if ctx.Err() != nil || getActiveSessions() > 0 || vncVideoHeld.Load() {
+			if ctx.Err() != nil || getActiveSessions() > 0 || vncVideoHeld.Load() || captureHoldsVideo() {
 				videoPauseMu.Unlock()
-				nativeLogger.Warn().Msg("not going to enter HDMI sleep mode because there are active sessions")
+				nativeLogger.Warn().Msg("not going to enter HDMI sleep mode because there are active sessions or a recording")
 				continue
 			}
 
