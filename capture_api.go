@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -50,9 +51,17 @@ func rpcSetCaptureMaxDuration(seconds int) error {
 	}
 	// SaveConfig takes configLock itself, so the write is locked separately.
 	configLock.Lock()
+	previous := config.CaptureMaxDurationSec
 	config.CaptureMaxDurationSec = seconds
 	configLock.Unlock()
 	if err := SaveConfig(); err != nil {
+		// Do not leave the live limit changed when the change was not kept: a
+		// later, unrelated save would persist it. A newer change stays.
+		configLock.Lock()
+		if config.CaptureMaxDurationSec == seconds {
+			config.CaptureMaxDurationSec = previous
+		}
+		configLock.Unlock()
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 	return nil
@@ -120,6 +129,44 @@ func settleAfterAbandonedStart(late <-chan error) {
 	}()
 }
 
+// stopVideoBounded stops the pipeline without waiting forever. A stop that
+// finishes late may land after something else started the pipeline: a viewer
+// is brought back by settling again, and a newer recording has been cut short
+// (it is counted so its clip says so) and gets its pipeline restarted. The
+// caller holds screenshotMu and videoPauseMu.
+func stopVideoBounded() {
+	late, err := callBounded("stopping video", nativeInstance.VideoStop)
+	if err == nil || late == nil {
+		return
+	}
+	go func() {
+		<-late
+		screenshotMu.Lock()
+		defer screenshotMu.Unlock()
+		videoPauseMu.Lock()
+		defer videoPauseMu.Unlock()
+		if captureHoldsVideo() {
+			captureInterruptions.Add(1)
+			_, _ = callBounded("restarting video", nativeInstance.VideoStart)
+			return
+		}
+		settleVideoLocked("capture_failed")
+	}()
+}
+
+// lockContext takes mu unless ctx ends first, so a request that gave up does
+// not queue behind a lock another owner is holding.
+func lockContext(ctx context.Context, mu *sync.Mutex) error {
+	for !mu.TryLock() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	return nil
+}
+
 // settleVideoLocked puts the pipeline in the state it should have when nothing
 // is recording: stopped if no viewer is connected and no screenshot hold needs
 // it, or stopped for a viewer whose tab is hidden. It stops nothing that
@@ -136,20 +183,23 @@ func settleVideoLocked(reason string) {
 		// that needs the encoder down); apply it again now. Stopping is harmless
 		// when the video is already down.
 		if videoPausedBy != nil {
-			_ = withTimeout("stopping video", nativeInstance.VideoStop)
+			stopVideoBounded()
 			return
 		}
-		// A viewer that negotiated another codec while the recording held the
-		// encoder in H.264 gets its codec now.
-		if s := currentSession; s != nil && int(nativeVideoCodec.Load()) != sessionVideoCodecType(s) {
-			_ = withTimeout("applying the viewer's codec", func() error {
+		// Bring the viewer's video back as it should be: its codec, if it
+		// negotiated one the recording could not use, and running, if a stop
+		// during the recording (a pause that has since cleared, say) left it
+		// without frames. Starting a running pipeline does nothing.
+		if s := currentSession; s != nil {
+			late, _ := callBounded("restoring the viewer's video", func() error {
 				startNativeVideoLocked(s)
 				return nil
 			})
+			settleAfterAbandonedStart(late)
 		}
 		return
 	}
-	_ = withTimeout("stopping video", nativeInstance.VideoStop)
+	stopVideoBounded()
 	_ = withTimeout("restoring the display", func() error {
 		return applyHostDisplayAdvertisement(reason)
 	})
@@ -167,8 +217,10 @@ func settleVideoLocked(reason string) {
 // is never left without frames.
 type nativeVideoSource struct{}
 
-func (nativeVideoSource) Acquire(_ context.Context) (capture.Codec, func(), error) {
-	videoPauseMu.Lock()
+func (nativeVideoSource) Acquire(ctx context.Context) (capture.Codec, func(), error) {
+	if err := lockContext(ctx, &videoPauseMu); err != nil {
+		return "", nil, err
+	}
 	defer videoPauseMu.Unlock()
 
 	if osServicesOwnsVideo() {
@@ -197,7 +249,10 @@ func (nativeVideoSource) Acquire(_ context.Context) (capture.Codec, func(), erro
 	}
 
 	captureLeases.Add(1)
-	return codec, releaseCaptureLease, nil
+	// Released in the background: the release waits for the same locks other
+	// owners hold, and the recording slot must not stay taken behind them. A
+	// recording that starts meanwhile just takes another lease.
+	return codec, func() { go releaseCaptureLease() }, nil
 }
 
 // startNativeVideoForCaptureLocked starts the pipeline in H.264 with no session

@@ -288,11 +288,16 @@ func TestRecordReportsDroppedFrames(t *testing.T) {
 	stop := make(chan struct{})
 	defer close(stop)
 	publishLoop(h, stop, frame(sc4, sps, pps, idr))
-	// One slow first write: the hub keeps publishing a frame a millisecond and
-	// the subscriber's buffer holds 120, so it overflows while the reader waits.
+	// The reader is inside this first write, so nothing drains the hub while a
+	// full buffer's worth and one more frame are published: at least one is
+	// dropped, whatever the timing.
 	once := sync.Once{}
 	w := writerFunc(func(p []byte) (int, error) {
-		once.Do(func() { time.Sleep(400 * time.Millisecond) })
+		once.Do(func() {
+			for i := 0; i <= subscriberBuffer; i++ {
+				h.Publish(frame(sc4, sps, pps, idr), 0)
+			}
+		})
 		return len(p), nil
 	})
 	if _, err := m.Record(context.Background(), w, 50*time.Millisecond); !errors.Is(err, ErrFramesDropped) {

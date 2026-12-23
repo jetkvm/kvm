@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net"
 	"strings"
 	"sync/atomic"
@@ -414,6 +415,10 @@ func (s *Session) ExchangeOffer(offerStr string) (string, error) {
 		return "", err
 	}
 
+	if captureHoldsVideo() && !strings.Contains(strings.ToUpper(offer.SDP), "H264") {
+		// The encoder is running in H.264 for a recording and cannot switch.
+		return "", errors.New("a recording is in progress and needs H.264, which this browser does not offer; try again when it ends")
+	}
 	codec := resolveCodec(offer.SDP)
 	s.codecMimeType = codec
 
@@ -1031,10 +1036,12 @@ func startNativeVideoLocked(session *Session) {
 	if videoPausedBy != nil || osServicesOwnsVideo() {
 		return
 	}
-	if captureHoldsVideo() {
+	if captureHoldsVideo() && sessionVideoCodecType(session) != videoCodecH264 {
 		// A recording holds the encoder in H.264 and a codec switch would
 		// corrupt it. A viewer that negotiated another codec gets it when the
-		// recording ends (settleVideoLocked).
+		// recording ends (settleVideoLocked). A viewer using H.264 is not held
+		// back: its start is a no-op while the encoder runs, and it is needed
+		// when the viewer's own pause has cleared during the recording.
 		return
 	}
 	setNativeVideoCodecLocked(sessionVideoCodecType(session))

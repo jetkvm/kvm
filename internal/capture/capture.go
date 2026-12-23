@@ -148,11 +148,12 @@ func (m *Manager) Record(ctx context.Context, w io.Writer, d time.Duration) (wri
 	sub := m.Hub.Subscribe(subscriberBuffer)
 	defer sub.Close()
 	// The hub never blocks, so a reader that cannot keep up loses frames and the
-	// clip would no longer decode cleanly. Frames lost before the clip starts do
-	// not matter; report any lost after, instead of calling the clip complete.
-	var droppedAtStart uint64
+	// clip would no longer decode cleanly. Count every loss since subscribing:
+	// the reader drains the hub while it waits for a keyframe, so nothing is
+	// lost then, and a baseline taken when the keyframe is read would miss
+	// frames dropped while it sat in the queue.
 	defer func() {
-		if err == nil && sub.Dropped() > droppedAtStart {
+		if err == nil && sub.Dropped() > 0 {
 			err = ErrFramesDropped
 		}
 	}()
@@ -191,7 +192,6 @@ func (m *Manager) Record(ctx context.Context, w io.Writer, d time.Duration) (wri
 					continue
 				}
 				started = true
-				droppedAtStart = sub.Dropped()
 				t := time.NewTimer(d)
 				defer t.Stop()
 				end = t.C
