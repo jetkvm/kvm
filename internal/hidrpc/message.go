@@ -79,6 +79,10 @@ func (m *Message) KeypressReport() (KeypressReport, error) {
 		return KeypressReport{}, fmt.Errorf("invalid message type: %d", m.t)
 	}
 
+	if len(m.d) < 2 {
+		return KeypressReport{}, fmt.Errorf("invalid message length: %d", len(m.d))
+	}
+
 	return KeypressReport{
 		Key:   m.d[0],
 		Press: m.d[1] == uint8(1),
@@ -95,6 +99,10 @@ type KeyboardReport struct {
 func (m *Message) KeyboardReport() (KeyboardReport, error) {
 	if m.t != TypeKeyboardReport {
 		return KeyboardReport{}, fmt.Errorf("invalid message type: %d", m.t)
+	}
+
+	if len(m.d) < 1 {
+		return KeyboardReport{}, fmt.Errorf("invalid message length: %d", len(m.d))
 	}
 
 	return KeyboardReport{
@@ -130,9 +138,9 @@ func (m *Message) KeyboardMacroReport() (KeyboardMacroReport, error) {
 	run := m.d[0]
 	stepCount := binary.BigEndian.Uint32(m.d[1:5])
 
-	// check total length
-	expectedLength := int(stepCount)*9 + 5
-	if len(m.d) != expectedLength {
+	// check total length; compare in uint64 so stepCount*9 can't overflow a 32-bit int
+	expectedLength := uint64(stepCount)*9 + 5
+	if uint64(len(m.d)) != expectedLength {
 		return KeyboardMacroReport{}, fmt.Errorf("invalid length: %d, expected: %d", len(m.d), expectedLength)
 	}
 
@@ -233,6 +241,10 @@ func (m *Message) MouseReport() (MouseReport, error) {
 		return MouseReport{}, fmt.Errorf("invalid message type: %d", m.t)
 	}
 
+	if len(m.d) < 3 {
+		return MouseReport{}, fmt.Errorf("invalid message length: %d", len(m.d))
+	}
+
 	return MouseReport{
 		DX:     int8(m.d[0]),
 		DY:     int8(m.d[1]),
@@ -271,6 +283,10 @@ type KeyboardMacroState struct {
 func (m *Message) KeyboardMacroState() (KeyboardMacroState, error) {
 	if m.t != TypeKeyboardMacroState {
 		return KeyboardMacroState{}, fmt.Errorf("invalid message type: %d", m.t)
+	}
+
+	if len(m.d) < 2 {
+		return KeyboardMacroState{}, fmt.Errorf("invalid message length: %d", len(m.d))
 	}
 
 	return KeyboardMacroState{
