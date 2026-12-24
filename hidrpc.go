@@ -18,6 +18,10 @@ func handleHidRPCMessage(message hidrpc.Message, session *Session, admission uin
 
 	switch message.Type() {
 	case hidrpc.TypeHandshake:
+		if session.HidChannel == nil {
+			logger.Warn().Msg("received handshake without an open hidrpc channel")
+			return
+		}
 		message, err := hidrpc.NewHandshakeMessage().Marshal()
 		if err != nil {
 			logger.Warn().Err(err).Msg("failed to marshal handshake message")
