@@ -60,11 +60,13 @@ func (f *videoFeedback) step(ceilingBPS uint32) osservices.VideoNetwork {
 		SentKbps:     state.Achieved / 1000,
 		Overrun:      f.overrun.Swap(false),
 	}
-	if network.Interval && before.StepLossReports != 0 && state.StepLossReports != before.StepLossReports {
-		network.Lossy = state.LossPermille >= adaptivebitrate.LossCutPermille
+	if network.Interval {
 		// The first estimate counts as a decrease and tells nothing yet.
 		network.Slower = before.StepReports != 0 && state.StepDecreases != before.StepDecreases && state.Remb < state.Achieved
-		network.Clear = !network.Lossy && !network.Slower
+		if before.StepLossReports != 0 && state.StepLossReports != before.StepLossReports {
+			network.Lossy = state.LossPermille >= adaptivebitrate.LossCutPermille
+			network.Clear = !network.Lossy && !network.Slower
+		}
 	}
 	return network
 }
