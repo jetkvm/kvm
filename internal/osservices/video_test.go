@@ -1411,6 +1411,19 @@ func TestVideoFrameRatePresentsTheDisplayAgain(t *testing.T) {
 	}
 }
 
+// A sender that raises its largest frame rate gets the fast display before
+// the new target.
+func TestVideoCapabilitiesPresentTheDisplayAgain(t *testing.T) {
+	h := videoShow(t)
+	h.registerVideo(3840, 2160, 120)
+	if h.v.presents != 2 || !h.v.presentFast {
+		t.Fatalf("presents %d fast %v", h.v.presents, h.v.presentFast)
+	}
+	h.expectNone()
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+}
+
 // Settings while showing: a new size presents the display again, as a
 // monitor that the target has not seen, and video.config follows once it
 // is up; other changes only send video.config.
