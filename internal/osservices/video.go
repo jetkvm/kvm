@@ -516,7 +516,7 @@ func (s *Session) videoApplySettings(previous *Settings) {
 	}
 	// Statuses of the previous codec may be on their way; the sender starts a
 	// new stream for the new one.
-	s.videoCodecChanging = s.videoCodecChanging || (s.videoConfigEnabled && codecChanged)
+	s.videoCodecChanging = s.videoCodecChanging || (s.videoSenderEnabled && codecChanged)
 	showing := s.videoSource == SourceSwitchingToGuest || s.videoSource == SourceGuest
 	switch {
 	case !showing:
