@@ -1392,6 +1392,25 @@ func TestVideoFaultIgnoresMessages(t *testing.T) {
 	h.expectNone()
 }
 
+// A frame rate above 60 fps needs the fast display, and one below does not.
+func TestVideoFrameRatePresentsTheDisplayAgain(t *testing.T) {
+	h := videoOpen(t, settings1080p())
+	h.registerVideo(3840, 2160, 120)
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+	h.videoStatus(true, true, 1920, 1080, 120, 0)
+	settings := settings1080p()
+	for i, fps := range []uint32{60, 30, 90} {
+		settings.MaximumFPS = fps
+		h.s.ApplySettings(settings)
+		if presents := []int{2, 2, 3}[i]; h.v.presents != presents || h.v.presentFast != (fps > 60) {
+			t.Fatalf("%d fps: presents %d fast %v", fps, h.v.presents, h.v.presentFast)
+		}
+		h.s.DisplayStatus(true, true)
+		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, fps)
+	}
+}
+
 // Settings while showing: a new size presents the display again, as a
 // monitor that the target has not seen, and video.config follows once it
 // is up; other changes only send video.config.

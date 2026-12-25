@@ -71,7 +71,9 @@ const (
 	videoKbps1440p = 20000
 	// The ceiling for any target.
 	videoKbpsMax = 20000
-	videoFPSMax  = 60
+	videoFPSMax  = 120
+	// The KVM display offers 2160p at 60 Hz only.
+	videoFPSMax4K = 60
 	// The uplink holds the stream back when frames wait for a slot this
 	// share of the time (permille) in this many intervals in a row.
 	videoPressurePermille    = 250
@@ -262,10 +264,11 @@ type VideoFrame struct {
 type VideoPlatform interface {
 	NowUS() int64
 	// DisplayPresent stops hardware capture and presents the KVM display
-	// to the target: width x height preferred, an EDID with this serial.
+	// to the target: width x height preferred, an EDID with this serial. A
+	// fast display has a refresh rate above 60 Hz where the size allows it.
 	// It returns false when the display cannot be presented. The platform
 	// reports progress with DisplayStatus.
-	DisplayPresent(width, height, serial uint32) bool
+	DisplayPresent(width, height, serial uint32, fast bool) bool
 	// DisplayRestore removes the KVM display and restarts hardware capture.
 	DisplayRestore()
 	VideoWanted() bool
@@ -548,6 +551,8 @@ type Session struct {
 	videoSenderEnabled  bool
 	videoDisablePending bool
 	videoStreamStarted  bool
+	// The display presented last is the fast one.
+	videoFastDisplay bool
 	// The codec changed while video showed; enabled statuses of the old
 	// codec are stale until one of the new codec arrives.
 	videoCodecChanging bool

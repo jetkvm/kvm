@@ -44,10 +44,11 @@ import (
 var staticFiles embed.FS
 
 type WebRTCSessionRequest struct {
-	Sd         string   `json:"sd"`
-	OidcGoogle string   `json:"OidcGoogle,omitempty"`
-	IP         string   `json:"ip,omitempty"`
-	ICEServers []string `json:"iceServers,omitempty"`
+	Sd                string   `json:"sd"`
+	OidcGoogle        string   `json:"OidcGoogle,omitempty"`
+	IP                string   `json:"ip,omitempty"`
+	ICEServers        []string `json:"iceServers,omitempty"`
+	VideoPlayoutMaxMs uint8    `json:"videoPlayoutMaxMs,omitempty"`
 
 	ThroughTunnel bool `json:"-"`
 }

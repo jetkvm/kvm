@@ -143,7 +143,14 @@ func (s *Session) videoPresent() bool {
 	if !ok {
 		return false
 	}
-	return s.video.DisplayPresent(s.settings.Width, s.settings.Height, serial)
+	s.videoFastDisplay = s.videoFast()
+	return s.video.DisplayPresent(s.settings.Width, s.settings.Height, serial, s.videoFastDisplay)
+}
+
+// videoFast: the stream has more frames than a 60 Hz display shows.
+func (s *Session) videoFast() bool {
+	_, fps := s.videoTargets()
+	return fps > 60
 }
 
 // videoStartSwitch switches to service video: stop hardware capture and
@@ -156,7 +163,7 @@ func (s *Session) videoStartSwitch() {
 		s.videoShownMS = 0
 		s.VideoCounters.Switches++
 		// Each switch starts at the static targets.
-		kbps, _ := videoTargets(&s.settings)
+		kbps, _ := s.videoTargets()
 		s.videoRateReset(kbps, s.nowMS())
 		if s.videoPresent() {
 			s.videoRestoring = false
@@ -506,8 +513,8 @@ func (s *Session) videoApplySettings(previous *Settings) {
 	case codecChanged && !s.videoCodecOffered():
 		s.videoDisable()
 		s.videoError = codecNotOffered(now.Codec)
-	case resized:
-		// The sender hears of the new size once the display is up.
+	case resized || s.videoFast() != s.videoFastDisplay:
+		// The sender hears of the new mode once the display is up.
 		s.videoConfigEnabled = false
 		if !s.videoPresent() {
 			s.faultService(ServiceVideo, videoNotPresented)
@@ -527,8 +534,9 @@ func codecNotOffered(codec Codec) string {
 }
 
 // videoTargets are the static targets: the settings' own, else a bitrate by
-// display height.
-func videoTargets(settings *Settings) (kbps, fps uint32) {
+// display height. The frame rate is within what the sender offers.
+func (s *Session) videoTargets() (kbps, fps uint32) {
+	settings := &s.settings
 	switch {
 	case settings.Height <= 720:
 		kbps = videoKbps720p
@@ -541,8 +549,14 @@ func videoTargets(settings *Settings) (kbps, fps uint32) {
 		kbps = min(settings.TargetKbps, videoKbpsMax)
 	}
 	fps = videoFPSMax
+	if settings.Height > 1440 {
+		fps = videoFPSMax4K
+	}
+	if s.videoMaxFPS != 0 {
+		fps = min(fps, s.videoMaxFPS)
+	}
 	if settings.MaximumFPS != 0 {
-		fps = min(settings.MaximumFPS, videoFPSMax)
+		fps = min(fps, settings.MaximumFPS)
 	}
 	return kbps, fps
 }
@@ -566,10 +580,7 @@ func (s *Session) videoRateReset(ceilingKbps uint32, now int64) {
 // to what the sender advertised, or the targets adapted below them for
 // these settings.
 func (s *Session) sendVideoConfig(enabled bool) bool {
-	targetKbps, maximumFPS := videoTargets(&s.settings)
-	if s.videoMaxFPS != 0 {
-		maximumFPS = min(maximumFPS, s.videoMaxFPS)
-	}
+	targetKbps, maximumFPS := s.videoTargets()
 	if s.settings.TargetKbps == 0 && s.rate.ceilingKbps == targetKbps {
 		targetKbps = s.rate.kbps
 		maximumFPS = s.rate.fps(maximumFPS)
@@ -989,7 +1000,7 @@ func (s *Session) videoEstimate(network *VideoNetwork, now int64) uint32 {
 // in the settings is never adapted. True when the sender needs the new
 // targets.
 func (s *Session) videoAdapt(now int64) bool {
-	ceiling, _ := videoTargets(&s.settings)
+	ceiling, _ := s.videoTargets()
 	adapts := s.network != nil && s.settings.TargetKbps == 0
 	var network VideoNetwork
 	if adapts {

@@ -114,11 +114,11 @@ func (v *guestVideo) wantKeyframe() {
 
 // --- VideoPlatform (called with the session lock held) ---------------------------
 
-func (s *osServicesService) DisplayPresent(width, height, serial uint32) bool {
+func (s *osServicesService) DisplayPresent(width, height, serial uint32, fast bool) bool {
 	if !edid.Supported(int(width), int(height)) {
 		return false
 	}
-	data, err := edid.Build(int(width), int(height), serial)
+	data, err := edid.Build(int(width), int(height), serial, fast)
 	if err != nil {
 		return false
 	}
@@ -156,7 +156,7 @@ func (s *osServicesService) DisplayPresent(width, height, serial uint32) bool {
 		if v.edid.Load() != want {
 			return
 		}
-		osServicesLogger.Info().Uint32("width", width).Uint32("height", height).Msg("KVM display presented for service video")
+		osServicesLogger.Info().Uint32("width", width).Uint32("height", height).Bool("fast", fast).Msg("KVM display presented for service video")
 		v.presented.Store(true)
 	}
 	return true

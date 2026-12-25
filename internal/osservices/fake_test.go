@@ -381,6 +381,7 @@ type fakeVideo struct {
 	presents      int
 	presentWidth  uint32
 	presentHeight uint32
+	presentFast   bool
 	serials       []uint32
 	presentFails  bool
 	restores      int
@@ -430,13 +431,14 @@ func newFakeVideo(t *testing.T, clock *fakePlatform) *fakeVideo {
 
 func (v *fakeVideo) NowUS() int64 { return v.clock.now*1000 + v.usOffset }
 
-func (v *fakeVideo) DisplayPresent(width, height, serial uint32) bool {
+func (v *fakeVideo) DisplayPresent(width, height, serial uint32, fast bool) bool {
 	if serial == 0 {
 		v.t.Errorf("DisplayPresent with serial 0")
 	}
 	v.presents++
 	v.serials = append(v.serials, serial)
 	v.presentWidth, v.presentHeight = width, height
+	v.presentFast = fast
 	return !v.presentFails
 }
 

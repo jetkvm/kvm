@@ -517,13 +517,14 @@ func handleSessionRequest(
 	}
 
 	session, err := newSession(SessionConfig{
-		ws:            c,
-		IsCloud:       isCloudConnection,
-		LocalIP:       req.IP,
-		ICEServers:    req.ICEServers,
-		ThroughTunnel: req.ThroughTunnel,
-		Logger:        scopedLogger,
-		MDNSMode:      config.NetworkConfig.MDNSMode.String,
+		ws:                c,
+		IsCloud:           isCloudConnection,
+		LocalIP:           req.IP,
+		ICEServers:        req.ICEServers,
+		ThroughTunnel:     req.ThroughTunnel,
+		VideoPlayoutMaxMs: req.VideoPlayoutMaxMs,
+		Logger:            scopedLogger,
+		MDNSMode:          config.NetworkConfig.MDNSMode.String,
 	})
 	if err != nil {
 		_ = wsjson.Write(context.Background(), c, gin.H{"error": err})

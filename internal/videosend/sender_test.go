@@ -19,6 +19,8 @@ import (
 
 var hasEngine = runtime.GOOS == "linux" && runtime.GOARCH == "arm"
 
+var testPlayout = playoutdelay.Factory{VideoMax10ms: 1}
+
 type connection struct {
 	sender *Sender
 	local  *webrtc.TrackLocalStaticSample
@@ -45,7 +47,7 @@ func connect(t *testing.T, mimeType string, configuration webrtc.Configuration) 
 		settings, registry := webrtc.SettingEngine{}, &interceptor.Registry{}
 		settings.SetIncludeLoopbackCandidate(true)
 		if sender != nil {
-			registry.Add(playoutdelay.NewFactory())
+			registry.Add(&testPlayout)
 			if err := sender.Configure(&settings, registry); err != nil {
 				t.Fatal(err)
 			}
@@ -55,7 +57,7 @@ func connect(t *testing.T, mimeType string, configuration webrtc.Configuration) 
 		return webrtc.NewAPI(webrtc.WithMediaEngine(media), webrtc.WithSettingEngine(settings), webrtc.WithInterceptorRegistry(registry))
 	}
 
-	sender, err := New()
+	sender, err := New(testPlayout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,8 +271,8 @@ func TestEveryPacketCarriesThePlayoutDelayAndItsSendTime(t *testing.T) {
 			t.Fatal(err)
 		}
 		marker = packet.Marker
-		if got := packet.GetExtension(ids[playoutdelay.URI]); !bytes.Equal(got, []byte{0, 0, 0}) {
-			t.Fatalf("playout delay % x, want 00 00 00", got)
+		if got := packet.GetExtension(ids[playoutdelay.URI]); !bytes.Equal(got, []byte{0, 0, 1}) {
+			t.Fatalf("playout delay % x, want 00 00 01", got)
 		}
 		var sendTime rtp.AbsSendTimeExtension
 		if err := sendTime.Unmarshal(packet.GetExtension(ids[AbsSendTimeURI])); err != nil {
