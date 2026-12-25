@@ -67,14 +67,15 @@ func (e *engine) send(r *route, first uint32, count int) error {
 	})
 }
 
-func (e *engine) resend(r *route, sequence uint16) error {
-	err := withSocket(r, func(fd C.int, addr *C.struct_sockaddr, addrLen C.socklen_t) C.int {
+// resend returns false for a packet that the engine does not have.
+func (e *engine) resend(r *route, sequence uint16) (sent bool, err error) {
+	err = withSocket(r, func(fd C.int, addr *C.struct_sockaddr, addrLen C.socklen_t) C.int {
 		return C.videosend_resend(e.c, fd, addr, addrLen, C.uint16_t(sequence))
 	})
 	if errors.Is(err, syscall.ENOENT) {
-		return nil
+		return false, nil
 	}
-	return err
+	return err == nil, err
 }
 
 func withSocket(r *route, send func(C.int, *C.struct_sockaddr, C.socklen_t) C.int) error {

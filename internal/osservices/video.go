@@ -147,6 +147,15 @@ func (s *Session) videoPresent() bool {
 	return s.video.DisplayPresent(s.settings.Width, s.settings.Height, serial, s.videoFastDisplay)
 }
 
+// videoPresentAgain presents another mode. The sender hears of it once the
+// display is up.
+func (s *Session) videoPresentAgain() {
+	s.videoConfigEnabled = false
+	if !s.videoPresent() {
+		s.faultService(ServiceVideo, videoNotPresented)
+	}
+}
+
 // videoFast: the stream has more frames than a 60 Hz display shows.
 func (s *Session) videoFast() bool {
 	_, fps := s.videoTargets()
@@ -209,7 +218,9 @@ func (s *Session) videoUpdate() {
 	default:
 		// Before the display is presented, the answer waits for it.
 		s.videoSwitchWanted = false
-		if s.videoAnswerPending && s.videoConfigEnabled {
+		if s.videoFast() != s.videoFastDisplay {
+			s.videoPresentAgain()
+		} else if s.videoAnswerPending && s.videoConfigEnabled {
 			s.sendVideoConfig(true)
 		}
 	}
@@ -517,11 +528,7 @@ func (s *Session) videoApplySettings(previous *Settings) {
 		s.videoDisable()
 		s.videoError = codecNotOffered(now.Codec)
 	case resized || s.videoFast() != s.videoFastDisplay:
-		// The sender hears of the new mode once the display is up.
-		s.videoConfigEnabled = false
-		if !s.videoPresent() {
-			s.faultService(ServiceVideo, videoNotPresented)
-		}
+		s.videoPresentAgain()
 	case s.videoConfigEnabled:
 		// Statuses of the previous codec may be on their way; the sender
 		// starts a new stream for the new one.
