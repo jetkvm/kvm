@@ -14,12 +14,11 @@ import (
 // reader, with the signals that it had. Go never ends the main thread, so the
 // test needs more than one.
 func TestKeepThreadGivesTheThreadBack(t *testing.T) {
-	urgentBlocked := func() bool {
-		var signals unix.Sigset_t
+	blocked := func() (signals unix.Sigset_t) {
 		if err := unix.PthreadSigmask(unix.SIG_BLOCK, nil, &signals); err != nil {
 			t.Error(err)
 		}
-		return signals.Val[0]&(1<<(unix.SIGURG-1)) != 0
+		return signals
 	}
 	threads := make([]int, 4)
 	var kept, ended sync.WaitGroup
@@ -28,20 +27,20 @@ func TestKeepThreadGivesTheThreadBack(t *testing.T) {
 		ended.Go(func() {
 			runtime.LockOSThread()
 			defer runtime.UnlockOSThread()
-			before := urgentBlocked()
+			before := blocked()
 			release, err := keepThread()
 			if err != nil {
 				t.Error(err)
 			}
 			threads[i] = unix.Gettid()
-			if !urgentBlocked() {
+			if blocked().Val[0]&(1<<(unix.SIGURG-1)) == 0 {
 				t.Error("SIGURG can interrupt the thread")
 			}
 			kept.Done()
 			kept.Wait()
 			release()
-			if urgentBlocked() != before {
-				t.Error("the thread still blocks SIGURG")
+			if blocked() != before {
+				t.Error("the thread does not have its signals back")
 			}
 		})
 	}
