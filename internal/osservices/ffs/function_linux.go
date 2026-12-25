@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 	"unsafe"
 
@@ -270,8 +271,27 @@ func (f *Function) Stall(setup Setup) error {
 	return err
 }
 
-// Read reads the OUT endpoint. While the function is disabled, the error is
-// EAGAIN.
+// keepThread gives the goroutine a thread of its own that no signal
+// interrupts. A signal, as the Go runtime sends to stop a goroutine, cancels
+// a FunctionFS read, and the kernel then drops the packets that the read
+// already has: the rest of the stream no longer makes sense. The signals for
+// a fault in the thread itself stay, for the traceback.
+func keepThread() error {
+	runtime.LockOSThread()
+	var signals unix.Sigset_t
+	bits := uint(8 * unsafe.Sizeof(signals.Val[0]))
+	for i := range signals.Val {
+		signals.Val[i] = ^signals.Val[i]
+	}
+	for _, fault := range []unix.Signal{unix.SIGSEGV, unix.SIGBUS, unix.SIGFPE, unix.SIGILL, unix.SIGTRAP} {
+		n := uint(fault) - 1
+		signals.Val[n/bits] &^= 1 << (n % bits)
+	}
+	return unix.PthreadSigmask(unix.SIG_BLOCK, &signals, nil)
+}
+
+// Read reads the OUT endpoint, on the thread that keepThread made. While the
+// function is disabled, the error is EAGAIN.
 func (f *Function) Read(buf []byte) (int, error) {
 	n, err := retryEINTR(func() (int, error) { return unix.Read(f.out, buf) })
 	if err != nil {
