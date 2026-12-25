@@ -340,12 +340,12 @@ func TestLostPacketsAreSentAgainWithinTheBudget(t *testing.T) {
 	}
 	before := credit()
 	for range 2 * resendBurst {
-		c.sender.resend(request(packet.SequenceNumber))
+		c.sender.resend(request(packet.SequenceNumber + 1000))
 	}
 	if credit() != before || c.sender.Overrun() {
-		t.Fatalf("credit went from %d to %d for a packet that Pion sent", before, credit())
+		t.Fatalf("credit went from %d to %d for a packet that the sender does not have", before, credit())
 	}
-	nack := request(packet.SequenceNumber + 1)
+	nack := request(packet.SequenceNumber)
 	for range 2 * resendBurst {
 		c.sender.resend(nack)
 	}
