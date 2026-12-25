@@ -38,6 +38,8 @@ type Session struct {
 	peerConnection           *webrtc.PeerConnection
 	VideoTrack               *webrtc.TrackLocalStaticSample
 	videoSender              *videosend.Sender
+	videoPlayout             *playoutdelay.Factory
+	videoPlayoutMax10ms      uint8
 	AudioTrack               *webrtc.TrackLocalStaticSample
 	ControlChannel           *webrtc.DataChannel
 	RPCChannel               *webrtc.DataChannel
@@ -812,8 +814,11 @@ func newSession(config SessionConfig) (*Session, error) {
 		scopedLogger.Warn().Err(err).Msg("Failed to register default interceptors")
 		return nil, err
 	}
-	playout := playoutdelay.Factory{VideoMax10ms: config.VideoPlayoutMaxMs / 10}
-	interceptorRegistry.Add(&playout)
+	playout := playoutdelay.New(config.VideoPlayoutMaxMs / 10)
+	if osServicesSchedulesVideo() {
+		playout.SetVideoMax(0)
+	}
+	interceptorRegistry.Add(playout)
 	videoSender, err := videosend.New(playout)
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("Failed to create the video sender")
@@ -847,10 +852,12 @@ func newSession(config SessionConfig) (*Session, error) {
 	videoSender.Watch(peerConnection)
 
 	session := &Session{
-		peerConnection: peerConnection,
-		videoSender:    videoSender,
-		done:           make(chan struct{}),
-		rpcQueue:       make(chan webrtc.DataChannelMessage, 256),
+		peerConnection:      peerConnection,
+		videoSender:         videoSender,
+		videoPlayout:        playout,
+		videoPlayoutMax10ms: config.VideoPlayoutMaxMs / 10,
+		done:                make(chan struct{}),
+		rpcQueue:            make(chan webrtc.DataChannelMessage, 256),
 	}
 	if !config.IsCloud {
 		session.local = true

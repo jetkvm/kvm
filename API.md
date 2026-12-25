@@ -429,6 +429,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setUsbPointerType` | `type`: string |  |
 | `setVNCEnabled` | `enabled`: boolean | object |
 | `setVideoCodecPreference` | `codec`: string |  |
+| `setVideoSchedule` | `periodUs`: number, `shiftUs`: number |  |
 | `setVideoSleepMode` | `duration`: number |  |
 | `setWakeOnLanDevices` | `params`: object |  |
 | `setWireguardSettings` | `settings`: object |  |

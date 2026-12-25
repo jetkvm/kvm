@@ -71,7 +71,7 @@ export default function AgentOverlay({
         onKeyUp={event => event.stopPropagation()}
       >
         <span className="relative flex h-2 w-2 shrink-0">
-          {!person && (
+          {visible && !person && (
             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-70" />
           )}
           <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />

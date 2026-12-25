@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,6 +24,8 @@ const (
 	// cancels the start.
 	hardwareCaptureRestartDelay = 2 * time.Second
 	captureHold                 = time.Second
+	videoSchedulePeriodMinUS    = 8000
+	videoSchedulePeriodMaxUS    = 50000
 )
 
 type guestFrame struct {
@@ -309,6 +312,32 @@ func (s *osServicesService) VideoNetwork(ceilingKbps uint32) osservices.VideoNet
 		return osservices.VideoNetwork{}
 	}
 	return session.videoFeedback.step(ceilingKbps * 1000)
+}
+
+// rpcSetVideoSchedule: the browser steers when the sender captures, so that the
+// pictures arrive right after a refresh of its screen.
+func rpcSetVideoSchedule(periodUS uint32, shiftUS int32) error {
+	s, err := requireOSServices()
+	if err != nil {
+		return err
+	}
+	if periodUS != 0 && (periodUS < videoSchedulePeriodMinUS || periodUS > videoSchedulePeriodMaxUS) ||
+		int64(shiftUS) > int64(periodUS) || int64(shiftUS) < -int64(periodUS) {
+		return errors.New("invalid video schedule")
+	}
+	s.do(func(session *osservices.Session) { session.VideoSchedule(periodUS, shiftUS) })
+	return nil
+}
+
+// osServicesSchedulesVideo: the browser gets service video that follows its
+// schedule, now or once the sender's video starts.
+func osServicesSchedulesVideo() bool {
+	if osServices == nil || !osServices.config().VideoEnabled {
+		return false
+	}
+	var st osservices.State
+	osServices.do(func(session *osservices.Session) { st = session.State() })
+	return st.VideoRegistered && st.VideoCodecFlags&osservices.VideoFlagSchedule != 0
 }
 
 // writer writes the access units to the browser's video track. Until a

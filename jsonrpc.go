@@ -1663,6 +1663,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"getVideoState":              {Func: rpcGetVideoState, Role: APIRoleView},
 	"getOsServicesSettings":      {Func: rpcGetOsServicesSettings},
 	"setOsServicesSettings":      {Func: rpcSetOsServicesSettings, Params: []string{"settings"}},
+	"setVideoSchedule":           {Func: rpcSetVideoSchedule, Params: []string{"periodUs", "shiftUs"}},
 	"guestClipboardGet":          {Func: rpcGuestClipboardGet, Role: APIRoleControl},
 	"guestClipboardSet":          {Func: rpcGuestClipboardSet, Params: []string{"text"}, Role: APIRoleControl},
 	"guestFileDrop":              {Func: rpcGuestFileDrop, Params: []string{"drop"}},

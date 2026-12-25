@@ -551,6 +551,11 @@ type Session struct {
 	videoSenderEnabled  bool
 	videoDisablePending bool
 	videoStreamStarted  bool
+	// The browser's picture period, 0 without a schedule; how many periods
+	// the sender's schedule has; the frame-rate cap of the last video.config.
+	videoPeriodUS  uint32
+	videoPeriods   uint32
+	videoConfigFPS uint32
 	// The display presented last is the fast one.
 	videoFastDisplay bool
 	// The codec changed while video showed; enabled statuses of the old
@@ -783,8 +788,11 @@ func (s *Session) sendSessionConfig() bool {
 		// This KVM takes the snapshot flag in video.capabilities
 		// (videoFlagSnapshot).
 		VideoSnapshot bool `json:"video_snapshot"`
+		// This KVM takes the schedule flag in video.capabilities
+		// (VideoFlagSchedule).
+		VideoSchedule bool `json:"video_schedule"`
 	}{s.settings.TerminalEnabled, s.settings.FilesEnabled, s.configDisplay, true, true,
-		s.settings.AccessibilityEnabled, true})
+		s.settings.AccessibilityEnabled, true, true})
 	if err != nil {
 		s.endSession("session.config: " + err.Error())
 		return false
@@ -1020,7 +1028,7 @@ func keepsPayload(service, kind uint16) bool {
 		return kind >= sessionHello && kind <= sessionInfo
 	case ServiceVideo:
 		return kind == videoCapabilities || kind == videoStatus || kind == videoConfig || kind == videoRequestKeyframe ||
-			kind == videoSnapshot || kind == videoImage
+			kind == videoSnapshot || kind == videoImage || kind == videoSchedule
 	case ServiceClipboard:
 		return (kind >= clipboardCapabilities && kind <= clipboardStatus) || kind == clipboardConfig
 	case ServiceTerminal:
@@ -1464,6 +1472,8 @@ type State struct {
 	StreamFPS       uint32
 	StreamCodec     Codec
 	StreamStarted   bool
+	// The stream follows VideoSchedule.
+	StreamSchedule bool
 }
 
 // State returns what the browser shows.
@@ -1493,6 +1503,7 @@ func (s *Session) State() State {
 	if st.VideoRegistered {
 		st.VideoCodecFlags = s.videoCodecFlags
 	}
+	st.StreamSchedule = s.videoAccepting() && s.videoCodecFlags&VideoFlagSchedule != 0
 	st.SenderInfo = connected && s.senderInfoValid
 	if st.SenderInfo {
 		st.SenderVersion = s.senderVersion

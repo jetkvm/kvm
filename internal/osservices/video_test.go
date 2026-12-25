@@ -207,7 +207,7 @@ func TestVideoInvalidCapabilities(t *testing.T) {
 	}{
 		{"15 bytes", make([]byte, 15)},
 		{"17 bytes", make([]byte, 17)},
-		{"unknown flag", cat(le32(1|16), le32(1920), le32(1080), le32(60))},
+		{"unknown flag", cat(le32(1|32), le32(1920), le32(1080), le32(60))},
 		{"width 0", cat(le32(1), le32(0), le32(1080), le32(60))},
 		{"width over 16384", cat(le32(1), le32(16385), le32(1080), le32(60))},
 		{"height over 16384", cat(le32(1), le32(1920), le32(16385), le32(60))},
@@ -1644,4 +1644,79 @@ func (p noKeyLater) PublicKey() ([]byte, bool) {
 		return nil, false
 	}
 	return p.fakePlatform.PublicKey()
+}
+
+func (h *harness) expectVideoSchedule(periodUS uint32, shiftUS int32) {
+	h.t.Helper()
+	m := h.expect(svcVideo, kVideoSchedule)
+	if !bytes.Equal(m.payload, cat(le32(periodUS), le32(uint32(shiftUS)))) {
+		h.t.Fatalf("video.schedule % x, want period %d shift %d", m.payload, periodUS, shiftUS)
+	}
+}
+
+func videoShowScheduled(t *testing.T, fps uint32) *harness {
+	t.Helper()
+	h := videoOpen(t, settings1080p())
+	h.videoFlags |= specFlagSchedule
+	h.registerVideo(3840, 2160, fps)
+	h.s.DisplayStatus(true, true)
+	h.expect(svcVideo, kVideoConfig)
+	h.videoStatus(true, true, 1920, 1080, fps, 0)
+	h.expectNone()
+	return h
+}
+
+func TestVideoScheduleReachesOnlyASenderThatTakesIt(t *testing.T) {
+	h := videoShowScheduled(t, 120)
+	if !h.s.State().StreamSchedule {
+		t.Fatal("the state does not offer the schedule")
+	}
+	h.s.VideoSchedule(16667, -4000)
+	h.expectVideoSchedule(16667, -4000)
+	h.s.VideoSchedule(0, 0)
+	h.expectVideoSchedule(0, 0)
+
+	old := videoShow(t)
+	old.s.VideoSchedule(16667, 0)
+	old.expectNone()
+	if old.s.State().StreamSchedule {
+		t.Fatal("the state offers the schedule of a sender without it")
+	}
+}
+
+func TestVideoScheduleStartsAgainWithANewStream(t *testing.T) {
+	h := videoShowScheduled(t, 120)
+	h.videoStatus(true, true, 1920, 1080, 60, 0)
+	h.expectNone()
+	h.s.VideoSchedule(8333, 2000)
+	h.expectVideoSchedule(8333, 2000)
+	h.videoStatus(true, true, 1920, 1080, 120, 0)
+	h.expectVideoSchedule(8333, 0)
+}
+
+func TestVideoScheduleKeepsToTheFrameRateCap(t *testing.T) {
+	type step struct{ fps, periodUS uint32 }
+	for _, c := range []struct {
+		senderFPS, periodUS uint32
+		steps               []step
+	}{
+		{120, 8333, []step{{118, 8333}, {100, 16666}, {0, 8333}}},
+		{60, 16667, []step{{50, 33334}, {24, 50001}, {5, 0}, {0, 16667}}},
+	} {
+		h := videoShowScheduled(t, c.senderFPS)
+		h.s.VideoSchedule(c.periodUS, 1000)
+		h.expectVideoSchedule(c.periodUS, 1000)
+		now := c.periodUS
+		for _, step := range c.steps {
+			settings := h.s.Settings()
+			settings.MaximumFPS = step.fps
+			h.s.ApplySettings(settings)
+			h.expect(svcVideo, kVideoConfig)
+			if step.periodUS != now {
+				h.expectVideoSchedule(step.periodUS, 0)
+				now = step.periodUS
+			}
+			h.expectNone()
+		}
+	}
 }
