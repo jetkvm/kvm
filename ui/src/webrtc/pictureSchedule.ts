@@ -113,7 +113,9 @@ export class PictureSchedule {
    */
   tick(previous: number, time: number): boolean {
     const distance = (time - previous) / this.#refreshMs;
-    const expected = this.#platform === "mac" ? Math.max(1, Math.round(distance)) : 1;
+    const slowed =
+      this.#platform === "mac" && time - previous > slowestMacRefreshMs * (1 + refreshTolerance);
+    const expected = slowed ? Math.max(1, Math.round(distance)) : 1;
     const stray = Math.abs(distance - expected) > refreshTolerance;
     this.#strayTicks = stray ? this.#strayTicks + 1 : 0;
     if (stray) return this.#strayTicks < maxStrayTicks;

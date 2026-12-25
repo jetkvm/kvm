@@ -113,42 +113,45 @@ for (const [hz, delay] of [
 
 // The page moved to a screen with another refresh rate.
 {
-  for (const [from, to] of [
-    [60, 144],
-    [60, 120],
-    [120, 60],
+  for (const [from, to, platform] of [
+    [60, 144, "other"],
+    [60, 120, "other"],
+    [120, 60, "other"],
+    [60, 120, "mac"],
+    [120, 60, "mac"],
   ]) {
-    const schedule = PictureSchedule.fromTicks(ticksAt(from), "other");
+    const schedule = PictureSchedule.fromTicks(ticksAt(from), platform);
     let time = ticksAt(from).at(-1);
     let fits = true;
     for (let i = 0; i < 10 && fits; i++) {
       time += 500;
       fits = schedule.tick(time, time + 1000 / to);
     }
-    assert.equal(fits, false, `from ${from} Hz to ${to} Hz`);
+    assert.equal(fits, false, `from ${from} Hz to ${to} Hz (${platform})`);
   }
 }
 
 // Chrome on a Mac slows the refresh of a page without input to 30 Hz and 15 Hz.
 {
-  const schedule = PictureSchedule.fromTicks(ticksAt(60), "mac");
-  let time = ticksAt(60).at(-1);
-  for (const hz of [30, 15, 60]) {
-    for (let i = 0; i < 10; i++) {
-      time += 500;
-      assert.ok(schedule.tick(time, time + 1000 / hz), `${hz} Hz on a Mac`);
+  for (const [screen, periodUs] of [
+    [60, 16667],
+    [120, 8333],
+  ]) {
+    const schedule = PictureSchedule.fromTicks(ticksAt(screen), "mac");
+    let time = ticksAt(screen).at(-1);
+    for (const hz of [30, 15, screen]) {
+      for (let i = 0; i < 10; i++) {
+        time += 500;
+        assert.ok(schedule.tick(time, time + 1000 / hz), `${hz} Hz on a ${screen} Hz Mac`);
+      }
     }
+    assert.equal(schedule.periodUs, periodUs);
   }
-  assert.equal(schedule.periodUs, 16667);
   for (const hz of [30, 15]) {
     assert.equal(PictureSchedule.fromTicks(ticksAt(hz), "mac").periodUs, 16667);
   }
   assert.equal(PictureSchedule.fromTicks(ticksAt(50), "mac").periodUs, 20000);
   assert.equal(PictureSchedule.fromTicks(ticksAt(30), "other").periodUs, 33333);
-
-  let fits = true;
-  for (let i = 0; i < 10 && fits; i++) fits = schedule.tick((time += 500), time + 1000 / 120);
-  assert.equal(fits, false, "from 60 Hz to 120 Hz on a Mac");
 }
 
 // Runs keepPictureSchedule on a simulated clock, and returns what it sent.
