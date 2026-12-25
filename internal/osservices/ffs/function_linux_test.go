@@ -1,6 +1,7 @@
 package ffs
 
 import (
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -25,6 +26,9 @@ func TestKeepThreadGivesTheThreadBack(t *testing.T) {
 	kept.Add(len(threads))
 	for i := range threads {
 		ended.Go(func() {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			before := urgentBlocked()
 			release, err := keepThread()
 			if err != nil {
 				t.Error(err)
@@ -36,6 +40,9 @@ func TestKeepThreadGivesTheThreadBack(t *testing.T) {
 			kept.Done()
 			kept.Wait()
 			release()
+			if urgentBlocked() != before {
+				t.Error("the thread still blocks SIGURG")
+			}
 		})
 	}
 	ended.Wait()
@@ -44,11 +51,5 @@ func TestKeepThreadGivesTheThreadBack(t *testing.T) {
 		if err := unix.Tgkill(unix.Getpid(), thread, 0); err != nil {
 			t.Errorf("thread %d ended with its goroutine: %v", thread, err)
 		}
-	}
-	for range 100 {
-		if urgentBlocked() {
-			t.Fatal("a thread still blocks SIGURG")
-		}
-		time.Sleep(time.Millisecond)
 	}
 }
