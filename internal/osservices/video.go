@@ -514,6 +514,9 @@ func (s *Session) videoApplySettings(previous *Settings) {
 	if resized || previous.TargetKbps != now.TargetKbps || previous.MaximumFPS != now.MaximumFPS {
 		s.rate.ceilingKbps = 0
 	}
+	// Statuses of the previous codec may be on their way; the sender starts a
+	// new stream for the new one.
+	s.videoCodecChanging = s.videoCodecChanging || (s.videoConfigEnabled && codecChanged)
 	showing := s.videoSource == SourceSwitchingToGuest || s.videoSource == SourceGuest
 	switch {
 	case !showing:
@@ -530,9 +533,6 @@ func (s *Session) videoApplySettings(previous *Settings) {
 	case resized || s.videoFast() != s.videoFastDisplay:
 		s.videoPresentAgain()
 	case s.videoConfigEnabled:
-		// Statuses of the previous codec may be on their way; the sender
-		// starts a new stream for the new one.
-		s.videoCodecChanging = s.videoCodecChanging || codecChanged
 		s.sendVideoConfig(true)
 	}
 }
