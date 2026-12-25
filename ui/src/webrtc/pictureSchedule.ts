@@ -163,9 +163,9 @@ export class PictureSchedule {
   /** Returns the shift that moves the arrivals to their place before the deadline. */
   step(now: number): number | undefined {
     const phases = this.#phases;
-    this.#phases = [];
     let shift: number | undefined;
     if (phases.length >= minPictures) {
+      this.#phases = [];
       const target = this.#deadline - phaseBeforeDeadline;
       const error = median(phases.map(phase => nearestZero(target - phase)));
       this.#settled = Math.abs(error) < settledPhase;

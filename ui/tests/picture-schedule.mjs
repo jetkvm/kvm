@@ -18,7 +18,8 @@ const ticksAt = (hz, count = 61) =>
 // A sender that captures at the schedule's times and a screen, both simulated.
 // late(n) is how late picture n arrives, in ms. Returns when each picture
 // arrived, as a phase of the screen's refresh, and the refresh it arrived in.
-function run({ hz, seconds, late = () => 0, start = 0, platform = "other" }) {
+// With every, the sender captures only each nth picture.
+function run({ hz, seconds, late = () => 0, start = 0, platform = "other", every = 1 }) {
   const refresh = 1000 / hz;
   const ticks = ticksAt(hz);
   const schedule = PictureSchedule.fromTicks(ticks, platform);
@@ -40,7 +41,7 @@ function run({ hz, seconds, late = () => 0, start = 0, platform = "other" }) {
       assert.ok(schedule.tick(next - refresh, next));
       steer(schedule.step(next));
     }
-    capture += schedule.periodUs / 1000;
+    capture += (every * schedule.periodUs) / 1000;
   }
   return arrivals.map(arrival => (arrival - ticks[0]) / refresh);
 }
@@ -64,6 +65,14 @@ for (const [hz, platform, deadline] of [
       const before = phase(deadline - position / (hz === 240 ? 2 : 1));
       assert.ok(before > 0.3 && before < 0.55, `${hz} Hz from ${start} ms: ${before} early`);
     }
+  }
+}
+
+for (const every of [2, 4, 6]) {
+  const settled = run({ hz: 60, start: 9, seconds: 12, every }).slice(-20);
+  for (const position of settled) {
+    const before = phase(0.75 - position);
+    assert.ok(before > 0.3 && before < 0.55, `${60 / every} pictures a second: ${before} early`);
   }
 }
 
