@@ -336,8 +336,9 @@ func osServicesSchedulesVideo() bool {
 		return false
 	}
 	var st osservices.State
-	osServices.do(func(session *osservices.Session) { st = session.State() })
-	return st.VideoRegistered && st.VideoCodecFlags&osservices.VideoFlagSchedule != 0
+	source := osservices.SourcePhysical
+	osServices.do(func(session *osservices.Session) { st, source = session.State(), session.Source() })
+	return source != osservices.SourcePhysical && st.VideoRegistered && st.VideoCodecFlags&osservices.VideoFlagSchedule != 0
 }
 
 // writer writes the access units to the browser's video track. Until a

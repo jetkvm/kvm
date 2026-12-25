@@ -188,6 +188,7 @@ async function measureTicks(signal: AbortSignal): Promise<number[]> {
 }
 
 const pollMs = 4;
+const otherScreenMs = 5000;
 
 /** Keeps the schedule until signal aborts. Runs only while the page is visible. */
 export async function keepPictureSchedule(
@@ -196,13 +197,17 @@ export async function keepPictureSchedule(
   signal: AbortSignal,
   platform: Platform,
 ): Promise<void> {
+  let steered = false;
   while (!signal.aborted) {
     const schedule = PictureSchedule.fromTicks(await measureTicks(signal), platform);
     if (signal.aborted) return;
     if (!schedule) {
-      steer(0, 0);
-      return;
+      if (steered) steer(0, 0);
+      steered = false;
+      await pause(otherScreenMs);
+      continue;
     }
+    steered = true;
     steer(schedule.periodUs, 0);
 
     let lastPicture: number | undefined;

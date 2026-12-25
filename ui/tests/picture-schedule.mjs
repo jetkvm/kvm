@@ -142,26 +142,25 @@ for (const [hz, delay] of [
   assert.equal(fits, false, "from 60 Hz to 120 Hz on a Mac");
 }
 
-// The page cannot see each queue, so a picture is left out at least each 60
-// pictures, also while the schedule measures the refresh.
-{
+// Runs keepPictureSchedule on a simulated clock, and returns what it sent.
+async function keep({ hzAt, seconds }) {
   const real = { setTimeout, performance, requestAnimationFrame: globalThis.requestAnimationFrame };
-  const refresh = 1000 / 60;
   let now = 0;
   let events = [];
   const at = (time, run) => events.push({ time, run });
+  const refresh = () => 1000 / hzAt(now);
   globalThis.performance = { now: () => now, timeOrigin: 1e12 };
   globalThis.setTimeout = (run, ms) => at(now + ms, run);
   globalThis.requestAnimationFrame = run => {
-    const tick = (Math.floor(now / refresh) + 1) * refresh;
+    const tick = (Math.floor(now / refresh() + 1e-6) + 1) * refresh();
     at(tick, () => run(tick));
   };
   let shift = 0;
   let arrival;
-  const skips = [];
+  const sent = [];
   const picture = () => {
     arrival = now;
-    const next = refresh + shift / 1000;
+    const next = 1000 / 60 + shift / 1000;
     shift = 0;
     at(now + next, picture);
   };
@@ -171,7 +170,7 @@ for (const [hz, delay] of [
     { getSynchronizationSources: () => (arrival === undefined ? [] : [{ timestamp: arrival }]) },
     (periodUs, shiftUs) => {
       shift += shiftUs;
-      if (periodUs > 0 && shiftUs === periodUs) skips.push(now);
+      sent.push({ time: now, periodUs, shiftUs });
     },
     abort.signal,
     "other",
@@ -179,7 +178,7 @@ for (const [hz, delay] of [
   let ended = false;
   void done.then(() => (ended = true));
   while (!ended) {
-    if (now > 12_000) abort.abort();
+    if (now > seconds * 1000) abort.abort();
     events.sort((a, b) => a.time - b.time);
     const event = events.shift();
     now = event.time;
@@ -187,9 +186,24 @@ for (const [hz, delay] of [
     await new Promise(resolve => setImmediate(resolve));
   }
   Object.assign(globalThis, real);
+  return sent;
+}
+
+// The page cannot see each queue, so a picture is left out at least each 60
+// pictures, also while the schedule measures the refresh.
+{
+  const sent = await keep({ hzAt: () => 60, seconds: 12 });
+  const skips = sent.filter(s => s.periodUs > 0 && s.shiftUs === s.periodUs).map(s => s.time);
   const intervals = skips.slice(1).map((time, index) => time - skips[index]);
   assert.ok(
     skips.length > 8 && Math.max(...intervals) < 1200,
     `skips at ${skips.map(Math.round).join(" ")}`,
   );
+}
+
+// The page goes to a screen that cannot have a schedule, and comes back.
+{
+  const sent = await keep({ hzAt: now => (now > 4000 && now < 8000 ? 144 : 60), seconds: 16 });
+  const periods = sent.map(s => s.periodUs).filter((p, i, all) => p !== all[i - 1]);
+  assert.deepEqual(periods, [16667, 0, 16667]);
 }
