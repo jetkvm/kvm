@@ -308,8 +308,9 @@ type VideoNetwork struct {
 	// Interval: an interval of about a second ended since the last call.
 	Interval bool
 	// The browser's reports about the interval. Lossy: it lost a part.
-	// Slower: it estimates less than it was sent, as when a queue on the
-	// route grows. Clear: neither. None is set without a report.
+	// Slower: its estimate went down to less than it was sent, as when a
+	// queue on the route grows. Clear: it reported its loss, and nothing
+	// speaks against a higher bitrate. None is set without a report.
 	Clear, Lossy, Slower bool
 	// The route just lost more than the platform sends again.
 	Overrun      bool

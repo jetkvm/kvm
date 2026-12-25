@@ -9,7 +9,7 @@ import (
 
 // The browser sends its estimate and its loss report at different times, so an
 // interval can have only the estimate.
-func TestVideoFeedbackReportsAFallingEstimateWithoutALossReport(t *testing.T) {
+func TestVideoFeedbackReportsAnEstimateBelowTheBitrate(t *testing.T) {
 	epoch := videoFeedbackEpoch
 	t.Cleanup(func() { videoFeedbackEpoch = epoch })
 
@@ -41,5 +41,8 @@ func TestVideoFeedbackReportsAFallingEstimateWithoutALossReport(t *testing.T) {
 	}
 	if slower, clear := interval(); slower || clear {
 		t.Fatalf("no report: slower %v, clear %v", slower, clear)
+	}
+	if slower, clear := interval(estimate(5e6), noLoss(4000)); slower || clear {
+		t.Fatalf("steady estimate below the bitrate: slower %v, clear %v", slower, clear)
 	}
 }
