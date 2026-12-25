@@ -2,6 +2,7 @@ package kvm
 
 import (
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/pion/rtcp"
@@ -12,11 +13,15 @@ import (
 func TestVideoFeedbackReportsAnEstimateBelowTheBitrate(t *testing.T) {
 	epoch := videoFeedbackEpoch
 	t.Cleanup(func() { videoFeedbackEpoch = epoch })
+	synctest.Test(t, testVideoFeedbackBelowTheBitrate)
+}
 
+func testVideoFeedbackBelowTheBitrate(t *testing.T) {
+	videoFeedbackEpoch = time.Now()
 	const ssrc = 1
 	feedback := videoFeedback{ssrc: ssrc}
 	interval := func(packets ...rtcp.Packet) (slower, clear bool) {
-		videoFeedbackEpoch = videoFeedbackEpoch.Add(-time.Second)
+		time.Sleep(time.Second)
 		feedback.sentBytes.Add(1e6)
 		for _, packet := range packets {
 			feedback.handle(packet)
