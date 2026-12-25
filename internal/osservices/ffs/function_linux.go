@@ -276,9 +276,13 @@ func (f *Function) Stall(setup Setup) error {
 // a FunctionFS read, and the kernel then drops the packets that the read
 // already has: the rest of the stream no longer makes sense. The signals for
 // a fault in the thread itself stay, for the traceback.
-func keepThread() error {
+//
+// release gives the thread back as it was. Without it the thread ends with
+// the goroutine, and the kernel stops the native process if that thread
+// started it.
+func keepThread() (release func(), err error) {
 	runtime.LockOSThread()
-	var signals unix.Sigset_t
+	var signals, previous unix.Sigset_t
 	bits := uint(8 * unsafe.Sizeof(signals.Val[0]))
 	for i := range signals.Val {
 		signals.Val[i] = ^signals.Val[i]
@@ -287,7 +291,13 @@ func keepThread() error {
 		n := uint(fault) - 1
 		signals.Val[n/bits] &^= 1 << (n % bits)
 	}
-	return unix.PthreadSigmask(unix.SIG_BLOCK, &signals, nil)
+	if err := unix.PthreadSigmask(unix.SIG_BLOCK, &signals, &previous); err != nil {
+		return runtime.UnlockOSThread, err
+	}
+	return func() {
+		_ = unix.PthreadSigmask(unix.SIG_SETMASK, &previous, nil)
+		runtime.UnlockOSThread()
+	}, nil
 }
 
 // Read reads the OUT endpoint, on the thread that keepThread made. While the
