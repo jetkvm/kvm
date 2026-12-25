@@ -91,6 +91,12 @@ func (v *guestVideo) init(s *osServicesService) {
 func (v *guestVideo) tick(session *osservices.Session) {
 	session.DisplayStatus(v.presented.Load(), v.owned.Load())
 	session.DisplayHeld(false)
+	// Lost packets that are not sent again leave the picture broken until a
+	// keyframe, and the browser asks for one late.
+	if browser := currentSession; browser != nil && browser.VideoTrack != nil && browser.videoSender.Overrun() {
+		browser.videoFeedback.overrun.Store(true)
+		v.wantKeyframe()
+	}
 }
 
 func (v *guestVideo) wantKeyframe() {
@@ -295,6 +301,16 @@ func (s *osServicesService) KeyframeDone(generation uint32, delivered bool) {
 	}
 }
 
+// VideoNetwork reports the route to the browser. Without a browser the stream
+// keeps its static targets.
+func (s *osServicesService) VideoNetwork(ceilingKbps uint32) osservices.VideoNetwork {
+	session := currentSession
+	if session == nil || session.VideoTrack == nil {
+		return osservices.VideoNetwork{}
+	}
+	return session.videoFeedback.step(ceilingKbps * 1000)
+}
+
 // writer writes the access units to the browser's video track. Until a
 // keyframe arrives, delta frames do not go to the browser.
 func (v *guestVideo) writer() {
@@ -333,6 +349,7 @@ func (v *guestVideo) writer() {
 			if err != nil {
 				osServicesLogger.Debug().Err(err).Msg("cannot write service video")
 			} else if sent {
+				session.videoFeedback.sentBytes.Add(uint64(len(data)))
 				timinglog.Frame(timestamp, f.received)
 			}
 		}

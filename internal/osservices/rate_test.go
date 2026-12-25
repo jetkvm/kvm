@@ -2,8 +2,8 @@ package osservices
 
 import "testing"
 
-// Ported from test_os_services_video_rate.c: the rate policy at 1080p
-// (ceiling 8000 kbps). Cuts follow the estimate at once by at most half,
+// Ported from test_os_services_video_rate.c: the rate policy with a
+// ceiling of 8000 kbps. Cuts follow the estimate at once by at most half,
 // raises wait and step, the floor and the frame-rate halving, and a link
 // with room keeps the full target.
 
@@ -25,7 +25,7 @@ func (rr *rateRun) run(estimate uint32, seconds int) int {
 	changes := 0
 	for i := 0; i < seconds; i++ {
 		rr.now += 1000
-		if rr.r.step(estimate, rr.now) {
+		if rr.r.step(&VideoNetwork{}, estimate, rr.now) {
 			changes++
 		}
 	}
@@ -137,6 +137,8 @@ func TestRateFailedRaiseDoublesTheWait(t *testing.T) {
 
 func TestRateFloorAndFrameRate(t *testing.T) {
 	rr := startRate(t)
+	rr.r.reset(16000, 0)
+	rr.expect(100, 2, 1, 8000)
 	rr.expect(100, 2, 1, 4000)
 	rr.expect(100, 2, 1, 2000)
 	if rr.r.fps(30) != 30 {
@@ -146,7 +148,7 @@ func TestRateFloorAndFrameRate(t *testing.T) {
 	if rr.r.fps(30) != 15 || rr.r.fps(60) != 30 || rr.r.fps(1) != 1 {
 		t.Fatalf("not halved at 1000: %d %d %d", rr.r.fps(30), rr.r.fps(60), rr.r.fps(1))
 	}
-	// The floor is an eighth of the ceiling.
+	// The floor is a sixteenth of the ceiling.
 	rr.expect(100, 10, 0, 1000)
 	// Back to the full rate only well above the floor where it halved.
 	rr.expect(1700, 10, 1, 1500)
@@ -165,5 +167,18 @@ func TestRateFloorAndFrameRate(t *testing.T) {
 	rr.expect(1200, 2, 1, 1200)
 	if rr.r.fps(30) != 15 {
 		t.Fatalf("full rate at 1200")
+	}
+}
+
+// Two raises that fail in the smallest steps must not keep a small target
+// from the ceiling once the route has room again.
+func TestRateLeavesASmallTarget(t *testing.T) {
+	rr := startRate(t)
+	rr.r.reset(10000, 0)
+	rr.cutTo(900)
+	rr.r.limitKbps = 1100
+	rr.run(10000, 600)
+	if rr.r.kbps != 10000 || rr.r.fps(60) != 60 {
+		t.Fatalf("%d kbps and %d fps after 10 minutes with room", rr.r.kbps, rr.r.fps(60))
 	}
 }

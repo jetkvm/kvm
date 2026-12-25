@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jetkvm/kvm/internal/playoutdelay"
 	"github.com/pion/interceptor"
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
@@ -36,9 +37,15 @@ func connect(t *testing.T, mimeType string, configuration webrtc.Configuration) 
 		}, webrtc.RTPCodecTypeVideo); err != nil {
 			t.Fatal(err)
 		}
+		for _, uri := range []string{playoutdelay.URI, AbsSendTimeURI} {
+			if err := media.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: uri}, webrtc.RTPCodecTypeVideo); err != nil {
+				t.Fatal(err)
+			}
+		}
 		settings, registry := webrtc.SettingEngine{}, &interceptor.Registry{}
 		settings.SetIncludeLoopbackCandidate(true)
 		if sender != nil {
+			registry.Add(playoutdelay.NewFactory())
 			if err := sender.Configure(&settings, registry); err != nil {
 				t.Fatal(err)
 			}
@@ -247,6 +254,34 @@ func TestPeerReceivesTheFramesAcrossASequenceRollover(t *testing.T) {
 	}
 }
 
+func TestEveryPacketCarriesThePlayoutDelayAndItsSendTime(t *testing.T) {
+	c := connect(t, webrtc.MimeTypeH264, webrtc.Configuration{})
+	track := c.track(t)
+	ids := map[string]uint8{}
+	for _, extension := range c.remote.GetReceivers()[0].GetParameters().HeaderExtensions {
+		ids[extension.URI] = uint8(extension.ID)
+	}
+	before := time.Now()
+	c.write(t, nalUnit([]byte{0x41}, 50000), 16*time.Millisecond)
+	for marker := false; !marker; {
+		packet, _, err := track.ReadRTP()
+		if err != nil {
+			t.Fatal(err)
+		}
+		marker = packet.Marker
+		if got := packet.GetExtension(ids[playoutdelay.URI]); !bytes.Equal(got, []byte{0, 0, 0}) {
+			t.Fatalf("playout delay % x, want 00 00 00", got)
+		}
+		var sendTime rtp.AbsSendTimeExtension
+		if err := sendTime.Unmarshal(packet.GetExtension(ids[AbsSendTimeURI])); err != nil {
+			t.Fatal(err)
+		}
+		if sent := sendTime.Estimate(time.Now()); sent.Before(before.Add(-time.Millisecond)) || sent.After(time.Now()) {
+			t.Fatalf("send time %v, want one after %v", sent, before)
+		}
+	}
+}
+
 func TestLostPacketIsSentAgain(t *testing.T) {
 	if !hasEngine {
 		t.Skip("only the device sends directly")
@@ -275,6 +310,56 @@ func TestLostPacketIsSentAgain(t *testing.T) {
 	}
 	if got.SequenceNumber != want.SequenceNumber || got.Timestamp != want.Timestamp || !bytes.Equal(got.Payload, want.Payload) {
 		t.Fatalf("got packet %d after the request for %d", got.SequenceNumber, want.SequenceNumber)
+	}
+}
+
+// A browser asks again and again for packets that a full route loses. The
+// answers stop after the burst, and video earns new ones for later packets.
+func TestLostPacketsAreSentAgainWithinTheBudget(t *testing.T) {
+	if !hasEngine {
+		t.Skip("only the device sends directly")
+	}
+	c := connect(t, webrtc.MimeTypeH264, webrtc.Configuration{})
+	c.sender.LimitResends(true)
+	track := c.track(t)
+	c.write(t, nalUnit([]byte{0x41}, 5000), 16*time.Millisecond)
+	packet, _, err := track.ReadRTP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	credit := func() int {
+		c.sender.mu.Lock()
+		defer c.sender.mu.Unlock()
+		return c.sender.resendCredit
+	}
+	request := func(sequence uint16) *rtcp.TransportLayerNack {
+		return &rtcp.TransportLayerNack{
+			MediaSSRC: uint32(track.SSRC()),
+			Nacks:     rtcp.NackPairsFromSequenceNumbers([]uint16{sequence}),
+		}
+	}
+	before := credit()
+	for range 2 * resendBurst {
+		c.sender.resend(request(packet.SequenceNumber + 1000))
+	}
+	if credit() != before || c.sender.Overrun() {
+		t.Fatalf("credit went from %d to %d for a packet that the sender does not have", before, credit())
+	}
+	nack := request(packet.SequenceNumber)
+	for range 2 * resendBurst {
+		c.sender.resend(nack)
+	}
+	after := credit()
+	if before < resendBurst || after != 0 {
+		t.Fatalf("credit went from %d to %d, want it used up", before, after)
+	}
+	if !c.sender.Overrun() || c.sender.Overrun() {
+		t.Fatal("want the overrun reported one time")
+	}
+	c.write(t, nalUnit([]byte{0x41}, 1100*resendShare), 32*time.Millisecond)
+	c.sender.resend(nack)
+	if credit() < resendShare {
+		t.Fatalf("credit %d after %d packets of video and a request from before the overrun", credit(), resendShare)
 	}
 }
 

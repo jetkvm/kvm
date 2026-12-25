@@ -18,4 +18,4 @@ func (*engine) forget(uint32) {}
 
 func (*engine) send(*route, uint32, int) error { return errors.ErrUnsupported }
 
-func (*engine) resend(*route, uint16) error { return errors.ErrUnsupported }
+func (*engine) resend(*route, uint16) (bool, error) { return false, errors.ErrUnsupported }

@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/uio.h>
+#include <time.h>
 
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
@@ -18,11 +19,13 @@
 #endif
 
 #define RTP_HEADER_SIZE 12
-#define RTP_EXTENSION_SIZE 8
+#define RTP_EXTENSION_HEADER_SIZE 4
+#define RTP_EXTENSION_SIZE 4
+#define RTP_EXTENSION_COUNT 2
 #define AUTH_TAG_SIZE 10
 #define AUTH_KEY_SIZE 20
 #define SALT_SIZE 14
-#define MAX_HEADER_SIZE (RTP_HEADER_SIZE + RTP_EXTENSION_SIZE)
+#define MAX_HEADER_SIZE (RTP_HEADER_SIZE + RTP_EXTENSION_HEADER_SIZE + RTP_EXTENSION_COUNT * RTP_EXTENSION_SIZE)
 #define MAX_PAYLOAD_SIZE 1180
 #define BATCH 16
 #define SEND_TIMEOUT_MS 50
@@ -34,6 +37,7 @@ typedef struct
     uint32_t index;
     uint16_t header_len;
     uint16_t payload_len;
+    uint8_t send_time_offset; // 0 without the extension
     bool sealed;
     bool used;
 } packet_info_t;
@@ -51,12 +55,10 @@ struct videosend
 typedef struct
 {
     videosend_t *s;
+    const videosend_stream_t *stream;
     uint32_t next_index;
     uint32_t count;
     uint32_t timestamp;
-    uint32_t ssrc;
-    uint8_t payload_type;
-    uint8_t playout_delay_id;
     bool overflow;
 } packet_writer_t;
 
@@ -64,6 +66,12 @@ static void put_be16(uint8_t *p, uint16_t v)
 {
     p[0] = v >> 8;
     p[1] = v;
+}
+
+static void put_be24(uint8_t *p, uint32_t v)
+{
+    p[0] = v >> 16;
+    put_be16(p + 1, v);
 }
 
 static void put_be32(uint8_t *p, uint32_t v)
@@ -100,6 +108,13 @@ void videosend_free(videosend_t *s)
     free(s);
 }
 
+static uint8_t *put_extension(uint8_t *p, uint8_t id, uint32_t value)
+{
+    p[0] = (uint8_t)(id << 4 | 2);
+    put_be24(p + 1, value);
+    return p + RTP_EXTENSION_SIZE;
+}
+
 static uint8_t *begin_packet(packet_writer_t *w, uint32_t payload_len)
 {
     if (w->count >= VIDEOSEND_HISTORY)
@@ -110,25 +125,36 @@ static uint8_t *begin_packet(packet_writer_t *w, uint32_t payload_len)
     uint32_t index = w->next_index++;
     w->count++;
     uint32_t slot = index % VIDEOSEND_HISTORY;
-    uint8_t *p = w->s->data[slot];
-    p[0] = 0x80;
-    p[1] = w->payload_type;
-    put_be16(p + 2, (uint16_t)index);
-    put_be32(p + 4, w->timestamp);
-    put_be32(p + 8, w->ssrc);
-    uint16_t header_len = RTP_HEADER_SIZE;
-    if (w->playout_delay_id != 0)
+    const videosend_stream_t *stream = w->stream;
+    uint8_t *packet = w->s->data[slot];
+    packet[0] = 0x80;
+    packet[1] = stream->payload_type;
+    put_be16(packet + 2, (uint16_t)index);
+    put_be32(packet + 4, w->timestamp);
+    put_be32(packet + 8, stream->ssrc);
+    uint8_t *p = packet + RTP_HEADER_SIZE;
+    uint8_t send_time_offset = 0;
+    uint16_t extensions = (stream->playout_delay_id != 0) + (stream->abs_send_time_id != 0);
+    if (extensions > 0)
     {
-        p[0] |= 0x10;
-        put_be16(p + 12, 0xBEDE);
-        put_be16(p + 14, 1);
-        p[16] = (uint8_t)(w->playout_delay_id << 4 | 2);
-        p[17] = p[18] = p[19] = 0;
-        header_len += RTP_EXTENSION_SIZE;
+        packet[0] |= 0x10;
+        put_be16(p, 0xBEDE);
+        put_be16(p + 2, extensions);
+        p += RTP_EXTENSION_HEADER_SIZE;
+        if (stream->playout_delay_id != 0)
+            p = put_extension(p, stream->playout_delay_id, 0);
+        if (stream->abs_send_time_id != 0)
+        {
+            send_time_offset = (uint8_t)(p + 1 - packet);
+            p = put_extension(p, stream->abs_send_time_id, 0);
+        }
     }
-    w->s->info[slot] = (packet_info_t){
-        .index = index, .header_len = header_len, .payload_len = (uint16_t)payload_len, .used = true};
-    return p + header_len;
+    w->s->info[slot] = (packet_info_t){.index = index,
+                                       .header_len = (uint16_t)(p - packet),
+                                       .payload_len = (uint16_t)payload_len,
+                                       .send_time_offset = send_time_offset,
+                                       .used = true};
+    return p;
 }
 
 static void packetize_nal(packet_writer_t *w, bool h265, const uint8_t *nal, uint32_t len)
@@ -189,15 +215,10 @@ static const uint8_t *find_start_code(const uint8_t *p, const uint8_t *end)
     return end;
 }
 
-int videosend_packetize(videosend_t *s, bool h265, const uint8_t *frame, uint32_t len, uint32_t first_index,
-                        uint32_t timestamp, uint32_t ssrc, uint8_t payload_type, uint8_t playout_delay_id)
+int videosend_packetize(videosend_t *s, const videosend_stream_t *stream, const uint8_t *frame, uint32_t len,
+                        uint32_t first_index, uint32_t timestamp)
 {
-    packet_writer_t w = {.s = s,
-                         .next_index = first_index,
-                         .timestamp = timestamp,
-                         .ssrc = ssrc,
-                         .payload_type = payload_type,
-                         .playout_delay_id = playout_delay_id};
+    packet_writer_t w = {.s = s, .stream = stream, .next_index = first_index, .timestamp = timestamp};
     const uint8_t *end = frame + len;
     const uint8_t *start = find_start_code(frame, end);
     while (start < end)
@@ -207,7 +228,7 @@ int videosend_packetize(videosend_t *s, bool h265, const uint8_t *frame, uint32_
         const uint8_t *nal_end = next;
         while (nal_end > nal && nal_end[-1] == 0)
             nal_end--;
-        packetize_nal(&w, h265, nal, (uint32_t)(nal_end - nal));
+        packetize_nal(&w, stream->h265, nal, (uint32_t)(nal_end - nal));
         start = next;
     }
     if (w.overflow)
@@ -239,13 +260,24 @@ void videosend_forget(videosend_t *s, uint32_t index)
         info->used = false;
 }
 
-static bool seal(videosend_t *s, uint32_t index)
+// abs_send_time is the wall clock as 6 bits of seconds and 18 bits of
+// fraction.
+static uint32_t abs_send_time(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_REALTIME, &now);
+    return ((uint32_t)now.tv_sec & 0x3f) << 18 | (uint32_t)(((uint64_t)now.tv_nsec << 18) / 1000000000);
+}
+
+static bool seal(videosend_t *s, uint32_t index, uint32_t send_time)
 {
     packet_info_t *info = find_packet(s, index);
     if (info == NULL)
         return false;
     uint8_t *packet = s->data[index % VIDEOSEND_HISTORY];
     uint8_t *payload = packet + info->header_len;
+    if (info->send_time_offset != 0)
+        put_be24(packet + info->send_time_offset, send_time);
 
     uint8_t iv[16] = {0};
     memcpy(iv, s->salt, SALT_SIZE);
@@ -356,9 +388,10 @@ int videosend_send(videosend_t *s, int fd, const struct sockaddr *addr, socklen_
     for (uint32_t done = 0; done < count;)
     {
         uint32_t n = count - done < BATCH ? count - done : BATCH;
+        uint32_t send_time = abs_send_time();
         for (uint32_t i = 0; i < n; i++)
         {
-            if (!seal(s, first_index + done + i))
+            if (!seal(s, first_index + done + i, send_time))
                 return EINVAL;
         }
         int err = send_batch(s, fd, addr, addr_len, first_index + done, n);
