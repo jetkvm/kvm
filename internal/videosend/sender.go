@@ -222,7 +222,8 @@ func (s *Sender) resend(nack *rtcp.TransportLayerNack) {
 	for _, pair := range nack.Nacks {
 		pair.Range(func(sequence uint16) bool {
 			if !limit {
-				return s.engine.resend(r, sequence) == nil
+				_, err := s.engine.resend(r, sequence)
+				return err == nil
 			}
 			if int16(sequence-uint16(s.overrunEnd)) < 0 && s.nextIndex-s.overrunEnd < 1<<15 {
 				// The rest of its frame was not sent again.
@@ -233,8 +234,11 @@ func (s *Sender) resend(nack *rtcp.TransportLayerNack) {
 				s.overrun.Store(true)
 				return false
 			}
-			s.resendCredit -= resendShare
-			return s.engine.resend(r, sequence) == nil
+			sent, err := s.engine.resend(r, sequence)
+			if sent {
+				s.resendCredit -= resendShare
+			}
+			return err == nil
 		})
 	}
 }

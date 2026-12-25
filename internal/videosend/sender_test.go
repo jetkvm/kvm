@@ -329,19 +329,29 @@ func TestLostPacketsAreSentAgainWithinTheBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.sender.mu.Lock()
-	before := c.sender.resendCredit
-	c.sender.mu.Unlock()
-	nack := &rtcp.TransportLayerNack{
-		MediaSSRC: uint32(track.SSRC()),
-		Nacks:     rtcp.NackPairsFromSequenceNumbers([]uint16{packet.SequenceNumber}),
+	credit := func() int {
+		c.sender.mu.Lock()
+		defer c.sender.mu.Unlock()
+		return c.sender.resendCredit
 	}
+	request := func(sequence uint16) *rtcp.TransportLayerNack {
+		return &rtcp.TransportLayerNack{
+			MediaSSRC: uint32(track.SSRC()),
+			Nacks:     rtcp.NackPairsFromSequenceNumbers([]uint16{sequence}),
+		}
+	}
+	before := credit()
+	for range 2 * resendBurst {
+		c.sender.resend(request(packet.SequenceNumber))
+	}
+	if credit() != before || c.sender.Overrun() {
+		t.Fatalf("credit went from %d to %d for a packet that Pion sent", before, credit())
+	}
+	nack := request(packet.SequenceNumber + 1)
 	for range 2 * resendBurst {
 		c.sender.resend(nack)
 	}
-	c.sender.mu.Lock()
-	after := c.sender.resendCredit
-	c.sender.mu.Unlock()
+	after := credit()
 	if before < resendBurst || after != 0 {
 		t.Fatalf("credit went from %d to %d, want it used up", before, after)
 	}
@@ -350,10 +360,8 @@ func TestLostPacketsAreSentAgainWithinTheBudget(t *testing.T) {
 	}
 	c.write(t, nalUnit([]byte{0x41}, 1100*resendShare), 32*time.Millisecond)
 	c.sender.resend(nack)
-	c.sender.mu.Lock()
-	defer c.sender.mu.Unlock()
-	if c.sender.resendCredit < resendShare {
-		t.Fatalf("credit %d after %d packets of video and a request from before the overrun", c.sender.resendCredit, resendShare)
+	if credit() < resendShare {
+		t.Fatalf("credit %d after %d packets of video and a request from before the overrun", credit(), resendShare)
 	}
 }
 
