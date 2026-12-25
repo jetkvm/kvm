@@ -26,3 +26,8 @@ test("a time that rounds up to the next unit is shown in that unit", () => {
 test("a time just short of rounding up stays in the smaller unit", () => {
   assert.deepEqual(timeAgoPart(-3569), { value: -59, unit: "minutes" });
 });
+
+test("past and future half units pick the same unit", () => {
+  assert.deepEqual(timeAgoPart(59.5), { value: 1, unit: "minutes" });
+  assert.deepEqual(timeAgoPart(-59.5), { value: -1, unit: "minutes" });
+});

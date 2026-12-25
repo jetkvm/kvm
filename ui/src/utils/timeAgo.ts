@@ -18,7 +18,7 @@ export function timeAgoPart(seconds: number): TimeAgoPart | undefined {
       // 59.6 minutes rounds to 60, which reads as "1 hour ago", not "60 minutes ago"
       const value = Math.round(duration);
       const next = DIVISIONS[i + 1];
-      if (next && Math.abs(value) >= division.amount) {
+      if (next && Math.round(Math.abs(duration)) >= division.amount) {
         return { value: Math.round(duration / division.amount), unit: next.name };
       }
       return { value, unit: division.name };
