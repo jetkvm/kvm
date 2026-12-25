@@ -408,13 +408,14 @@ type fakeVideo struct {
 	keyframePending uint32
 	keyframeDone    []keyframeDoneEvent
 
-	manual       bool
-	stale        bool
-	estimateKbps uint32
-	sentKbps     uint32
-	intervalMS   int64
-	ceilingKbps  uint32
-	usOffset     int64
+	manual                                  bool
+	stale                                   bool
+	newRoute, overrun, clear, lossy, slower bool
+	estimateKbps                            uint32
+	sentKbps                                uint32
+	intervalMS                              int64
+	ceilingKbps                             uint32
+	usOffset                                int64
 }
 
 func newFakeVideo(t *testing.T, clock *fakePlatform) *fakeVideo {
@@ -521,7 +522,8 @@ func (v *fakeVideo) KeyframeDone(generation uint32, delivered bool) {
 func (v *fakeVideo) VideoNetwork(ceilingKbps uint32) VideoNetwork {
 	now := v.clock.now
 	v.ceilingKbps = ceilingKbps
-	n := VideoNetwork{Adaptive: !v.manual}
+	n := VideoNetwork{Adaptive: !v.manual, NewRoute: v.newRoute, Overrun: v.overrun}
+	v.newRoute = false
 	if now/1000 != v.intervalMS/1000 {
 		v.intervalMS = now
 		n.Interval = true
@@ -530,6 +532,7 @@ func (v *fakeVideo) VideoNetwork(ceilingKbps uint32) VideoNetwork {
 			n.EstimateKbps = ceilingKbps
 		}
 		n.Cut = !v.stale
+		n.Clear, n.Lossy, n.Slower = v.clear, v.lossy, v.slower
 		n.SentKbps = v.sentKbps
 	}
 	return n

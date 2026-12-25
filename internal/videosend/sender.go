@@ -18,10 +18,21 @@ import (
 	"github.com/jetkvm/kvm/internal/playoutdelay"
 )
 
+// AbsSendTimeURI names the header extension that the browser estimates the
+// bandwidth of the route from.
+const AbsSendTimeURI = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time"
+
 const (
 	pionInterval = time.Second
 	lastIndex    = 1<<32 - 1<<16
 	pacedBatch   = 16
+
+	// With LimitResends, every resendShare video packets allow one packet to be
+	// sent again, and resendBurst of them can be saved up. Without a limit, a
+	// route that is too slow for the video loses the repeated packets too, and
+	// the requests for them fill it: the KVM sent 58 Mbit/s for a video of 15.
+	resendShare = 8
+	resendBurst = 256
 )
 
 var errInterrupted = errors.New("the connection changed before the whole frame was sent")
@@ -30,6 +41,7 @@ type stream struct {
 	ssrc           uint32
 	payloadType    uint8
 	playoutDelayID uint8
+	absSendTimeID  uint8
 	h265           bool
 	writer         interceptor.RTPWriter
 }
@@ -37,8 +49,11 @@ type stream struct {
 type Sender struct {
 	interceptor.NoOp
 
-	net    *routeNet
-	stream atomic.Pointer[stream]
+	net          *routeNet
+	stream       atomic.Pointer[stream]
+	limitResends atomic.Bool
+	// overrun is true from an overrun until Overrun reports it.
+	overrun atomic.Bool
 
 	// frameMu keeps the packets of two frames apart: a paced send releases mu
 	// between its batches. It is locked before mu.
@@ -52,6 +67,10 @@ type Sender struct {
 	timestamp     uint32
 	baseTimestamp uint32
 	lastPion      time.Time
+	// resendCredit is in video packets: resendShare for each packet to resend.
+	resendCredit int
+	// overrunEnd is the first packet after the last overrun.
+	overrunEnd uint64
 }
 
 func New() (*Sender, error) {
@@ -59,7 +78,8 @@ func New() (*Sender, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Sender{net: n, nextIndex: uint64(rand.N(1 << 15)), baseTimestamp: rand.Uint32()}, nil
+	return &Sender{net: n, nextIndex: uint64(rand.N(1 << 15)), baseTimestamp: rand.Uint32(),
+		resendCredit: resendBurst * resendShare}, nil
 }
 
 func (s *Sender) Configure(settings *webrtc.SettingEngine, registry *interceptor.Registry) error {
@@ -115,16 +135,31 @@ func (s *Sender) BindLocalStream(info *interceptor.StreamInfo, writer intercepto
 		writer:      writer,
 	}
 	for _, extension := range info.RTPHeaderExtensions {
-		if extension.URI == playoutdelay.URI {
+		switch extension.URI {
+		case playoutdelay.URI:
 			st.playoutDelayID = uint8(extension.ID)
+		case AbsSendTimeURI:
+			st.absSendTimeID = uint8(extension.ID)
 		}
+	}
+	if st.absSendTimeID != 0 {
+		st.writer = interceptor.RTPWriterFunc(func(header *rtp.Header, payload []byte, attributes interceptor.Attributes) (int, error) {
+			sendTime, err := rtp.NewAbsSendTimeExtension(time.Now()).Marshal()
+			if err != nil {
+				return 0, err
+			}
+			if err := header.SetExtension(st.absSendTimeID, sendTime); err != nil {
+				return 0, err
+			}
+			return writer.Write(header, payload, attributes)
+		})
 	}
 	s.stream.Store(st)
 	return interceptor.RTPWriterFunc(func(header *rtp.Header, payload []byte, attributes interceptor.Attributes) (int, error) {
 		header.SequenceNumber = uint16(s.nextIndex)
 		header.Timestamp = s.timestamp
 		s.nextIndex++
-		return writer.Write(header, payload, attributes)
+		return st.writer.Write(header, payload, attributes)
 	})
 }
 
@@ -156,6 +191,18 @@ func (s *Sender) BindRTCPReader(reader interceptor.RTCPReader) interceptor.RTCPR
 	})
 }
 
+// LimitResends is for a source that sends a keyframe when Overrun reports
+// one.
+func (s *Sender) LimitResends(limit bool) {
+	s.limitResends.Store(limit)
+}
+
+// Overrun reports whether the browser lost more packets since the last call
+// than the sender sends again.
+func (s *Sender) Overrun() bool {
+	return s.overrun.Swap(false)
+}
+
 func (s *Sender) resend(nack *rtcp.TransportLayerNack) {
 	st, r := s.stream.Load(), s.net.current.Load()
 	if st == nil || r == nil || nack.MediaSSRC != st.ssrc {
@@ -166,8 +213,22 @@ func (s *Sender) resend(nack *rtcp.TransportLayerNack) {
 	if s.engine == nil {
 		return
 	}
+	limit := s.limitResends.Load()
 	for _, pair := range nack.Nacks {
 		pair.Range(func(sequence uint16) bool {
+			if !limit {
+				return s.engine.resend(r, sequence) == nil
+			}
+			if int16(sequence-uint16(s.overrunEnd)) < 0 && s.nextIndex-s.overrunEnd < 1<<15 {
+				// The rest of its frame was not sent again.
+				return true
+			}
+			if s.resendCredit < resendShare {
+				s.overrunEnd = s.nextIndex
+				s.overrun.Store(true)
+				return false
+			}
+			s.resendCredit -= resendShare
 			return s.engine.resend(r, sequence) == nil
 		})
 	}
@@ -209,6 +270,7 @@ func (s *Sender) writeDirect(frame []byte) (sent bool, err error) {
 		return false, nil
 	}
 	s.nextIndex += uint64(count)
+	s.resendCredit = min(s.resendCredit+count, resendBurst*resendShare)
 	if now := time.Now(); now.Sub(s.lastPion) >= pionInterval {
 		s.lastPion = now
 		header := &rtp.Header{

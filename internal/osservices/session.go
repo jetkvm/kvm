@@ -64,12 +64,13 @@ const (
 	// SPS and PPS (and VPS) kept from the stream for keyframes that come
 	// without them.
 	videoParameterSetsMax = 1024
-	// Static targets sent in video.config when the settings name none.
-	videoKbps720p  = 5000
-	videoKbps1080p = 8000
-	videoKbps1440p = 12000
-	// The hardware path's ceiling for any target.
-	videoKbpsMax = 12000
+	// Static targets sent in video.config when the settings name none. The
+	// network's estimate lowers them on a route that carries less.
+	videoKbps720p  = 10000
+	videoKbps1080p = 15000
+	videoKbps1440p = 20000
+	// The ceiling for any target.
+	videoKbpsMax = 20000
 	videoFPSMax  = 60
 	// The uplink holds the stream back when frames wait for a slot this
 	// share of the time (permille) in this many intervals in a row.
@@ -301,8 +302,17 @@ type KeyframePlatform interface {
 type VideoNetwork struct {
 	// Adaptive: the target follows the receiver feedback.
 	Adaptive bool
+	// NewRoute: the first call for another browser. Nothing is known yet
+	// about the route to it.
+	NewRoute bool
 	// Interval: an interval of about a second ended since the last call.
-	Interval     bool
+	Interval bool
+	// The browser's reports about the interval. Lossy: it lost a part.
+	// Slower: it estimates less than it was sent, as when a queue on the
+	// route grows. Clear: neither. None is set without a report.
+	Clear, Lossy, Slower bool
+	// The route just lost more than the platform sends again.
+	Overrun      bool
 	EstimateKbps uint32
 	Cut          bool
 	SentKbps     uint32

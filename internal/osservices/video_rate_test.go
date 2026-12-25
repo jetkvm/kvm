@@ -58,10 +58,12 @@ func TestVideoRateFollowsTheNetwork(t *testing.T) {
 	h.videoWait(1000)
 	h.expectNone()
 	h.videoWait(1000)
-	h.expectVideoConfig(true, 1920, 1080, 4000, 60)
+	h.expectVideoConfig(true, 1920, 1080, 7500, 60)
 	h.videoWait(1000)
 	h.expectNone()
 	h.videoWait(1000)
+	h.expectVideoConfig(true, 1920, 1080, 3800, 60)
+	h.videoWait(2000)
 	h.expectVideoConfig(true, 1920, 1080, 3000, 60)
 	h.videoStatus(true, false, 1920, 1080, 30, 0)
 	if h.v.streams != 1 {
@@ -74,6 +76,8 @@ func TestVideoRateFollowsTheNetwork(t *testing.T) {
 	h.expectVideoConfig(true, 1920, 1080, 4500, 60)
 	h.videoWait(10000)
 	h.expectVideoConfig(true, 1920, 1080, 6700, 60)
+	h.videoWait(10000)
+	h.expectVideoConfig(true, 1920, 1080, 10000, 60)
 	h.videoWait(10000)
 	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
 	h.videoWait(60000)
@@ -89,7 +93,7 @@ func TestVideoRateStaleEstimate(t *testing.T) {
 	h := videoShow(t)
 	h.v.estimateKbps = 1000
 	h.videoWait(2000)
-	h.expectVideoConfig(true, 1920, 1080, 4000, 60)
+	h.expectVideoConfig(true, 1920, 1080, 7500, 60)
 	h.v.stale = true
 	h.videoWait(20000)
 	h.expectNone()
@@ -100,7 +104,7 @@ func TestVideoRateStaleEstimate(t *testing.T) {
 // keyframe, spans two intervals and does not.
 func TestVideoRateUnderPressure(t *testing.T) {
 	h := videoShow(t)
-	h.v.sentKbps = 6000
+	h.v.sentKbps = 12000
 	h.videoWait(500)
 	h.sendFrameAfterWait(900)
 	h.videoWait(2600)
@@ -108,61 +112,63 @@ func TestVideoRateUnderPressure(t *testing.T) {
 	h.videoPressure(2, 30)
 	h.expectNone()
 	h.videoPressure(1, 30)
-	h.expectVideoConfig(true, 1920, 1080, 5100, 60)
+	h.expectVideoConfig(true, 1920, 1080, 10200, 60)
 }
 
-// A sender that sends more than its target is cut from the target: 5800
-// kbit/s sent for a target of 5100 give 4300, which 85 % of 5800 would not
+// A sender that sends more than its target is cut from the target: 11500
+// kbit/s sent for a target of 10200 give 8600, which 85 % of 11500 would not
 // do.
 func TestVideoRateUnderPressureFromASenderOverItsTarget(t *testing.T) {
 	h := videoShow(t)
-	h.v.sentKbps = 6000
+	h.v.sentKbps = 12000
 	h.videoPressure(3, 30)
-	h.expectVideoConfig(true, 1920, 1080, 5100, 60)
-	h.v.sentKbps = 5800
+	h.expectVideoConfig(true, 1920, 1080, 10200, 60)
+	h.v.sentKbps = 11500
 	h.videoPressure(1, 30)
 	h.expectNone()
 	h.videoPressure(1, 30)
-	h.expectVideoConfig(true, 1920, 1080, 4300, 60)
+	h.expectVideoConfig(true, 1920, 1080, 8600, 60)
 }
 
 // The sender delivered 30 frames per second while none waited. With
 // frames waiting, the KVM takes 20 of them: it carries two thirds of the
-// 7000 kbit/s it sent, and the cut is half at most. At the new target the
+// 13000 kbit/s it sent, and the cut is half at most. At the new target the
 // sender has not shown what it delivers, so 20 frames are not counted
 // against 30.
 func TestVideoRateUnderPressureWithFewerFrames(t *testing.T) {
 	h := videoShow(t)
-	h.v.sentKbps = 7000
+	h.v.sentKbps = 13000
 	h.videoFrames(3, 30)
 	h.expectNone()
 	h.videoPressure(3, 20)
-	h.expectVideoConfig(true, 1920, 1080, 4000, 60)
-	h.v.sentKbps = 4400
+	h.expectVideoConfig(true, 1920, 1080, 7500, 60)
+	h.v.sentKbps = 7500
 	h.videoPressure(2, 20)
-	h.expectVideoConfig(true, 1920, 1080, 3400, 60)
+	h.expectVideoConfig(true, 1920, 1080, 6300, 60)
 }
 
 // A sender that delivers 20 frames per second by itself is not taken for a
 // stream that the KVM holds back.
 func TestVideoRateUnderPressureAtTheSendersFrameRate(t *testing.T) {
 	h := videoShow(t)
-	h.v.sentKbps = 7000
+	h.v.sentKbps = 13000
 	h.videoFrames(3, 20)
 	h.expectNone()
 	h.videoPressure(3, 20)
-	h.expectVideoConfig(true, 1920, 1080, 5900, 60)
+	h.expectVideoConfig(true, 1920, 1080, 11000, 60)
 }
 
-// Under 1.5 Mbit/s at 1080p the frame rate halves; the stream the sender
+// Under 1.4 Mbit/s at 1080p the frame rate halves; the stream the sender
 // restarts at 15 fps keeps the adapted target.
 func TestVideoRateHalvesTheFrameRate(t *testing.T) {
 	h := videoShow(t)
 	h.v.estimateKbps = 1000
 	h.videoWait(2000)
-	h.expectVideoConfig(true, 1920, 1080, 4000, 60)
+	h.expectVideoConfig(true, 1920, 1080, 7500, 60)
 	h.videoWait(2000)
-	h.expectVideoConfig(true, 1920, 1080, 2000, 60)
+	h.expectVideoConfig(true, 1920, 1080, 3800, 60)
+	h.videoWait(2000)
+	h.expectVideoConfig(true, 1920, 1080, 1900, 60)
 	h.videoWait(2000)
 	h.expectVideoConfig(true, 1920, 1080, 1000, 30)
 	p := h.videoStatusPayload(true, true, 1920, 1080, 30, 0)
@@ -176,9 +182,7 @@ func TestVideoRateHalvesTheFrameRate(t *testing.T) {
 	h.videoWait(10000)
 	h.expectVideoConfig(true, 1920, 1080, 1500, 30)
 	h.videoWait(10000)
-	h.expectVideoConfig(true, 1920, 1080, 2200, 30)
-	h.videoWait(10000)
-	h.expectVideoConfig(true, 1920, 1080, 3300, 60)
+	h.expectVideoConfig(true, 1920, 1080, 2200, 60)
 }
 
 // A manual video quality puts the static target back at once and does not
@@ -189,19 +193,19 @@ func TestVideoRateManualAndFixed(t *testing.T) {
 	h := videoShow(t)
 	h.v.estimateKbps = 3000
 	h.videoWait(2000)
-	h.expectVideoConfig(true, 1920, 1080, 4000, 60)
+	h.expectVideoConfig(true, 1920, 1080, 7500, 60)
 	h.v.manual = true
 	h.videoWait(100)
 	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
 	h.videoWait(30000)
 	h.expectNone()
-	h.v.sentKbps = 5000
+	h.v.sentKbps = 10000
 	h.videoPressure(3, 26)
-	h.expectVideoConfig(true, 1920, 1080, 4200, 60)
+	h.expectVideoConfig(true, 1920, 1080, 8500, 60)
 	h.videoWait(9000)
 	h.expectNone()
 	h.videoWait(1000)
-	h.expectVideoConfig(true, 1920, 1080, 6300, 60)
+	h.expectVideoConfig(true, 1920, 1080, 12700, 60)
 	h.videoWait(10000)
 	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
 
@@ -235,9 +239,11 @@ func TestVideoRateRestarts(t *testing.T) {
 	h.videoWait(1000)
 	h.expectNone()
 	h.videoWait(1000)
-	h.expectVideoConfig(true, 2560, 1440, 6000, 60)
+	h.expectVideoConfig(true, 2560, 1440, 10000, 60)
 	h.videoWait(2000)
-	h.expectVideoConfig(true, 2560, 1440, 3000, 60)
+	h.expectVideoConfig(true, 2560, 1440, 5000, 60)
+	h.videoWait(2000)
+	h.expectVideoConfig(true, 2560, 1440, 2500, 60)
 	h.videoWait(2000)
 	h.expectVideoConfig(true, 2560, 1440, 1500, 30)
 
@@ -256,9 +262,11 @@ func TestVideoRateRestarts(t *testing.T) {
 	h.videoStatus(true, true, 1920, 1080, 30, 0)
 	h.v.estimateKbps = 1000
 	h.videoWait(2000)
-	h.expectVideoConfig(true, 1920, 1080, 4000, 1)
+	h.expectVideoConfig(true, 1920, 1080, 7500, 1)
 	h.videoWait(2000)
-	h.expectVideoConfig(true, 1920, 1080, 2000, 1)
+	h.expectVideoConfig(true, 1920, 1080, 3800, 1)
+	h.videoWait(2000)
+	h.expectVideoConfig(true, 1920, 1080, 1900, 1)
 	h.videoWait(2000)
 	h.expectVideoConfig(true, 1920, 1080, 1000, 1)
 }
@@ -269,4 +277,99 @@ func TestVideoConfigFollowsTheSendersMaxFPS(t *testing.T) {
 	h.registerVideo(1920, 1080, 30)
 	h.s.DisplayStatus(true, true)
 	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 30)
+}
+
+// The stream to another browser starts low and climbs each second while the
+// browser gets everything. A second without a report raises nothing.
+func TestVideoRateClimbsOnANewRoute(t *testing.T) {
+	h := videoShow(t)
+	h.v.newRoute = true
+	h.videoWait(100)
+	h.expectVideoConfig(true, 1920, 1080, 5000, 60)
+	h.videoWait(3000)
+	h.expectNone()
+	h.v.clear = true
+	for _, kbps := range []uint32{7500, 11200, videoKbps1080p} {
+		h.videoWait(1000)
+		h.expectVideoConfig(true, 1920, 1080, kbps, 60)
+	}
+	h.videoWait(30000)
+	h.expectNone()
+}
+
+// videoClimb is a climb that got to 11200 kbps.
+func videoClimb(t *testing.T) *harness {
+	h := videoShow(t)
+	h.v.newRoute, h.v.clear = true, true
+	h.videoWait(100)
+	h.expectVideoConfig(true, 1920, 1080, 5000, 60)
+	h.videoWait(1000)
+	h.expectVideoConfig(true, 1920, 1080, 7500, 60)
+	h.videoWait(1000)
+	h.expectVideoConfig(true, 1920, 1080, 11200, 60)
+	return h
+}
+
+// A route with a long queue loses nothing at first: the browser's falling
+// estimate ends the climb at the last target that the route carried. From
+// there the target raises as slowly as after any cut, and only to just under
+// the one that failed.
+func TestVideoRateClimbEndsWithTheRoute(t *testing.T) {
+	h := videoClimb(t)
+	h.v.clear, h.v.slower = false, true
+	h.videoWait(1000)
+	h.expectVideoConfig(true, 1920, 1080, 7500, 60)
+	h.v.clear, h.v.slower = true, false
+	h.videoWait(9000)
+	h.expectNone()
+	h.videoWait(1000)
+	h.expectVideoConfig(true, 1920, 1080, 10000, 60)
+	h.v.lossy = true
+	h.videoWait(1000)
+	h.expectVideoConfig(true, 1920, 1080, 7500, 60)
+	h.v.lossy = false
+	h.videoWait(19000)
+	h.expectNone()
+	h.videoWait(1000)
+	h.expectVideoConfig(true, 1920, 1080, 9000, 60)
+}
+
+// An overrun route halves the target before the interval ends, and again
+// only when the last cut had its time.
+func TestVideoRateHalvesOnAnOverrun(t *testing.T) {
+	h := videoClimb(t)
+	h.v.clear, h.v.overrun = false, true
+	h.videoWait(100)
+	h.expectVideoConfig(true, 1920, 1080, 5600, 60)
+	h.videoWait(900)
+	h.expectNone()
+	h.videoWait(100)
+	h.expectVideoConfig(true, 1920, 1080, 2800, 60)
+	h.v.clear, h.v.overrun = true, false
+	h.videoWait(9000)
+	h.expectNone()
+}
+
+// The first keyframe for a browser is already under the target for a new
+// route, and a browser with another codec does not end the climb.
+func TestVideoRateStartsLowForTheFirstKeyframe(t *testing.T) {
+	h := newHarness(t, hooksVideo, settings1080p())
+	h.videoFlags |= VideoCodecFlagH265
+	h.openSession()
+	h.registerVideo(3840, 2160, 60)
+	h.v.newRoute, h.v.clear = true, true
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, 5000, 60)
+	h.videoStatus(true, true, 1920, 1080, 60, 0)
+	h.videoWait(500)
+	h.expectNone()
+
+	settings := settings1080p()
+	settings.Codec = CodecH265
+	h.s.ApplySettings(settings)
+	h.expectVideoConfig(true, 1920, 1080, 5000, 60)
+	h.videoStatus(true, true, 1920, 1080, 60, 0)
+	// The new stream has a full interval at its target first.
+	h.videoWait(1500)
+	h.expectVideoConfig(true, 1920, 1080, 7500, 60)
 }
