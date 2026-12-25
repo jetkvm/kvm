@@ -255,16 +255,17 @@ func TestVideoCodecChangeWhileShowing(t *testing.T) {
 	}
 
 	// With another display size, the sender hears of the new codec later.
-	settings.Width, settings.Height = 1280, 720
-	h.s.ApplySettings(settings)
+	smaller := settings1080p()
+	smaller.Width, smaller.Height = 1280, 720
+	h.s.ApplySettings(smaller)
+	smaller.Codec = CodecH265
+	h.s.ApplySettings(smaller)
 	old := h.videoStatusPayload(true, false, 1920, 1080, 30, 0)
 	old[2] = byte(CodecH264)
 	h.send(svcVideo, kVideoStatus, old)
 	if h.source() != SourceGuest || h.v.streams != 3 {
 		t.Fatalf("a status of the previous codec: source %v streams %d", h.source(), h.v.streams)
 	}
-	settings = settings1080p()
-	settings.Codec = CodecH265
 
 	// A sender without H.265.
 	h = videoShow(t)
