@@ -81,6 +81,7 @@ func (s *Session) videoStopStream() {
 	s.frameRelease()
 	s.giveBackKeyframe(false)
 	s.videoStreamStarted = false
+	s.videoDisplayChange = false
 	s.videoResetPending = false
 	if s.videoSource == SourceSwitchingToGuest || s.videoSource == SourceGuest {
 		s.video.VideoStopped()
@@ -151,6 +152,7 @@ func (s *Session) videoPresent() bool {
 // display is up.
 func (s *Session) videoPresentAgain() {
 	s.videoConfigEnabled = false
+	s.videoDisplayChange = s.videoStreamStarted
 	if !s.videoPresent() {
 		s.faultService(ServiceVideo, videoNotPresented)
 	}
@@ -432,6 +434,7 @@ func (s *Session) handleEnabledStatus(payload []byte) {
 		// Stale: the KVM has asked the sender to stop.
 		return
 	}
+	s.videoDisplayChange = s.videoDisplayChange && !s.videoConfigEnabled
 	width := le.Uint32(payload[4:])
 	height := le.Uint32(payload[8:])
 	nativeFPS := le.Uint32(payload[12:])
@@ -454,10 +457,12 @@ func (s *Session) handleDisabledStatus(payload []byte) {
 		s.videoDisablePending = false
 		return
 	}
-	if s.videoSource == SourceGuest && !s.videoConfigEnabled {
+	if s.videoSource == SourceGuest && s.videoDisplayChange {
 		// The sender lost the display that videoPresentAgain changes. It
-		// gets video.config again once the display is back.
+		// gets video.config again once the display is back, also when it
+		// got one that crossed this status.
 		s.videoStopStream()
+		s.videoConfigEnabled = false
 		return
 	}
 	if !s.videoDisablePending && s.videoSource != SourceGuest &&
