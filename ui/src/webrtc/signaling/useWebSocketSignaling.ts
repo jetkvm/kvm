@@ -10,6 +10,7 @@ import { isLinuxDesktop } from "@/utils";
 import { useRTCStore, useUiStore } from "@hooks/stores";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 
+import { measurePlayoutMaxMs } from "../playoutDelay";
 import { leaveForDeviceVersion } from "./deviceVersion";
 import type { SignalingHook } from "./types";
 
@@ -471,6 +472,7 @@ export const useWebSocketSignaling: SignalingHook = ({
       return;
     }
     activePeerRef.current = pc;
+    const playoutMaxMs = measurePlayoutMaxMs();
 
     // Set up event listeners and data channels
     pc.onconnectionstatechange = () => {
@@ -487,12 +489,12 @@ export const useWebSocketSignaling: SignalingHook = ({
 
         offerDeviceCodecs(pc);
 
-        const offer = await pc.createOffer();
+        const [offer, videoPlayoutMaxMs] = await Promise.all([pc.createOffer(), playoutMaxMs]);
         if (!isCurrentPeer(pc)) return;
         await pc.setLocalDescription(offer);
         if (!isCurrentPeer(pc)) return;
         const sd = btoa(JSON.stringify(pc.localDescription));
-        sendWebRTCSignal("offer", { sd: sd });
+        sendWebRTCSignal("offer", { sd, videoPlayoutMaxMs });
       } catch (e) {
         if (!isCurrentPeer(pc)) return;
         console.error(

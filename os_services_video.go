@@ -43,10 +43,13 @@ type guestVideo struct {
 	s *osServicesService
 
 	// owned: service video owns the display, from DisplayPresent until
-	// DisplayRestore completed. presented: its EDID is on the target.
+	// DisplayRestore completed. presented: its EDID is on the target. edid is
+	// the EDID of the newest DisplayPresent, a pointer of its own for each
+	// one, or nil after a DisplayRestore. displayMu guards their changes.
+	displayMu sync.Mutex
 	owned     atomic.Bool
 	presented atomic.Bool
-	edid      atomic.Value // string
+	edid      atomic.Pointer[string]
 
 	// Display changes run in order on one goroutine, outside the session
 	// lock. restartGeneration, of that goroutine, cancels a pending start
@@ -71,7 +74,6 @@ type guestVideo struct {
 
 func (v *guestVideo) init(s *osServicesService) {
 	v.s = s
-	v.edid.Store("")
 	v.ops = make(chan func(), 32)
 	v.frames = make(chan guestFrame, guestFrameQueue)
 	v.pool.New = func() any {
@@ -114,20 +116,23 @@ func (v *guestVideo) wantKeyframe() {
 
 // --- VideoPlatform (called with the session lock held) ---------------------------
 
-func (s *osServicesService) DisplayPresent(width, height, serial uint32) bool {
+func (s *osServicesService) DisplayPresent(width, height, serial uint32, fast bool) bool {
 	if !edid.Supported(int(width), int(height)) {
 		return false
 	}
-	data, err := edid.Build(int(width), int(height), serial)
+	data, err := edid.Build(int(width), int(height), serial, fast)
 	if err != nil {
 		return false
 	}
 	v := &s.video
+	hex := edid.Hex(data)
+	want := &hex
+	v.displayMu.Lock()
 	v.presented.Store(false)
 	v.owned.Store(true)
-	go vncScreenChanged()
-	want := edid.Hex(data)
 	v.edid.Store(want)
+	v.displayMu.Unlock()
+	go vncScreenChanged()
 	v.ops <- func() {
 		// A restore or another display came after this one: that
 		// operation changes the display.
@@ -141,11 +146,9 @@ func (s *osServicesService) DisplayPresent(width, height, serial uint32) bool {
 		stopNativeVideo()
 		if err := changeHostDisplay("os_services_present"); err != nil {
 			osServicesLogger.Warn().Err(err).Msg("cannot present the KVM display")
-			// An operation that came during the change has the display.
-			if !v.edid.CompareAndSwap(want, "") {
+			if !v.displayChanged(want, false) {
 				return
 			}
-			v.owned.Store(false)
 			go vncScreenChanged()
 			// The failed change can leave the target without a display.
 			if err := reapplyHostDisplayAdvertisement("os_services_present_failed"); err != nil {
@@ -153,33 +156,47 @@ func (s *osServicesService) DisplayPresent(width, height, serial uint32) bool {
 			}
 			return
 		}
-		if v.edid.Load() != want {
-			return
+		if v.displayChanged(want, true) {
+			osServicesLogger.Info().Uint32("width", width).Uint32("height", height).Bool("fast", fast).Msg("KVM display presented for service video")
 		}
-		osServicesLogger.Info().Uint32("width", width).Uint32("height", height).Msg("KVM display presented for service video")
-		v.presented.Store(true)
+	}
+	return true
+}
+
+// displayChanged ends the display change for the EDID want, which leaves the
+// KVM display on the target or not. It returns false, and changes nothing, when
+// a request that came during the change has the display.
+func (v *guestVideo) displayChanged(want *string, presented bool) bool {
+	v.displayMu.Lock()
+	defer v.displayMu.Unlock()
+	if v.edid.Load() != want {
+		return false
+	}
+	v.presented.Store(presented)
+	if !presented {
+		v.owned.Store(false)
+		v.edid.Store(nil)
 	}
 	return true
 }
 
 func (s *osServicesService) DisplayRestore() {
 	v := &s.video
-	v.edid.Store("")
+	v.displayMu.Lock()
+	v.edid.Store(nil)
+	v.displayMu.Unlock()
 	v.ops <- func() {
 		// A display was presented after this restore: that operation
 		// changes the display, and the display stays owned.
-		if v.edid.Load() != "" {
+		if v.edid.Load() != nil {
 			return
 		}
 		if err := changeHostDisplay("os_services_restore"); err != nil {
 			osServicesLogger.Warn().Err(err).Msg("cannot restore the hardware capture's EDID")
 		}
-		// A present that came during the change has the display.
-		if v.edid.Load() != "" {
+		if !v.displayChanged(nil, false) {
 			return
 		}
-		v.presented.Store(false)
-		v.owned.Store(false)
 		go vncScreenChanged()
 		osServicesLogger.Info().Msg("hardware capture restored")
 		v.restartGeneration++

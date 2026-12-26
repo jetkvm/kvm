@@ -12,6 +12,7 @@ import (
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/osservices"
 	"github.com/jetkvm/kvm/internal/osservices/ffs"
+	"github.com/jetkvm/kvm/internal/playoutdelay"
 	"github.com/jetkvm/kvm/internal/usbgadget"
 	"github.com/jetkvm/kvm/internal/videosend"
 	"github.com/pion/webrtc/v4"
@@ -364,7 +365,7 @@ func testVideoFromBeforeTheConnection(t *testing.T, source videoClockSource) {
 	unit := func(header, id byte) []byte { return []byte{0, 0, 0, 1, header, 0x88, 0x80 | id} }
 
 	session := &Session{codecMimeType: webrtc.MimeTypeH264}
-	session.videoSender, _ = videosend.New()
+	session.videoSender, _ = videosend.New(playoutdelay.Factory{})
 	for id, header := range []byte{0x41, 0x65, 0x41, 0x65, 0x41, 0x41} {
 		if _, sent, err := session.writeVideoFrame(source, unit(header, byte(id)), time.Duration(id)*20*time.Millisecond); sent || err != nil {
 			t.Fatalf("frame %d before the connection: sent %v, error %v", id, sent, err)

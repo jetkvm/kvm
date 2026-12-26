@@ -6,7 +6,7 @@
 //
 // This package is a port of the guest display EDID builder of the JetKVM Mini
 // firmware (components/jetkvm_os_services/os_services_edid.c, MIT license).
-// For the same mode and serial number it returns the same bytes.
+// At 60 Hz it returns the same bytes for the same mode and serial number.
 //
 // The sender's computer sees this display on the KVM's HDMI port while OS
 // Services video replaces its own output. Nothing samples the HDMI signal in
@@ -41,20 +41,21 @@ const (
 
 // Base block offsets (EDID 1.3 section 3).
 const (
-	baseVendor          = 8
-	baseProduct         = 10
-	baseSerial          = 12
-	baseWeek            = 16
-	baseYear            = 17
-	baseVersion         = 18
-	baseInput           = 20
-	baseSizeCM          = 21
-	baseGamma           = 23
-	baseFeatures        = 24
-	baseChroma          = 25
-	baseStandardTimings = 38
-	baseDescriptors     = 54
-	baseExtensions      = 126
+	baseVendor             = 8
+	baseProduct            = 10
+	baseSerial             = 12
+	baseWeek               = 16
+	baseYear               = 17
+	baseVersion            = 18
+	baseInput              = 20
+	baseSizeCM             = 21
+	baseGamma              = 23
+	baseFeatures           = 24
+	baseChroma             = 25
+	baseEstablishedTimings = 35
+	baseStandardTimings    = 38
+	baseDescriptors        = 54
+	baseExtensions         = 126
 )
 
 const (
@@ -103,6 +104,7 @@ const (
 	ctaExtendedBlock = 7
 	ctaYCbCr420Video = 0x0E
 	ctaNativeSVD     = 0x80
+	vic1080p120      = 63
 )
 
 type timing struct {
@@ -115,6 +117,7 @@ type timing struct {
 	vBlank          uint16
 	vFront          uint16
 	vSync           uint16
+	negativeVSync   bool
 	// product is a product code of its own per mode, so settings that an OS
 	// keeps per monitor model (Windows display scaling) stay with their mode.
 	product uint16
@@ -165,6 +168,40 @@ var timings = [...]timing{
 	},
 }
 
+// fastTimings are the high-refresh modes of the sizes in timings. A desktop
+// shows a frame of a program one to three refreshes after the program drew it,
+// so a high refresh rate takes most of that wait away. Each rate is at or near
+// a multiple of the 120 frames that a stream has at most. 2160p has no fast
+// mode: at 60 Hz it fills the HDMI link.
+var fastTimings = [len(timings)]timing{
+	// 297 MHz, 1650 x 750 total, 240 Hz.
+	{
+		pixelClock10kHz: 29700,
+		hActive:         1280, hBlank: 370, hFront: 110, hSync: 40,
+		vActive: 720, vBlank: 30, vFront: 5, vSync: 5,
+		product: 0x4011,
+	},
+	// 554.4 MHz, 2200 x 1120 total, 225 Hz. The horizontal rate, 252 kHz,
+	// is just under the 255 kHz that the range limits descriptor can hold.
+	{
+		pixelClock10kHz: 55440,
+		hActive:         1920, hBlank: 280, hFront: 88, hSync: 44,
+		vActive: 1080, vBlank: 40, vFront: 4, vSync: 5,
+		product: 0x4012,
+	},
+	// 483.4 MHz, 2720 x 1481 total, 120 Hz.
+	{
+		pixelClock10kHz: 48340,
+		hActive:         2560, hBlank: 160, hFront: 48, hSync: 32,
+		vActive: 1440, vBlank: 41, vFront: 3, vSync: 5,
+		product: 0x4013,
+	},
+}
+
+// maxHDMI14Clock10kHz is the highest pixel clock of HDMI 1.4. A mode above it
+// needs the HDMI Forum block.
+const maxHDMI14Clock10kHz = 34000
+
 // chromaticity holds the sRGB primaries and D65 white point in 1/10000 CIE
 // units (IEC 61966-2-1), in the order EDID stores them: red x, y, green x, y,
 // blue x, y, white x, y.
@@ -175,6 +212,12 @@ var chromaticity = [8]uint16{6400, 3300, 3000, 6000, 1500, 600, 3127, 3290}
 // 600 MHz in 5 MHz units. Without it Linux treats the sink as DVI and drops
 // every mode above 165 MHz, the 1440p one among them.
 var hdmiVSDBPayload = [...]byte{0x03, 0x0C, 0x00, 0x10, 0x00, 0x00, 600 / 5}
+
+// hdmiForumPayload is the HDMI Forum Vendor-Specific Data Block of HDMI 2.0:
+// IEEE OUI C4-5D-D8, version 1, a maximum character rate of 600 MHz in 5 MHz
+// units, and SCDC present. Nothing answers on SCDC, and sources drive the mode
+// without an answer.
+var hdmiForumPayload = [...]byte{0xD8, 0x5D, 0xC4, 1, 600 / 5, 0x80, 0}
 
 // productInfoPayload is the Product Information Data Block: its extended tag
 // 0x21, the IEEE OUI that the vendor ID CID refers to (BuildJet, 30-52-53),
@@ -201,20 +244,25 @@ func timingIndex(width, height int) int {
 	return -1
 }
 
-// Build returns the guest display EDID, Size bytes, with width x height at
-// 60 Hz as the preferred timing. The monitor name is "JetKVM Guest", which the
-// sender uses to find the KVM display. The serial number decides whether the
-// guest OS knows the display again (the same serial) or takes it for a new
-// monitor (a new serial). For a size that Supported rejects, Build returns an
-// error that wraps ErrUnsupportedSize.
-func Build(width, height int, serial uint32) ([]byte, error) {
-	preferred := timingIndex(width, height)
-	if preferred < 0 {
+// Build returns the guest display EDID, Size bytes, with width x height as the
+// preferred timing: at 60 Hz, or with fast at the highest refresh rate of
+// fastTimings. The monitor name is "JetKVM Guest", which the sender uses to
+// find the KVM display. The serial number decides whether the guest OS knows
+// the display again (the same serial) or takes it for a new monitor (a new
+// serial). For a size that Supported rejects, Build returns an error that wraps
+// ErrUnsupportedSize.
+func Build(width, height int, serial uint32, fast bool) ([]byte, error) {
+	index := timingIndex(width, height)
+	if index < 0 {
 		return nil, fmt.Errorf("%w: %dx%d", ErrUnsupportedSize, width, height)
 	}
+	preferred := timings[index]
+	if t := fastTimings[index]; fast && t.pixelClock10kHz != 0 {
+		preferred = t
+	}
 	edid := make([]byte, Size)
-	buildBase(edid[:blockLen], &timings[preferred], serial)
-	buildCTA(edid[blockLen:], preferred)
+	buildBase(edid[:blockLen], &preferred, serial)
+	buildCTA(edid[blockLen:], &preferred)
 	return edid, nil
 }
 
@@ -311,8 +359,11 @@ func putDetailedTiming(d []byte, t *timing, widthMM, heightMM uint16) {
 	d[13] = byte(heightMM)
 	d[14] = byte((widthMM>>8)<<4 | heightMM>>8)
 	// Bytes 15-16: no border. Byte 17: progressive, no stereo, digital
-	// separate sync (bits 4:3), positive vertical and horizontal sync.
-	d[17] = 0x18 | 0x04 | 0x02
+	// separate sync (bits 4:3), positive horizontal sync.
+	d[17] = 0x18 | 0x02
+	if !t.negativeVSync {
+		d[17] |= 0x04
+	}
 }
 
 // putText writes a text descriptor into d, which is zero: up to 13
@@ -329,15 +380,33 @@ func putText(d []byte, tag byte, text string) {
 	}
 }
 
+func (t *timing) lineTotal() uint32 { return uint32(t.hActive) + uint32(t.hBlank) }
+
+// lineRateKHz is rounded up, so that a limit of it includes the mode.
+func (t *timing) lineRateKHz() uint32 {
+	return (uint32(t.pixelClock10kHz)*10 + t.lineTotal() - 1) / t.lineTotal()
+}
+
+func (t *timing) refreshHz() uint32 {
+	total := t.lineTotal() * (uint32(t.vActive) + uint32(t.vBlank))
+	return (uint32(t.pixelClock10kHz)*10000 + total/2) / total
+}
+
+// needsHDMI20 reports whether the mode is above the HDMI 1.4 link and not
+// offered as 4:2:0.
+func (t *timing) needsHDMI20() bool {
+	return t.pixelClock10kHz > maxHDMI14Clock10kHz && !t.ycbcr420Only
+}
+
 // putRangeLimits writes the display range limits descriptor into d, which is
-// zero.
-func putRangeLimits(d []byte) {
+// zero. The limits include every fallback mode and the preferred timing.
+func putRangeLimits(d []byte, preferred *timing) {
 	d[3] = tagRangeLimits
-	d[5] = 23       // minimum vertical rate, Hz
-	d[6] = 120      // maximum vertical rate, Hz
-	d[7] = 30       // minimum horizontal rate, kHz
-	d[8] = 140      // maximum horizontal rate, kHz
-	d[9] = 600 / 10 // maximum pixel clock, 10 MHz units
+	d[5] = 23                                      // minimum vertical rate, Hz
+	d[6] = byte(max(120, preferred.refreshHz()))   // maximum vertical rate, Hz
+	d[7] = 30                                      // minimum horizontal rate, kHz
+	d[8] = byte(max(140, preferred.lineRateKHz())) // maximum horizontal rate, kHz
+	d[9] = 600 / 10                                // maximum pixel clock, 10 MHz units
 	// Byte 10 = 0: no secondary timing formula. The rest is padding.
 	d[11] = 0x0A
 	for i := 12; i < descriptorLen; i++ {
@@ -378,7 +447,7 @@ func buildBase(base []byte, t *timing, serial uint32) {
 	}
 	putDetailedTiming(descriptor(0), t, widthMM, heightMM)
 	putText(descriptor(1), tagProductName, productName)
-	putRangeLimits(descriptor(2))
+	putRangeLimits(descriptor(2), t)
 	// The serial number as text too, for OSes that show it.
 	putText(descriptor(3), tagSerialText, fmt.Sprintf("JKVG%08X", serial))
 
@@ -387,8 +456,8 @@ func buildBase(base []byte, t *timing, serial uint32) {
 }
 
 // buildCTA writes the CTA-861 extension block into cta, which is zero, for
-// the preferred mode timings[preferred].
-func buildCTA(cta []byte, preferred int) {
+// the preferred mode in the base block.
+func buildCTA(cta []byte, preferred *timing) {
 	cta[0] = ctaTag
 	cta[1] = ctaRevision
 	// Byte 3 = 0: no underscan, audio or YCbCr support declared, and no
@@ -396,15 +465,21 @@ func buildCTA(cta []byte, preferred int) {
 	offset := ctaHeaderLen
 
 	// Video Data Block: every RGB mode with a VIC, the preferred one marked
-	// native.
+	// native. An HDMI 1.4 output that cannot drive the fast 1080p mode has
+	// 1080p at 120 Hz.
 	videoBlock := offset
 	offset++
-	for i, t := range timings {
+	fast1080p := *preferred == fastTimings[timingIndex(1920, 1080)]
+	if fast1080p {
+		cta[offset] = vic1080p120
+		offset++
+	}
+	for _, t := range timings {
 		if t.vic == 0 || t.ycbcr420Only {
 			continue
 		}
 		svd := t.vic
-		if i == preferred {
+		if t.vic == preferred.vic {
 			svd |= ctaNativeSVD
 		}
 		cta[offset] = svd
@@ -428,18 +503,27 @@ func buildCTA(cta []byte, preferred int) {
 	cta[offset] = byte(ctaVendorBlock<<5 | len(hdmiVSDBPayload))
 	offset++
 	offset += copy(cta[offset:], hdmiVSDBPayload[:])
+	if preferred.needsHDMI20() {
+		// HDMI 2.0 limits this block to the HDMI 1.4 clock and carries the
+		// higher one in the Forum block.
+		cta[offset-1] = 340 / 5
+		cta[offset] = byte(ctaVendorBlock<<5 | len(hdmiForumPayload))
+		offset++
+		offset += copy(cta[offset:], hdmiForumPayload[:])
+	}
 
 	cta[offset] = byte(ctaExtendedBlock<<5 | len(productInfoPayload))
 	offset++
 	offset += copy(cta[offset:], productInfoPayload[:])
-
 	// Detailed timings start after the data blocks: the modes without a VIC,
-	// except the preferred one, which the base block carries.
+	// except the preferred one, which the base block carries. An output that
+	// cannot drive the fast 1080p mode drops it, and the desktop then takes the
+	// largest mode, so that display has no 1440p.
 	cta[2] = byte(offset)
-	widthMM := sizeMM(timings[preferred].hActive)
-	heightMM := sizeMM(timings[preferred].vActive)
+	widthMM := sizeMM(preferred.hActive)
+	heightMM := sizeMM(preferred.vActive)
 	for i := range timings {
-		if timings[i].vic != 0 || i == preferred {
+		if timings[i].vic != 0 || timings[i] == *preferred || fast1080p {
 			continue
 		}
 		// The image size is the panel's, the same for every timing.

@@ -142,7 +142,7 @@ static uint8_t *begin_packet(packet_writer_t *w, uint32_t payload_len)
         put_be16(p + 2, extensions);
         p += RTP_EXTENSION_HEADER_SIZE;
         if (stream->playout_delay_id != 0)
-            p = put_extension(p, stream->playout_delay_id, 0);
+            p = put_extension(p, stream->playout_delay_id, stream->playout_delay_max);
         if (stream->abs_send_time_id != 0)
         {
             send_time_offset = (uint8_t)(p + 1 - packet);

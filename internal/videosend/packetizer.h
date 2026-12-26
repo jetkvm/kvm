@@ -18,6 +18,7 @@ typedef struct
     // The IDs of the header extensions, 0 for one that the peer did not accept.
     uint8_t playout_delay_id;
     uint8_t abs_send_time_id;
+    uint8_t playout_delay_max; // in 10 ms
 } videosend_stream_t;
 
 videosend_t *videosend_new(const uint8_t *key, const uint8_t *salt, const uint8_t *auth);
