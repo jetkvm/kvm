@@ -459,10 +459,13 @@ func (s *Session) handleDisabledStatus(payload []byte) {
 	}
 	if s.videoSource == SourceGuest && s.videoDisplayChange {
 		// The sender lost the display that videoPresentAgain changes. It
-		// gets video.config again once the display is back, also when it
-		// got one that crossed this status.
+		// gets video.config once the display is back. One that crossed this
+		// status goes out again, and the sender can answer either.
 		s.videoStopStream()
-		s.videoConfigEnabled = false
+		if s.videoConfigEnabled {
+			s.setSource(SourceSwitchingToGuest)
+			s.sendVideoConfig(true)
+		}
 		return
 	}
 	if !s.videoDisablePending && s.videoSource != SourceGuest &&
