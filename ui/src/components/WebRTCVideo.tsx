@@ -63,6 +63,7 @@ import useKeyboard from "@hooks/useKeyboard";
 import useKeyboardLayout from "@hooks/useKeyboardLayout";
 import useMouse, { type MouseMotion } from "@hooks/useMouse";
 import usePhoneLayout from "@hooks/usePhoneLayout";
+import usePictureSchedule from "@hooks/usePictureSchedule";
 import useTypeByCharacter from "@hooks/useTypeByCharacter";
 import { m } from "@localizations/messages.js";
 
@@ -696,6 +697,13 @@ export default function WebRTCVideo({
     [updateVideoSizeStore],
   );
 
+  usePictureSchedule(
+    useCallback(() => {
+      const stream = videoElm.current?.srcObject;
+      if (stream instanceof MediaStream) addStreamToVideoElm(stream);
+    }, [addStreamToVideoElm]),
+  );
+
   useEffect(
     function updateVideoStream() {
       // Each new peer connection brings a new MediaStream, so this is where isPlaying resets.
@@ -1287,7 +1295,7 @@ export default function WebRTCVideo({
           </div>
         </div>
       </div>
-      {!settings.hideStatusBar && !(isPhone && isVirtualKeyboardEnabled) && (
+      {!settings.hideStatusBar && !isFullscreen && !(isPhone && isVirtualKeyboardEnabled) && (
         <div className="row-start-3">
           <InfoBar deviceName={deviceName} />
         </div>

@@ -244,6 +244,8 @@ export interface OsServicesStatus {
   sender?: { version: string; displays: string[] };
   connected: boolean;
   video: boolean;
+  // The shown stream follows setVideoSchedule.
+  videoSchedule?: boolean;
   // The sender registered its video service; without it the video setting
   // has nothing to act on.
   videoRegistered: boolean;

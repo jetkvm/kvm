@@ -2,6 +2,7 @@ package osservices
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -323,7 +324,7 @@ func (s *Session) handleVideoCapabilities(payload []byte) {
 	height := le.Uint32(payload[8:])
 	fps := le.Uint32(payload[12:])
 	withdrawal := flags|width|height|fps == 0
-	const known = VideoCodecFlagH264 | VideoCodecFlagH265 | videoFlagSetsDisplay | videoFlagSnapshot
+	const known = VideoCodecFlagH264 | VideoCodecFlagH265 | videoFlagSetsDisplay | videoFlagSnapshot | VideoFlagSchedule
 	if !withdrawal && (flags&VideoCodecFlagH264 == 0 || flags&^uint32(known) != 0 ||
 		width == 0 || width > MaxDimension || height == 0 || height > MaxDimension || fps == 0 || fps > MaxFPS) {
 		s.faultService(ServiceVideo, "invalid video.capabilities")
@@ -411,6 +412,11 @@ func (s *Session) videoStartStream(width, height, fps uint32, codec Codec, reset
 	if reset {
 		s.videoResetPending = true
 		s.VideoCounters.StreamResets++
+	}
+	if s.videoPeriodUS != 0 || s.videoPeriodSentUS != 0 {
+		// A new stream can start without the schedule.
+		s.videoPeriodSentUS = math.MaxUint32
+		s.sendVideoSchedule(0)
 	}
 	s.notifyState()
 }
@@ -502,7 +508,7 @@ func (s *Session) handleVideo(payload []byte) {
 		s.handleVideoStatus(payload)
 	case videoImage:
 		s.handleVideoImage(payload)
-	case videoConfig, videoRequestKeyframe, videoSnapshot:
+	case videoConfig, videoRequestKeyframe, videoSnapshot, videoSchedule:
 		s.faultService(ServiceVideo, "a KVM-to-sender video message from the sender")
 	default:
 		s.Counters.MessagesSkipped++
@@ -631,7 +637,49 @@ func (s *Session) sendVideoConfig(enabled bool) bool {
 	}
 	s.videoConfigEnabled = enabled
 	s.videoSenderEnabled = s.videoSenderEnabled || enabled
+	s.videoConfigFPS = maximumFPS
 	return s.sendMessage(ServiceVideo, videoConfig, payload)
+}
+
+// VideoSchedule asks the sender for one picture in each periodUS, the refresh
+// interval of the browser's screen, and moves the pictures by shiftUS once.
+// Without a schedule (period 0) the sender captures at its own times.
+func (s *Session) VideoSchedule(periodUS uint32, shiftUS int32) {
+	s.videoPeriodUS = periodUS
+	s.sendVideoSchedule(shiftUS)
+}
+
+// senderPeriodUS is the period of the sender's schedule: as many periods of
+// the browser as the frame-rate cap needs. A cap up to 3 % under the browser's
+// rate counts as the same rate.
+func (s *Session) senderPeriodUS() uint32 {
+	if s.videoPeriodUS == 0 {
+		return 0
+	}
+	perSecond := uint64(s.videoPeriodUS) * uint64(max(s.videoConfigFPS, 1)) * 103 / 100
+	period := uint64(s.videoPeriodUS) * ((1000000 + perSecond - 1) / perSecond)
+	if period > videoScheduleMaxUS {
+		return 0
+	}
+	return uint32(period)
+}
+
+// sendVideoSchedule: a busy IN endpoint skips the message, and the next tick
+// sends the period again.
+func (s *Session) sendVideoSchedule(shiftUS int32) {
+	if !s.videoAccepting() || s.videoCodecFlags&VideoFlagSchedule == 0 {
+		return
+	}
+	period := s.senderPeriodUS()
+	if period == 0 {
+		shiftUS = 0
+	}
+	payload := make([]byte, videoScheduleLen)
+	le.PutUint32(payload, period)
+	le.PutUint32(payload[4:], uint32(shiftUS))
+	if s.writeWith(s.p.TryWrite, ServiceVideo, videoSchedule, payload, nil) {
+		s.videoPeriodSentUS = period
+	}
 }
 
 // --- Video frames -----------------------------------------------------------
@@ -1078,6 +1126,9 @@ func (s *Session) videoTick(now int64) {
 	case s.videoDisablePending && elapsed >= videoDisableTimeoutMS:
 		s.videoRestore()
 	case s.videoAccepting():
+		if s.senderPeriodUS() != s.videoPeriodSentUS {
+			s.sendVideoSchedule(0)
+		}
 		// A request not answered in time is given back, then taken and
 		// asked again.
 		if s.videoKeyframeGen != 0 && now-s.videoKeyframeTaken >= videoKeyframeIntervalMS {

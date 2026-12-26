@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,6 +24,8 @@ const (
 	// cancels the start.
 	hardwareCaptureRestartDelay = 2 * time.Second
 	captureHold                 = time.Second
+	videoSchedulePeriodMinUS    = 8000
+	videoSchedulePeriodMaxUS    = 50000
 )
 
 type guestFrame struct {
@@ -326,6 +329,58 @@ func (s *osServicesService) VideoNetwork(ceilingKbps uint32) osservices.VideoNet
 		return osservices.VideoNetwork{}
 	}
 	return session.videoFeedback.step(ceilingKbps * 1000)
+}
+
+// rpcSetVideoSchedule: the browser steers when the sender captures, so that the
+// pictures arrive right after a refresh of its screen. A browser that another
+// one replaced steers no more.
+func rpcSetVideoSchedule(browser *Session, periodUS uint32, shiftUS int32) error {
+	s, err := requireOSServices()
+	if err != nil {
+		return err
+	}
+	if periodUS != 0 && (periodUS < videoSchedulePeriodMinUS || periodUS > videoSchedulePeriodMaxUS) ||
+		int64(shiftUS) > int64(periodUS) || int64(shiftUS) < -int64(periodUS) {
+		return errors.New("invalid video schedule")
+	}
+	return browser.input(func() error {
+		s.do(func(session *osservices.Session) { session.VideoSchedule(periodUS, shiftUS) })
+		return nil
+	})
+}
+
+// osServicesBrowserSwitched: next is the current session from now on, or nil
+// after the last one, and the session of before accepts no input. Called with
+// sessionSwitchMu held.
+func osServicesBrowserSwitched(next *Session) {
+	if osServices == nil {
+		return
+	}
+	osServices.do(func(session *osservices.Session) {
+		session.VideoSchedule(0, 0)
+		next.setPlayoutDelay(session)
+	})
+}
+
+// setPlayoutDelay gives the video no delay when it follows the schedule of the
+// browser, else the delay that the browser asked for.
+func (s *Session) setPlayoutDelay(session *osservices.Session) {
+	if s == nil || s.videoPlayout == nil {
+		return
+	}
+	delay := s.videoPlayoutMax10ms
+	if osServicesSchedulesVideo(session) {
+		delay = 0
+	}
+	s.videoPlayout.SetVideoMax(delay)
+}
+
+// osServicesSchedulesVideo: the browser gets service video that follows its
+// schedule, now or once the sender's video starts.
+func osServicesSchedulesVideo(session *osservices.Session) bool {
+	st := session.State()
+	return session.Settings().VideoEnabled && session.Source() != osservices.SourcePhysical &&
+		st.VideoRegistered && st.VideoCodecFlags&osservices.VideoFlagSchedule != 0
 }
 
 // writer writes the access units to the browser's video track. Until a

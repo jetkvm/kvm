@@ -108,11 +108,13 @@ const (
 	videoRequestKeyframe = 6
 	videoSnapshot        = 7
 	videoImage           = 8
+	videoSchedule        = 9
 
 	VideoCodecFlagH264      = 1 << 0
 	VideoCodecFlagH265      = 1 << 1
 	videoFlagSetsDisplay    = 1 << 2
 	videoFlagSnapshot       = 1 << 3
+	VideoFlagSchedule       = 1 << 4
 	videoCapabilitiesLen    = 16
 	videoConfigLen          = 20
 	videoStatusMinLen       = 32
@@ -122,6 +124,8 @@ const (
 	videoErrorDisplayAsleep = 1
 	videoSnapshotLen        = 20
 	videoImageHeaderLen     = 24
+	videoScheduleLen        = 8
+	videoScheduleMaxUS      = 100000
 	imageMore               = 1 << 0
 	imageStill              = 1 << 1
 )

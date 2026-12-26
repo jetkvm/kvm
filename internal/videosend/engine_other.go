@@ -10,7 +10,7 @@ func newEngine(*srtpKeys) *engine { return nil }
 
 func (*engine) close() {}
 
-func (*engine) packetize(*stream, []byte, uint32, uint32) int { return 0 }
+func (*engine) packetize(*stream, []byte, uint32, uint32, uint8) int { return 0 }
 
 func (*engine) payload(uint32) []byte { return nil }
 
