@@ -713,8 +713,8 @@ func osServicesDisplayEDID() string {
 	if osServices == nil {
 		return ""
 	}
-	if edid, ok := osServices.video.edid.Load().(string); ok {
-		return edid
+	if edid := osServices.video.edid.Load(); edid != nil {
+		return *edid
 	}
 	return ""
 }
