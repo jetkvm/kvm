@@ -551,7 +551,10 @@ type Session struct {
 	// since.
 	videoSenderEnabled  bool
 	videoDisablePending bool
-	videoStreamStarted  bool
+	// The display changed during the stream, and the sender has not reported
+	// the stream of the new one.
+	videoDisplayChange bool
+	videoStreamStarted bool
 	// The display presented last is the fast one.
 	videoFastDisplay bool
 	// The codec changed while video showed; enabled statuses of the old
