@@ -210,3 +210,47 @@ func TestLoadConfigPointerType(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveConfigNeverLeavesAPartialFile(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	stored := getDefaultConfig()
+	stored.HashedPassword = "password-hash"
+	config = &stored
+	if err := SaveConfig(); err != nil {
+		t.Fatal(err)
+	}
+
+	saved := make(chan error, 1)
+	go func() {
+		for range 200 {
+			if err := SaveConfig(); err != nil {
+				saved <- err
+				return
+			}
+		}
+		saved <- nil
+	}()
+	for {
+		data, err := os.ReadFile(configPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var read Config
+		if err := json.Unmarshal(data, &read); err != nil {
+			t.Fatalf("read %d bytes during a save: %v", len(data), err)
+		}
+		if read.HashedPassword != stored.HashedPassword {
+			t.Fatal("the password is missing during a save")
+		}
+		select {
+		case err := <-saved:
+			if err != nil {
+				t.Fatal(err)
+			}
+			return
+		default:
+		}
+	}
+}

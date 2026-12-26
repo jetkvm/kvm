@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -429,7 +430,19 @@ func saveConfig(path string) error {
 
 	logger.Trace().Str("path", path).Msg("Saving config")
 
-	file, err := os.Create(path)
+	if err := writeConfigFile(path); err != nil {
+		return err
+	}
+
+	logger.Info().Str("path", path).Msg("config saved")
+	return nil
+}
+
+// writeConfigFile replaces the file in one step, so an exit or a power cut
+// during a save leaves the old config or the new one.
+func writeConfigFile(path string) error {
+	tmp := path + ".tmp"
+	file, err := os.Create(tmp)
 	if err != nil {
 		return fmt.Errorf("failed to create config file: %w", err)
 	}
@@ -440,12 +453,21 @@ func saveConfig(path string) error {
 	if err := encoder.Encode(config); err != nil {
 		return fmt.Errorf("failed to encode config: %w", err)
 	}
-
 	if err := file.Sync(); err != nil {
-		return fmt.Errorf("failed to wite config: %w", err)
+		return fmt.Errorf("failed to write config: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("failed to replace config: %w", err)
 	}
 
-	logger.Info().Str("path", path).Msg("config saved")
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return fmt.Errorf("failed to open config directory: %w", err)
+	}
+	defer dir.Close()
+	if err := dir.Sync(); err != nil {
+		return fmt.Errorf("failed to write config directory: %w", err)
+	}
 	return nil
 }
 
