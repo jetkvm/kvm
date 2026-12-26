@@ -46,7 +46,9 @@ type guestVideo struct {
 	// DisplayRestore completed. presented: its EDID is on the target.
 	owned     atomic.Bool
 	presented atomic.Bool
-	edid      atomic.Value // string
+	// edid is the EDID of the newest DisplayPresent, a pointer of its own for
+	// each one, or nil after a DisplayRestore.
+	edid atomic.Pointer[string]
 
 	// Display changes run in order on one goroutine, outside the session
 	// lock. restartGeneration, of that goroutine, cancels a pending start
@@ -71,7 +73,6 @@ type guestVideo struct {
 
 func (v *guestVideo) init(s *osServicesService) {
 	v.s = s
-	v.edid.Store("")
 	v.ops = make(chan func(), 32)
 	v.frames = make(chan guestFrame, guestFrameQueue)
 	v.pool.New = func() any {
@@ -126,7 +127,8 @@ func (s *osServicesService) DisplayPresent(width, height, serial uint32, fast bo
 	v.presented.Store(false)
 	v.owned.Store(true)
 	go vncScreenChanged()
-	want := edid.Hex(data)
+	hex := edid.Hex(data)
+	want := &hex
 	v.edid.Store(want)
 	v.ops <- func() {
 		// A restore or another display came after this one: that
@@ -142,7 +144,7 @@ func (s *osServicesService) DisplayPresent(width, height, serial uint32, fast bo
 		if err := changeHostDisplay("os_services_present"); err != nil {
 			osServicesLogger.Warn().Err(err).Msg("cannot present the KVM display")
 			// An operation that came during the change has the display.
-			if !v.edid.CompareAndSwap(want, "") {
+			if !v.edid.CompareAndSwap(want, nil) {
 				return
 			}
 			v.owned.Store(false)
@@ -164,18 +166,18 @@ func (s *osServicesService) DisplayPresent(width, height, serial uint32, fast bo
 
 func (s *osServicesService) DisplayRestore() {
 	v := &s.video
-	v.edid.Store("")
+	v.edid.Store(nil)
 	v.ops <- func() {
 		// A display was presented after this restore: that operation
 		// changes the display, and the display stays owned.
-		if v.edid.Load() != "" {
+		if v.edid.Load() != nil {
 			return
 		}
 		if err := changeHostDisplay("os_services_restore"); err != nil {
 			osServicesLogger.Warn().Err(err).Msg("cannot restore the hardware capture's EDID")
 		}
 		// A present that came during the change has the display.
-		if v.edid.Load() != "" {
+		if v.edid.Load() != nil {
 			return
 		}
 		v.presented.Store(false)
