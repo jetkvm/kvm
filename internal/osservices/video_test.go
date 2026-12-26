@@ -1442,6 +1442,27 @@ func TestVideoStopsWhileTheDisplayChanges(t *testing.T) {
 	}
 }
 
+// A status that answers an earlier video.config can arrive after the one for
+// the new display, and before the report of the lost display.
+func TestAnEarlierStatusDoesNotEndTheDisplayChange(t *testing.T) {
+	for _, c := range []struct {
+		afterMS  int64
+		restores int
+	}{{1000, 0}, {3000, 1}} {
+		h := videoShow(t)
+		h.registerVideo(3840, 2160, 120)
+		h.s.DisplayStatus(true, true)
+		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+		h.videoStatus(true, false, 1920, 1080, 60, 0)
+		h.f.now += c.afterMS
+		h.tick()
+		h.videoStatus(false, false, 0, 0, 0, 0)
+		if h.v.restores != c.restores {
+			t.Errorf("%d ms after the change: %d restores, want %d", c.afterMS, h.v.restores, c.restores)
+		}
+	}
+}
+
 // A sender that raises its largest frame rate gets the fast display before
 // the new target.
 func TestVideoCapabilitiesPresentTheDisplayAgain(t *testing.T) {
