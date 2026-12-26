@@ -119,6 +119,9 @@ for (const [hz, delay] of [
     [120, 60, "other"],
     [60, 120, "mac"],
     [120, 60, "mac"],
+    [120, 144, "other"],
+    [120, 100, "other"],
+    [60, 72, "mac"],
   ]) {
     const schedule = PictureSchedule.fromTicks(ticksAt(from), platform);
     let time = ticksAt(from).at(-1);

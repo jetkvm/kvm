@@ -23,6 +23,8 @@ const maxPicturesInARow = 60;
 
 const refreshTolerance = 0.2;
 const maxStrayTicks = 4;
+const driftTolerance = 0.05;
+const driftGain = 1 / 16;
 
 export type Platform = "mac" | "windows" | "other";
 
@@ -52,6 +54,7 @@ export class PictureSchedule {
   #refreshMs: number;
   #base: number;
   #strayTicks = 0;
+  #drift = 0;
 
   #phases: number[] = [];
   #settled = false;
@@ -119,6 +122,8 @@ export class PictureSchedule {
     const stray = Math.abs(distance - expected) > refreshTolerance;
     this.#strayTicks = stray ? this.#strayTicks + 1 : 0;
     if (stray) return this.#strayTicks < maxStrayTicks;
+    this.#drift += (distance - expected - this.#drift) * driftGain;
+    if (Math.abs(this.#drift) > driftTolerance) return false;
 
     const total = Math.round((time - this.#firstTick) / this.#refreshMs);
     const passed = Math.round((time - this.#base) / this.#refreshMs);
