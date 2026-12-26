@@ -402,6 +402,8 @@ var defaultSerialSettings = SerialSettings{
 var serialSettingsPath = "/userdata/serialSettings.json"
 
 // Keep each file operation and its port update together across concurrent RPCs.
+// It also orders them against extension switches, so that network access
+// always follows the latest saved settings and the active extension.
 var serialSettingsMu sync.Mutex
 
 type Terminator struct {
@@ -457,6 +459,12 @@ func loadSerialSettings(path string, applyLineMode bool) (SerialSettings, error)
 	serialSettingsMu.Lock()
 	defer serialSettingsMu.Unlock()
 
+	return loadSerialSettingsLocked(path, applyLineMode)
+}
+
+// loadSerialSettingsLocked is loadSerialSettings for a caller that holds
+// serialSettingsMu.
+func loadSerialSettingsLocked(path string, applyLineMode bool) (SerialSettings, error) {
 	file, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		// The file is absent before the first save and after a factory reset.
@@ -584,6 +592,9 @@ func setSerialSettings(newSettings SerialSettings) error {
 		lineErr = serialNetwork.ReplaceLineMode(apply)
 	}
 	netErr := applySerialNetwork(newSettings)
+	if netErr != nil {
+		netErr = fmt.Errorf("saved, but network access did not start: %w", netErr)
+	}
 	if lineErr != nil {
 		lineErr = fmt.Errorf("saved, but the serial port did not take the line settings: %w", lineErr)
 	}

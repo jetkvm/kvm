@@ -73,9 +73,18 @@ func applySerialNetwork(settings SerialSettings) error {
 }
 
 func mountSerialConsole() error {
+	serialSettingsMu.Lock()
+	defer serialSettingsMu.Unlock()
+	return mountSerialConsoleLocked()
+}
+
+// mountSerialConsoleLocked requires serialSettingsMu: a save between reading
+// the settings and applying them would otherwise be undone, leaving network
+// access on after it was turned off.
+func mountSerialConsoleLocked() error {
 	// Load the stored UART settings now rather than when the UI next opens,
 	// so a network client gets the configured line settings after boot.
-	settings, err := loadSerialSettings(serialSettingsPath, true)
+	settings, err := loadSerialSettingsLocked(serialSettingsPath, true)
 	if err != nil {
 		serialLogger.Warn().Err(err).Msg("failed to load serial settings; using defaults")
 	}

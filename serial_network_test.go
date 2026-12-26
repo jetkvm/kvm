@@ -504,3 +504,71 @@ func TestAClientsChangeAfterAFailedSaveSurvivesAnUnrelatedSave(t *testing.T) {
 		t.Fatalf("an unrelated save undid the client's line settings: %v", modes[before:])
 	}
 }
+
+func TestSettingsCannotBeSavedWhileNetworkAccessIsStarting(t *testing.T) {
+	for name, start := range map[string]func(){
+		"boot":             func() { _ = mountSerialConsole() },
+		"extension switch": func() { _ = rpcSetActiveExtension("serial-console") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			useRecordingExtensionPort(t)
+			original := serialNetwork
+			starting, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			deps := serialNetworkDeps()
+			deps.BindAddr = func(int) string { return "127.0.0.1:0" }
+			deps.Listen = func(address string) (net.Listener, error) {
+				once.Do(func() {
+					close(starting)
+					<-release
+				})
+				return net.Listen("tcp", address)
+			}
+			serialNetwork = serialnet.NewServer(serialRx, deps)
+			t.Cleanup(func() {
+				serialNetwork.Stop()
+				serialNetwork = original
+			})
+
+			enabled := validSerialSettings()
+			enabled.NetworkMode = serialnet.ModeSer2Net
+			config.ActiveExtension = "atx-power"
+			if err := setSerialSettings(enabled); err != nil {
+				t.Fatal(err)
+			}
+			if name == "boot" {
+				config.ActiveExtension = "serial-console"
+				if err := extPort.activate("serial-console"); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			started := make(chan struct{})
+			go func() { start(); close(started) }()
+			<-starting
+
+			disabled := enabled
+			disabled.NetworkMode = serialnet.ModeDisabled
+			saved := make(chan error, 1)
+			go func() { saved <- setSerialSettings(disabled) }()
+			select {
+			case err := <-saved:
+				t.Errorf("a save finished while network access was starting: %v", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+			// The save must not even have replaced the file yet.
+			if file, err := os.ReadFile(serialSettingsPath); err != nil || !bytes.Contains(file, []byte(`"ser2net"`)) {
+				t.Errorf("settings file changed during the start: %v", err)
+			}
+
+			close(release)
+			<-started
+			if err := <-saved; err != nil {
+				t.Fatal(err)
+			}
+			if st := serialNetwork.Status(); st.Running {
+				t.Fatalf("network access is on after being turned off: %+v", st)
+			}
+		})
+	}
+}

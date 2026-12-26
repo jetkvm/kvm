@@ -929,10 +929,13 @@ func rpcGetActiveExtension() (string, error) {
 	return config.ActiveExtension, nil
 }
 
-func rpcSetActiveExtension(extensionId string) error {
-	if config.ActiveExtension == extensionId && extPort.active(extensionId) {
-		return nil
-	}
+// switchExtension hands the serial port to another extension. It holds
+// serialSettingsMu so that a settings save can't restart network access
+// half way through.
+func switchExtension(extensionId string) error {
+	serialSettingsMu.Lock()
+	defer serialSettingsMu.Unlock()
+
 	// Network clients must be gone before another extension takes the UART.
 	if extensionId != "serial-console" {
 		_ = unmountSerialConsole()
@@ -940,7 +943,7 @@ func rpcSetActiveExtension(extensionId string) error {
 	if err := extPort.activate(extensionId); err != nil {
 		// activate puts the previous extension back when it can.
 		if config.ActiveExtension == "serial-console" && extPort.active("serial-console") {
-			_ = mountSerialConsole()
+			_ = mountSerialConsoleLocked()
 		}
 		return fmt.Errorf("failed to open the serial port: %w", err)
 	}
@@ -949,10 +952,20 @@ func rpcSetActiveExtension(extensionId string) error {
 	// below works, so its network access starts now. Failures show up in
 	// getSerialNetworkStatus; the extension itself still loads.
 	if extensionId == "serial-console" {
-		_ = mountSerialConsole()
+		_ = mountSerialConsoleLocked()
 	}
 	if err := SaveConfig(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
+		return fmt.Errorf("switched extension, but failed to save config, so a restart will undo it: %w", err)
+	}
+	return nil
+}
+
+func rpcSetActiveExtension(extensionId string) error {
+	if config.ActiveExtension == extensionId && extPort.active(extensionId) {
+		return nil
+	}
+	if err := switchExtension(extensionId); err != nil {
+		return err
 	}
 
 	// Re-publish MQTT HA Discovery for the new extension
