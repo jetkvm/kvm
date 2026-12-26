@@ -163,10 +163,19 @@ func (l *Link) Wake() {
 
 // Write queues one message for the IN endpoint, all of it or none.
 func (l *Link) Write(envelope, head, body []byte) bool {
+	return l.write(inWriteWait, envelope, head, body)
+}
+
+// TryWrite is Write without the wait for room.
+func (l *Link) TryWrite(envelope, head, body []byte) bool {
+	return l.write(0, envelope, head, body)
+}
+
+func (l *Link) write(wait time.Duration, envelope, head, body []byte) bool {
 	need := len(envelope) + len(head) + len(body)
 	l.qmu.Lock()
 	defer l.qmu.Unlock()
-	deadline := time.Now().Add(inWriteWait)
+	deadline := time.Now().Add(wait)
 	for len(l.queue)+need > inQueueCapacity {
 		left := time.Until(deadline)
 		if left <= 0 || l.resetPending.Load() || l.stopping.Load() {

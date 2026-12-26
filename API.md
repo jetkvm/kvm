@@ -453,6 +453,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setPersonControl` | `held`: boolean |  |
 | `setSSHKeyState` | `sshKey`: string |  |
 | `setVNCPassword` | `password`: string | object |
+| `setVideoSchedule` | `periodUs`: number, `shiftUs`: number |  |
 | `setVideoStreamPaused` | `paused`: boolean, `hiddenTab`: boolean |  |
 | `startCloudAdoption` |  | string |
 

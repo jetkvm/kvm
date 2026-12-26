@@ -38,14 +38,14 @@ func (e *engine) close() {
 	}
 }
 
-func (e *engine) packetize(st *stream, frame []byte, first, timestamp uint32) int {
+func (e *engine) packetize(st *stream, frame []byte, first, timestamp uint32, playoutDelayMax uint8) int {
 	stream := C.videosend_stream_t{
 		h265:              C.bool(st.h265),
 		ssrc:              C.uint32_t(st.ssrc),
 		payload_type:      C.uint8_t(st.payloadType),
 		playout_delay_id:  C.uint8_t(st.playoutDelayID),
 		abs_send_time_id:  C.uint8_t(st.absSendTimeID),
-		playout_delay_max: C.uint8_t(st.playoutDelayMax),
+		playout_delay_max: C.uint8_t(playoutDelayMax),
 	}
 	return int(C.videosend_packetize(e.c, &stream, (*C.uint8_t)(&frame[0]), C.uint32_t(len(frame)),
 		C.uint32_t(first), C.uint32_t(timestamp)))

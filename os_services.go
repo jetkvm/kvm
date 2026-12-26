@@ -230,6 +230,7 @@ func (s *osServicesService) ticker() {
 			s.lastSource = source
 			osServicesLogger.Info().Str("session", s.session.String()).Bool("owned", s.video.owned.Load()).
 				Bool("presented", s.video.presented.Load()).Msg("video source changed")
+			currentSession.setPlayoutDelay(s.session)
 		}
 		s.flushTerminalCredits()
 		s.link.Mu.Unlock()
@@ -276,6 +277,10 @@ func (s *osServicesService) Sign(message []byte) ([]byte, bool) {
 
 func (s *osServicesService) Write(envelope, head, body []byte) bool {
 	return s.link.Write(envelope, head, body)
+}
+
+func (s *osServicesService) TryWrite(envelope, head, body []byte) bool {
+	return s.link.TryWrite(envelope, head, body)
 }
 
 func (s *osServicesService) SessionEnded(reason string) {
@@ -326,16 +331,18 @@ type osServicesSenderJSON struct {
 }
 
 type osServicesStatusJSON struct {
-	Enabled         bool                  `json:"enabled"`
-	Sender          *osServicesSenderJSON `json:"sender,omitempty"`
-	Connected       bool                  `json:"connected"`
-	Video           bool                  `json:"video"`
-	VideoRegistered bool                  `json:"videoRegistered"`
-	VideoError      string                `json:"videoError,omitempty"`
-	Clipboard       bool                  `json:"clipboard"`
-	ApprovalPending bool                  `json:"approvalPending"`
-	Fingerprint     string                `json:"fingerprint"`
-	OS              string                `json:"os,omitempty"`
+	Enabled   bool                  `json:"enabled"`
+	Sender    *osServicesSenderJSON `json:"sender,omitempty"`
+	Connected bool                  `json:"connected"`
+	Video     bool                  `json:"video"`
+	// VideoSchedule: the shown stream follows setVideoSchedule.
+	VideoSchedule   bool   `json:"videoSchedule"`
+	VideoRegistered bool   `json:"videoRegistered"`
+	VideoError      string `json:"videoError,omitempty"`
+	Clipboard       bool   `json:"clipboard"`
+	ApprovalPending bool   `json:"approvalPending"`
+	Fingerprint     string `json:"fingerprint"`
+	OS              string `json:"os,omitempty"`
 	// BrowserCodecNotOffered: this browser session negotiated H.265 and
 	// the sender shows video without it. A new session takes H.264
 	// (resolveCodec), so the browser connects again.
@@ -408,6 +415,7 @@ func currentVideoState() rpcVideoState {
 		Enabled:         osServices.config().Enabled,
 		Connected:       st.Connected,
 		Video:           st.Source == osservices.SourceGuest,
+		VideoSchedule:   st.StreamSchedule,
 		VideoRegistered: st.VideoRegistered,
 		VideoError:      st.VideoError,
 		Clipboard:       st.Clipboard,

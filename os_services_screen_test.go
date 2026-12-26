@@ -20,6 +20,12 @@ import (
 // for the test.
 func testOSServices(t *testing.T, settings osservices.Settings) *osServicesService {
 	t.Helper()
+	return testOSServicesOn(t, settings, func(s *osServicesService) osservices.Platform { return s })
+}
+
+// testOSServicesOn runs the session on the platform that wrap makes.
+func testOSServicesOn(t *testing.T, settings osservices.Settings, wrap func(*osServicesService) osservices.Platform) *osServicesService {
+	t.Helper()
 	s := &osServicesService{
 		key:           ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)),
 		start:         time.Now(),
@@ -28,7 +34,7 @@ func testOSServices(t *testing.T, settings osservices.Settings) *osServicesServi
 		treeWaits:     map[uint32]chan osservices.AccessibilityTree{},
 	}
 	s.link = ffs.NewLink(osServicesLogger, "")
-	s.session = osservices.New(s, settings)
+	s.session = osservices.New(wrap(s), settings)
 	s.link.SetSession(s.session)
 	status := s.session.USBReset()
 	s.session.TransportDrained()

@@ -166,7 +166,7 @@ func rpcCountsAsLocalAuthActivity(method string) bool {
 			return false
 		}
 	}
-	return method != "ping"
+	return method != "ping" && method != "setVideoSchedule"
 }
 
 func hidMessageCountsAsLocalAuthActivity(t hidrpc.MessageType) bool {

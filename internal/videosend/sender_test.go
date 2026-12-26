@@ -19,7 +19,7 @@ import (
 
 var hasEngine = runtime.GOOS == "linux" && runtime.GOARCH == "arm"
 
-var testPlayout = playoutdelay.Factory{VideoMax10ms: 1}
+var testPlayout = playoutdelay.New(1)
 
 type connection struct {
 	sender *Sender
@@ -47,7 +47,7 @@ func connect(t *testing.T, mimeType string, configuration webrtc.Configuration) 
 		settings, registry := webrtc.SettingEngine{}, &interceptor.Registry{}
 		settings.SetIncludeLoopbackCandidate(true)
 		if sender != nil {
-			registry.Add(&testPlayout)
+			registry.Add(testPlayout)
 			if err := sender.Configure(&settings, registry); err != nil {
 				t.Fatal(err)
 			}

@@ -36,7 +36,10 @@ const (
 	kVideoFrame    = 5
 	kVideoKeyframe = 6
 	kVideoSnapshot = 7
-	kVideoImage    = 8
+	kVideoSchedule = 9
+
+	specFlagSchedule = 1 << 4
+	kVideoImage      = 8
 
 	kClipCaps    = 1
 	kClipGet     = 2
@@ -249,6 +252,10 @@ func (f *fakePlatform) Write(envelope, head, body []byte) bool {
 	f.out = append(f.out, head...)
 	f.out = append(f.out, body...)
 	return true
+}
+
+func (f *fakePlatform) TryWrite(envelope, head, body []byte) bool {
+	return f.Write(envelope, head, body)
 }
 
 func (f *fakePlatform) SessionEnded(reason string) {
@@ -761,6 +768,9 @@ func (h *harness) checkConfig(m sentMessage, terminal, files bool, display strin
 	// The KVM takes bit 3 of codec_flags.
 	if snapshot, ok := config["video_snapshot"].(bool); !ok || !snapshot {
 		h.t.Fatalf("session.config %s without video_snapshot true", m.payload)
+	}
+	if schedule, ok := config["video_schedule"].(bool); !ok || !schedule {
+		h.t.Fatalf("session.config %s without video_schedule true", m.payload)
 	}
 }
 
