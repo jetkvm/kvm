@@ -240,6 +240,8 @@ func (s *Session) updateCapture() {
 		if !s.videoSenderEnabled {
 			s.setSource(SourceSwitchingToGuest)
 		}
+		// The first keyframe already has the target for this browser.
+		s.videoAdapt(s.nowMS())
 		s.sendVideoConfig(true)
 	case s.videoSenderEnabled || s.videoAnswerPending || s.videoSource == SourceSwitchingToGuest:
 		s.videoStopStream()
@@ -486,8 +488,11 @@ func (s *Session) videoApplySettings(previous *Settings) {
 		s.faultService(ServiceVideo, videoTooLarge)
 		return
 	}
-	// The adapted targets belong to the previous settings.
-	s.rate.ceilingKbps = 0
+	// The adapted targets belong to the previous settings. The route to the
+	// browser is the same with another codec.
+	if resized || previous.TargetKbps != now.TargetKbps || previous.MaximumFPS != now.MaximumFPS {
+		s.rate.ceilingKbps = 0
+	}
 	showing := s.videoSource == SourceSwitchingToGuest || s.videoSource == SourceGuest
 	switch {
 	case !showing:
@@ -522,7 +527,7 @@ func codecNotOffered(codec Codec) string {
 }
 
 // videoTargets are the static targets: the settings' own, else a bitrate by
-// display height, within the hardware path's ceilings.
+// display height.
 func videoTargets(settings *Settings) (kbps, fps uint32) {
 	switch {
 	case settings.Height <= 720:
@@ -981,8 +986,9 @@ func (s *Session) videoEstimate(network *VideoNetwork, now int64) uint32 {
 
 // videoAdapt adapts the targets: to the receiver feedback with an automatic
 // video quality, and to the KVM's own slot waits with any. A fixed bitrate
-// in the settings is never adapted.
-func (s *Session) videoAdapt(now int64) {
+// in the settings is never adapted. True when the sender needs the new
+// targets.
+func (s *Session) videoAdapt(now int64) bool {
 	ceiling, _ := videoTargets(&s.settings)
 	adapts := s.network != nil && s.settings.TargetKbps == 0
 	var network VideoNetwork
@@ -993,18 +999,25 @@ func (s *Session) videoAdapt(now int64) {
 	adapted := r.ceilingKbps == ceiling && (r.kbps != ceiling || r.lowFPS)
 	qualityChanged := network.Adaptive != s.videoRateFollows
 	s.videoRateFollows = network.Adaptive
+	if network.NewRoute {
+		s.videoRateReset(ceiling, now)
+		r.start()
+		return true
+	}
 	if !adapts || r.ceilingKbps != ceiling || (qualityChanged && adapted) {
 		s.videoRateReset(ceiling, now)
-		if adapted {
-			s.sendVideoConfig(true)
-		}
-		return
+		return adapted
 	}
-	if network.Interval && r.step(s.videoEstimate(&network, now), now) {
-		// What the sender delivers at the new target is not known yet.
+	if network.Overrun && r.overrun(now) {
 		s.videoFreeMFPS = 0
-		s.sendVideoConfig(true)
+		return true
 	}
+	if !network.Interval || !r.step(&network, s.videoEstimate(&network, now), now) {
+		return false
+	}
+	// What the sender delivers at the new target is not known yet.
+	s.videoFreeMFPS = 0
+	return true
 }
 
 func (s *Session) videoTick(now int64) {
@@ -1031,8 +1044,8 @@ func (s *Session) videoTick(now int64) {
 		if s.takeKeyframeRequest(now) {
 			s.requestKeyframe(now)
 		}
-		if s.videoConfigEnabled {
-			s.videoAdapt(now)
+		if s.videoConfigEnabled && s.videoAdapt(now) {
+			s.sendVideoConfig(true)
 		}
 	}
 }

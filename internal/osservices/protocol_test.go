@@ -1871,7 +1871,7 @@ func (r *videoRun) show() {
 	}
 	r.k.s.DisplayStatus(true, true)
 	r.sender.poll()
-	if !reflect.DeepEqual(r.sender.configs, [][5]uint32{{1, 1920, 1080, 8000, 60}}) || r.k.s.Source() != SourceGuest {
+	if !reflect.DeepEqual(r.sender.configs, [][5]uint32{{1, 1920, 1080, videoKbps1080p, 60}}) || r.k.s.Source() != SourceGuest {
 		r.t.Fatalf("configs %v source %v", r.sender.configs, r.k.s.Source())
 	}
 	if v.streams != 1 || v.streamWidth != 1920 || v.streamHeight != 1080 || v.streamFPS != 60 {
@@ -1999,7 +1999,7 @@ func TestVideoProtocolResizeStartsANewStream(t *testing.T) {
 	}
 	r.k.s.DisplayStatus(true, true)
 	r.sender.poll()
-	if last := r.sender.configs[len(r.sender.configs)-1]; last != [5]uint32{1, 1280, 720, 5000, 60} {
+	if last := r.sender.configs[len(r.sender.configs)-1]; last != [5]uint32{1, 1280, 720, videoKbps720p, 60} {
 		t.Fatalf("config %v", last)
 	}
 	if v.streams != 2 || v.streamWidth != 1280 || v.streamFPS != 60 {

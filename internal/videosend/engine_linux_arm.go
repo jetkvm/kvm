@@ -39,8 +39,15 @@ func (e *engine) close() {
 }
 
 func (e *engine) packetize(st *stream, frame []byte, first, timestamp uint32) int {
-	return int(C.videosend_packetize(e.c, C.bool(st.h265), (*C.uint8_t)(&frame[0]), C.uint32_t(len(frame)),
-		C.uint32_t(first), C.uint32_t(timestamp), C.uint32_t(st.ssrc), C.uint8_t(st.payloadType), C.uint8_t(st.playoutDelayID)))
+	stream := C.videosend_stream_t{
+		h265:             C.bool(st.h265),
+		ssrc:             C.uint32_t(st.ssrc),
+		payload_type:     C.uint8_t(st.payloadType),
+		playout_delay_id: C.uint8_t(st.playoutDelayID),
+		abs_send_time_id: C.uint8_t(st.absSendTimeID),
+	}
+	return int(C.videosend_packetize(e.c, &stream, (*C.uint8_t)(&frame[0]), C.uint32_t(len(frame)),
+		C.uint32_t(first), C.uint32_t(timestamp)))
 }
 
 func (e *engine) payload(index uint32) []byte {
@@ -59,14 +66,15 @@ func (e *engine) send(r *route, first uint32, count int) error {
 	})
 }
 
-func (e *engine) resend(r *route, sequence uint16) error {
-	err := withSocket(r, func(fd C.int, addr *C.struct_sockaddr, addrLen C.socklen_t) C.int {
+// resend returns false for a packet that the engine does not have.
+func (e *engine) resend(r *route, sequence uint16) (sent bool, err error) {
+	err = withSocket(r, func(fd C.int, addr *C.struct_sockaddr, addrLen C.socklen_t) C.int {
 		return C.videosend_resend(e.c, fd, addr, addrLen, C.uint16_t(sequence))
 	})
 	if errors.Is(err, syscall.ENOENT) {
-		return nil
+		return false, nil
 	}
-	return err
+	return err == nil, err
 }
 
 func withSocket(r *route, send func(C.int, *C.struct_sockaddr, C.socklen_t) C.int) error {

@@ -12,6 +12,10 @@ const (
 	// cut back within it, up to the maximum.
 	videoRateRaiseMS    = 10000
 	videoRateRaiseMaxMS = 60000
+	// On a new route, between the raises of the climb to the ceiling.
+	videoRateClimbMS = 900
+	// An overrun route has this long to follow a cut.
+	videoRateOverrunMS = 1000
 	// Targets move in steps of this many kbps.
 	videoRateStepKbps = 100
 )
@@ -26,8 +30,14 @@ type videoRate struct {
 	raiseWaitMS int64
 	// The last change was a raise.
 	raised bool
-	cuts   uint32
-	raises uint32
+	// The target before the last raise, to go back to.
+	previousKbps uint32
+	// The target that a raise failed at, or 0.
+	limitKbps uint32
+	// The target climbs to the ceiling on a new route.
+	climbing bool
+	cuts     uint32
+	raises   uint32
 }
 
 // reset starts at the ceiling.
@@ -40,16 +50,24 @@ func (r *videoRate) reset(ceilingKbps uint32, nowMS int64) {
 	}
 }
 
-// bounded is the target for an estimate: in steps, from an eighth of the
+// start lowers a target that was just reset, for a route that is not known
+// yet. A target above what the route carries loses the first keyframes, and
+// the picture stands still for seconds.
+func (r *videoRate) start() {
+	r.kbps = r.bounded(r.ceilingKbps / 3)
+	r.climbing = true
+}
+
+// bounded is the target for an estimate: in steps, from a sixteenth of the
 // ceiling up to the ceiling.
 func (r *videoRate) bounded(kbps uint32) uint32 {
-	return max(r.ceilingKbps/8, min(r.ceilingKbps, kbps-kbps%videoRateStepKbps))
+	return max(r.ceilingKbps/16, min(r.ceilingKbps, kbps-kbps%videoRateStepKbps))
 }
 
 // next is the next target: the estimate when it is clearly lower, but at
 // least half the target, so that one burst of loss (a large keyframe) does
 // not take the target to the floor; when it is clearly higher, or reaches
-// the ceiling, at most half again as much.
+// the ceiling, a raised one.
 func (r *videoRate) next(estimate uint32, since int64) uint32 {
 	kbps := r.kbps
 	if estimate < kbps-kbps/10 && since >= videoRateSettleMS {
@@ -57,32 +75,85 @@ func (r *videoRate) next(estimate uint32, since int64) uint32 {
 		return r.bounded(max(estimate, half))
 	}
 	if (estimate >= kbps+kbps/5 || estimate >= r.ceilingKbps) && since >= r.raiseWaitMS {
-		return r.bounded(min(estimate, kbps+kbps/2))
+		return r.bounded(min(estimate, r.higher()))
+	}
+	return kbps
+}
+
+// higher is half as much again, in smaller steps from just under a target
+// that failed: a small excess shows as a longer queue before it costs
+// packets.
+func (r *videoRate) higher() uint32 {
+	kbps := r.kbps * 3 / 2
+	if near := r.limitKbps * 9 / 10; near != 0 && kbps > near {
+		return max(near, r.kbps*11/10, r.kbps+videoRateStepKbps)
 	}
 	return kbps
 }
 
 // step is one evaluation with the network's estimate. True when the target
 // or the frame rate changed.
-func (r *videoRate) step(estimateKbps uint32, nowMS int64) bool {
+func (r *videoRate) step(network *VideoNetwork, estimateKbps uint32, nowMS int64) bool {
 	since := nowMS - r.changedMS
 	if r.raised && since >= videoRateRaiseMS {
 		// The last raise held.
 		r.raiseWaitMS = videoRateRaiseMS
+		if r.kbps >= r.limitKbps {
+			r.limitKbps = 0
+		}
 	}
-	kbps := r.next(estimateKbps, since)
+	onTrial := r.raised && since < videoRateRaiseMS
+	kbps := r.kbps
+	switch {
+	case onTrial && (network.Lossy || network.Slower):
+		kbps = r.previousKbps
+		r.limitKbps = r.kbps
+	case r.climbing && (network.Lossy || network.Slower):
+		kbps = r.bounded(kbps * 2 / 3)
+	case r.climbing && estimateKbps >= kbps:
+		if network.Clear && since >= videoRateClimbMS {
+			kbps = r.bounded(r.higher())
+		}
+	default:
+		kbps = r.next(estimateKbps, since)
+	}
 	if kbps == r.kbps {
 		return false
 	}
 	raise := kbps > r.kbps
-	if !raise && r.raised && since < videoRateRaiseMS {
+	climbing := r.climbing && raise && kbps < r.ceilingKbps
+	r.set(kbps, nowMS)
+	r.climbing = climbing
+	return true
+}
+
+// overrun halves the target at once when the route loses more than the KVM
+// may send again. True when the target changed.
+func (r *videoRate) overrun(nowMS int64) bool {
+	if !r.raised && nowMS-r.changedMS < videoRateOverrunMS {
+		return false
+	}
+	kbps := r.bounded(r.kbps / 2)
+	if kbps == r.kbps {
+		return false
+	}
+	r.limitKbps = r.kbps
+	r.set(kbps, nowMS)
+	r.climbing = false
+	return true
+}
+
+func (r *videoRate) set(kbps uint32, nowMS int64) {
+	raise := kbps > r.kbps
+	if !raise && r.raised && nowMS-r.changedMS < videoRateRaiseMS && !r.climbing {
 		// The last raise was too much: probe less often.
 		r.raiseWaitMS = min(r.raiseWaitMS*2, videoRateRaiseMaxMS)
 	}
-	// Half the frame rate under 3/16 of the ceiling (1.5 Mbit/s at 1080p);
+	// Half the frame rate under 3/32 of the ceiling (1.4 Mbit/s at 1080p);
 	// the full rate again from half as much more.
-	fpsFloor := r.ceilingKbps * 3 / 16
+	fpsFloor := r.ceilingKbps * 3 / 32
 	r.lowFPS = kbps < fpsFloor || (r.lowFPS && kbps < fpsFloor+fpsFloor/2)
+	r.previousKbps = r.kbps
 	r.kbps = kbps
 	r.raised = raise
 	r.changedMS = nowMS
@@ -91,7 +162,6 @@ func (r *videoRate) step(estimateKbps uint32, nowMS int64) bool {
 	} else {
 		r.cuts++
 	}
-	return true
 }
 
 // hold is called when a new stream starts: no change for videoRateSettleMS,
