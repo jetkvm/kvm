@@ -36,6 +36,11 @@ func TestKeepThreadGivesTheThreadBack(t *testing.T) {
 			if blocked().Val[0]&(1<<(unix.SIGURG-1)) == 0 {
 				t.Error("SIGURG can interrupt the thread")
 			}
+			for _, fault := range []unix.Signal{unix.SIGSEGV, unix.SIGBUS, unix.SIGFPE, unix.SIGILL, unix.SIGTRAP} {
+				if blocked().Val[0]&(1<<(fault-1)) != 0 {
+					t.Errorf("%v is blocked on the thread", fault)
+				}
+			}
 			kept.Done()
 			kept.Wait()
 			release()
