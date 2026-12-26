@@ -139,11 +139,7 @@ func (s *osServicesService) DisplayPresent(width, height, serial uint32) bool {
 		// started when this began has its lease by now; one that starts later
 		// is refused because the display is owned. The second check covers a
 		// restore, which is not refused.
-		heldBefore := captureHoldsVideo()
-		err := changeHostDisplay("os_services_present")
-		if heldBefore || captureHoldsVideo() {
-			captureInterruptions.Add(1)
-		}
+		err := changeHostDisplayUnderRecording("os_services_present")
 		if err != nil {
 			osServicesLogger.Warn().Err(err).Msg("cannot present the KVM display")
 			// An operation that came during the change has the display.
@@ -167,6 +163,24 @@ func (s *osServicesService) DisplayPresent(width, height, serial uint32) bool {
 	return true
 }
 
+// changeHostDisplayUnderRecording changes the host display and records that it
+// did so against any recording holding the pipeline. The change lowers HPD and
+// waits, so a recording that ends during it must already be marked: the
+// interruption is counted before the change for a recording that exists, and
+// again after it for one that was acquired meanwhile (a restore is not refused
+// the way a present is).
+func changeHostDisplayUnderRecording(reason string) error {
+	heldBefore := captureHoldsVideo()
+	if heldBefore {
+		captureInterruptions.Add(1)
+	}
+	err := changeHostDisplay(reason)
+	if !heldBefore && captureHoldsVideo() {
+		captureInterruptions.Add(1)
+	}
+	return err
+}
+
 func (s *osServicesService) DisplayRestore() {
 	v := &s.video
 	v.edid.Store("")
@@ -176,11 +190,7 @@ func (s *osServicesService) DisplayRestore() {
 		if v.edid.Load() != "" {
 			return
 		}
-		heldBefore := captureHoldsVideo()
-		err := changeHostDisplay("os_services_restore")
-		if heldBefore || captureHoldsVideo() {
-			captureInterruptions.Add(1)
-		}
+		err := changeHostDisplayUnderRecording("os_services_restore")
 		if err != nil {
 			osServicesLogger.Warn().Err(err).Msg("cannot restore the hardware capture's EDID")
 		}
