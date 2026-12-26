@@ -44,11 +44,18 @@ func rpcGetCaptureMaxDuration() (int, error) {
 	return int(captureManager.EffectiveMaxDuration() / time.Second), nil
 }
 
+// captureSetterMu makes one change of the limit (write, save, and rollback if
+// the save fails) a unit, so a rollback can never undo another request's value
+// that happens to be the same number. configLock is not held across the save.
+var captureSetterMu sync.Mutex
+
 func rpcSetCaptureMaxDuration(seconds int) error {
 	max := int(capture.HardMaxDuration / time.Second)
 	if seconds < 1 || seconds > max {
 		return fmt.Errorf("invalid capture max duration: %d (must be 1-%d seconds)", seconds, max)
 	}
+	captureSetterMu.Lock()
+	defer captureSetterMu.Unlock()
 	// SaveConfig takes configLock itself, so the write is locked separately.
 	configLock.Lock()
 	previous := config.CaptureMaxDurationSec
@@ -56,11 +63,9 @@ func rpcSetCaptureMaxDuration(seconds int) error {
 	configLock.Unlock()
 	if err := SaveConfig(); err != nil {
 		// Do not leave the live limit changed when the change was not kept: a
-		// later, unrelated save would persist it. A newer change stays.
+		// later, unrelated save would persist it.
 		configLock.Lock()
-		if config.CaptureMaxDurationSec == seconds {
-			config.CaptureMaxDurationSec = previous
-		}
+		config.CaptureMaxDurationSec = previous
 		configLock.Unlock()
 		return fmt.Errorf("failed to save config: %w", err)
 	}
@@ -147,7 +152,12 @@ func stopVideoBounded() {
 		defer videoPauseMu.Unlock()
 		if captureHoldsVideo() {
 			captureInterruptions.Add(1)
-			_, _ = callBounded("restarting video", nativeInstance.VideoStart)
+			// Restart only if nothing needs the encoder down now: not for an
+			// upload or virtual media pause, nor while OS Services owns video.
+			if (videoPausedBy == nil || videoPauseForHiddenTab) && !osServicesOwnsVideo() {
+				restarted, _ := callBounded("restarting video", nativeInstance.VideoStart)
+				settleAfterAbandonedStart(restarted)
+			}
 			return
 		}
 		settleVideoLocked("capture_failed")
@@ -173,9 +183,12 @@ func lockContext(ctx context.Context, mu *sync.Mutex) error {
 // another owner needs. The caller holds screenshotMu and videoPauseMu, in that
 // order, and every native call is bounded.
 func settleVideoLocked(reason string) {
-	if captureHoldsVideo() || !screenshotUntil.IsZero() || vncVideoHeld.Load() {
+	if captureHoldsVideo() {
 		return
 	}
+	// A screenshot hold or a VNC viewer keeps the pipeline running, so it is not
+	// stopped here; but a connected viewer still gets its codec back below.
+	otherOwner := !screenshotUntil.IsZero() || vncVideoHeld.Load()
 	if getActiveSessions() > 0 {
 		// A viewer is connected. If it paused the video, that pause may have been
 		// set aside while recording (a hidden tab), or undone by a start that
@@ -183,7 +196,9 @@ func settleVideoLocked(reason string) {
 		// that needs the encoder down); apply it again now. Stopping is harmless
 		// when the video is already down.
 		if videoPausedBy != nil {
-			stopVideoBounded()
+			if !otherOwner {
+				stopVideoBounded()
+			}
 			return
 		}
 		// Bring the viewer's video back as it should be: its codec, if it
@@ -197,6 +212,9 @@ func settleVideoLocked(reason string) {
 			})
 			settleAfterAbandonedStart(late)
 		}
+		return
+	}
+	if otherOwner {
 		return
 	}
 	stopVideoBounded()

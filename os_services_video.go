@@ -129,16 +129,22 @@ func (s *osServicesService) DisplayPresent(width, height, serial uint32) bool {
 			return
 		}
 		v.restartGeneration++
-		if captureHoldsVideo() {
-			// The host sees its display change under the recording, so the clip
-			// is not of one display.
-			captureInterruptions.Add(1)
-		}
 		// The hardware capture is off before the display changes, so that
 		// it does not follow the target to the mode of the KVM display.
 		// The stop does nothing when no capture runs.
 		stopNativeVideo()
-		if err := changeHostDisplay("os_services_present"); err != nil {
+		// The host sees its display change, so a recording that holds the
+		// pipeline before or by the end of the change is not of one display.
+		// stopNativeVideo took videoPauseMu, so a recording that was being
+		// started when this began has its lease by now; one that starts later
+		// is refused because the display is owned. The second check covers a
+		// restore, which is not refused.
+		heldBefore := captureHoldsVideo()
+		err := changeHostDisplay("os_services_present")
+		if heldBefore || captureHoldsVideo() {
+			captureInterruptions.Add(1)
+		}
+		if err != nil {
 			osServicesLogger.Warn().Err(err).Msg("cannot present the KVM display")
 			// An operation that came during the change has the display.
 			if !v.edid.CompareAndSwap(want, "") {
@@ -170,10 +176,12 @@ func (s *osServicesService) DisplayRestore() {
 		if v.edid.Load() != "" {
 			return
 		}
-		if captureHoldsVideo() {
+		heldBefore := captureHoldsVideo()
+		err := changeHostDisplay("os_services_restore")
+		if heldBefore || captureHoldsVideo() {
 			captureInterruptions.Add(1)
 		}
-		if err := changeHostDisplay("os_services_restore"); err != nil {
+		if err != nil {
 			osServicesLogger.Warn().Err(err).Msg("cannot restore the hardware capture's EDID")
 		}
 		// A present that came during the change has the display.
