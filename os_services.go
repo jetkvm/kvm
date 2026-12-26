@@ -279,6 +279,10 @@ func (s *osServicesService) Write(envelope, head, body []byte) bool {
 	return s.link.Write(envelope, head, body)
 }
 
+func (s *osServicesService) TryWrite(envelope, head, body []byte) bool {
+	return s.link.TryWrite(envelope, head, body)
+}
+
 func (s *osServicesService) SessionEnded(reason string) {
 	osServicesLogger.Info().Str("reason", reason).Msg("OS Services session ended")
 	s.link.SessionEnded()

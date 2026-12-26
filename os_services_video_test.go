@@ -1,7 +1,9 @@
 package kvm
 
 import (
+	"encoding/binary"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -67,29 +69,48 @@ func TestAFailedDisplayChangeKeepsANewerRequestForTheSameDisplay(t *testing.T) {
 	}
 }
 
+// schedule is one video.schedule for the sender.
+type schedule struct {
+	periodUS uint32
+	shiftUS  int32
+}
+
+type scheduleRecorder struct {
+	*osServicesService
+	sent []schedule
+}
+
+func (r *scheduleRecorder) TryWrite(envelope, head, body []byte) bool {
+	r.sent = append(r.sent, schedule{binary.LittleEndian.Uint32(head), int32(binary.LittleEndian.Uint32(head[4:]))})
+	return true
+}
+
 // scheduledStream is OS Services with a running stream that takes a schedule.
-// It returns how many bytes the KVM wrote to the sender since the last call.
-func scheduledStream(t *testing.T) (written func() uint64) {
+// It returns the schedules that the KVM sent since the last call.
+func scheduledStream(t *testing.T) (sent func() []schedule) {
 	t.Helper()
-	s := testOSServices(t, osservices.Settings{VideoEnabled: true, Width: 1920, Height: 1080})
+	recorder := &scheduleRecorder{}
+	s := testOSServicesOn(t, osservices.Settings{VideoEnabled: true, Width: 1920, Height: 1080},
+		func(s *osServicesService) osservices.Platform {
+			recorder.osServicesService = s
+			return recorder
+		})
 	s.video.ops = make(chan func(), 2)
 	s.video.captureUntil = time.Now().Add(time.Hour)
 	s.receive(t, 1, 1, le16s(1|osservices.VideoFlagSchedule, 0, 3840, 0, 2160, 0, 60, 0))
 	s.video.presented.Store(true)
 	s.do(s.video.tick)
 	s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
-	last := uint64(0)
-	written = func() (n uint64) {
+	return func() []schedule {
+		var last []schedule
 		s.do(func(session *osservices.Session) {
 			if !session.State().StreamStarted {
 				t.Fatal("no stream")
 			}
-			last, n = session.Counters.BytesOut, session.Counters.BytesOut-last
+			last, recorder.sent = recorder.sent, nil
 		})
-		return n
+		return last
 	}
-	written()
-	return written
 }
 
 func useSessionSwitches(t *testing.T) {
@@ -102,28 +123,33 @@ func useSessionSwitches(t *testing.T) {
 func TestAReplacedBrowserDoesNotSteerTheCapture(t *testing.T) {
 	useSessionTestGlobals(t)
 	useSessionSwitches(t)
-	written := scheduledStream(t)
+	sent := scheduledStream(t)
+	expect := func(what string, want ...schedule) {
+		t.Helper()
+		if got := sent(); !slices.Equal(got, want) {
+			t.Errorf("%s: the sender got %v, want %v", what, got, want)
+		}
+	}
 	old, next := newInputTestSession(t), newInputTestSession(t)
 	takeOverCurrentSession(old)
-	written()
-	if err := rpcSetVideoSchedule(old, 16667, 0); err != nil || written() == 0 {
-		t.Fatalf("the current browser did not steer: %v", err)
+	sent()
+	if err := rpcSetVideoSchedule(old, 16667, -4000); err != nil {
+		t.Fatal(err)
 	}
+	expect("the current browser", schedule{16667, -4000})
 
 	takeOverCurrentSession(next)
-	if written() == 0 {
-		t.Error("the schedule of the replaced browser stayed")
-	}
-	if err := rpcSetVideoSchedule(old, 16667, 0); !errors.Is(err, errSessionInputRetired) || written() != 0 {
+	expect("a takeover", schedule{0, 0})
+	if err := rpcSetVideoSchedule(old, 16667, 0); !errors.Is(err, errSessionInputRetired) {
 		t.Errorf("a replaced browser steered: %v", err)
 	}
-	if err := rpcSetVideoSchedule(nil, 16667, 0); err != nil || written() == 0 {
-		t.Errorf("an API call without a browser did not steer: %v", err)
+	expect("the replaced browser")
+	if err := rpcSetVideoSchedule(next, 20000, 0); err != nil {
+		t.Fatal(err)
 	}
+	expect("the next browser", schedule{20000, 0})
 	endSessionInput(next)
-	if written() == 0 {
-		t.Error("the schedule stayed after the last browser")
-	}
+	expect("the end of the last browser", schedule{0, 0})
 }
 
 func TestTheBrowserThatTakesOverGetsThePlayoutDelayOfTheSource(t *testing.T) {

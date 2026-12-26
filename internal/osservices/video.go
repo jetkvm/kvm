@@ -407,7 +407,7 @@ func (s *Session) videoStartStream(width, height, fps uint32, codec Codec, reset
 		s.videoResetPending = true
 		s.VideoCounters.StreamResets++
 	}
-	if s.videoPeriodUS != 0 {
+	if s.videoPeriodUS != 0 || s.videoPeriodSentUS != 0 {
 		s.sendVideoSchedule(0)
 	}
 	s.notifyState()
@@ -628,13 +628,7 @@ func (s *Session) sendVideoConfig(enabled bool) bool {
 	s.videoConfigEnabled = enabled
 	s.videoSenderEnabled = s.videoSenderEnabled || enabled
 	s.videoConfigFPS = maximumFPS
-	if !s.sendMessage(ServiceVideo, videoConfig, payload) {
-		return false
-	}
-	if s.videoPeriodUS != 0 && s.schedulePeriods() != s.videoPeriods {
-		s.sendVideoSchedule(0)
-	}
-	return true
+	return s.sendMessage(ServiceVideo, videoConfig, payload)
 }
 
 // VideoSchedule asks the sender for one picture in each periodUS, the refresh
@@ -645,12 +639,19 @@ func (s *Session) VideoSchedule(periodUS uint32, shiftUS int32) {
 	s.sendVideoSchedule(shiftUS)
 }
 
-// schedulePeriods is the number of browser periods in one period of the
-// sender's schedule, which keeps to the frame-rate cap. A cap up to 3 % under
-// the browser's rate counts as the same rate.
-func (s *Session) schedulePeriods() uint32 {
+// senderPeriodUS is the period of the sender's schedule: as many periods of
+// the browser as the frame-rate cap needs. A cap up to 3 % under the browser's
+// rate counts as the same rate.
+func (s *Session) senderPeriodUS() uint32 {
+	if s.videoPeriodUS == 0 {
+		return 0
+	}
 	perSecond := uint64(s.videoPeriodUS) * uint64(max(s.videoConfigFPS, 1)) * 103 / 100
-	return uint32((1000000 + perSecond - 1) / perSecond)
+	period := uint64(s.videoPeriodUS) * ((1000000 + perSecond - 1) / perSecond)
+	if period > videoScheduleMaxUS {
+		return 0
+	}
+	return uint32(period)
 }
 
 // sendVideoSchedule: a busy IN endpoint skips the message, and the next tick
@@ -659,18 +660,16 @@ func (s *Session) sendVideoSchedule(shiftUS int32) {
 	if !s.videoAccepting() || s.videoCodecFlags&VideoFlagSchedule == 0 {
 		return
 	}
-	period := uint32(0)
-	if s.videoPeriodUS != 0 {
-		s.videoPeriods = s.schedulePeriods()
-		period = s.videoPeriodUS * s.videoPeriods
-	}
-	if period == 0 || period > videoScheduleMaxUS {
-		period, shiftUS = 0, 0
+	period := s.senderPeriodUS()
+	if period == 0 {
+		shiftUS = 0
 	}
 	payload := make([]byte, videoScheduleLen)
 	le.PutUint32(payload, period)
 	le.PutUint32(payload[4:], uint32(shiftUS))
-	s.videoScheduleSkipped = !s.writeMessage(ServiceVideo, videoSchedule, payload, nil)
+	if s.writeWith(s.p.TryWrite, ServiceVideo, videoSchedule, payload, nil) {
+		s.videoPeriodSentUS = period
+	}
 }
 
 // --- Video frames -----------------------------------------------------------
@@ -1114,7 +1113,7 @@ func (s *Session) videoTick(now int64) {
 	case s.videoDisablePending && elapsed >= videoDisableTimeoutMS:
 		s.videoRestore()
 	case s.videoAccepting():
-		if s.videoScheduleSkipped {
+		if s.senderPeriodUS() != s.videoPeriodSentUS {
 			s.sendVideoSchedule(0)
 		}
 		// A request not answered in time is given back, then taken and

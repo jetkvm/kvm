@@ -184,6 +184,9 @@ type Platform interface {
 	// or none. It returns false when it does not fit; the session then
 	// ends, as the KVM ends it when a write does not complete in 2 seconds.
 	Write(envelope, head, body []byte) bool
+	// TryWrite is Write for a message that the session can do without: it
+	// does not wait for room, and false does not end the session.
+	TryWrite(envelope, head, body []byte) bool
 	// SessionEnded: the transport drops what is queued for the IN endpoint
 	// and stops reading OUT until the next RESET.
 	SessionEnded(reason string)
@@ -552,13 +555,12 @@ type Session struct {
 	videoSenderEnabled  bool
 	videoDisablePending bool
 	videoStreamStarted  bool
-	// The browser's picture period, 0 without a schedule; how many periods
-	// the sender's schedule has; the frame-rate cap of the last video.config.
-	videoPeriodUS  uint32
-	videoPeriods   uint32
-	videoConfigFPS uint32
-	// The IN endpoint did not take the last schedule.
-	videoScheduleSkipped bool
+	// The browser's picture period, and the period of the last
+	// video.schedule: both 0 without a schedule. The frame-rate cap of the
+	// last video.config.
+	videoPeriodUS     uint32
+	videoPeriodSentUS uint32
+	videoConfigFPS    uint32
 	// The display changed during the stream, and the sender has not reported
 	// the stream of the new one.
 	videoDisplayChange bool
@@ -687,6 +689,7 @@ func (s *Session) clearVideo() {
 	s.videoSenderEnabled = false
 	s.videoDisablePending = false
 	s.videoStreamStarted = false
+	s.videoPeriodSentUS = 0
 	s.videoResetPending = false
 	s.videoCodecChanging = false
 	s.videoError = ""
@@ -746,9 +749,13 @@ func (s *Session) endSession(reason string) {
 // writeMessage queues one message of a head and a body; false when it did
 // not fit. The caller ends the session then.
 func (s *Session) writeMessage(service, kind uint16, head, body []byte) bool {
+	return s.writeWith(s.p.Write, service, kind, head, body)
+}
+
+func (s *Session) writeWith(write func(envelope, head, body []byte) bool, service, kind uint16, head, body []byte) bool {
 	var envelope [EnvelopeLen]byte
 	putEnvelope(envelope[:], service, kind, uint32(len(head)+len(body)))
-	if !s.p.Write(envelope[:], head, body) {
+	if !write(envelope[:], head, body) {
 		return false
 	}
 	s.Counters.BytesOut += uint64(EnvelopeLen + len(head) + len(body))

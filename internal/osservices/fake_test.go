@@ -254,6 +254,10 @@ func (f *fakePlatform) Write(envelope, head, body []byte) bool {
 	return true
 }
 
+func (f *fakePlatform) TryWrite(envelope, head, body []byte) bool {
+	return f.Write(envelope, head, body)
+}
+
 func (f *fakePlatform) SessionEnded(reason string) {
 	f.ended++
 	f.endReason = reason

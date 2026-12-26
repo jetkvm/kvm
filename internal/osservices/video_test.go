@@ -1717,11 +1717,8 @@ func TestVideoScheduleReachesOnlyASenderThatTakesIt(t *testing.T) {
 	}
 	h.s.VideoSchedule(16667, -4000)
 	h.expectVideoSchedule(16667, -4000)
-	h.s.VideoSchedule(0, 0)
-	h.expectVideoSchedule(0, 0)
 
 	h.f.failWrites = true
-	h.s.VideoSchedule(16667, 2000)
 	h.s.VideoSchedule(0, 0)
 	h.f.failWrites = false
 	if !h.s.Open() {
@@ -1751,6 +1748,24 @@ func TestVideoScheduleStartsAgainWithANewStream(t *testing.T) {
 	h.expectVideoSchedule(8333, 0)
 }
 
+// The schedule can end while the sender has no stream.
+func TestVideoScheduleOfAnEarlierStreamEnds(t *testing.T) {
+	h := videoShowScheduled(t, 120)
+	h.s.VideoSchedule(8333, 0)
+	h.expectVideoSchedule(8333, 0)
+	h.v.noViewer = true
+	h.s.DisplayStatus(true, true)
+	h.expect(svcVideo, kVideoConfig)
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.s.VideoSchedule(0, 0)
+	h.expectNone()
+	h.v.noViewer = false
+	h.s.DisplayStatus(true, true)
+	h.expect(svcVideo, kVideoConfig)
+	h.videoStatus(true, true, 1920, 1080, 120, 0)
+	h.expectVideoSchedule(0, 0)
+}
+
 func TestVideoScheduleKeepsToTheFrameRateCap(t *testing.T) {
 	type step struct{ fps, periodUS uint32 }
 	for _, c := range []struct {
@@ -1769,6 +1784,7 @@ func TestVideoScheduleKeepsToTheFrameRateCap(t *testing.T) {
 			settings.MaximumFPS = step.fps
 			h.s.ApplySettings(settings)
 			h.expect(svcVideo, kVideoConfig)
+			h.tick()
 			if step.periodUS != now {
 				h.expectVideoSchedule(step.periodUS, 0)
 				now = step.periodUS
