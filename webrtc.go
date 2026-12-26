@@ -815,9 +815,6 @@ func newSession(config SessionConfig) (*Session, error) {
 		return nil, err
 	}
 	playout := playoutdelay.New(config.VideoPlayoutMaxMs / 10)
-	if osServicesSchedulesVideo() {
-		playout.SetVideoMax(0)
-	}
 	interceptorRegistry.Add(playout)
 	videoSender, err := videosend.New(playout)
 	if err != nil {

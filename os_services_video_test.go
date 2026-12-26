@@ -67,35 +67,81 @@ func TestAFailedDisplayChangeKeepsANewerRequestForTheSameDisplay(t *testing.T) {
 	}
 }
 
-func TestAReplacedBrowserDoesNotSteerTheCapture(t *testing.T) {
-	useSessionTestGlobals(t)
-	testOSServices(t, osservices.Settings{})
+// scheduledStream is OS Services with a running stream that takes a schedule.
+// It returns how many bytes the KVM wrote to the sender since the last call.
+func scheduledStream(t *testing.T) (written func() uint64) {
+	t.Helper()
+	s := testOSServices(t, osservices.Settings{VideoEnabled: true, Width: 1920, Height: 1080})
+	s.video.ops = make(chan func(), 2)
+	s.video.captureUntil = time.Now().Add(time.Hour)
+	s.receive(t, 1, 1, le16s(1|osservices.VideoFlagSchedule, 0, 3840, 0, 2160, 0, 60, 0))
+	s.video.presented.Store(true)
+	s.do(s.video.tick)
+	s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
+	last := uint64(0)
+	written = func() (n uint64) {
+		s.do(func(session *osservices.Session) {
+			if !session.State().StreamStarted {
+				t.Fatal("no stream")
+			}
+			last, n = session.Counters.BytesOut, session.Counters.BytesOut-last
+		})
+		return n
+	}
+	written()
+	return written
+}
+
+func useSessionSwitches(t *testing.T) {
+	t.Helper()
 	before, release := currentSession, releaseHeldInput
 	releaseHeldInput = func() {}
 	t.Cleanup(func() { currentSession, releaseHeldInput = before, release })
+}
+
+func TestAReplacedBrowserDoesNotSteerTheCapture(t *testing.T) {
+	useSessionTestGlobals(t)
+	useSessionSwitches(t)
+	written := scheduledStream(t)
 	old, next := newInputTestSession(t), newInputTestSession(t)
 	takeOverCurrentSession(old)
-	if err := rpcSetVideoSchedule(old, 16667, 0); err != nil {
-		t.Fatalf("the current browser cannot steer: %v", err)
+	written()
+	if err := rpcSetVideoSchedule(old, 16667, 0); err != nil || written() == 0 {
+		t.Fatalf("the current browser did not steer: %v", err)
 	}
 
 	takeOverCurrentSession(next)
-	if err := rpcSetVideoSchedule(old, 16667, 0); !errors.Is(err, errSessionInputRetired) {
-		t.Errorf("a replaced browser got %v, want %v", err, errSessionInputRetired)
+	if written() == 0 {
+		t.Error("the schedule of the replaced browser stayed")
 	}
-	if err := rpcSetVideoSchedule(nil, 0, 0); err != nil {
-		t.Errorf("an API call without a browser got %v", err)
+	if err := rpcSetVideoSchedule(old, 16667, 0); !errors.Is(err, errSessionInputRetired) || written() != 0 {
+		t.Errorf("a replaced browser steered: %v", err)
+	}
+	if err := rpcSetVideoSchedule(nil, 16667, 0); err != nil || written() == 0 {
+		t.Errorf("an API call without a browser did not steer: %v", err)
+	}
+	endSessionInput(next)
+	if written() == 0 {
+		t.Error("the schedule stayed after the last browser")
 	}
 }
 
-func TestABrowserThatTakesOverHardwareCaptureGetsItsPlayoutDelay(t *testing.T) {
+func TestTheBrowserThatTakesOverGetsThePlayoutDelayOfTheSource(t *testing.T) {
+	useSessionTestGlobals(t)
+	useSessionSwitches(t)
+	takeOver := func(before uint8) uint8 {
+		browser := newInputTestSession(t)
+		browser.videoPlayout, browser.videoPlayoutMax10ms = playoutdelay.New(before), 5
+		takeOverCurrentSession(browser)
+		return browser.videoPlayout.VideoMax()
+	}
+
 	testOSServices(t, osservices.Settings{})
-	// Service video, which takes no delay, was shown when this session began.
-	browser := &Session{videoPlayout: playoutdelay.New(0), videoPlayoutMax10ms: 5}
-
-	osServicesBrowserTookOver(browser)
-
-	if got := browser.videoPlayout.VideoMax(); got != 5 {
-		t.Errorf("maximum playout delay = %d, want 5", got)
+	if got := takeOver(0); got != 5 {
+		t.Errorf("maximum delay with the hardware capture = %d, want 5", got)
+	}
+	scheduledStream(t)
+	if got := takeOver(5); got != 0 {
+		t.Errorf("maximum delay with scheduled video = %d, want 0", got)
 	}
 }

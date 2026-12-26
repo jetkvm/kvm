@@ -349,16 +349,18 @@ func rpcSetVideoSchedule(browser *Session, periodUS uint32, shiftUS int32) error
 	})
 }
 
-// osServicesBrowserTookOver: next is the current session, and the session of
-// before accepts no input.
-func osServicesBrowserTookOver(next *Session) {
+// osServicesBrowserSwitched: next is the current session from now on, or nil
+// after the last one, and the session of before accepts no input. Called with
+// sessionSwitchMu held.
+func osServicesBrowserSwitched(next *Session) {
 	if osServices == nil {
 		return
 	}
 	osServices.do(func(session *osservices.Session) {
 		session.VideoSchedule(0, 0)
-		// The source can have changed since next chose its playout delay.
-		if session.Source() == osservices.SourcePhysical {
+		if next != nil && next.videoPlayout != nil && osServicesSchedulesVideo(session) {
+			next.videoPlayout.SetVideoMax(0)
+		} else {
 			next.restorePlayoutDelay()
 		}
 	})
@@ -374,14 +376,10 @@ func (s *Session) restorePlayoutDelay() {
 
 // osServicesSchedulesVideo: the browser gets service video that follows its
 // schedule, now or once the sender's video starts.
-func osServicesSchedulesVideo() bool {
-	if osServices == nil || !osServices.config().VideoEnabled {
-		return false
-	}
-	var st osservices.State
-	source := osservices.SourcePhysical
-	osServices.do(func(session *osservices.Session) { st, source = session.State(), session.Source() })
-	return source != osservices.SourcePhysical && st.VideoRegistered && st.VideoCodecFlags&osservices.VideoFlagSchedule != 0
+func osServicesSchedulesVideo(session *osservices.Session) bool {
+	st := session.State()
+	return session.Settings().VideoEnabled && session.Source() != osservices.SourcePhysical &&
+		st.VideoRegistered && st.VideoCodecFlags&osservices.VideoFlagSchedule != 0
 }
 
 // writer writes the access units to the browser's video track. Until a
