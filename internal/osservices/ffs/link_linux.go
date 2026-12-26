@@ -440,12 +440,7 @@ func (l *Link) writer() {
 				level = zerolog.DebugLevel
 			}
 			l.log.WithLevel(level).Err(err).Int("bytes", n).Msg("OS Services: IN write failed")
-			l.Mu.Lock()
-			if l.session.Open() || l.session.Reading() {
-				l.session.End("the IN endpoint did not drain")
-			}
-			l.Mu.Unlock()
-			l.flush()
+			l.writeFailed(generation)
 			zeroLengthDue = false
 			time.Sleep(20 * time.Millisecond)
 			continue
@@ -460,6 +455,23 @@ func (l *Link) writer() {
 		l.qcond.Broadcast()
 		l.qmu.Unlock()
 	}
+}
+
+// writeFailed ends the session of the failed write, if it is still the
+// current one.
+func (l *Link) writeFailed(generation uint64) {
+	l.Mu.Lock()
+	defer l.Mu.Unlock()
+	l.qmu.Lock()
+	current := l.generation == generation
+	l.qmu.Unlock()
+	if !current {
+		return
+	}
+	if l.session.Open() || l.session.Reading() {
+		l.session.End("the IN endpoint did not drain")
+	}
+	l.flush()
 }
 
 // --- OUT framer ---------------------------------------------------------------
