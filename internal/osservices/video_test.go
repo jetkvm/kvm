@@ -1768,6 +1768,14 @@ func TestVideoScheduleStartsAgainWithANewStream(t *testing.T) {
 	h.expectVideoSchedule(8333, 2000)
 	h.videoStatus(true, true, 1920, 1080, 120, 0)
 	h.expectVideoSchedule(8333, 0)
+
+	h.f.failWrites = true
+	h.videoStatus(true, true, 1920, 1080, 120, 0)
+	h.f.failWrites = false
+	h.tick()
+	h.expectVideoSchedule(8333, 0)
+	h.tick()
+	h.expectNone()
 }
 
 // The schedule can end while the sender has no stream.

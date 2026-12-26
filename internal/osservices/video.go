@@ -2,6 +2,7 @@ package osservices
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -413,6 +414,8 @@ func (s *Session) videoStartStream(width, height, fps uint32, codec Codec, reset
 		s.VideoCounters.StreamResets++
 	}
 	if s.videoPeriodUS != 0 || s.videoPeriodSentUS != 0 {
+		// A new stream can start without the schedule.
+		s.videoPeriodSentUS = math.MaxUint32
 		s.sendVideoSchedule(0)
 	}
 	s.notifyState()
