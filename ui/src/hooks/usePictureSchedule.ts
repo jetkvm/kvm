@@ -29,8 +29,17 @@ export default function usePictureSchedule(restartVideo: () => void) {
       const receiver = peerConnection?.getReceivers().find(r => r.track.kind === "video");
       if (!receiver || !offered || !visible) return;
       const abort = new AbortController();
-      const steer = (periodUs: number, shiftUs: number) =>
-        void send("setVideoSchedule", { periodUs, shiftUs });
+      let last = Promise.resolve();
+      const steer = (periodUs: number, shiftUs: number) => {
+        last = last.then(
+          () =>
+            new Promise(resolve => {
+              void send("setVideoSchedule", { periodUs, shiftUs }, () => resolve()).then(sent => {
+                if (!sent) resolve();
+              });
+            }),
+        );
+      };
       void keepPictureSchedule(receiver, steer, abort.signal, platform);
       return () => {
         abort.abort();
