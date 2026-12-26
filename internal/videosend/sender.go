@@ -38,18 +38,20 @@ const (
 var errInterrupted = errors.New("the connection changed before the whole frame was sent")
 
 type stream struct {
-	ssrc           uint32
-	payloadType    uint8
-	playoutDelayID uint8
-	absSendTimeID  uint8
-	h265           bool
-	writer         interceptor.RTPWriter
+	ssrc            uint32
+	payloadType     uint8
+	playoutDelayID  uint8
+	playoutDelayMax uint8
+	absSendTimeID   uint8
+	h265            bool
+	writer          interceptor.RTPWriter
 }
 
 type Sender struct {
 	interceptor.NoOp
 
 	net          *routeNet
+	playout      playoutdelay.Factory
 	stream       atomic.Pointer[stream]
 	limitResends atomic.Bool
 	// overrun is true from an overrun until Overrun reports it.
@@ -73,12 +75,14 @@ type Sender struct {
 	overrunEnd uint64
 }
 
-func New() (*Sender, error) {
+// New returns a sender whose packets carry the playout delay of
+// playout.
+func New(playout playoutdelay.Factory) (*Sender, error) {
 	n, err := newRouteNet()
 	if err != nil {
 		return nil, err
 	}
-	return &Sender{net: n, nextIndex: uint64(rand.N(1 << 15)), baseTimestamp: rand.Uint32(),
+	return &Sender{net: n, playout: playout, nextIndex: uint64(rand.N(1 << 15)), baseTimestamp: rand.Uint32(),
 		resendCredit: resendBurst * resendShare}, nil
 }
 
@@ -129,10 +133,11 @@ func (s *Sender) BindLocalStream(info *interceptor.StreamInfo, writer intercepto
 		return writer
 	}
 	st := &stream{
-		ssrc:        info.SSRC,
-		payloadType: info.PayloadType,
-		h265:        mimeType == strings.ToLower(webrtc.MimeTypeH265),
-		writer:      writer,
+		ssrc:            info.SSRC,
+		payloadType:     info.PayloadType,
+		playoutDelayMax: s.playout.VideoMax10ms,
+		h265:            mimeType == strings.ToLower(webrtc.MimeTypeH265),
+		writer:          writer,
 	}
 	for _, extension := range info.RTPHeaderExtensions {
 		switch extension.URI {

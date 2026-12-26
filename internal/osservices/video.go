@@ -81,6 +81,7 @@ func (s *Session) videoStopStream() {
 	s.frameRelease()
 	s.giveBackKeyframe(false)
 	s.videoStreamStarted = false
+	s.videoDisplayChange = false
 	s.videoResetPending = false
 	if s.videoSource == SourceSwitchingToGuest || s.videoSource == SourceGuest {
 		s.video.VideoStopped()
@@ -143,7 +144,24 @@ func (s *Session) videoPresent() bool {
 	if !ok {
 		return false
 	}
-	return s.video.DisplayPresent(s.settings.Width, s.settings.Height, serial)
+	s.videoFastDisplay = s.videoFast()
+	return s.video.DisplayPresent(s.settings.Width, s.settings.Height, serial, s.videoFastDisplay)
+}
+
+// videoPresentAgain presents another mode. The sender hears of it once the
+// display is up.
+func (s *Session) videoPresentAgain() {
+	s.videoConfigEnabled = false
+	s.videoDisplayChange = s.videoStreamStarted
+	if !s.videoPresent() {
+		s.faultService(ServiceVideo, videoNotPresented)
+	}
+}
+
+// videoFast: the stream has more frames than a 60 Hz display shows.
+func (s *Session) videoFast() bool {
+	_, fps := s.videoTargets()
+	return fps > 60
 }
 
 // videoStartSwitch switches to service video: stop hardware capture and
@@ -156,7 +174,7 @@ func (s *Session) videoStartSwitch() {
 		s.videoShownMS = 0
 		s.VideoCounters.Switches++
 		// Each switch starts at the static targets.
-		kbps, _ := videoTargets(&s.settings)
+		kbps, _ := s.videoTargets()
 		s.videoRateReset(kbps, s.nowMS())
 		if s.videoPresent() {
 			s.videoRestoring = false
@@ -202,7 +220,9 @@ func (s *Session) videoUpdate() {
 	default:
 		// Before the display is presented, the answer waits for it.
 		s.videoSwitchWanted = false
-		if s.videoAnswerPending && s.videoConfigEnabled {
+		if s.videoFast() != s.videoFastDisplay {
+			s.videoPresentAgain()
+		} else if s.videoAnswerPending && s.videoConfigEnabled {
 			s.sendVideoConfig(true)
 		}
 	}
@@ -250,6 +270,11 @@ func (s *Session) updateCapture() {
 		s.sendVideoConfig(false)
 	}
 }
+
+// The sender can report the lost display of a display change up to this long
+// after the video.config for the new one. A status before that can answer an
+// earlier video.config, so it does not end the change.
+const videoDisplayChangeMS = 3000
 
 // A change of the capture display restarts the sender's stream, so +5 V from
 // the target's HDMI output counts as gone only after this long.
@@ -433,6 +458,17 @@ func (s *Session) handleDisabledStatus(payload []byte) {
 		s.videoDisablePending = false
 		return
 	}
+	if s.videoSource == SourceGuest && s.videoDisplayChange {
+		// The sender lost the display that videoPresentAgain changes. It
+		// gets video.config once the display is back. One that crossed this
+		// status goes out again, and the sender can answer either.
+		s.videoStopStream()
+		if s.videoConfigEnabled {
+			s.setSource(SourceSwitchingToGuest)
+			s.sendVideoConfig(true)
+		}
+		return
+	}
 	if !s.videoDisablePending && s.videoSource != SourceGuest &&
 		(s.videoSource != SourceSwitchingToGuest || !s.videoConfigEnabled) {
 		return
@@ -493,6 +529,9 @@ func (s *Session) videoApplySettings(previous *Settings) {
 	if resized || previous.TargetKbps != now.TargetKbps || previous.MaximumFPS != now.MaximumFPS {
 		s.rate.ceilingKbps = 0
 	}
+	// Statuses of the previous codec may be on their way; the sender starts a
+	// new stream for the new one.
+	s.videoCodecChanging = s.videoCodecChanging || (s.videoSenderEnabled && codecChanged)
 	showing := s.videoSource == SourceSwitchingToGuest || s.videoSource == SourceGuest
 	switch {
 	case !showing:
@@ -506,16 +545,9 @@ func (s *Session) videoApplySettings(previous *Settings) {
 	case codecChanged && !s.videoCodecOffered():
 		s.videoDisable()
 		s.videoError = codecNotOffered(now.Codec)
-	case resized:
-		// The sender hears of the new size once the display is up.
-		s.videoConfigEnabled = false
-		if !s.videoPresent() {
-			s.faultService(ServiceVideo, videoNotPresented)
-		}
+	case resized || s.videoFast() != s.videoFastDisplay:
+		s.videoPresentAgain()
 	case s.videoConfigEnabled:
-		// Statuses of the previous codec may be on their way; the sender
-		// starts a new stream for the new one.
-		s.videoCodecChanging = s.videoCodecChanging || codecChanged
 		s.sendVideoConfig(true)
 	}
 }
@@ -527,8 +559,9 @@ func codecNotOffered(codec Codec) string {
 }
 
 // videoTargets are the static targets: the settings' own, else a bitrate by
-// display height.
-func videoTargets(settings *Settings) (kbps, fps uint32) {
+// display height. The frame rate is within what the sender offers.
+func (s *Session) videoTargets() (kbps, fps uint32) {
+	settings := &s.settings
 	switch {
 	case settings.Height <= 720:
 		kbps = videoKbps720p
@@ -541,8 +574,14 @@ func videoTargets(settings *Settings) (kbps, fps uint32) {
 		kbps = min(settings.TargetKbps, videoKbpsMax)
 	}
 	fps = videoFPSMax
+	if settings.Height > 1440 {
+		fps = videoFPSMax4K
+	}
+	if s.videoMaxFPS != 0 {
+		fps = min(fps, s.videoMaxFPS)
+	}
 	if settings.MaximumFPS != 0 {
-		fps = min(settings.MaximumFPS, videoFPSMax)
+		fps = min(fps, settings.MaximumFPS)
 	}
 	return kbps, fps
 }
@@ -566,10 +605,7 @@ func (s *Session) videoRateReset(ceilingKbps uint32, now int64) {
 // to what the sender advertised, or the targets adapted below them for
 // these settings.
 func (s *Session) sendVideoConfig(enabled bool) bool {
-	targetKbps, maximumFPS := videoTargets(&s.settings)
-	if s.videoMaxFPS != 0 {
-		maximumFPS = min(maximumFPS, s.videoMaxFPS)
-	}
+	targetKbps, maximumFPS := s.videoTargets()
 	if s.settings.TargetKbps == 0 && s.rate.ceilingKbps == targetKbps {
 		targetKbps = s.rate.kbps
 		maximumFPS = s.rate.fps(maximumFPS)
@@ -590,6 +626,9 @@ func (s *Session) sendVideoConfig(enabled bool) bool {
 	le.PutUint32(payload[12:], targetKbps)
 	le.PutUint32(payload[16:], maximumFPS)
 	s.videoAnswerPending = false
+	if enabled && !s.videoConfigEnabled {
+		s.videoDisplayMS = s.nowMS()
+	}
 	s.videoConfigEnabled = enabled
 	s.videoSenderEnabled = s.videoSenderEnabled || enabled
 	return s.sendMessage(ServiceVideo, videoConfig, payload)
@@ -989,7 +1028,7 @@ func (s *Session) videoEstimate(network *VideoNetwork, now int64) uint32 {
 // in the settings is never adapted. True when the sender needs the new
 // targets.
 func (s *Session) videoAdapt(now int64) bool {
-	ceiling, _ := videoTargets(&s.settings)
+	ceiling, _ := s.videoTargets()
 	adapts := s.network != nil && s.settings.TargetKbps == 0
 	var network VideoNetwork
 	if adapts {
@@ -1022,6 +1061,9 @@ func (s *Session) videoAdapt(now int64) bool {
 
 func (s *Session) videoTick(now int64) {
 	elapsed := now - s.videoSourceMS
+	if s.videoConfigEnabled && now-s.videoDisplayMS >= videoDisplayChangeMS {
+		s.videoDisplayChange = false
+	}
 	if s.videoSource == SourceGuest && now-s.videoShownMS >= videoRetryShownMS {
 		s.videoRefundSwitch()
 	}

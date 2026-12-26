@@ -285,6 +285,8 @@ type SessionConfig struct {
 	ws            *websocket.Conn
 	Logger        *zerolog.Logger
 	MDNSMode      string
+	// VideoPlayoutMaxMs is the maximum playout delay the browser asks for.
+	VideoPlayoutMaxMs uint8
 }
 
 // negotiateAudioCodec returns the audio MIME type to use, or "" if the browser
@@ -782,8 +784,9 @@ func newSession(config SessionConfig) (*Session, error) {
 		return nil, err
 	}
 	// Negotiate the playout-delay RTP header extension on both audio and
-	// video. The interceptor below stamps min=max=0 on every outgoing
-	// packet so Chrome's receive-side jitter buffer can't ratchet upward.
+	// video. The interceptor below stamps min=max=0, or the low
+	// maximum that the browser asked for, on every outgoing packet so
+	// Chrome's receive-side jitter buffer can't ratchet upward.
 	// Audio is registered too because Chrome's AV-sync layer pulls video
 	// up to whatever the audio jitter buffer is — pinning video alone
 	// isn't enough when the USB UAC1 capture path has any inherent
@@ -809,8 +812,9 @@ func newSession(config SessionConfig) (*Session, error) {
 		scopedLogger.Warn().Err(err).Msg("Failed to register default interceptors")
 		return nil, err
 	}
-	interceptorRegistry.Add(playoutdelay.NewFactory())
-	videoSender, err := videosend.New()
+	playout := playoutdelay.Factory{VideoMax10ms: config.VideoPlayoutMaxMs / 10}
+	interceptorRegistry.Add(&playout)
+	videoSender, err := videosend.New(playout)
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("Failed to create the video sender")
 		return nil, err

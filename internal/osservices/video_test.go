@@ -1392,6 +1392,91 @@ func TestVideoFaultIgnoresMessages(t *testing.T) {
 	h.expectNone()
 }
 
+// A frame rate above 60 fps needs the fast display, and one below does not.
+func TestVideoFrameRatePresentsTheDisplayAgain(t *testing.T) {
+	h := videoOpen(t, settings1080p())
+	h.registerVideo(3840, 2160, 120)
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+	h.videoStatus(true, true, 1920, 1080, 120, 0)
+	settings := settings1080p()
+	for i, fps := range []uint32{60, 30, 90} {
+		settings.MaximumFPS = fps
+		h.s.ApplySettings(settings)
+		if presents := []int{2, 2, 3}[i]; h.v.presents != presents || h.v.presentFast != (fps > 60) {
+			t.Fatalf("%d fps: presents %d fast %v", fps, h.v.presents, h.v.presentFast)
+		}
+		h.s.DisplayStatus(true, true)
+		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, fps)
+	}
+}
+
+// A sender that stops because the display is away for the change shows video
+// again once the display is back, also when its status comes after the new
+// video.config. A sender that stops again gives up.
+func TestVideoStopsWhileTheDisplayChanges(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		h := videoShow(t)
+		h.registerVideo(3840, 2160, 120)
+		h.s.DisplayStatus(late, true)
+		if late {
+			h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+		}
+		h.videoStatus(false, false, 0, 0, 0, 0)
+		if h.v.restores != 0 {
+			t.Fatalf("late %t: the KVM went back to the hardware capture", late)
+		}
+		if !late {
+			h.expectNone()
+			h.s.DisplayStatus(true, true)
+		}
+		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+		h.videoStatus(true, true, 1920, 1080, 120, 0)
+		if h.source() != SourceGuest || h.v.streams != 2 {
+			t.Fatalf("late %t: source %v, %d streams after the change", late, h.source(), h.v.streams)
+		}
+		h.videoStatus(false, false, 0, 0, 0, 0)
+		if h.v.restores != 1 {
+			t.Fatalf("late %t: the KVM stayed with a sender that stopped", late)
+		}
+	}
+}
+
+// A status that answers an earlier video.config can arrive after the one for
+// the new display, and before the report of the lost display.
+func TestAnEarlierStatusDoesNotEndTheDisplayChange(t *testing.T) {
+	for _, c := range []struct {
+		afterMS  int64
+		restores int
+	}{{1000, 0}, {3000, 1}} {
+		h := videoShow(t)
+		h.registerVideo(3840, 2160, 120)
+		h.f.now += 5000
+		h.s.DisplayStatus(true, true)
+		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+		h.videoStatus(true, false, 1920, 1080, 60, 0)
+		h.f.now += c.afterMS
+		h.tick()
+		h.videoStatus(false, false, 0, 0, 0, 0)
+		if h.v.restores != c.restores {
+			t.Errorf("%d ms after the change: %d restores, want %d", c.afterMS, h.v.restores, c.restores)
+		}
+	}
+}
+
+// A sender that raises its largest frame rate gets the fast display before
+// the new target.
+func TestVideoCapabilitiesPresentTheDisplayAgain(t *testing.T) {
+	h := videoShow(t)
+	h.registerVideo(3840, 2160, 120)
+	if h.v.presents != 2 || !h.v.presentFast {
+		t.Fatalf("presents %d fast %v", h.v.presents, h.v.presentFast)
+	}
+	h.expectNone()
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+}
+
 // Settings while showing: a new size presents the display again, as a
 // monitor that the target has not seen, and video.config follows once it
 // is up; other changes only send video.config.
