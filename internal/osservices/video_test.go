@@ -1451,6 +1451,7 @@ func TestAnEarlierStatusDoesNotEndTheDisplayChange(t *testing.T) {
 	}{{1000, 0}, {3000, 1}} {
 		h := videoShow(t)
 		h.registerVideo(3840, 2160, 120)
+		h.f.now += 5000
 		h.s.DisplayStatus(true, true)
 		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
 		h.videoStatus(true, false, 1920, 1080, 60, 0)

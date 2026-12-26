@@ -153,7 +153,6 @@ func (s *Session) videoPresent() bool {
 func (s *Session) videoPresentAgain() {
 	s.videoConfigEnabled = false
 	s.videoDisplayChange = s.videoStreamStarted
-	s.videoDisplayMS = s.nowMS()
 	if !s.videoPresent() {
 		s.faultService(ServiceVideo, videoNotPresented)
 	}
@@ -627,6 +626,9 @@ func (s *Session) sendVideoConfig(enabled bool) bool {
 	le.PutUint32(payload[12:], targetKbps)
 	le.PutUint32(payload[16:], maximumFPS)
 	s.videoAnswerPending = false
+	if enabled && !s.videoConfigEnabled {
+		s.videoDisplayMS = s.nowMS()
+	}
 	s.videoConfigEnabled = enabled
 	s.videoSenderEnabled = s.videoSenderEnabled || enabled
 	return s.sendMessage(ServiceVideo, videoConfig, payload)
@@ -1059,9 +1061,7 @@ func (s *Session) videoAdapt(now int64) bool {
 
 func (s *Session) videoTick(now int64) {
 	elapsed := now - s.videoSourceMS
-	if !s.videoConfigEnabled {
-		s.videoDisplayMS = now
-	} else if now-s.videoDisplayMS >= videoDisplayChangeMS {
+	if s.videoConfigEnabled && now-s.videoDisplayMS >= videoDisplayChangeMS {
 		s.videoDisplayChange = false
 	}
 	if s.videoSource == SourceGuest && now-s.videoShownMS >= videoRetryShownMS {
