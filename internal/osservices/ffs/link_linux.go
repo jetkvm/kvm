@@ -327,6 +327,11 @@ func (l *Link) reading() bool {
 }
 
 func (l *Link) reader() {
+	release, err := keepThread()
+	defer release()
+	if err != nil {
+		l.log.Warn().Err(err).Msg("OS Services: signals can interrupt a read")
+	}
 	buf := make([]byte, readCapacity)
 	wakeTimer := time.NewTimer(time.Hour)
 	wakeTimer.Stop()
