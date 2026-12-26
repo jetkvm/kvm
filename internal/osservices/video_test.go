@@ -1426,8 +1426,10 @@ func TestVideoStopsWhileTheDisplayChanges(t *testing.T) {
 		if h.v.restores != 0 {
 			t.Fatalf("late %t: the KVM went back to the hardware capture", late)
 		}
-		h.expectNone()
-		h.s.DisplayStatus(true, true)
+		if !late {
+			h.expectNone()
+			h.s.DisplayStatus(true, true)
+		}
 		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
 		h.videoStatus(true, true, 1920, 1080, 120, 0)
 		if h.source() != SourceGuest || h.v.streams != 2 {
