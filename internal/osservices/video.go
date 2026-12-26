@@ -645,6 +645,8 @@ func (s *Session) schedulePeriods() uint32 {
 	return uint32((1000000 + perSecond - 1) / perSecond)
 }
 
+// sendVideoSchedule: a busy IN endpoint skips the message. The next one has the
+// period again.
 func (s *Session) sendVideoSchedule(shiftUS int32) {
 	if !s.videoAccepting() || s.videoCodecFlags&VideoFlagSchedule == 0 {
 		return
@@ -660,7 +662,7 @@ func (s *Session) sendVideoSchedule(shiftUS int32) {
 	payload := make([]byte, videoScheduleLen)
 	le.PutUint32(payload, period)
 	le.PutUint32(payload[4:], uint32(shiftUS))
-	s.sendMessage(ServiceVideo, videoSchedule, payload)
+	s.writeMessage(ServiceVideo, videoSchedule, payload, nil)
 }
 
 // --- Video frames -----------------------------------------------------------
