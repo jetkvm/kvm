@@ -317,8 +317,9 @@ func (s *osServicesService) VideoNetwork(ceilingKbps uint32) osservices.VideoNet
 }
 
 // rpcSetVideoSchedule: the browser steers when the sender captures, so that the
-// pictures arrive right after a refresh of its screen.
-func rpcSetVideoSchedule(periodUS uint32, shiftUS int32) error {
+// pictures arrive right after a refresh of its screen. A browser that another
+// one replaced steers no more.
+func rpcSetVideoSchedule(browser *Session, periodUS uint32, shiftUS int32) error {
 	s, err := requireOSServices()
 	if err != nil {
 		return err
@@ -327,8 +328,33 @@ func rpcSetVideoSchedule(periodUS uint32, shiftUS int32) error {
 		int64(shiftUS) > int64(periodUS) || int64(shiftUS) < -int64(periodUS) {
 		return errors.New("invalid video schedule")
 	}
-	s.do(func(session *osservices.Session) { session.VideoSchedule(periodUS, shiftUS) })
-	return nil
+	return browser.input(func() error {
+		s.do(func(session *osservices.Session) { session.VideoSchedule(periodUS, shiftUS) })
+		return nil
+	})
+}
+
+// osServicesBrowserTookOver: next is the current session, and the session of
+// before accepts no input.
+func osServicesBrowserTookOver(next *Session) {
+	if osServices == nil {
+		return
+	}
+	osServices.do(func(session *osservices.Session) {
+		session.VideoSchedule(0, 0)
+		// The source can have changed since next chose its playout delay.
+		if session.Source() == osservices.SourcePhysical {
+			next.restorePlayoutDelay()
+		}
+	})
+}
+
+// restorePlayoutDelay gives the video the delay that the browser asked for,
+// which the video of the hardware capture needs.
+func (s *Session) restorePlayoutDelay() {
+	if s != nil && s.videoPlayout != nil {
+		s.videoPlayout.SetVideoMax(s.videoPlayoutMax10ms)
+	}
 }
 
 // osServicesSchedulesVideo: the browser gets service video that follows its

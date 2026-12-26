@@ -230,8 +230,8 @@ func (s *osServicesService) ticker() {
 			s.lastSource = source
 			osServicesLogger.Info().Str("session", s.session.String()).Bool("owned", s.video.owned.Load()).
 				Bool("presented", s.video.presented.Load()).Msg("video source changed")
-			if browser := currentSession; source == osservices.SourcePhysical && browser != nil && browser.videoPlayout != nil {
-				browser.videoPlayout.SetVideoMax(browser.videoPlayoutMax10ms)
+			if source == osservices.SourcePhysical {
+				currentSession.restorePlayoutDelay()
 			}
 		}
 		s.flushTerminalCredits()
@@ -747,7 +747,6 @@ func (s *osServicesService) browserChanged(session *Session) {
 	if session.VideoTrack == nil {
 		return
 	}
-	s.do(func(session *osservices.Session) { session.VideoSchedule(0, 0) })
 	s.applySettingsFor(session)
 }
 

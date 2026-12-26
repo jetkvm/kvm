@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/jetkvm/kvm/internal/native"
+	"github.com/jetkvm/kvm/internal/osservices"
 	"github.com/jetkvm/kvm/internal/osservices/ffs"
+	"github.com/jetkvm/kvm/internal/playoutdelay"
 )
 
 // failingEDIDNative fails the first two EDID writes, which are all writes of
@@ -62,5 +64,38 @@ func TestAFailedDisplayChangeKeepsANewerRequestForTheSameDisplay(t *testing.T) {
 	if !service.video.presented.Load() || !service.video.owned.Load() {
 		t.Errorf("presented = %t, owned = %t after the newest request, want both",
 			service.video.presented.Load(), service.video.owned.Load())
+	}
+}
+
+func TestAReplacedBrowserDoesNotSteerTheCapture(t *testing.T) {
+	useSessionTestGlobals(t)
+	testOSServices(t, osservices.Settings{})
+	before, release := currentSession, releaseHeldInput
+	releaseHeldInput = func() {}
+	t.Cleanup(func() { currentSession, releaseHeldInput = before, release })
+	old, next := newInputTestSession(t), newInputTestSession(t)
+	takeOverCurrentSession(old)
+	if err := rpcSetVideoSchedule(old, 16667, 0); err != nil {
+		t.Fatalf("the current browser cannot steer: %v", err)
+	}
+
+	takeOverCurrentSession(next)
+	if err := rpcSetVideoSchedule(old, 16667, 0); !errors.Is(err, errSessionInputRetired) {
+		t.Errorf("a replaced browser got %v, want %v", err, errSessionInputRetired)
+	}
+	if err := rpcSetVideoSchedule(nil, 0, 0); err != nil {
+		t.Errorf("an API call without a browser got %v", err)
+	}
+}
+
+func TestABrowserThatTakesOverHardwareCaptureGetsItsPlayoutDelay(t *testing.T) {
+	testOSServices(t, osservices.Settings{})
+	// Service video, which takes no delay, was shown when this session began.
+	browser := &Session{videoPlayout: playoutdelay.New(0), videoPlayoutMax10ms: 5}
+
+	osServicesBrowserTookOver(browser)
+
+	if got := browser.videoPlayout.VideoMax(); got != 5 {
+		t.Errorf("maximum playout delay = %d, want 5", got)
 	}
 }
