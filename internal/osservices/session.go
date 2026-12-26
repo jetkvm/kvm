@@ -561,9 +561,11 @@ type Session struct {
 	videoPeriodUS     uint32
 	videoPeriodSentUS uint32
 	videoConfigFPS    uint32
-	// The display changed during the stream, and the sender has not reported
-	// the stream of the new one.
+	// The display changed during the stream, and a disabled status can still
+	// be about the old one: until videoDisplayChangeMS after videoDisplayMS,
+	// the time of the video.config for the new one.
 	videoDisplayChange bool
+	videoDisplayMS     int64
 	// The display presented last is the fast one.
 	videoFastDisplay bool
 	// The codec changed while video showed; enabled statuses of the old

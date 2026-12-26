@@ -153,6 +153,7 @@ func (s *Session) videoPresent() bool {
 func (s *Session) videoPresentAgain() {
 	s.videoConfigEnabled = false
 	s.videoDisplayChange = s.videoStreamStarted
+	s.videoDisplayMS = s.nowMS()
 	if !s.videoPresent() {
 		s.faultService(ServiceVideo, videoNotPresented)
 	}
@@ -270,6 +271,11 @@ func (s *Session) updateCapture() {
 		s.sendVideoConfig(false)
 	}
 }
+
+// The sender can report the lost display of a display change up to this long
+// after the video.config for the new one. A status before that can answer an
+// earlier video.config, so it does not end the change.
+const videoDisplayChangeMS = 3000
 
 // A change of the capture display restarts the sender's stream, so +5 V from
 // the target's HDMI output counts as gone only after this long.
@@ -434,7 +440,6 @@ func (s *Session) handleEnabledStatus(payload []byte) {
 		// Stale: the KVM has asked the sender to stop.
 		return
 	}
-	s.videoDisplayChange = s.videoDisplayChange && !s.videoConfigEnabled
 	width := le.Uint32(payload[4:])
 	height := le.Uint32(payload[8:])
 	nativeFPS := le.Uint32(payload[12:])
@@ -1099,6 +1104,11 @@ func (s *Session) videoAdapt(now int64) bool {
 
 func (s *Session) videoTick(now int64) {
 	elapsed := now - s.videoSourceMS
+	if !s.videoConfigEnabled {
+		s.videoDisplayMS = now
+	} else if now-s.videoDisplayMS >= videoDisplayChangeMS {
+		s.videoDisplayChange = false
+	}
 	if s.videoSource == SourceGuest && now-s.videoShownMS >= videoRetryShownMS {
 		s.videoRefundSwitch()
 	}
