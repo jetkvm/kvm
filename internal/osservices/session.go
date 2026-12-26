@@ -557,6 +557,8 @@ type Session struct {
 	videoPeriodUS  uint32
 	videoPeriods   uint32
 	videoConfigFPS uint32
+	// The IN endpoint did not take the last schedule.
+	videoScheduleSkipped bool
 	// The display changed during the stream, and the sender has not reported
 	// the stream of the new one.
 	videoDisplayChange bool

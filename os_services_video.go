@@ -358,20 +358,21 @@ func osServicesBrowserSwitched(next *Session) {
 	}
 	osServices.do(func(session *osservices.Session) {
 		session.VideoSchedule(0, 0)
-		if next != nil && next.videoPlayout != nil && osServicesSchedulesVideo(session) {
-			next.videoPlayout.SetVideoMax(0)
-		} else {
-			next.restorePlayoutDelay()
-		}
+		next.setPlayoutDelay(session)
 	})
 }
 
-// restorePlayoutDelay gives the video the delay that the browser asked for,
-// which the video of the hardware capture needs.
-func (s *Session) restorePlayoutDelay() {
-	if s != nil && s.videoPlayout != nil {
-		s.videoPlayout.SetVideoMax(s.videoPlayoutMax10ms)
+// setPlayoutDelay gives the video no delay when it follows the schedule of the
+// browser, else the delay that the browser asked for.
+func (s *Session) setPlayoutDelay(session *osservices.Session) {
+	if s == nil || s.videoPlayout == nil {
+		return
 	}
+	delay := s.videoPlayoutMax10ms
+	if osServicesSchedulesVideo(session) {
+		delay = 0
+	}
+	s.videoPlayout.SetVideoMax(delay)
 }
 
 // osServicesSchedulesVideo: the browser gets service video that follows its

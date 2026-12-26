@@ -230,9 +230,7 @@ func (s *osServicesService) ticker() {
 			s.lastSource = source
 			osServicesLogger.Info().Str("session", s.session.String()).Bool("owned", s.video.owned.Load()).
 				Bool("presented", s.video.presented.Load()).Msg("video source changed")
-			if source == osservices.SourcePhysical {
-				currentSession.restorePlayoutDelay()
-			}
+			currentSession.setPlayoutDelay(s.session)
 		}
 		s.flushTerminalCredits()
 		s.link.Mu.Unlock()

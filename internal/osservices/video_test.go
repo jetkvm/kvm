@@ -1719,11 +1719,16 @@ func TestVideoScheduleReachesOnlyASenderThatTakesIt(t *testing.T) {
 	h.expectVideoSchedule(0, 0)
 
 	h.f.failWrites = true
-	h.s.VideoSchedule(16667, 0)
+	h.s.VideoSchedule(16667, 2000)
+	h.s.VideoSchedule(0, 0)
 	h.f.failWrites = false
 	if !h.s.Open() {
 		t.Fatal("a schedule that did not fit ended the session")
 	}
+	h.expectNone()
+	h.tick()
+	h.expectVideoSchedule(0, 0)
+	h.tick()
 	h.expectNone()
 
 	old := videoShow(t)

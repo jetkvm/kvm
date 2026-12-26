@@ -650,8 +650,8 @@ func (s *Session) schedulePeriods() uint32 {
 	return uint32((1000000 + perSecond - 1) / perSecond)
 }
 
-// sendVideoSchedule: a busy IN endpoint skips the message. The next one has the
-// period again.
+// sendVideoSchedule: a busy IN endpoint skips the message, and the next tick
+// sends the period again.
 func (s *Session) sendVideoSchedule(shiftUS int32) {
 	if !s.videoAccepting() || s.videoCodecFlags&VideoFlagSchedule == 0 {
 		return
@@ -667,7 +667,7 @@ func (s *Session) sendVideoSchedule(shiftUS int32) {
 	payload := make([]byte, videoScheduleLen)
 	le.PutUint32(payload, period)
 	le.PutUint32(payload[4:], uint32(shiftUS))
-	s.writeMessage(ServiceVideo, videoSchedule, payload, nil)
+	s.videoScheduleSkipped = !s.writeMessage(ServiceVideo, videoSchedule, payload, nil)
 }
 
 // --- Video frames -----------------------------------------------------------
@@ -1111,6 +1111,9 @@ func (s *Session) videoTick(now int64) {
 	case s.videoDisablePending && elapsed >= videoDisableTimeoutMS:
 		s.videoRestore()
 	case s.videoAccepting():
+		if s.videoScheduleSkipped {
+			s.sendVideoSchedule(0)
+		}
 		// A request not answered in time is given back, then taken and
 		// asked again.
 		if s.videoKeyframeGen != 0 && now-s.videoKeyframeTaken >= videoKeyframeIntervalMS {
