@@ -1411,6 +1411,25 @@ func TestVideoFrameRatePresentsTheDisplayAgain(t *testing.T) {
 	}
 }
 
+// A sender that stops because the display is away for the change shows video
+// again once the display is back.
+func TestVideoStopsWhileTheDisplayChanges(t *testing.T) {
+	h := videoShow(t)
+	h.registerVideo(3840, 2160, 120)
+	h.s.DisplayStatus(false, true)
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	if h.v.restores != 0 {
+		t.Fatal("the KVM went back to the hardware capture")
+	}
+	h.expectNone()
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+	h.videoStatus(true, true, 1920, 1080, 120, 0)
+	if h.source() != SourceGuest || h.v.streams != 2 {
+		t.Fatalf("source %v, %d streams after the change", h.source(), h.v.streams)
+	}
+}
+
 // A sender that raises its largest frame rate gets the fast display before
 // the new target.
 func TestVideoCapabilitiesPresentTheDisplayAgain(t *testing.T) {
