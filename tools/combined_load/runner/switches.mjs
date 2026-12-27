@@ -434,19 +434,15 @@ export async function createSwitches({
     },
 
     osServices: {
-      on: async () => {
+      prepare: async () => {
         osServicesWereEnabled ??= (await rpc('getOsServicesSettings')).enabled;
-        await rpc('setOsServicesSettings', { settings: { enabled: true, video_enabled: false, terminal_enabled: true, files_enabled: true, clipboard_enabled: true } });
+        if (!osServicesWereEnabled) await rpc('setOsServicesSettings', { settings: { enabled: true } });
+      },
+      on: async () => {
+        await rpc('setOsServicesSettings', { settings: { video_enabled: false, terminal_enabled: true, files_enabled: true, clipboard_enabled: true } });
         await hostExec(host.startSender);
       },
-      off: async () => {
-        try {
-          await hostExec(host.stopSender);
-        } finally {
-          if (osServicesWereEnabled === false) await rpc('setOsServicesSettings', { settings: { enabled: false } });
-          osServicesWereEnabled = null;
-        }
-      },
+      off: () => hostExec(host.stopSender),
       isOn: async () => (await rpc('getVideoState')).osServices?.connected === true,
       works: async on => {
         if (!on) return true;
@@ -909,6 +905,9 @@ export async function createSwitches({
 
   const ordered = Object.fromEntries(VARIABLES.map(name => [name, switches[name]]));
   const close = async () => {
+    if (osServicesWereEnabled === false) {
+      await rpc('setOsServicesSettings', { settings: { enabled: false } }).catch(error => console.error(`cleanup: OS Services stays on: ${error.message}`));
+    }
     watch.kill();
     keyWatch?.kill();
     await hostExec(host.closePage).catch(error => console.error(`cleanup: ${error.message}`));

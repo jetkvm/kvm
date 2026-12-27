@@ -92,7 +92,8 @@ test('the time to the first MQTT status is measured on a KVM, and starts again w
       const t = t0 + (i + 1) * 1000;
       return {
         t, state: { mqtt: true },
-        device: { startTimeSeconds: (t < restartedAt ? t0 - 600_000 : restartedAt) / 1000 + clockAhead },
+        device: t >= restartedAt && t < restartedAt + 5000 ? { isSetup: true }
+          : { startTimeSeconds: (t < restartedAt ? t0 - 600_000 : restartedAt) / 1000 + clockAhead },
         browser: { connectionState: 'connected' },
         loads: { mqtt: { since: connectedAt, at: t, statusAt: statusAt(t) } },
       };

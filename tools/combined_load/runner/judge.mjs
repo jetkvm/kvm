@@ -342,7 +342,7 @@ function mqttAt(samples) {
   let clock;               // the Mini's clock in its newest answer
   let started = 0;         // the start of the Mini's clock, from its newest answer, or the last answer before a KVM app's restart
   let appStart;            // startTimeSeconds of a KVM's newest answer, on the KVM's clock
-  let answeredAt = 0;      // the time of the newest answer
+  let answeredAt = 0;      // the time of that answer
   let restarted = false;   // the device started since the beginning of the connection
   let since;               // loads.mqtt.since of the connection
   let from;                // the beginning of the Mini's connection
@@ -354,9 +354,8 @@ function mqttAt(samples) {
       [clock, started] = [mode.nowMs, sample.t - mode.nowMs];
     } else if (typeof mode?.startTimeSeconds === 'number') {
       if (Math.abs(mode.startTimeSeconds - appStart) > 1) [restarted, started] = [true, answeredAt];
-      appStart = mode.startTimeSeconds;
+      [appStart, answeredAt] = [mode.startTimeSeconds, sample.t];
     }
-    if (mode) answeredAt = sample.t;
     const mqtt = sample.loads?.mqtt;
     if (typeof mqtt?.since !== 'number') continue;
     if (mqtt.since !== since || restarted) {
