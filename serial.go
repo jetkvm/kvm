@@ -697,6 +697,12 @@ func handleSerialChannelMessage(msg webrtc.DataChannelMessage) {
 				return
 			}
 
+			// While a network client is attached, its terminal is the one that
+			// answers the target; this one, open or hidden, stays quiet.
+			if serialnet.IsTerminalReply(s) && serialNetwork.HasClients() {
+				return
+			}
+
 			// Write to UART. The mux handles echo.
 			mux.Enqueue([]byte(s), "webrtc", true, TXUser)
 

@@ -3,17 +3,20 @@ package kvm
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jetkvm/kvm/internal/serialnet"
+	"github.com/pion/webrtc/v4"
 	"go.bug.st/serial"
 )
 
@@ -571,4 +574,50 @@ func TestSettingsCannotBeSavedWhileNetworkAccessIsStarting(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDockedTerminalDoesNotAnswerForANetworkClient(t *testing.T) {
+	current := useRecordingExtensionPort(t)
+	useLoopbackSerialNetwork(t)
+	serveSer2Net(t, serialnet.ProtocolRaw)
+	port := current()
+
+	// What the web UI's terminal sends over its data channel.
+	fromDocked := func(data string) {
+		t.Helper()
+		encoded, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		msg, err := json.Marshal(DCMsg{Type: "serial", Data: encoded})
+		if err != nil {
+			t.Fatal(err)
+		}
+		handleSerialChannelMessage(webrtc.DataChannelMessage{IsString: true, Data: msg})
+	}
+	written := func() string {
+		port.fakeSerialPort.mu.Lock()
+		defer port.fakeSerialPort.mu.Unlock()
+		return port.written.String()
+	}
+	const report = "\x1b[24;80R"
+
+	// Alone, it is the terminal the target is talking to.
+	fromDocked(report)
+	waitFor(t, "the reply with no network client", func() bool { return written() == report })
+
+	conn := dialSerialNetwork(t)
+	waitFor(t, "the client", serialNetwork.HasClients)
+	fromDocked(report)
+	fromDocked("ls\r")
+	// Typing still gets through; the reply queued before it did not.
+	waitFor(t, "typed input", func() bool { return strings.HasSuffix(written(), "ls\r") })
+	if got := written(); got != report+"ls\r" {
+		t.Fatalf("UART got %q", got)
+	}
+
+	_ = conn.Close()
+	waitFor(t, "the client to leave", func() bool { return !serialNetwork.HasClients() })
+	fromDocked(report)
+	waitFor(t, "the reply once it is alone again", func() bool { return written() == report+"ls\r"+report })
 }

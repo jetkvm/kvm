@@ -378,6 +378,13 @@ func (s *Server) stopLocked() {
 	}
 }
 
+// HasClients reports whether any network client is attached.
+func (s *Server) HasClients() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.clients) > 0
+}
+
 func (s *Server) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
