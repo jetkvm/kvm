@@ -29,7 +29,7 @@
     { "while": { "osFiles": true }, "measure": "fileBytesPerSecond", "min": 1, "failAfterSeconds": 5 },
     { "andOneOf": ["osFiles", "osFilesSmall"], "measure": "filesFailed", "max": 0 },
     { "while": { "osClipboard": true }, "measure": "clipboardWrong", "max": 0 },
-    { "andOneOf": ["httpMountCdrom", "httpMountDisk", "httpsMountDisk"], "measure": "mountReadBytesPerSecond", "min": 1, "failAfterSeconds": 5 },
+    { "andOneOf": ["httpMountCdrom", "httpMountDisk"], "measure": "mountReadBytesPerSecond", "min": 1, "failAfterSeconds": 5 },
     { "while": { "upload": true }, "measure": "uploadEnded", "max": 0 },
     { "while": { "upload": true }, "measure": "uploadBytesPerSecond", "min": 1, "failAfterSeconds": 5 }
   ],
@@ -73,7 +73,6 @@
     { "change": { "camera": true }, "pauses": ["cameraFramesPerSecond"] },
     { "change": { "httpMountCdrom": true }, "pauses": ["mountReadBytesPerSecond", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
     { "change": { "httpMountDisk": true }, "pauses": ["mountReadBytesPerSecond", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
-    { "change": { "httpsMountDisk": true }, "pauses": ["mountReadBytesPerSecond", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },
     { "change": { "upload": true }, "pauses": ["uploadBytesPerSecond"] },
     { "change": { "usbEmulation": true }, "pauses": ["keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs", "mountReadBytesPerSecond"] },
     { "change": { "noisePicture": true }, "pauses": ["framesPerSecond", "freezeMs", "keysLost", "keyLatencyP95Ms", "keyLatencyMaxMs", "mouseMovesLost", "mouseGapMs"] },

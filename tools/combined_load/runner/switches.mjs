@@ -1,11 +1,9 @@
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import dgram from 'node:dgram';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
-import os from 'node:os';
-import path from 'node:path';
 import { promisify } from 'node:util';
 import { beepClock, hearScript, levelBetween, pageSound } from './audio.mjs';
 import { blockChecksums, imageBytes } from './content.mjs';
@@ -27,33 +25,15 @@ export const VARIABLES = [
   'https', 'video', 'tailscale', 'tailscaleExitNode', 'mqtt', 'vnc', 'vncH264',
   'osServices', 'osVideo', 'osTerminal', 'osTerminalLight', 'osFiles', 'osFilesSmall', 'osClipboard',
   'hid', 'slowKeys', 'qualityChange', 'audio', 'microphone', 'camera', 'noisePicture',
-  'httpMountCdrom', 'httpMountDisk', 'httpsMountDisk', 'upload',
+  'httpMountCdrom', 'httpMountDisk', 'upload',
   'usbEmulation', 'packetLoss', 'takeover',
 ];
-export const MOUNTS = ['httpMountCdrom', 'httpMountDisk', 'httpsMountDisk'];
+export const MOUNTS = ['httpMountCdrom', 'httpMountDisk'];
 
 const IMAGE = imageBytes(1, 8);
 const IMAGE_SUMS = blockChecksums(IMAGE);
 const TARGET_PAGE = new URL('../target_page.html', import.meta.url);
 const STREAM_CHUNK = Buffer.alloc(64 * 1024, 0x5a);
-
-function selfSignedCert(urlHost) {
-  const host = urlHost.replace(/^\[(.*)\]$/, '$1');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'combined-load-tls-'));
-  const keyFile = path.join(dir, 'server.key');
-  const certFile = path.join(dir, 'server.pem');
-  try {
-    execFileSync('openssl', [
-      'req', '-new', '-x509', '-noenc', '-days', '2',
-      '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
-      '-keyout', keyFile, '-out', certFile, '-subj', `/CN=${host}`,
-      '-addext', `subjectAltName=${net.isIP(host) ? 'IP' : 'DNS'}:${host}`,
-    ], { stdio: ['ignore', 'ignore', 'pipe'] });
-    return { key: fs.readFileSync(keyFile, 'utf8'), cert: fs.readFileSync(certFile, 'utf8') };
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-}
 
 export function serve(address) {
   const served = {
@@ -150,18 +130,6 @@ export function serve(address) {
   };
 
   const server = http.createServer(handle);
-  let secure = null;
-  const secureServer = () => new Promise((resolve, reject) => {
-    const addresses = () => {
-      const base = `https://${address}:${secure.address().port}`;
-      return { base, url: `${base}/combined-load.iso` };
-    };
-    if (secure) return resolve(addresses());
-    secure = https.createServer(selfSignedCert(address), handle);
-    secure.once('error', reject);
-    secure.listen(0, () => resolve(addresses()));
-  });
-
   return new Promise(resolve => server.listen(0, () => {
     const base = `http://${address}:${server.address().port}`;
     resolve({
@@ -171,13 +139,10 @@ export function serve(address) {
       port: server.address().port,
       served,
       wantSound,
-      secure: secureServer,
       close: () => {
         for (const answer of [...waiting]) answer();
-        for (const one of [server, secure]) {
-          one?.closeAllConnections();
-          one?.close();
-        }
+        server.closeAllConnections();
+        server.close();
       },
     });
   }));
@@ -448,6 +413,7 @@ export async function createSwitches({
   const framesDecoded = async () => (await videoCounts())?.framesDecoded ?? null;
   let frameHistory = [];
 
+  let osServicesWereEnabled = null;
   const switches = {
     video: {
       on: () => page.goto(deviceUrl(), { waitUntil: 'domcontentloaded' }),
@@ -468,6 +434,10 @@ export async function createSwitches({
     },
 
     osServices: {
+      prepare: async () => {
+        osServicesWereEnabled ??= (await rpc('getOsServicesSettings')).enabled;
+        if (!osServicesWereEnabled) await rpc('setOsServicesSettings', { settings: { enabled: true } });
+      },
       on: async () => {
         await rpc('setOsServicesSettings', { settings: { video_enabled: false, terminal_enabled: true, files_enabled: true, clipboard_enabled: true } });
         await hostExec(host.startSender);
@@ -628,13 +598,6 @@ export async function createSwitches({
     () => rpc('mountWithHTTP', { url: image.url, mode: 'CDROM' }, 60_000));
   switches.httpMountDisk = mountSwitch('httpMountDisk', 'disk',
     () => rpc('mountWithHTTP', { url: image.url, mode: 'Disk' }, 60_000));
-  let secureUrl = null;
-  switches.httpsMountDisk = mountSwitch('httpsMountDisk', 'disk',
-    () => rpc('mountWithHTTP', { url: secureUrl, mode: 'Disk' }, 60_000),
-    async () => {
-      secureUrl = (await image.secure()).url;
-      return {};
-    });
 
   switches.upload = {
     prepare: async () => {
@@ -907,21 +870,22 @@ export async function createSwitches({
   switches.vnc = vncSwitch({ server: vnc, address: vncAddress, encodings: JPEG_ENCODINGS, expects: ['jpeg'] });
   switches.vncH264 = vncSwitch({ server: vnc, address: vncAddress, encodings: H264_ENCODINGS, expects: ['h264'] });
 
+  const withRpc = httpsCalls({
+    page, rpc,
+    hasSession: () => switches.video.isOn(),
+    ownRpc: async use => {
+      const ctx = await page.context().browser().newContext({ ignoreHTTPSErrors: true });
+      try {
+        const own = await ctx.newPage();
+        await own.goto(url, { waitUntil: 'domcontentloaded' });
+        return await use(pageRpc(own));
+      } finally {
+        await ctx.close();
+      }
+    },
+  });
   switches.https = httpsSwitch({
-    withRpc: httpsCalls({
-      page, rpc,
-      hasSession: () => switches.video.isOn(),
-      ownRpc: async use => {
-        const ctx = await page.context().browser().newContext({ ignoreHTTPSErrors: true });
-        try {
-          const own = await ctx.newPage();
-          await own.goto(url, { waitUntil: 'domcontentloaded' });
-          return await use(pageRpc(own));
-        } finally {
-          await ctx.close();
-        }
-      },
-    }),
+    withRpc,
     portOpen: () => new Promise(resolve => {
       const socket = net.connect({ host: new URL(httpsUrl).hostname, port: 443 });
       socket.setTimeout(2000, () => { socket.destroy(); resolve(false); });
@@ -942,6 +906,9 @@ export async function createSwitches({
 
   const ordered = Object.fromEntries(VARIABLES.map(name => [name, switches[name]]));
   const close = async () => {
+    if (osServicesWereEnabled === false) {
+      await withRpc(call => call('setOsServicesSettings', { settings: { enabled: false } })).catch(error => console.error(`cleanup: OS Services stays on: ${error.message}`));
+    }
     watch.kill();
     keyWatch?.kill();
     await hostExec(host.closePage).catch(error => console.error(`cleanup: ${error.message}`));

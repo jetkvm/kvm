@@ -328,7 +328,7 @@ def media():
         for whole in driver.get("IORegistryEntryChildren", []):
             if not whole.get("IORegistryEntryName", "").startswith("JetKVM ") or "BSD Name" not in whole:
                 continue
-            rom = whole.get("IOObjectClass") == "IOCDMedia"
+            rom = whole.get("IOObjectClass") in ("IOCDMedia", "IODVDMedia")
             part = next((m for m in below(whole) if "BSD Name" in m), whole) if rom else whole
             yield ("rom" if rom else "disk", "/dev/r" + part["BSD Name"], part.get("Preferred Block Size", 512),
                    whole.get("IORegistryEntryID"), driver.get("Statistics", {}).get("Bytes (Read)", 0), whole["BSD Name"])

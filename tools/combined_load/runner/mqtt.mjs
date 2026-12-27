@@ -39,7 +39,7 @@ export function mqttSwitch({ rpc, address, start = startMqttBroker }) {
       } catch {
         video = {};
       }
-      return { since, connected: connected(), statusAt: newest('status')?.at ?? null, videoAt: said?.at ?? null, video };
+      return { since, connected: connected(), connectedAt: broker?.connectedAt(`jetkvm-${deviceId}`) ?? null, statusAt: newest('status')?.at ?? null, videoAt: said?.at ?? null, video };
     },
   };
 }

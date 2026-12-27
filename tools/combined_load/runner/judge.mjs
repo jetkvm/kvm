@@ -340,16 +340,21 @@ function memoryAt(samples, changes) {
 function mqttAt(samples) {
   const values = new Map();
   let clock;               // the Mini's clock in its newest answer
-  let started = 0;         // the start of the Mini's clock, from its newest answer
-  let restarted = false;   // the Mini started since the beginning of the connection
+  let started = 0;         // the start of the Mini's clock, from its newest answer, or the last answer before a KVM app's restart
+  let appStart;            // startTimeSeconds of a KVM's newest answer, on the KVM's clock
+  let answeredAt = 0;      // the time of that answer
+  let restarted = false;   // the device started since the beginning of the connection
   let since;               // loads.mqtt.since of the connection
   let from;                // the beginning of the Mini's connection
   let first = false;       // a status message has come since then
   for (const sample of samples) {
     const mode = sample.device;
-    if (mode) {
+    if (typeof mode?.nowMs === 'number') {
       restarted ||= mode.nowMs < clock;
       [clock, started] = [mode.nowMs, sample.t - mode.nowMs];
+    } else if (typeof mode?.startTimeSeconds === 'number') {
+      if (Math.abs(mode.startTimeSeconds - appStart) > 1) [restarted, started] = [true, answeredAt];
+      [appStart, answeredAt] = [mode.startTimeSeconds, sample.t];
     }
     const mqtt = sample.loads?.mqtt;
     if (typeof mqtt?.since !== 'number') continue;
@@ -361,7 +366,8 @@ function mqttAt(samples) {
     }
     const value = {};
     if (!first) {
-      first = mqtt.statusAt >= from;
+      const connectedAt = mqtt.connectedAt === undefined ? from : mqtt.connectedAt;
+      first = connectedAt >= from && mqtt.statusAt >= connectedAt;
       value.firstStatusSeconds = ((first ? mqtt.statusAt : mqtt.at) - from) / 1000;
     }
     if (mqtt.statusAt >= from) value.silentSeconds = (mqtt.at - mqtt.statusAt) / 1000;

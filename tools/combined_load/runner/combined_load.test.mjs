@@ -83,6 +83,42 @@ test('judge and metricsSummary score exitNodeBytesPerSecond and detect restarts'
   assert.match(text, /METRICS/);
 });
 
+test('the time to the first MQTT status is measured on a KVM, and starts again when the app restarts', () => {
+  const t0 = 1_800_000_000_000;
+  const connectedAt = t0 + 5_000;
+  const restartedAt = t0 + 60_000;
+  const failuresOf = (clockAhead, statusAt, reconnectedAt = restartedAt + 2000, betweenConnections = null) => {
+    const samples = Array.from({ length: 100 }, (_, i) => {
+      const t = t0 + (i + 1) * 1000;
+      return {
+        t, state: { mqtt: true },
+        device: t >= restartedAt && t < restartedAt + 5000 ? { isSetup: true }
+          : { startTimeSeconds: (t < restartedAt ? t0 - 600_000 : restartedAt) / 1000 + clockAhead },
+        browser: { connectionState: 'connected' },
+        loads: { mqtt: {
+          since: connectedAt, at: t, statusAt: statusAt(t),
+          connectedAt: t < restartedAt ? connectedAt : t < reconnectedAt ? betweenConnections : reconnectedAt,
+        } },
+      };
+    });
+    const rows = [{ t: t0, run: { list: 'mqtt', board: 'jetkvm', host: 'Linux', cores: 4 } }, ...samples];
+    const criteria = {
+      breakage: [{ while: { mqtt: true }, measure: 'mqttFirstStatusSeconds', max: 20 }],
+      usability: [], changes: [],
+    };
+    return judge(rows, criteria, []).failures.map(one => one.measure);
+  };
+
+  for (const clockAhead of [0, -3600, 3600]) {
+    assert.deepEqual(failuresOf(clockAhead, t => (t < restartedAt + 3000 ? connectedAt + 2000 : restartedAt + 3000)), []);
+    assert.deepEqual(failuresOf(clockAhead, () => connectedAt + 2000), ['mqttFirstStatusSeconds']);
+    const oldStatus = t => (t < restartedAt ? connectedAt + 2000 : restartedAt - 500);
+    assert.deepEqual(failuresOf(clockAhead, oldStatus), ['mqttFirstStatusSeconds']);
+    assert.deepEqual(failuresOf(clockAhead, oldStatus, Infinity), ['mqttFirstStatusSeconds']);
+    assert.deepEqual(failuresOf(clockAhead, oldStatus, Infinity, connectedAt), ['mqttFirstStatusSeconds']);
+  }
+});
+
 test('tailscaleExitNodeSwitch refuses unrouted host downloads when peerContainer is unset', async () => {
   const sw = tailscaleExitNodeSwitch({
     rpc: async method => {
