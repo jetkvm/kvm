@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"net"
 	"net/netip"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -18,14 +19,16 @@ import (
 const selfSignerCAMagicName = "__ca__"
 
 type SelfSigner struct {
-	store *CertStore
-	log   *zerolog.Logger
+	store    *CertStore
+	log      *zerolog.Logger
+	signLock sync.Mutex
 
 	caInfo pkix.Name
 
 	DefaultDomain string
 	DefaultOrg    string
 	DefaultOU     string
+	EarliestIssue time.Time
 }
 
 func NewSelfSigner(
@@ -54,8 +57,19 @@ func (s *SelfSigner) getCA() *tls.Certificate {
 	return s.createSelfSignedCert(selfSignerCAMagicName)
 }
 
+func (s *SelfSigner) expired(cert *tls.Certificate) bool {
+	leaf := cert.Leaf
+	if leaf == nil {
+		var err error
+		if leaf, err = x509.ParseCertificate(cert.Certificate[0]); err != nil {
+			return false
+		}
+	}
+	return !leaf.IsCA && leaf.Issuer.CommonName == s.caInfo.CommonName && time.Now().After(leaf.NotAfter)
+}
+
 func (s *SelfSigner) createSelfSignedCert(hostname string) *tls.Certificate {
-	if tlsCert := s.store.GetCertificate(hostname); tlsCert != nil {
+	if tlsCert := s.store.GetCertificate(hostname); tlsCert != nil && !s.expired(tlsCert) {
 		return tlsCert
 	}
 
@@ -82,6 +96,9 @@ func (s *SelfSigner) createSelfSignedCert(hostname string) *tls.Certificate {
 	}
 
 	notBefore := time.Now()
+	if notBefore.Before(s.EarliestIssue) {
+		notBefore = s.EarliestIssue
+	}
 	notAfter := notBefore.AddDate(1, 0, 0)
 
 	serialNumber, err := generateSerialNumber()
@@ -189,10 +206,6 @@ func (s *SelfSigner) hostnameFor(info *tls.ClientHelloInfo) string {
 	return h
 }
 
-func (s *SelfSigner) HasCertificate(info *tls.ClientHelloInfo) bool {
-	return s.store.GetCertificate(s.hostnameFor(info)) != nil
-}
-
 // GetCertificate returns the certificate for the given hostname
 // returns nil if the certificate is not found
 func (s *SelfSigner) GetCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
@@ -200,6 +213,7 @@ func (s *SelfSigner) GetCertificate(info *tls.ClientHelloInfo) (*tls.Certificate
 
 	s.log.Info().Str("hostname", hostname).Strs("supported_protos", info.SupportedProtos).Msg("TLS handshake")
 
-	cert := s.createSelfSignedCert(hostname)
-	return cert, nil
+	s.signLock.Lock()
+	defer s.signLock.Unlock()
+	return s.createSelfSignedCert(hostname), nil
 }

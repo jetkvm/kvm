@@ -12,7 +12,7 @@ import (
 	"github.com/jetkvm/kvm/internal/websecure"
 )
 
-func TestSelfSignedHTTPSNeedsASyncedClockOnlyToCreateACertificate(t *testing.T) {
+func TestSelfSignedHTTPSAnswersBeforeTheFirstTimeSync(t *testing.T) {
 	previousConfig, previousStore, previousSigner, previousSync := config, certStore, certSigner, timeSync
 	t.Cleanup(func() {
 		config, certStore, certSigner, timeSync = previousConfig, previousStore, previousSigner, previousSync
@@ -39,19 +39,16 @@ func TestSelfSignedHTTPSNeedsASyncedClockOnlyToCreateACertificate(t *testing.T) 
 	hello := &tls.ClientHelloInfo{ServerName: "kvm.example.lan"}
 
 	openStore()
-	_, err := getCertificate(hello)
-	require.ErrorContains(t, err, "time is not synced")
-
-	created, err := certSigner.GetCertificate(hello)
+	created, err := getCertificate(hello)
 	require.NoError(t, err)
 	require.NotNil(t, created)
+	leaf, err := x509.ParseCertificate(created.Certificate[0])
+	require.NoError(t, err)
+	assert.Equal(t, []string{"kvm.example.lan"}, leaf.DNSNames)
 
 	openStore()
 	served, err := getCertificate(hello)
 	require.NoError(t, err)
 	require.NotNil(t, served)
-	leaf, err := x509.ParseCertificate(served.Certificate[0])
-	require.NoError(t, err)
-	assert.Equal(t, []string{"kvm.example.lan"}, leaf.DNSNames)
 	assert.Equal(t, created.Certificate[0], served.Certificate[0])
 }
