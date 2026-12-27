@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import dgram from 'node:dgram';
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import { promisify } from 'node:util';
 import { beepClock, hearScript, levelBetween, pageSound } from './audio.mjs';
@@ -412,6 +413,7 @@ export async function createSwitches({
   const framesDecoded = async () => (await videoCounts())?.framesDecoded ?? null;
   let frameHistory = [];
 
+  let osServicesWereEnabled = null;
   const switches = {
     video: {
       on: () => page.goto(deviceUrl(), { waitUntil: 'domcontentloaded' }),
@@ -433,10 +435,15 @@ export async function createSwitches({
 
     osServices: {
       on: async () => {
+        osServicesWereEnabled ??= (await rpc('getOsServicesSettings')).enabled;
         await rpc('setOsServicesSettings', { settings: { enabled: true, video_enabled: false, terminal_enabled: true, files_enabled: true, clipboard_enabled: true } });
         await hostExec(host.startSender);
       },
-      off: () => hostExec(host.stopSender),
+      off: async () => {
+        await hostExec(host.stopSender);
+        if (osServicesWereEnabled === false) await rpc('setOsServicesSettings', { settings: { enabled: false } });
+        osServicesWereEnabled = null;
+      },
       isOn: async () => (await rpc('getVideoState')).osServices?.connected === true,
       works: async on => {
         if (!on) return true;
