@@ -42,4 +42,7 @@ func TestGuestDropWindow(t *testing.T) {
 			drop.grant(send)
 		}
 	}
+	if len(sizes) > 0 {
+		t.Errorf("files %v ended early, sent %v", sizes, sent)
+	}
 }
