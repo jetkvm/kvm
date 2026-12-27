@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
 	"math/big"
 	"net"
 	"testing"
@@ -126,5 +127,57 @@ func TestExpiredCertificateIsReplacedAndTheCAStays(t *testing.T) {
 	}
 	if !bytes.Equal(renewed.Certificate[1], first.Certificate[1]) {
 		t.Error("the CA changed")
+	}
+}
+
+func TestSimultaneousConnectionsGetTheSameCertificate(t *testing.T) {
+	logger := zerolog.Nop()
+	signer := NewSelfSigner(NewCertStore(t.TempDir(), &logger), &logger, "jetkvm.local", "JetKVM", "Test", "JetKVM Test CA")
+	for name := range 100 {
+		hello := &tls.ClientHelloInfo{ServerName: fmt.Sprintf("kvm%d.example.lan", name)}
+		served := make(chan *tls.Certificate)
+		for range 8 {
+			go func() {
+				cert, _ := signer.GetCertificate(hello)
+				served <- cert
+			}()
+		}
+		first := <-served
+		if first == nil {
+			t.Fatal("no certificate")
+		}
+		for range 7 {
+			if cert := <-served; cert == nil || !bytes.Equal(cert.Certificate[0], first.Certificate[0]) {
+				t.Fatal("two connections got different certificates")
+			}
+		}
+	}
+}
+
+func TestExpiredCAStays(t *testing.T) {
+	logger := zerolog.Nop()
+	store := NewCertStore(t.TempDir(), &logger)
+	signer := NewSelfSigner(store, &logger, "jetkvm.local", "JetKVM", "Test", "JetKVM Test CA")
+	key := signer.getCA().PrivateKey.(*ecdsa.PrivateKey)
+	old := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               signer.caInfo,
+		NotBefore:             time.Now().AddDate(-11, 0, 0),
+		NotAfter:              time.Now().AddDate(-1, 0, 0),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, old, old, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.certificates[selfSignerCAMagicName] = &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+
+	cert, err := signer.GetCertificate(&tls.ClientHelloInfo{ServerName: "kvm.example.lan"})
+	if err != nil || cert == nil {
+		t.Fatalf("no certificate: %v", err)
+	}
+	if !bytes.Equal(cert.Certificate[1], der) {
+		t.Error("the CA was replaced")
 	}
 }

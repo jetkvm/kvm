@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"net"
 	"net/netip"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -18,8 +19,9 @@ import (
 const selfSignerCAMagicName = "__ca__"
 
 type SelfSigner struct {
-	store *CertStore
-	log   *zerolog.Logger
+	store    *CertStore
+	log      *zerolog.Logger
+	signLock sync.Mutex
 
 	caInfo pkix.Name
 
@@ -63,7 +65,7 @@ func (s *SelfSigner) expired(cert *tls.Certificate) bool {
 			return false
 		}
 	}
-	return leaf.Issuer.CommonName == s.caInfo.CommonName && time.Now().After(leaf.NotAfter)
+	return !leaf.IsCA && leaf.Issuer.CommonName == s.caInfo.CommonName && time.Now().After(leaf.NotAfter)
 }
 
 func (s *SelfSigner) createSelfSignedCert(hostname string) *tls.Certificate {
@@ -211,6 +213,7 @@ func (s *SelfSigner) GetCertificate(info *tls.ClientHelloInfo) (*tls.Certificate
 
 	s.log.Info().Str("hostname", hostname).Strs("supported_protos", info.SupportedProtos).Msg("TLS handshake")
 
-	cert := s.createSelfSignedCert(hostname)
-	return cert, nil
+	s.signLock.Lock()
+	defer s.signLock.Unlock()
+	return s.createSelfSignedCert(hostname), nil
 }
