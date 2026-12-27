@@ -238,7 +238,7 @@ export async function startMqttBroker({ host, credentials = null, secure = false
       const session = [...sessions].find(one => one.clientId === clientId);
       return session && Object.fromEntries(session.subscriptions);
     },
-    connectedAt: clientId => [...sessions].find(one => one.clientId === clientId)?.connectedAt ?? null,
+    connectedAt: clientId => [...sessions].findLast(one => one.clientId === clientId)?.connectedAt ?? null,
     publish: (topic, payload) => route({ topic, payload, qos: 1, retain: false, clientId: null, origin: 'broker' }),
     drop: clientId => {
       const session = [...sessions].find(one => one.clientId === clientId);

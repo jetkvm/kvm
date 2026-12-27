@@ -87,7 +87,7 @@ test('the time to the first MQTT status is measured on a KVM, and starts again w
   const t0 = 1_800_000_000_000;
   const connectedAt = t0 + 5_000;
   const restartedAt = t0 + 60_000;
-  const failuresOf = (clockAhead, statusAt, reconnectedAt = restartedAt + 2000) => {
+  const failuresOf = (clockAhead, statusAt, reconnectedAt = restartedAt + 2000, betweenConnections = null) => {
     const samples = Array.from({ length: 100 }, (_, i) => {
       const t = t0 + (i + 1) * 1000;
       return {
@@ -97,7 +97,7 @@ test('the time to the first MQTT status is measured on a KVM, and starts again w
         browser: { connectionState: 'connected' },
         loads: { mqtt: {
           since: connectedAt, at: t, statusAt: statusAt(t),
-          connectedAt: t < restartedAt ? connectedAt : t < reconnectedAt ? null : reconnectedAt,
+          connectedAt: t < restartedAt ? connectedAt : t < reconnectedAt ? betweenConnections : reconnectedAt,
         } },
       };
     });
@@ -115,6 +115,7 @@ test('the time to the first MQTT status is measured on a KVM, and starts again w
     const oldStatus = t => (t < restartedAt ? connectedAt + 2000 : restartedAt - 500);
     assert.deepEqual(failuresOf(clockAhead, oldStatus), ['mqttFirstStatusSeconds']);
     assert.deepEqual(failuresOf(clockAhead, oldStatus, Infinity), ['mqttFirstStatusSeconds']);
+    assert.deepEqual(failuresOf(clockAhead, oldStatus, Infinity, connectedAt), ['mqttFirstStatusSeconds']);
   }
 });
 
