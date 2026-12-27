@@ -870,21 +870,22 @@ export async function createSwitches({
   switches.vnc = vncSwitch({ server: vnc, address: vncAddress, encodings: JPEG_ENCODINGS, expects: ['jpeg'] });
   switches.vncH264 = vncSwitch({ server: vnc, address: vncAddress, encodings: H264_ENCODINGS, expects: ['h264'] });
 
+  const withRpc = httpsCalls({
+    page, rpc,
+    hasSession: () => switches.video.isOn(),
+    ownRpc: async use => {
+      const ctx = await page.context().browser().newContext({ ignoreHTTPSErrors: true });
+      try {
+        const own = await ctx.newPage();
+        await own.goto(url, { waitUntil: 'domcontentloaded' });
+        return await use(pageRpc(own));
+      } finally {
+        await ctx.close();
+      }
+    },
+  });
   switches.https = httpsSwitch({
-    withRpc: httpsCalls({
-      page, rpc,
-      hasSession: () => switches.video.isOn(),
-      ownRpc: async use => {
-        const ctx = await page.context().browser().newContext({ ignoreHTTPSErrors: true });
-        try {
-          const own = await ctx.newPage();
-          await own.goto(url, { waitUntil: 'domcontentloaded' });
-          return await use(pageRpc(own));
-        } finally {
-          await ctx.close();
-        }
-      },
-    }),
+    withRpc,
     portOpen: () => new Promise(resolve => {
       const socket = net.connect({ host: new URL(httpsUrl).hostname, port: 443 });
       socket.setTimeout(2000, () => { socket.destroy(); resolve(false); });
@@ -906,7 +907,7 @@ export async function createSwitches({
   const ordered = Object.fromEntries(VARIABLES.map(name => [name, switches[name]]));
   const close = async () => {
     if (osServicesWereEnabled === false) {
-      await rpc('setOsServicesSettings', { settings: { enabled: false } }).catch(error => console.error(`cleanup: OS Services stays on: ${error.message}`));
+      await withRpc(call => call('setOsServicesSettings', { settings: { enabled: false } })).catch(error => console.error(`cleanup: OS Services stays on: ${error.message}`));
     }
     watch.kill();
     keyWatch?.kill();
