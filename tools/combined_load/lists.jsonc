@@ -72,7 +72,7 @@
       "holdSeconds": 10 },
     { "state": { "video": true, "takeover": true },
       "holdSeconds": 10 },
-    { "state": { "https": true, "video": true, "hid": true, "httpsMountDisk": true },
+    { "state": { "https": true, "video": true, "hid": true, "httpMountDisk": true },
       "holdSeconds": 15 },
     { "state": { "video": true, "tailscale": true, "hid": true },
       "holdSeconds": 15 },
