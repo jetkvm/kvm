@@ -365,6 +365,38 @@ func TestLostPacketsAreSentAgainWithinTheBudget(t *testing.T) {
 	}
 }
 
+// A bad radio link loses packets at random, also those that are sent again.
+// The answers do not stop while it loses every fourth packet.
+func TestRandomLossStaysWithinTheBudget(t *testing.T) {
+	if !hasEngine {
+		t.Skip("only the device sends directly")
+	}
+	c := connect(t, webrtc.MimeTypeH264, webrtc.Configuration{})
+	c.sender.LimitResends(true)
+	track := c.track(t)
+	sends := 0
+	for frame := range 200 {
+		c.sender.mu.Lock()
+		first := c.sender.nextIndex
+		c.sender.mu.Unlock()
+		c.write(t, nalUnit([]byte{0x41}, 20_000), time.Duration(frame)*16*time.Millisecond)
+		c.sender.mu.Lock()
+		next := c.sender.nextIndex
+		c.sender.mu.Unlock()
+		for index := first; index < next; index++ {
+			for sends++; sends%4 == 0; sends++ {
+				c.sender.resend(&rtcp.TransportLayerNack{
+					MediaSSRC: uint32(track.SSRC()),
+					Nacks:     rtcp.NackPairsFromSequenceNumbers([]uint16{uint16(index)}),
+				})
+			}
+		}
+		if c.sender.Overrun() {
+			t.Fatalf("the answers stopped at frame %d", frame)
+		}
+	}
+}
+
 func TestVideoThroughARelayUsesPion(t *testing.T) {
 	socket, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
