@@ -42,6 +42,8 @@
       "holdSeconds": 10 },
     { "state": { "video": true, "tailscale": true, "tailscaleExitNode": true, "hid": true },
       "holdSeconds": 30 },
+    { "state": { "video": true, "takeover": true },
+      "holdSeconds": 3 },
     { "state": { "video": true, "hid": true, "takeover": true },
       "holdSeconds": 10 },
     { "state": { "video": true, "hid": true, "vnc": true },
