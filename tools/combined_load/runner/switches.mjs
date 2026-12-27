@@ -440,9 +440,12 @@ export async function createSwitches({
         await hostExec(host.startSender);
       },
       off: async () => {
-        await hostExec(host.stopSender);
-        if (osServicesWereEnabled === false) await rpc('setOsServicesSettings', { settings: { enabled: false } });
-        osServicesWereEnabled = null;
+        try {
+          await hostExec(host.stopSender);
+        } finally {
+          if (osServicesWereEnabled === false) await rpc('setOsServicesSettings', { settings: { enabled: false } });
+          osServicesWereEnabled = null;
+        }
       },
       isOn: async () => (await rpc('getVideoState')).osServices?.connected === true,
       works: async on => {

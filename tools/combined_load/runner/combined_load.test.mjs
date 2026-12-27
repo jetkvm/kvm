@@ -87,12 +87,12 @@ test('the time to the first MQTT status is measured on a KVM, and starts again w
   const t0 = 1_800_000_000_000;
   const connectedAt = t0 + 5_000;
   const restartedAt = t0 + 60_000;
-  const secondsOf = statusAt => {
+  const failuresOf = (clockAhead, statusAt) => {
     const samples = Array.from({ length: 100 }, (_, i) => {
       const t = t0 + (i + 1) * 1000;
       return {
         t, state: { mqtt: true },
-        device: { startTimeSeconds: (t < restartedAt ? t0 - 600_000 : restartedAt) / 1000 },
+        device: { startTimeSeconds: (t < restartedAt ? t0 - 600_000 : restartedAt) / 1000 + clockAhead },
         browser: { connectionState: 'connected' },
         loads: { mqtt: { since: connectedAt, at: t, statusAt: statusAt(t) } },
       };
@@ -105,8 +105,10 @@ test('the time to the first MQTT status is measured on a KVM, and starts again w
     return judge(rows, criteria, []).failures.map(one => one.measure);
   };
 
-  assert.deepEqual(secondsOf(t => (t < restartedAt + 3000 ? connectedAt + 2000 : restartedAt + 3000)), []);
-  assert.deepEqual(secondsOf(() => connectedAt + 2000), ['mqttFirstStatusSeconds']);
+  for (const clockAhead of [0, -3600, 3600]) {
+    assert.deepEqual(failuresOf(clockAhead, t => (t < restartedAt + 3000 ? connectedAt + 2000 : restartedAt + 3000)), []);
+    assert.deepEqual(failuresOf(clockAhead, () => connectedAt + 2000), ['mqttFirstStatusSeconds']);
+  }
 });
 
 test('tailscaleExitNodeSwitch refuses unrouted host downloads when peerContainer is unset', async () => {
