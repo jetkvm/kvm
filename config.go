@@ -442,7 +442,7 @@ func saveConfig(path string) error {
 // during a save leaves the old config or the new one.
 func writeConfigFile(path string) error {
 	tmp := path + ".tmp"
-	file, err := os.Create(tmp)
+	file, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return fmt.Errorf("failed to create config file: %w", err)
 	}
@@ -460,15 +460,20 @@ func writeConfigFile(path string) error {
 		return fmt.Errorf("failed to replace config: %w", err)
 	}
 
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return fmt.Errorf("failed to open config directory: %w", err)
-	}
-	defer dir.Close()
-	if err := dir.Sync(); err != nil {
-		return fmt.Errorf("failed to write config directory: %w", err)
+	// The new config is in place, so a failure here is not a failed save.
+	if err := syncDirectory(filepath.Dir(path)); err != nil {
+		logger.Warn().Err(err).Str("path", path).Msg("failed to sync the config directory")
 	}
 	return nil
+}
+
+func syncDirectory(path string) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }
 
 // redactConfigForDiagnostics returns a copy of c without its secrets, for the

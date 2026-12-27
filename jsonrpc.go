@@ -862,12 +862,14 @@ func rpcFactoryReset() error {
 	}
 
 	var errs []error
+	configLock.Lock()
 	for _, path := range factoryResetPaths {
 		if err := os.RemoveAll(path); err != nil {
 			logger.Warn().Err(err).Str("path", path).Msg("failed to remove path during factory reset")
 			errs = append(errs, err)
 		}
 	}
+	configLock.Unlock()
 
 	if len(errs) > 0 {
 		logger.Warn().Int("errors", len(errs)).Msg("factory reset completed with errors, rebooting anyway")

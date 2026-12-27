@@ -222,8 +222,18 @@ func TestSaveConfigNeverLeavesAPartialFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	saved := make(chan error, 1)
+	info, err := os.Stat(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("the config has mode %o, want 600", mode)
+	}
+
+	saved, stopped := make(chan error, 1), make(chan struct{})
+	t.Cleanup(func() { <-stopped })
 	go func() {
+		defer close(stopped)
 		for range 200 {
 			if err := SaveConfig(); err != nil {
 				saved <- err
