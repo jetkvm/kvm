@@ -31,7 +31,7 @@ const (
 	// sent again, and resendBurst of them can be saved up. Without a limit, a
 	// route that is too slow for the video loses the repeated packets too, and
 	// the requests for them fill it: the KVM sent 58 Mbit/s for a video of 15.
-	resendShare = 8
+	resendShare = 2
 	resendBurst = 256
 )
 
