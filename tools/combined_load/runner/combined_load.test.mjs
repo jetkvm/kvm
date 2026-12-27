@@ -83,6 +83,32 @@ test('judge and metricsSummary score exitNodeBytesPerSecond and detect restarts'
   assert.match(text, /METRICS/);
 });
 
+test('the time to the first MQTT status is measured on a KVM, and starts again when the app restarts', () => {
+  const t0 = 1_800_000_000_000;
+  const connectedAt = t0 + 5_000;
+  const restartedAt = t0 + 60_000;
+  const secondsOf = statusAt => {
+    const samples = Array.from({ length: 100 }, (_, i) => {
+      const t = t0 + (i + 1) * 1000;
+      return {
+        t, state: { mqtt: true },
+        device: { startTimeSeconds: (t < restartedAt ? t0 - 600_000 : restartedAt) / 1000 },
+        browser: { connectionState: 'connected' },
+        loads: { mqtt: { since: connectedAt, at: t, statusAt: statusAt(t) } },
+      };
+    });
+    const rows = [{ t: t0, run: { list: 'mqtt', board: 'jetkvm', host: 'Linux', cores: 4 } }, ...samples];
+    const criteria = {
+      breakage: [{ while: { mqtt: true }, measure: 'mqttFirstStatusSeconds', max: 20 }],
+      usability: [], changes: [],
+    };
+    return judge(rows, criteria, []).failures.map(one => one.measure);
+  };
+
+  assert.deepEqual(secondsOf(t => (t < restartedAt + 3000 ? connectedAt + 2000 : restartedAt + 3000)), []);
+  assert.deepEqual(secondsOf(() => connectedAt + 2000), ['mqttFirstStatusSeconds']);
+});
+
 test('tailscaleExitNodeSwitch refuses unrouted host downloads when peerContainer is unset', async () => {
   const sw = tailscaleExitNodeSwitch({
     rpc: async method => {

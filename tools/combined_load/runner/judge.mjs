@@ -340,16 +340,20 @@ function memoryAt(samples, changes) {
 function mqttAt(samples) {
   const values = new Map();
   let clock;               // the Mini's clock in its newest answer
-  let started = 0;         // the start of the Mini's clock, from its newest answer
-  let restarted = false;   // the Mini started since the beginning of the connection
+  let started = 0;         // the start of the Mini's clock or of the KVM app, from the newest answer
+  let restarted = false;   // the device started since the beginning of the connection
   let since;               // loads.mqtt.since of the connection
   let from;                // the beginning of the Mini's connection
   let first = false;       // a status message has come since then
   for (const sample of samples) {
     const mode = sample.device;
-    if (mode) {
+    if (typeof mode?.nowMs === 'number') {
       restarted ||= mode.nowMs < clock;
       [clock, started] = [mode.nowMs, sample.t - mode.nowMs];
+    } else if (typeof mode?.startTimeSeconds === 'number') {
+      const start = mode.startTimeSeconds * 1000;
+      restarted ||= started > 0 && Math.abs(start - started) > 1000;
+      started = start;
     }
     const mqtt = sample.loads?.mqtt;
     if (typeof mqtt?.since !== 'number') continue;
