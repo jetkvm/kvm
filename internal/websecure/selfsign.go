@@ -26,6 +26,7 @@ type SelfSigner struct {
 	DefaultDomain string
 	DefaultOrg    string
 	DefaultOU     string
+	EarliestIssue time.Time
 }
 
 func NewSelfSigner(
@@ -82,6 +83,9 @@ func (s *SelfSigner) createSelfSignedCert(hostname string) *tls.Certificate {
 	}
 
 	notBefore := time.Now()
+	if notBefore.Before(s.EarliestIssue) {
+		notBefore = s.EarliestIssue
+	}
 	notAfter := notBefore.AddDate(1, 0, 0)
 
 	serialNumber, err := generateSerialNumber()
@@ -187,10 +191,6 @@ func (s *SelfSigner) hostnameFor(info *tls.ClientHelloInfo) string {
 		return s.DefaultDomain
 	}
 	return h
-}
-
-func (s *SelfSigner) HasCertificate(info *tls.ClientHelloInfo) bool {
-	return s.store.GetCertificate(s.hostnameFor(info)) != nil
 }
 
 // GetCertificate returns the certificate for the given hostname

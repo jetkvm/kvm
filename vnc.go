@@ -164,7 +164,7 @@ func vncCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	}
 	known := *info
 	known.ServerName = vncServerName(info.ServerName, ownHostNames())
-	return selfSignedCertificate(&known)
+	return certSigner.GetCertificate(&known)
 }
 
 func vncScreen() vnc.Screen {
