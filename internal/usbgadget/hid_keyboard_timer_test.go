@@ -13,18 +13,23 @@ func TestStaleAutoReleaseKeepsNewPress(t *testing.T) {
 		u.enabledDevices.Keyboard = false
 		u.kbdAutoReleaseTimers = make(map[byte]*time.Timer)
 		defer u.CancelAllAutoReleaseTimers()
+		timerForKey := func() *time.Timer {
+			u.kbdAutoReleaseLock.Lock()
+			defer u.kbdAutoReleaseLock.Unlock()
+			return u.kbdAutoReleaseTimers[key]
+		}
 
 		if err := u.KeypressReport(key, true); err != nil {
 			t.Fatal(err)
 		}
-		first := u.kbdAutoReleaseTimers[key]
+		first := timerForKey()
 		if err := u.KeypressReport(key, false); err != nil {
 			t.Fatal(err)
 		}
 		if err := u.KeypressReport(key, true); err != nil {
 			t.Fatal(err)
 		}
-		second := u.kbdAutoReleaseTimers[key]
+		second := timerForKey()
 
 		// Run the old callback as if it had already started when Stop was called.
 		first.Reset(0)
@@ -32,7 +37,7 @@ func TestStaleAutoReleaseKeepsNewPress(t *testing.T) {
 		if got := u.GetKeysDownState().Keys[0]; got != key {
 			t.Fatalf("stale callback released the new press: got key %d, want %d", got, key)
 		}
-		if second == nil || u.kbdAutoReleaseTimers[key] != second {
+		if second == nil || timerForKey() != second {
 			t.Fatal("stale callback removed the new timer")
 		}
 
