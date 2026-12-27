@@ -464,18 +464,23 @@ func buildCTA(cta []byte, preferred *timing) {
 	// native detailed timings counted.
 	offset := ctaHeaderLen
 
+	// An output that cannot drive a fast preferred timing drops it, and the
+	// desktop then takes the largest mode, so no mode is larger than a fast
+	// one.
+	fast := *preferred != timings[timingIndex(int(preferred.hActive), int(preferred.vActive))]
+	offered := func(t *timing) bool { return !fast || t.vActive <= preferred.vActive }
+
 	// Video Data Block: every RGB mode with a VIC, the preferred one marked
 	// native. An HDMI 1.4 output that cannot drive the fast 1080p mode has
 	// 1080p at 120 Hz.
 	videoBlock := offset
 	offset++
-	fast1080p := *preferred == fastTimings[timingIndex(1920, 1080)]
-	if fast1080p {
+	if *preferred == fastTimings[timingIndex(1920, 1080)] {
 		cta[offset] = vic1080p120
 		offset++
 	}
 	for _, t := range timings {
-		if t.vic == 0 || t.ycbcr420Only {
+		if t.vic == 0 || t.ycbcr420Only || !offered(&t) {
 			continue
 		}
 		svd := t.vic
@@ -488,17 +493,17 @@ func buildCTA(cta []byte, preferred *timing) {
 	cta[videoBlock] = byte(ctaVideoBlock<<5 | (offset - videoBlock - 1))
 
 	// YCbCr 4:2:0 Video Data Block: the modes offered only as 4:2:0.
-	ycbcr420Block := offset
-	offset++
-	cta[offset] = ctaYCbCr420Video
-	offset++
+	var ycbcr420 []byte
 	for _, t := range timings {
-		if t.ycbcr420Only {
-			cta[offset] = t.vic
-			offset++
+		if t.ycbcr420Only && offered(&t) {
+			ycbcr420 = append(ycbcr420, t.vic)
 		}
 	}
-	cta[ycbcr420Block] = byte(ctaExtendedBlock<<5 | (offset - ycbcr420Block - 1))
+	if len(ycbcr420) > 0 {
+		cta[offset] = byte(ctaExtendedBlock<<5 | (1 + len(ycbcr420)))
+		cta[offset+1] = ctaYCbCr420Video
+		offset += 2 + copy(cta[offset+2:], ycbcr420)
+	}
 
 	cta[offset] = byte(ctaVendorBlock<<5 | len(hdmiVSDBPayload))
 	offset++
@@ -516,14 +521,12 @@ func buildCTA(cta []byte, preferred *timing) {
 	offset++
 	offset += copy(cta[offset:], productInfoPayload[:])
 	// Detailed timings start after the data blocks: the modes without a VIC,
-	// except the preferred one, which the base block carries. An output that
-	// cannot drive the fast 1080p mode drops it, and the desktop then takes the
-	// largest mode, so that display has no 1440p.
+	// except the preferred one, which the base block carries.
 	cta[2] = byte(offset)
 	widthMM := sizeMM(preferred.hActive)
 	heightMM := sizeMM(preferred.vActive)
 	for i := range timings {
-		if timings[i].vic != 0 || timings[i] == *preferred || fast1080p {
+		if timings[i].vic != 0 || timings[i] == *preferred || !offered(&timings[i]) {
 			continue
 		}
 		// The image size is the panel's, the same for every timing.
