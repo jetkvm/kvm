@@ -1,8 +1,12 @@
 package websecure
 
 import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"math/big"
 	"net"
 	"testing"
 	"time"
@@ -65,5 +69,62 @@ func TestCertificateFromAClockBehindTheBuildIsValidFromTheBuild(t *testing.T) {
 		if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: "kvm.example.lan", CurrentTime: built.AddDate(0, 0, day)}); err != nil {
 			t.Errorf("%d days after the build: %v", day, err)
 		}
+	}
+}
+
+func TestExpiredCertificateIsReplacedAndTheCAStays(t *testing.T) {
+	logger := zerolog.Nop()
+	storePath := t.TempDir()
+	hello := &tls.ClientHelloInfo{ServerName: "kvm.example.lan"}
+	serve := func(caName string) *tls.Certificate {
+		t.Helper()
+		store := NewCertStore(storePath, &logger)
+		store.LoadCertificates()
+		cert, err := NewSelfSigner(store, &logger, "jetkvm.local", "JetKVM", "Test", caName).GetCertificate(hello)
+		if err != nil || cert == nil {
+			t.Fatalf("no certificate: %v", err)
+		}
+		return cert
+	}
+
+	first := serve("JetKVM Test CA")
+	if !bytes.Equal(serve("JetKVM Test CA").Certificate[0], first.Certificate[0]) {
+		t.Fatal("a valid certificate was replaced")
+	}
+
+	ca, err := x509.ParseCertificate(first.Certificate[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewCertStore(storePath, &logger)
+	store.LoadCertificates()
+	caKey := store.GetCertificate(selfSignerCAMagicName).PrivateKey
+	old := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		DNSNames:     []string{hello.ServerName},
+		NotBefore:    time.Now().AddDate(-2, 0, 0),
+		NotAfter:     time.Now().AddDate(-1, 0, 0),
+	}
+	key := first.PrivateKey.(*ecdsa.PrivateKey)
+	der, err := x509.CreateCertificate(rand.Reader, old, ca, &key.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.certificates[hello.ServerName] = &tls.Certificate{Certificate: [][]byte{der, first.Certificate[1]}, PrivateKey: key}
+	store.saveCertificate(hello.ServerName)
+
+	if !bytes.Equal(serve("Another CA").Certificate[0], der) {
+		t.Error("a certificate from another issuer was replaced")
+	}
+	renewed := serve("JetKVM Test CA")
+	leaf, err := x509.ParseCertificate(renewed.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Now().After(leaf.NotAfter) {
+		t.Errorf("the expired certificate is still served, valid until %v", leaf.NotAfter)
+	}
+	if !bytes.Equal(renewed.Certificate[1], first.Certificate[1]) {
+		t.Error("the CA changed")
 	}
 }

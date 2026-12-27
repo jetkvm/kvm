@@ -55,8 +55,19 @@ func (s *SelfSigner) getCA() *tls.Certificate {
 	return s.createSelfSignedCert(selfSignerCAMagicName)
 }
 
+func (s *SelfSigner) expired(cert *tls.Certificate) bool {
+	leaf := cert.Leaf
+	if leaf == nil {
+		var err error
+		if leaf, err = x509.ParseCertificate(cert.Certificate[0]); err != nil {
+			return false
+		}
+	}
+	return leaf.Issuer.CommonName == s.caInfo.CommonName && time.Now().After(leaf.NotAfter)
+}
+
 func (s *SelfSigner) createSelfSignedCert(hostname string) *tls.Certificate {
-	if tlsCert := s.store.GetCertificate(hostname); tlsCert != nil {
+	if tlsCert := s.store.GetCertificate(hostname); tlsCert != nil && !s.expired(tlsCert) {
 		return tlsCert
 	}
 
