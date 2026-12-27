@@ -210,3 +210,78 @@ func TestLoadConfigPointerType(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveConfigNeverLeavesAPartialFile(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	stored := getDefaultConfig()
+	stored.HashedPassword = "password-hash"
+	config = &stored
+	if err := SaveConfig(); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Stat(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("the config has mode %o, want 600", mode)
+	}
+
+	saved, stopped := make(chan error, 1), make(chan struct{})
+	t.Cleanup(func() { <-stopped })
+	go func() {
+		defer close(stopped)
+		for range 200 {
+			if err := SaveConfig(); err != nil {
+				saved <- err
+				return
+			}
+		}
+		saved <- nil
+	}()
+	for {
+		data, err := os.ReadFile(configPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var read Config
+		if err := json.Unmarshal(data, &read); err != nil {
+			t.Fatalf("read %d bytes during a save: %v", len(data), err)
+		}
+		if read.HashedPassword != stored.HashedPassword {
+			t.Fatal("the password is missing during a save")
+		}
+		select {
+		case err := <-saved:
+			if err != nil {
+				t.Fatal(err)
+			}
+			return
+		default:
+		}
+	}
+}
+
+func TestFactoryResetStopsLaterSaves(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath, configRemoved = previousConfig, previousPath, false })
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	stored := getDefaultConfig()
+	config = &stored
+	if err := SaveConfig(); err != nil {
+		t.Fatal(err)
+	}
+
+	if errs := removeUserData([]string{configPath}); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	if err := SaveConfig(); err == nil {
+		t.Error("a save after the reset reports success")
+	}
+	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
+		t.Errorf("the config exists after the reset: %v", err)
+	}
+}

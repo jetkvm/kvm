@@ -824,7 +824,9 @@ func resetConfig() error {
 // factoryResetPaths lists all user data paths that should be removed during a factory reset.
 var factoryResetPaths = []string{
 	configPath,
+	configPath + ".tmp",
 	configPath + ".bak",
+	configPath + ".bak.tmp",
 	imagesFolder,
 	tlsStorePath,
 	sshKeyDir,
@@ -834,6 +836,21 @@ var factoryResetPaths = []string{
 	SerialCommandHistoryPath,
 	failsafeDefaultLastCrashPath,
 	osServicesKeyPath,
+}
+
+// removeUserData removes the paths and stops later saves of the config.
+func removeUserData(paths []string) []error {
+	configLock.Lock()
+	defer configLock.Unlock()
+	configRemoved = true
+	var errs []error
+	for _, path := range paths {
+		if err := os.RemoveAll(path); err != nil {
+			logger.Warn().Err(err).Str("path", path).Msg("failed to remove path during factory reset")
+			errs = append(errs, err)
+		}
+	}
+	return errs
 }
 
 func rpcFactoryReset() error {
@@ -859,13 +876,7 @@ func rpcFactoryReset() error {
 		logger.Warn().Err(err).Msg("failed to log out of netbird during factory reset")
 	}
 
-	var errs []error
-	for _, path := range factoryResetPaths {
-		if err := os.RemoveAll(path); err != nil {
-			logger.Warn().Err(err).Str("path", path).Msg("failed to remove path during factory reset")
-			errs = append(errs, err)
-		}
-	}
+	errs := removeUserData(factoryResetPaths)
 
 	if len(errs) > 0 {
 		logger.Warn().Int("errors", len(errs)).Msg("factory reset completed with errors, rebooting anyway")
