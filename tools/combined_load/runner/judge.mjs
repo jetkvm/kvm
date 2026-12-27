@@ -366,7 +366,7 @@ function mqttAt(samples) {
     }
     const value = {};
     if (!first) {
-      first = mqtt.statusAt >= from;
+      first = mqtt.connectedAt !== null && mqtt.statusAt >= Math.max(from, mqtt.connectedAt ?? 0);
       value.firstStatusSeconds = ((first ? mqtt.statusAt : mqtt.at) - from) / 1000;
     }
     if (mqtt.statusAt >= from) value.silentSeconds = (mqtt.at - mqtt.statusAt) / 1000;

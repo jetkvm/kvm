@@ -143,7 +143,7 @@ export async function startMqttBroker({ host, credentials = null, secure = false
         return;
       }
       for (const other of sessions) if (other.clientId === clientId) other.socket.destroy();
-      session = { socket, clientId, will, graceful: false, subscriptions: new Map() };
+      session = { socket, clientId, will, graceful: false, subscriptions: new Map(), connectedAt: Date.now() };
       sessions.add(session);
       socket.write(packet(0x20, Buffer.from([0, 0])));
     };
@@ -238,6 +238,7 @@ export async function startMqttBroker({ host, credentials = null, secure = false
       const session = [...sessions].find(one => one.clientId === clientId);
       return session && Object.fromEntries(session.subscriptions);
     },
+    connectedAt: clientId => [...sessions].find(one => one.clientId === clientId)?.connectedAt ?? null,
     publish: (topic, payload) => route({ topic, payload, qos: 1, retain: false, clientId: null, origin: 'broker' }),
     drop: clientId => {
       const session = [...sessions].find(one => one.clientId === clientId);

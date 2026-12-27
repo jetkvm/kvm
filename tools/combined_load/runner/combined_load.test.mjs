@@ -87,7 +87,7 @@ test('the time to the first MQTT status is measured on a KVM, and starts again w
   const t0 = 1_800_000_000_000;
   const connectedAt = t0 + 5_000;
   const restartedAt = t0 + 60_000;
-  const failuresOf = (clockAhead, statusAt) => {
+  const failuresOf = (clockAhead, statusAt, reconnectedAt = restartedAt + 2000) => {
     const samples = Array.from({ length: 100 }, (_, i) => {
       const t = t0 + (i + 1) * 1000;
       return {
@@ -95,7 +95,10 @@ test('the time to the first MQTT status is measured on a KVM, and starts again w
         device: t >= restartedAt && t < restartedAt + 5000 ? { isSetup: true }
           : { startTimeSeconds: (t < restartedAt ? t0 - 600_000 : restartedAt) / 1000 + clockAhead },
         browser: { connectionState: 'connected' },
-        loads: { mqtt: { since: connectedAt, at: t, statusAt: statusAt(t) } },
+        loads: { mqtt: {
+          since: connectedAt, at: t, statusAt: statusAt(t),
+          connectedAt: t < restartedAt ? connectedAt : t < reconnectedAt ? null : reconnectedAt,
+        } },
       };
     });
     const rows = [{ t: t0, run: { list: 'mqtt', board: 'jetkvm', host: 'Linux', cores: 4 } }, ...samples];
@@ -109,6 +112,9 @@ test('the time to the first MQTT status is measured on a KVM, and starts again w
   for (const clockAhead of [0, -3600, 3600]) {
     assert.deepEqual(failuresOf(clockAhead, t => (t < restartedAt + 3000 ? connectedAt + 2000 : restartedAt + 3000)), []);
     assert.deepEqual(failuresOf(clockAhead, () => connectedAt + 2000), ['mqttFirstStatusSeconds']);
+    const oldStatus = t => (t < restartedAt ? connectedAt + 2000 : restartedAt - 500);
+    assert.deepEqual(failuresOf(clockAhead, oldStatus), ['mqttFirstStatusSeconds']);
+    assert.deepEqual(failuresOf(clockAhead, oldStatus, Infinity), ['mqttFirstStatusSeconds']);
   }
 });
 
