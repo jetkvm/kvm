@@ -577,7 +577,7 @@ func TestFastDisplay(t *testing.T) {
 			if int(limits[6]) < tc.hz || uint32(limits[8])*uint32(d.hTotal) < d.pixelClockKHz || uint32(limits[9])*10000 < d.pixelClockKHz {
 				t.Errorf("the preferred timing exceeds the range limits %x", limits)
 			}
-			var formats []byte
+			var formats, ycbcr420 []byte
 			linkMHz := 0
 			for blocks := cta[4:cta[2]]; len(blocks) > 0; {
 				size := int(blocks[0] & 31)
@@ -593,21 +593,25 @@ func TestFastDisplay(t *testing.T) {
 					} else {
 						linkMHz = limit
 					}
+				case tag == 7 && data[0] == 14:
+					ycbcr420 = data[1:]
 				}
 				blocks = blocks[size+1:]
 			}
 			if uint32(linkMHz)*1000 < d.pixelClockKHz {
 				t.Errorf("the link offers %d MHz, the preferred timing needs %d kHz", linkMHz, d.pixelClockKHz)
 			}
-			for _, vic := range []byte{4, 16} {
-				if !bytes.Contains(formats, []byte{vic}) {
-					t.Errorf("no 60 Hz mode with VIC %d in %x", vic, formats)
+			// Without the preferred timing, the desktop takes the largest mode,
+			// which is the size that the user chose, at 60 Hz.
+			fallback := decodeDTD(cta[cta[2]:])
+			for _, m := range guestModes {
+				got := fallback.is(m)
+				if m.vic != 0 {
+					got = bytes.Contains(append(formats, ycbcr420...), []byte{m.vic})
 				}
-			}
-			// Without the preferred timing, the largest mode is the size that
-			// the user chose, or 1440p for the smaller 720p.
-			if got := decodeDTD(cta[cta[2]:]); got.is(guestModes[2]) == (tc.height == 1080) {
-				t.Errorf("detailed timing %+v", got)
+				if want := m.height <= tc.height; got != want {
+					t.Errorf("%s at 60 Hz offered: %v, want %v", m, got, want)
+				}
 			}
 		})
 	}
