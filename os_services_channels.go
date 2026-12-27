@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +37,20 @@ const (
 	// guestTerminalCreditStep: credit goes back to the sender in steps of at
 	// least this much.
 	guestTerminalCreditStep = 16 * 1024
+	// guestTerminalUncredited: output that is never credited. It leaves the
+	// sender 48 KiB of its window of 128 KiB. All channels of a browser share
+	// one queue, and the KVM sends about 1 MB/s through it, so queued output
+	// delays key presses.
+	guestTerminalUncredited = 80 * 1024
+	// guestTerminalQueued: output is credited while less than this waits in
+	// the browser's channel.
+	guestTerminalQueued = 16 * 1024
+	// guestFileWindow: a drop's browser may send this much more than the KVM
+	// received, for the same reason.
+	guestFileWindow = 64 * 1024
+	// guestFileCreditStep: a transfer gets credit in steps of at least this
+	// much, or the rest of what the sender offered.
+	guestFileCreditStep = 16 * 1024
 	// guestFileCloseDelay: a drop's channel closes this long after its last
 	// outcome, so the browser reads it.
 	guestFileCloseDelay = 500 * time.Millisecond
@@ -50,8 +65,68 @@ type guestTerminal struct {
 }
 
 type guestDrop struct {
-	id      uint32
-	channel *webrtc.DataChannel
+	id        uint32
+	channel   *webrtc.DataChannel
+	transfers []guestTransfer
+}
+
+// guestTransfer counts bytes from the start of a transfer: what the sender
+// offered, what the browser may send, and what the browser sent.
+type guestTransfer struct {
+	id                         uint32
+	offered, granted, received uint64
+}
+
+func (d *guestDrop) offer(transferID uint32, bytes uint64) {
+	for i := range d.transfers {
+		if d.transfers[i].id == transferID {
+			d.transfers[i].offered += bytes
+			return
+		}
+	}
+	d.transfers = append(d.transfers, guestTransfer{id: transferID, offered: bytes})
+}
+
+func (d *guestDrop) receive(transferID uint32, bytes int) {
+	for i := range d.transfers {
+		if d.transfers[i].id == transferID {
+			d.transfers[i].received += uint64(bytes)
+			return
+		}
+	}
+}
+
+func (d *guestDrop) remove(transferID uint32) {
+	d.transfers = slices.DeleteFunc(d.transfers, func(t guestTransfer) bool { return t.id == transferID })
+}
+
+// grant offers the browser the credit that fits in the drop's window, to the
+// oldest transfers first.
+func (d *guestDrop) grant(send func(transferID uint32, bytes uint64)) {
+	var waiting uint64
+	for _, t := range d.transfers {
+		if t.granted > t.received {
+			waiting += t.granted - t.received
+		}
+	}
+	for i := range d.transfers {
+		t := &d.transfers[i]
+		if waiting >= guestFileWindow {
+			return
+		}
+		rest := t.offered - t.granted
+		bytes := min(rest, guestFileWindow-waiting)
+		if bytes == 0 || (bytes < guestFileCreditStep && bytes < rest) {
+			continue
+		}
+		t.granted += bytes
+		waiting += bytes
+		send(t.id, bytes)
+	}
+}
+
+func (d *guestDrop) sendCredit(transferID uint32, bytes uint64) {
+	_ = d.channel.SendText(fmt.Sprintf(`{"type":"credit","transfer":%d,"bytes":%d}`, transferID, bytes))
 }
 
 // handleGuestTerminalChannel serves a "guest-terminal" channel.
@@ -145,13 +220,28 @@ func (s *osServicesService) TerminalOutput(id uint32, data []byte) bool {
 	return true
 }
 
+// credit is the output that goes back to the sender as credit now.
+func (t *guestTerminal) credit() uint32 {
+	uncredited := uint32(0)
+	if t.stream == nil {
+		if t.channel.BufferedAmount() >= guestTerminalQueued {
+			return 0
+		}
+		uncredited = guestTerminalUncredited
+	}
+	if t.pendingCredit < uncredited+guestTerminalCreditStep {
+		return 0
+	}
+	return t.pendingCredit - uncredited
+}
+
 // flushTerminalCredits returns the output the browser took to the sender;
 // called with the session lock held.
 func (s *osServicesService) flushTerminalCredits() {
 	for id, t := range s.terminals {
-		if t.pendingCredit >= guestTerminalCreditStep && (t.stream != nil || t.channel.BufferedAmount() < guestTerminalBuffered) {
-			s.session.TerminalCredit(id, t.pendingCredit)
-			t.pendingCredit = 0
+		if credit := t.credit(); credit > 0 {
+			s.session.TerminalCredit(id, credit)
+			t.pendingCredit -= credit
 		}
 	}
 }
@@ -253,7 +343,10 @@ func handleGuestFileChannel(d *webrtc.DataChannel) {
 					return
 				}
 				transfer := binary.LittleEndian.Uint32(msg.Data)
-				session.FileData(drop.id, transfer, msg.Data[4:])
+				if session.FileData(drop.id, transfer, msg.Data[4:]) {
+					drop.receive(transfer, len(msg.Data)-4)
+					drop.grant(drop.sendCredit)
+				}
 				return
 			}
 			var cancel struct {
@@ -277,7 +370,8 @@ func handleGuestFileChannel(d *webrtc.DataChannel) {
 
 func (s *osServicesService) FileCredit(dropID, transferID uint32, bytes uint64) {
 	if drop, ok := s.drops[dropID]; ok {
-		_ = drop.channel.SendText(fmt.Sprintf(`{"type":"credit","transfer":%d,"bytes":%d}`, transferID, bytes))
+		drop.offer(transferID, bytes)
+		drop.grant(drop.sendCredit)
 	}
 }
 
@@ -286,6 +380,8 @@ func (s *osServicesService) FileDone(dropID, transferID uint32, status osservice
 	if !ok {
 		return
 	}
+	drop.remove(transferID)
+	drop.grant(drop.sendCredit)
 	message := map[string]any{"type": "done", "transfer": transferID, "status": status.String()}
 	if path != "" {
 		message["path"] = path
