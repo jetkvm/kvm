@@ -838,6 +838,21 @@ var factoryResetPaths = []string{
 	osServicesKeyPath,
 }
 
+// removeUserData removes the paths and stops later saves of the config.
+func removeUserData(paths []string) []error {
+	configLock.Lock()
+	defer configLock.Unlock()
+	configRemoved = true
+	var errs []error
+	for _, path := range paths {
+		if err := os.RemoveAll(path); err != nil {
+			logger.Warn().Err(err).Str("path", path).Msg("failed to remove path during factory reset")
+			errs = append(errs, err)
+		}
+	}
+	return errs
+}
+
 func rpcFactoryReset() error {
 	logger.Info().Msg("Factory reset initiated, removing all user data")
 
@@ -861,15 +876,7 @@ func rpcFactoryReset() error {
 		logger.Warn().Err(err).Msg("failed to log out of netbird during factory reset")
 	}
 
-	var errs []error
-	configLock.Lock()
-	for _, path := range factoryResetPaths {
-		if err := os.RemoveAll(path); err != nil {
-			logger.Warn().Err(err).Str("path", path).Msg("failed to remove path during factory reset")
-			errs = append(errs, err)
-		}
-	}
-	configLock.Unlock()
+	errs := removeUserData(factoryResetPaths)
 
 	if len(errs) > 0 {
 		logger.Warn().Int("errors", len(errs)).Msg("factory reset completed with errors, rebooting anyway")

@@ -2,6 +2,7 @@ package kvm
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -256,6 +257,8 @@ func getDefaultConfig() Config {
 var (
 	config     *Config
 	configLock = &sync.Mutex{}
+	// configRemoved stops saves after a factory reset removed the config.
+	configRemoved bool
 )
 
 var (
@@ -427,6 +430,10 @@ func SaveBackupConfig() error {
 func saveConfig(path string) error {
 	configLock.Lock()
 	defer configLock.Unlock()
+
+	if configRemoved {
+		return errors.New("the config was removed by a factory reset")
+	}
 
 	logger.Trace().Str("path", path).Msg("Saving config")
 

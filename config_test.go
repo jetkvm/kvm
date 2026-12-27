@@ -264,3 +264,24 @@ func TestSaveConfigNeverLeavesAPartialFile(t *testing.T) {
 		}
 	}
 }
+
+func TestFactoryResetStopsLaterSaves(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath, configRemoved = previousConfig, previousPath, false })
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	stored := getDefaultConfig()
+	config = &stored
+	if err := SaveConfig(); err != nil {
+		t.Fatal(err)
+	}
+
+	if errs := removeUserData([]string{configPath}); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	if err := SaveConfig(); err == nil {
+		t.Error("a save after the reset reports success")
+	}
+	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
+		t.Errorf("the config exists after the reset: %v", err)
+	}
+}
