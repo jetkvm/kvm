@@ -65,6 +65,7 @@ export type ButtonPropsType = Pick<
   | "onMouseDown"
   | "onMouseUp"
   | "aria-label"
+  | "aria-description"
   | "aria-pressed"
   | "aria-expanded"
   | "aria-haspopup"
@@ -100,6 +101,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonPropsType>(
         name={props.name}
         value={props.value}
         aria-label={props["aria-label"]}
+        aria-description={props["aria-description"]}
         aria-pressed={props["aria-pressed"]}
         aria-expanded={props["aria-expanded"]}
         aria-haspopup={props["aria-haspopup"]}

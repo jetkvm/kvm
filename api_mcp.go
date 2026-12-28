@@ -940,7 +940,7 @@ func handleAPIMCP(c *gin.Context) {
 	body := http.MaxBytesReader(c.Writer, c.Request.Body, apiMaxBodyBytes)
 	decodeErr := json.NewDecoder(body).Decode(&request)
 
-	token, apiErr := authenticateAPIToken(c.GetHeader("Authorization"))
+	token, apiErr := authenticateAPIToken(c.GetHeader("Authorization"), true)
 	if apiErr != nil {
 		writeAPIError(c, nil, apiErr)
 		return
@@ -977,6 +977,12 @@ func handleAPIMCP(c *gin.Context) {
 		result = gin.H{"tools": mcpToolList(token)}
 	case "tools/call":
 		toolResult, apiErr := mcpCallTool(token, request.Params)
+		// Capturing the screen or waiting for terminal output can take seconds.
+		// Discard the result if access changed while the tool was running.
+		if denied := apiAccessError(token); denied != nil {
+			writeAPIError(c, request.ID, denied)
+			return
+		}
 		if apiErr != nil {
 			c.JSON(http.StatusOK, gin.H{"jsonrpc": "2.0", "id": request.ID, "error": gin.H{"code": apiErr.Code, "message": apiErr.Message}})
 			return

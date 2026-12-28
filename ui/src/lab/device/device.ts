@@ -76,6 +76,16 @@ export function createLabDevice(scenario: string) {
     values[getter] = { ...(values[getter] as Params), ...patch };
   };
 
+  const apiAccessState = () => {
+    const { enabled, mcpEnabled, personControl } = values.getApiAccess as Params;
+    return { enabled, mcpEnabled: enabled && mcpEnabled, personControl };
+  };
+
+  const setAccess = (patch: Params) => {
+    merge("getApiAccess", patch);
+    emit("apiAccessState", apiAccessState());
+  };
+
   const reboot = () => {
     if (state.setup) window.sessionStorage.setItem(afterReboot, "rebooted");
     emit("willReboot", {});
@@ -210,7 +220,13 @@ export function createLabDevice(scenario: string) {
       merge("getNetbirdStatus", { managementURL: next });
       setNetbird({ state: enabled ? "needs-login" : "stopped" });
     },
-    setApiAccessEnabled: ({ enabled }) => merge("getApiAccess", { enabled }),
+    getApiAccess: () => ({ ...(values.getApiAccess as Params), ...apiAccessState() }),
+    setApiAccessEnabled: ({ enabled }) => setAccess({ enabled }),
+    setMcpEnabled: ({ enabled }) => {
+      if (!apiAccessState().enabled) throw new Error("API access is off");
+      setAccess({ mcpEnabled: enabled });
+    },
+    setPersonControl: ({ held }) => setAccess({ personControl: held }),
     setExtraHostnames: ({ hostnames }) => {
       const names = (hostnames as string[]).map(name => name.toLowerCase().replace(/\.$/, ""));
       const bad = names.find(
@@ -416,6 +432,7 @@ export function createLabDevice(scenario: string) {
   };
 
   const connectEvents = (): [string, unknown][] => [
+    ["apiAccessState", apiAccessState()],
     ["usbState", state.usbState],
     ["localVersion", values.getLocalVersion],
     ["deviceCapabilities", state.capabilities],

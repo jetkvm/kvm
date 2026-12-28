@@ -1807,6 +1807,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"testMqttConnection":         {Func: rpcTestMqttConnection, Params: []string{"settings"}},
 	"getApiAccess":               {Func: rpcGetAPIAccess, Role: APIRoleWebUI},
 	"setApiAccessEnabled":        {Func: rpcSetAPIAccessEnabled, Params: []string{"enabled"}, Role: APIRoleWebUI},
+	"setMcpEnabled":              {Func: rpcSetMCPEnabled, Params: []string{"enabled"}, Role: APIRoleWebUI},
 	"setPersonControl":           {Func: rpcSetPersonControl, Params: []string{"held"}, Role: APIRoleWebUI},
 	"createApiToken":             {Func: rpcCreateAPIToken, Params: []string{"name", "role", "client"}, OptionalParams: []string{"expiresInDays"}, Role: APIRoleWebUI},
 	"revokeApiToken":             {Func: rpcRevokeAPIToken, Params: []string{"id"}, Role: APIRoleWebUI},

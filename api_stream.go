@@ -323,6 +323,12 @@ func (a *apiStream) call(token *APIToken, args mcpArgs) (*mcpResult, error) {
 
 	note := ""
 	session := a.session.Load()
+	// A quick off/on can happen between two ticks of the session watcher.
+	// Never reuse a previous generation's terminal or its buffered output.
+	if session != nil && session.owner.mcpGeneration != token.mcpGeneration {
+		session.close(mcpDisabledError().Message)
+		session = nil
+	}
 	if session != nil {
 		if ended, reported := session.endState(); ended != "" {
 			if !reported {

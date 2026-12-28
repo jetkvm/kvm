@@ -48,11 +48,20 @@ type APIToken struct {
 	Hash       string     `json:"hash"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
+
+	// Only set on the request copy. An MCP pause invalidates pending work
+	// even if a person resumes access before that work completes.
+	mcpGeneration uint64
 }
 
 type APIAccessConfig struct {
-	Enabled bool       `json:"enabled"`
-	Tokens  []APIToken `json:"tokens"`
+	Enabled     bool       `json:"enabled"`
+	MCPDisabled bool       `json:"mcp_disabled,omitempty"` // Preserve access on existing installations.
+	Tokens      []APIToken `json:"tokens"`
+}
+
+func (a APIAccessConfig) mcpEnabled() bool {
+	return a.Enabled && !a.MCPDisabled
 }
 
 type APITokenInfo struct {
@@ -66,6 +75,7 @@ type APITokenInfo struct {
 
 type APIAccessState struct {
 	Enabled       bool           `json:"enabled"`
+	MCPEnabled    bool           `json:"mcpEnabled"`
 	PersonControl bool           `json:"personControl"`
 	Tokens        []APITokenInfo `json:"tokens"`
 }
@@ -115,6 +125,7 @@ func (e *apiError) Error() string { return e.Message }
 
 var (
 	apiAccessMu     sync.Mutex
+	mcpGeneration   = uint64(1) // Protected by apiAccessMu. Zero is reserved for HTTP scripts.
 	apiLastUsed     = map[string]time.Time{}
 	lastHumanInput  atomic.Pointer[time.Time]
 	lastAPIPointer  atomic.Pointer[time.Time]
@@ -140,7 +151,9 @@ func rpcSetPersonControl(session *Session, held bool) error {
 		personControlBy.Store(nil)
 	}
 	apiLogger.Info().Bool("held", held).Msg("person control changed")
-	announceAPIAccessState()
+	apiAccessMu.Lock()
+	announceAPIAccessStateLocked()
+	apiAccessMu.Unlock()
 	return nil
 }
 
@@ -220,8 +233,12 @@ func apiInputActivity(method string, params map[string]any) (string, *APIPointer
 	}
 }
 
-func announceAPIAccessState() {
-	writeJSONRPCEvent("apiAccessState", map[string]bool{"enabled": config.APIAccess.Enabled, "personControl": personHasControl()}, currentSession)
+func announceAPIAccessStateLocked() {
+	writeJSONRPCEvent("apiAccessState", map[string]bool{
+		"enabled":       config.APIAccess.Enabled,
+		"mcpEnabled":    config.APIAccess.mcpEnabled(),
+		"personControl": personHasControl(),
+	}, currentSession)
 }
 
 func hashAPIToken(token string) string {
@@ -255,6 +272,7 @@ func rpcGetAPIAccess() APIAccessState {
 
 	state := APIAccessState{
 		Enabled:       config.APIAccess.Enabled,
+		MCPEnabled:    config.APIAccess.mcpEnabled(),
 		PersonControl: personHasControl(),
 		Tokens:        make([]APITokenInfo, 0, len(config.APIAccess.Tokens)),
 	}
@@ -287,7 +305,32 @@ func rpcSetAPIAccessEnabled(enabled bool) error {
 		return fmt.Errorf("failed to save API access state: %w", err)
 	}
 	apiLogger.Info().Bool("enabled", enabled).Msg("API access changed")
-	announceAPIAccessState()
+	announceAPIAccessStateLocked()
+	return nil
+}
+
+func rpcSetMCPEnabled(enabled bool) error {
+	ensureConfigLoaded()
+	apiAccessMu.Lock()
+	defer apiAccessMu.Unlock()
+
+	if !config.APIAccess.Enabled {
+		return apiDisabledError()
+	}
+	previous := config.APIAccess.MCPDisabled
+	if previous == !enabled {
+		return nil
+	}
+	config.APIAccess.MCPDisabled = !enabled
+	if err := apiSaveConfig(); err != nil {
+		config.APIAccess.MCPDisabled = previous
+		return fmt.Errorf("failed to save MCP access state: %w", err)
+	}
+	if !enabled {
+		mcpGeneration++
+	}
+	apiLogger.Info().Bool("enabled", enabled).Msg("MCP access changed")
+	announceAPIAccessStateLocked()
 	return nil
 }
 
@@ -367,7 +410,7 @@ func rpcRevokeAPIToken(id string) error {
 	return nil
 }
 
-func authenticateAPIToken(authorization string) (*APIToken, *apiError) {
+func authenticateAPIToken(authorization string, viaMCP bool) (*APIToken, *apiError) {
 	ensureConfigLoaded()
 	apiAccessMu.Lock()
 	defer apiAccessMu.Unlock()
@@ -398,6 +441,15 @@ func authenticateAPIToken(authorization string) (*APIToken, *apiError) {
 		return nil, apiErr
 	}
 
+	// Tokens issued by "Connect an agent" can also call the HTTP API.
+	// Only explicit script tokens on non-MCP routes survive a pause.
+	if viaMCP || match.Client != "api" {
+		if config.APIAccess.MCPDisabled {
+			return nil, mcpDisabledError()
+		}
+		match.mcpGeneration = mcpGeneration
+	}
+
 	apiLastUsed[match.ID] = now
 	if match.LastUsedAt == nil || now.Sub(*match.LastUsedAt) >= apiLastUsedSaveInterval {
 		used := now.UTC()
@@ -419,6 +471,10 @@ func apiDisabledError() *apiError {
 	return &apiError{Status: http.StatusForbidden, Code: apiErrDisabled, Message: "API access is off. A person must turn it on in the JetKVM settings."}
 }
 
+func mcpDisabledError() *apiError {
+	return &apiError{Status: http.StatusForbidden, Code: apiErrDisabled, Message: "MCP access was paused. A person can turn it back on in the JetKVM toolbar."}
+}
+
 func apiRevokedError() *apiError {
 	return &apiError{Status: http.StatusUnauthorized, Code: apiErrUnauthorized, Message: "The token is not valid. It was revoked or it never existed."}
 }
@@ -435,6 +491,9 @@ func apiAccessError(token *APIToken) *apiError {
 	defer apiAccessMu.Unlock()
 	if !config.APIAccess.Enabled {
 		return apiDisabledError()
+	}
+	if token.mcpGeneration != 0 && (config.APIAccess.MCPDisabled || token.mcpGeneration != mcpGeneration) {
+		return mcpDisabledError()
 	}
 	index := slices.IndexFunc(config.APIAccess.Tokens, func(t APIToken) bool { return t.ID == token.ID })
 	if index < 0 {

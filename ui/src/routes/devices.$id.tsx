@@ -43,6 +43,7 @@ import {
   useFailsafeModeStore,
   useAgentStore,
   AgentActivity,
+  RpcApiAccess,
   useCapability,
   useDeviceStore,
   useMouseStore,
@@ -382,7 +383,7 @@ export default function KvmIdRoute() {
   const setUsbState = useHidStore(state => state.setUsbState);
   const { isFailsafeMode, reason: failsafeReason, setFailsafeMode } = useFailsafeModeStore();
   const applyAgentActivity = useAgentStore(state => state.applyActivity);
-  const setPersonControl = useAgentStore(state => state.setPersonControl);
+  const setApiAccess = useAgentStore(state => state.setApiAccess);
 
   // Keyboard handler for E2E tests
   const { handleKeyPress, pauseKeepAlive } = useKeyboard();
@@ -413,8 +414,7 @@ export default function KvmIdRoute() {
     }
 
     if (resp.method === "apiAccessState") {
-      const access = resp.params as unknown as { enabled: boolean; personControl: boolean };
-      setPersonControl(access.enabled && access.personControl);
+      setApiAccess(resp.params as unknown as RpcApiAccess);
     }
 
     if (resp.method === "osServicesSettings") {
@@ -517,9 +517,10 @@ export default function KvmIdRoute() {
     // stay hidden until this channel's deviceCapabilities event arrives.
     if (rpcDataChannel?.readyState !== "open") {
       setCapabilities(null);
+      setApiAccess(null);
       useMouseStore.getState().setPointerType(null);
     }
-  }, [rpcDataChannel?.readyState, setCapabilities]);
+  }, [rpcDataChannel?.readyState, setCapabilities, setApiAccess]);
 
   useEffect(() => {
     if (rpcDataChannel?.readyState !== "open") return;
@@ -533,9 +534,7 @@ export default function KvmIdRoute() {
     });
 
     send("getApiAccess", {}, (resp: JsonRpcResponse) => {
-      if ("error" in resp) return;
-      const access = resp.result as { enabled: boolean; personControl: boolean };
-      setPersonControl(access.enabled && access.personControl);
+      setApiAccess("error" in resp ? null : (resp.result as RpcApiAccess));
     });
 
     send("getUsbDevices", {}, (resp: JsonRpcResponse) => {
@@ -566,7 +565,7 @@ export default function KvmIdRoute() {
     send,
     applyVideoState,
     resetOsServicesSettings,
-    setPersonControl,
+    setApiAccess,
     setUsbSerialConsoleEnabled,
   ]);
 
