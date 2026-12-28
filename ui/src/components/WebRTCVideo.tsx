@@ -1,17 +1,43 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useResizeObserver } from "usehooks-ts";
-import { LuKeyboardOff } from "react-icons/lu";
+import { KeyboardOffIcon } from "@solar-icons/react/linear/keyboard-off";
 import { AnimatePresence, motion } from "framer-motion";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useResizeObserver } from "usehooks-ts";
 
 import { cx } from "@/cva.config";
+import type { CardAction, Diagnosis } from "@/diagnosis/diagnose";
+import { useDiagnosisStore } from "@/diagnosis/store";
+import { useEdidSweep } from "@/diagnosis/useEdidSweep";
+import { eventKeyCode, isEditableTarget, keys, lendFocus } from "@/keyboardMappings";
+import { isOnDevice } from "@/main";
+import notifications from "@/notifications";
 import { isMac, isWindows } from "@/utils";
-import useGuestClipboard, { takesClipboardChord } from "@hooks/useGuestClipboard";
-import useGuestFileDrop from "@hooks/useGuestFileDrop";
-import useKeyboard from "@hooks/useKeyboard";
-import useKeyboardLayout from "@hooks/useKeyboardLayout";
-import useTypeByCharacter from "@hooks/useTypeByCharacter";
-import useMouse from "@hooks/useMouse";
-import { useDevicePixelRatio } from "@hooks/useDevicePixelRatio";
+import Actionbar from "@components/ActionBar";
+import AgentVideoOverlay from "@components/AgentVideoOverlay";
+import DiagnosisCard from "@components/DiagnosisCard";
+import InfoBar from "@components/InfoBar";
+import { InputLockDialog } from "@components/InputLockDialog";
+import MacroBar from "@components/MacroBar";
+import OcrOverlay from "@components/OcrOverlay";
+import TypingField from "@components/TypingField";
+import {
+  AudioPermissionBanner,
+  LoadingConnectionOverlay,
+  PointerLockBanner,
+  VideoBanners,
+  VideoPausedOverlay,
+} from "@components/VideoOverlay";
+import VideoTouch from "@components/VideoTouch";
+import VirtualKeyboard from "@components/VirtualKeyboard";
+import { listenForMouseMotion } from "@hooks/mouseMotion";
 import {
   RpcVideoState,
   agentWatching,
@@ -27,31 +53,18 @@ import {
   useUpdateStore,
   useVideoStore,
 } from "@hooks/stores";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { useHostMediaStore } from "@hooks/useHostMedia";
-import VirtualKeyboard from "@components/VirtualKeyboard";
-import VideoTouch from "@components/VideoTouch";
-import TypingField from "@components/TypingField";
-import usePhoneLayout from "@hooks/usePhoneLayout";
-import Actionbar from "@components/ActionBar";
-import MacroBar from "@components/MacroBar";
-import InfoBar from "@components/InfoBar";
-import {
-  AudioPermissionBanner,
-  LoadingConnectionOverlay,
-  PointerLockBanner,
-  VideoBanners,
-  VideoPausedOverlay,
-} from "@components/VideoOverlay";
-import DiagnosisCard from "@components/DiagnosisCard";
-import type { CardAction, Diagnosis } from "@/diagnosis/diagnose";
-import { useDiagnosisStore } from "@/diagnosis/store";
-import { useEdidSweep } from "@/diagnosis/useEdidSweep";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import OcrOverlay from "@components/OcrOverlay";
-import AgentVideoOverlay from "@components/AgentVideoOverlay";
-import { keys } from "@/keyboardMappings";
-import notifications from "@/notifications";
+import { useDevicePixelRatio } from "@hooks/useDevicePixelRatio";
+import useGuestClipboard, { takesClipboardChord } from "@hooks/useGuestClipboard";
+import useGuestFileDrop from "@hooks/useGuestFileDrop";
+import { useHostMediaStore } from "@hooks/useHostMedia";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import useKeyboard from "@hooks/useKeyboard";
+import useKeyboardLayout from "@hooks/useKeyboardLayout";
+import useMouse, { type MouseMotion } from "@hooks/useMouse";
+import usePhoneLayout from "@hooks/usePhoneLayout";
+import usePictureSchedule from "@hooks/usePictureSchedule";
+import useTypeByCharacter from "@hooks/useTypeByCharacter";
 import { m } from "@localizations/messages.js";
 
 const pointerLockOfferMs = 5000;
@@ -63,14 +76,6 @@ const initialHdmiErrorGraceMs = 2500;
 // event that never reached this client.
 const sourceSwitchTimeoutMs = 45_000;
 
-function isEditableTarget(target: EventTarget | null) {
-  const element = target as HTMLElement | null;
-  return (
-    !!element &&
-    (element.isContentEditable || element.tagName === "INPUT" || element.tagName === "TEXTAREA")
-  );
-}
-
 const RESTORE_TIMEOUT_MS = 15_000;
 
 const settingsPages = {
@@ -80,15 +85,21 @@ const settingsPages = {
 };
 
 export default function WebRTCVideo({
-  hasConnectionIssues,
-  hideStatusBar,
+  screen,
   onRetryConnection,
+  deviceName,
+  barLead,
+  barTrail,
   typingField,
+  pasteField,
 }: {
-  hasConnectionIssues: boolean;
-  hideStatusBar?: boolean;
+  screen: ReactNode;
   onRetryConnection: () => void;
+  deviceName?: string | null;
+  barLead?: ReactNode;
+  barTrail?: ReactNode;
   typingField: HTMLTextAreaElement | null;
+  pasteField: HTMLTextAreaElement | null;
 }) {
   // Video and stream related refs and states
   const videoElm = useRef<HTMLVideoElement>(null);
@@ -113,20 +124,21 @@ export default function WebRTCVideo({
   const hasRelativeMouse = useMouseStore(s => s.mice.relative);
   const isPointerLockPossible =
     hasRelativeMouse &&
-    window.isSecureContext &&
     "requestPointerLock" in Element.prototype &&
     window.matchMedia("(any-pointer: fine)").matches;
 
   // Store hooks
   const settings = useSettingsStore();
   const mouseMode = useMouseMode();
-  const { handleKeyPress, resetKeyboardState, releaseHeldKeys, typeText } = useKeyboard();
+  const { handleKeyPress, resetKeyboardState, releaseHeldKey, releaseHeldKeys, typeText } =
+    useKeyboard();
   const watching = useAgentStore(agentWatching);
   const dragInProgressRef = useRef(false);
   const {
     getRelMouseMoveHandler,
     getAbsMouseMoveHandler,
     getMouseWheelHandler,
+    scrollBy,
     resetMousePosition,
     releaseRelMouseButtons,
   } = useMouse();
@@ -195,7 +207,7 @@ export default function WebRTCVideo({
   const setHeld = useDiagnosisStore(state => state.setHeld);
   useEffect(() => setHeld(heldByKvm), [heldByKvm, setHeld]);
   const showDiagnosis =
-    diagnosis.status !== "ok" && (diagnosis.question <= 5 ? !hasConnectionIssues : !heldByKvm);
+    !screen && diagnosis.status !== "ok" && (diagnosis.question <= 5 || !heldByKvm);
   const shownDiagnosis = useRef(diagnosis);
   if (showDiagnosis) shownDiagnosis.current = diagnosis;
   const diagnosisRef = useRef<HTMLDivElement>(null);
@@ -222,7 +234,8 @@ export default function WebRTCVideo({
   const capsLockObservationInterruptedRef = useRef(false);
   const keyboardLayout = useKeyboardLayout();
   const [fullscreenField, setFullscreenField] = useState<HTMLTextAreaElement | null>(null);
-  const activeTypingField = isFullscreen ? fullscreenField : typingField;
+  const activeTypingField = isFullscreen && typingField ? fullscreenField : typingField;
+  const physicalCapsLockEnabled = isMacClient && !activeTypingField;
   const typing = useTypeByCharacter({
     field: isOcrMode || watching ? null : activeTypingField,
     macClient: isMacClient,
@@ -234,10 +247,10 @@ export default function WebRTCVideo({
   const altGrLoopRef = useRef(false);
 
   useEffect(() => {
-    // A replacement session or OCR overlay can hide physical Caps events.
-    // Invalidate observation only; never synchronize the remote lock state.
+    // These transitions can hide physical Caps events. Invalidate local
+    // observation without synchronizing the lock state of the remote host.
     capsLockObservationInterruptedRef.current = true;
-  }, [peerConnection, isOcrMode]);
+  }, [peerConnection, isOcrMode, physicalCapsLockEnabled, watching]);
 
   useResizeObserver({
     ref: videoElm as React.RefObject<HTMLElement>,
@@ -474,37 +487,26 @@ export default function WebRTCVideo({
 
   const relMouseMoveHandler = useMemo(() => getRelMouseMoveHandler(), [getRelMouseMoveHandler]);
 
-  const mouseWheelHandler = useMemo(() => getMouseWheelHandler(), [getMouseWheelHandler]);
+  // Resizing the video or changing wheel settings must not drop queued
+  // pointer lock movement. Read the latest handlers without resubscribing.
+  const absoluteMotion = useEffectEvent(absMouseMoveHandler);
+  const mouseWheelHandler = useEffectEvent(getMouseWheelHandler());
 
-  function getAdjustedKeyCode(e: KeyboardEvent) {
-    const key = e.key;
-    let code = e.code;
+  // A click or key on the video is a user gesture: use it to start audio when
+  // the autoplay policy blocked it, instead of asking for a second click.
+  const retryBlockedAudio = useCallback(() => {
+    if (!audioAutoplayBlocked) return;
+    audioElm.current
+      ?.play()
+      .then(() => setAudioAutoplayBlocked(false))
+      .catch(() => {});
+  }, [audioAutoplayBlocked]);
 
-    if (code == "IntlBackslash" && ["`", "~"].includes(key)) {
-      code = "Backquote";
-    } else if (code == "Backquote" && ["§", "±"].includes(key)) {
-      code = "IntlBackslash";
-    }
-    // For Japanese 106/109
-    else if (code === "IntlYen") {
-      code = "Yen";
-    } else if (code === "IntlRo") {
-      code = "KeyRO";
-    } else if (code === "Convert") {
-      code = "Henkan";
-    } else if (code === "NonConvert") {
-      code = "Muhenkan";
-    } else if (key === "Shift" && code === "") {
-      // Microsoft IME fix
-      code = "ShiftRight";
-    }
-
-    return code;
-  }
-
+  const clipboardChordCodes = useRef(new Set<string>());
+  const returnPasteFocus = useRef<(() => void) | null>(null);
   const handlePhysicalCapsLock = useCallback(
     (e: KeyboardEvent, hidKey: number) => {
-      if (!isMacClient) return false;
+      if (!physicalCapsLockEnabled) return false;
       const capsLock = e.getModifierState("CapsLock");
       if (hidKey !== keys.CapsLock) {
         // Rebase from ordinary input after Caps changed outside this document
@@ -542,20 +544,9 @@ export default function WebRTCVideo({
       }
       return true;
     },
-    [handleKeyPress, isMacClient],
+    [handleKeyPress, physicalCapsLockEnabled],
   );
 
-  // A click or key on the video is a user gesture: use it to start audio when
-  // the autoplay policy blocked it, instead of asking for a second click.
-  const retryBlockedAudio = useCallback(() => {
-    if (!audioAutoplayBlocked) return;
-    audioElm.current
-      ?.play()
-      .then(() => setAudioAutoplayBlocked(false))
-      .catch(() => {});
-  }, [audioAutoplayBlocked]);
-
-  const clipboardChordCodes = useRef(new Set<string>());
   const keyDownHandler = useCallback(
     (e: KeyboardEvent) => {
       if (isOcrMode) return; // Let OCR overlay handle keys
@@ -577,9 +568,15 @@ export default function WebRTCVideo({
         // `paste` event it would fire.
         if (e.repeat || e.code === "KeyC") e.preventDefault();
         if (!e.repeat && e.code === "KeyC") void copyFromGuest();
+        if (!e.repeat && e.code === "KeyV") {
+          returnPasteFocus.current?.();
+          returnPasteFocus.current = lendFocus(
+            document.fullscreenElement ? fullscreenField : pasteField,
+          );
+        }
         return;
       }
-      const code = getAdjustedKeyCode(e);
+      const code = eventKeyCode(e);
       const hidKey = typing.hidKey(e, code, true);
       if (typing.keyDown(e)) return;
       e.preventDefault();
@@ -642,10 +639,8 @@ export default function WebRTCVideo({
       console.debug(`Key down: ${hidKey}`);
       handleKeyPress(hidKey, true);
 
-      if (!isKeyboardLockActive && hidKey === keys.MetaLeft) {
-        // If the left meta key was just pressed and we're not keyboard locked
-        // we'll never see the keyup event because the browser is going to lose
-        // focus so set a deferred keyup after a short delay
+      if (!isKeyboardLockActive && !isMacClient && hidKey === keys.MetaLeft) {
+        // outside macOS a system menu can take the focus and swallow this keyup
         setTimeout(() => {
           console.debug(`Forcing the left meta key release`);
           handleKeyPress(hidKey, false);
@@ -656,11 +651,14 @@ export default function WebRTCVideo({
       handleKeyPress,
       handlePhysicalCapsLock,
       isKeyboardLockActive,
+      isMacClient,
       isOcrMode,
       isWindowsClient,
       retryBlockedAudio,
       guestClipboard,
       copyFromGuest,
+      fullscreenField,
+      pasteField,
       typing,
     ],
   );
@@ -669,14 +667,20 @@ export default function WebRTCVideo({
     async (e: KeyboardEvent) => {
       if (isOcrMode) return; // Let OCR overlay handle keys
       // The clipboard chords never reached the target on keydown.
-      if (clipboardChordCodes.current.delete(e.code)) return;
+      if (clipboardChordCodes.current.delete(e.code)) {
+        if (e.code === "KeyV") {
+          returnPasteFocus.current?.();
+          returnPasteFocus.current = null;
+        }
+        return;
+      }
       e.preventDefault();
       const agent = useAgentStore.getState();
       if (agentWatching(agent)) {
         lastKeyDownRef.current = null;
         return;
       }
-      const code = getAdjustedKeyCode(e);
+      const code = eventKeyCode(e);
       const hidKey = typing.hidKey(e, code, false);
       if (typing.keyUp(e, hidKey)) return;
 
@@ -712,10 +716,12 @@ export default function WebRTCVideo({
         }
       }
 
+      if (isMacClient && hidKey === keys.MetaLeft) return; // released by releaseLeftMeta
+
       console.debug(`Key up: ${hidKey}`);
       handleKeyPress(hidKey, false);
     },
-    [handleKeyPress, handlePhysicalCapsLock, isOcrMode, isWindowsClient, typing],
+    [handleKeyPress, handlePhysicalCapsLock, isMacClient, isOcrMode, isWindowsClient, typing],
   );
 
   const videoKeyUpHandler = useCallback((e: KeyboardEvent) => {
@@ -749,6 +755,13 @@ export default function WebRTCVideo({
       updateVideoSizeStore(videoElmRefValue);
     },
     [updateVideoSizeStore],
+  );
+
+  usePictureSchedule(
+    useCallback(() => {
+      const stream = videoElm.current?.srcObject;
+      if (stream instanceof MediaStream) addStreamToVideoElm(stream);
+    }, [addStreamToVideoElm]),
   );
 
   useEffect(
@@ -823,9 +836,12 @@ export default function WebRTCVideo({
   // request to paste this browser's clipboard into the target.
   const pasteHandler = useCallback(
     (e: ClipboardEvent) => {
-      const typingTarget = e.target === typingField || e.target === fullscreenField;
+      const typingTarget =
+        e.target === typingField || e.target === fullscreenField || e.target === pasteField;
       if (isOcrMode || (isEditableTarget(e.target) && !typingTarget)) return;
       e.preventDefault();
+      returnPasteFocus.current?.();
+      returnPasteFocus.current = null;
       if (agentWatching(useAgentStore.getState())) return;
       const text = e.clipboardData?.getData("text/plain") ?? "";
       if (!text) {
@@ -840,7 +856,7 @@ export default function WebRTCVideo({
         setPendingPasteText(text);
       });
     },
-    [fullscreenField, isOcrMode, pasteViaGuest, setPendingPasteText, typingField],
+    [fullscreenField, isOcrMode, pasteField, pasteViaGuest, setPendingPasteText, typingField],
   );
 
   // Setup Keyboard Events
@@ -851,6 +867,20 @@ export default function WebRTCVideo({
 
       document.addEventListener("keydown", keyDownHandler, { signal });
       document.addEventListener("keyup", keyUpHandler, { signal });
+
+      // the paste panel and other local UI stop the keyup before it bubbles up to the document.
+      // macOS can swallow it for a system shortcut such as Cmd+Shift+4, without a window blur,
+      // so a later event without Command releases the key too.
+      const releaseLeftMeta = (e: KeyboardEvent | PointerEvent) => {
+        const isKeyUp = e.type === "keyup" && "code" in e && e.code === "MetaLeft";
+        if (isKeyUp || !e.metaKey) releaseHeldKey(keys.MetaLeft);
+      };
+      if (isMacClient) {
+        for (const type of ["keydown", "keyup", "pointerdown", "pointermove"] as const) {
+          document.addEventListener(type, releaseLeftMeta, { capture: true, signal });
+        }
+      }
+
       // Form fields/popovers can stop propagation without blurring the window.
       // A focus change invalidates observation but sends no remote input.
       document.addEventListener(
@@ -865,6 +895,8 @@ export default function WebRTCVideo({
 
       const resetKeyboard = () => {
         capsLockObservationInterruptedRef.current = true;
+        returnPasteFocus.current?.();
+        returnPasteFocus.current = null;
         if (!agentWatching(useAgentStore.getState())) void resetKeyboardState();
       };
       window.addEventListener("blur", resetKeyboard, { signal });
@@ -874,7 +906,16 @@ export default function WebRTCVideo({
         abortController.abort();
       };
     },
-    [keyDownHandler, keyUpHandler, osServices, pasteHandler, resetKeyboardState, typingField],
+    [
+      isMacClient,
+      keyDownHandler,
+      keyUpHandler,
+      osServices,
+      pasteHandler,
+      releaseHeldKey,
+      resetKeyboardState,
+      typingField,
+    ],
   );
 
   // Setup Video Event Listeners
@@ -911,19 +952,27 @@ export default function WebRTCVideo({
     ],
   );
 
-  // Setup Mouse Events
-  useEffect(
+  const cancelPendingPosition = useRef<(() => void) | undefined>(undefined);
+
+  // Pixel offsets from the old video size no longer map to the same point.
+  // Pointer lock deltas are independent of the video size.
+  useLayoutEffect(() => {
+    cancelPendingPosition.current?.();
+  }, [absMouseMoveHandler]);
+
+  // Discard queued movement when the channel, video source, mode or
+  // input authority changes, before a timer can use the new handlers.
+  useLayoutEffect(
     function setMouseModeEventListeners() {
       const videoElmRefValue = videoElm.current;
       if (!videoElmRefValue) return;
 
       const isRelativeMouseMode = mouseMode === "relative";
-      const sendMouse = (e: MouseEvent) =>
-        isRelativeMouseMode || document.pointerLockElement
-          ? relMouseMoveHandler(e)
-          : absMouseMoveHandler(e);
-
-      const mouseHandler = (e: MouseEvent) => {
+      const mouseHandler = (
+        e: MouseEvent,
+        sample: MouseMotion = e,
+        locked = !!document.pointerLockElement,
+      ) => {
         const agent = useAgentStore.getState();
         if (agentWatching(agent) && !dragInProgressRef.current) {
           if (e.type === "pointerdown") agent.noteBlockedInput();
@@ -931,7 +980,8 @@ export default function WebRTCVideo({
         }
         if (!isRelativeMouseMode && "pointerType" in e && e.pointerType === "touch") return;
         dragInProgressRef.current = e.buttons !== 0;
-        sendMouse(e);
+        if (isRelativeMouseMode || locked) relMouseMoveHandler(sample);
+        else absoluteMotion(sample);
       };
 
       const wheelHandler = (e: WheelEvent) => {
@@ -943,7 +993,11 @@ export default function WebRTCVideo({
       const abortController = new AbortController();
       const signal = abortController.signal;
 
-      videoElmRefValue.addEventListener("mousemove", mouseHandler, { signal });
+      cancelPendingPosition.current = listenForMouseMotion(videoElmRefValue, mouseHandler, {
+        signal,
+        mode: mouseMode,
+        localControl: isOnDevice && !watching,
+      });
       videoElmRefValue.addEventListener("pointerdown", mouseHandler, { signal });
       videoElmRefValue.addEventListener("pointerup", mouseHandler, { signal });
       videoElmRefValue.addEventListener("wheel", wheelHandler, {
@@ -975,9 +1029,7 @@ export default function WebRTCVideo({
             }
 
             if (agentWatching(useAgentStore.getState())) return;
-            if (isPointerLockPossible && !isPointerLockActive && !document.pointerLockElement) {
-              requestPointerLock();
-            }
+            void requestPointerLock();
           },
           { signal },
         );
@@ -1003,20 +1055,26 @@ export default function WebRTCVideo({
       videoElmRefValue.addEventListener("auxclick", preventXButtonNav, { signal });
 
       return () => {
+        cancelPendingPosition.current = undefined;
         abortController.abort();
       };
     },
     [
       hdmiError,
-      isPointerLockActive,
-      isPointerLockPossible,
       requestPointerLock,
-      absMouseMoveHandler,
       relMouseMoveHandler,
-      mouseWheelHandler,
       resetMousePosition,
       mouseMode,
+      videoSource,
+      watching,
     ],
+  );
+
+  useEffect(
+    function enterOcrMode() {
+      if (isOcrMode) releaseHeldKeys();
+    },
+    [isOcrMode, releaseHeldKeys],
   );
 
   useEffect(
@@ -1096,11 +1154,7 @@ export default function WebRTCVideo({
   }
 
   const videoHidden =
-    showDiagnosis ||
-    isVideoLoading ||
-    hdmiError ||
-    hasConnectionIssues ||
-    peerConnectionState !== "connected";
+    showDiagnosis || isVideoLoading || hdmiError || !!screen || peerConnectionState !== "connected";
   const videoShown = !videoHidden && !heldByKvm;
   const setVideoShown = useAgentStore(state => state.setVideoShown);
   useEffect(() => {
@@ -1125,7 +1179,9 @@ export default function WebRTCVideo({
       setPointerLockOfferEnded(false);
     };
   }, [offersPointerLock]);
-  const showPointerLockBanner = offersPointerLock && !pointerLockOfferEnded;
+  const showInputLockDialog = offersPointerLock && !settings.inputLockExplained;
+  const showPointerLockBanner =
+    offersPointerLock && settings.inputLockExplained && !pointerLockOfferEnded;
 
   // Conditionally set the filter style so we don't fallback to software rendering if these values are default of 1.0
   const videoStyle = useMemo(() => {
@@ -1157,23 +1213,20 @@ export default function WebRTCVideo({
         })}
       >
         <div className="flex flex-col">
+          <Actionbar
+            requestFullscreen={requestFullscreen}
+            disabled={peerConnection?.connectionState !== "connected"}
+            lead={barLead}
+            trail={barTrail}
+          />
           <fieldset disabled={peerConnection?.connectionState !== "connected"} className="contents">
-            <Actionbar requestFullscreen={requestFullscreen} />
             <MacroBar />
           </fieldset>
         </div>
       </div>
 
       <div ref={containerRef} className="row-start-2 h-full overflow-hidden">
-        <div className="relative h-full">
-          <div
-            className={cx(
-              "absolute inset-0 z-0 bg-blue-50/40 opacity-80 dark:bg-slate-800/40",
-              "bg-[radial-gradient(var(--color-blue-300)_0.5px,transparent_0.5px),radial-gradient(var(--color-blue-300)_0.5px,transparent_0.5px)] dark:bg-[radial-gradient(var(--color-slate-700)_0.5px,transparent_0.5px),radial-gradient(var(--color-slate-700)_0.5px,transparent_0.5px)]",
-              "bg-position-[0_0,10px_10px]",
-              "bg-size-[20px_20px]",
-            )}
-          />
+        <div className="relative h-full bg-column">
           <div className="flex h-full flex-col">
             <div className="relative grow overflow-hidden">
               <div className="flex h-full flex-col">
@@ -1205,7 +1258,7 @@ export default function WebRTCVideo({
                         )}
                       />
                       {audioEnabled && <audio ref={audioElm} autoPlay playsInline hidden />}
-                      {typingField && <TypingField ref={setFullscreenField} />}
+                      {pasteField && <TypingField ref={setFullscreenField} />}
                       {typingField && (
                         <div
                           role="status"
@@ -1215,9 +1268,9 @@ export default function WebRTCVideo({
                           {typing.skipped && (
                             <div
                               data-testid="type-by-character-skipped"
-                              className="flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 text-sm whitespace-nowrap text-white shadow-md"
+                              className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-sm whitespace-nowrap text-white shadow-md"
                             >
-                              <LuKeyboardOff className="h-4 w-4" aria-hidden />
+                              <KeyboardOffIcon className="size-4 shrink-0" aria-hidden />
                               <span>{typing.skipped}</span>
                               <span className="opacity-80">· {keyboardLayout?.name}</span>
                             </div>
@@ -1229,13 +1282,14 @@ export default function WebRTCVideo({
                       <VideoTouch
                         video={videoElm}
                         enabled={mouseMode === "absolute" && !isOcrMode && !watching}
-                        send={absMouseMoveHandler}
+                        send={sample => {
+                          cancelPendingPosition.current?.();
+                          absMouseMoveHandler(sample);
+                        }}
+                        scroll={scrollBy}
                       />
-                      {peerConnection?.connectionState == "connected" && !hasConnectionIssues && (
-                        <div
-                          style={{ animationDuration: "500ms" }}
-                          className="pointer-events-none absolute inset-0 flex animate-slideUpFade items-center justify-center"
-                        >
+                      {peerConnection?.connectionState == "connected" && !screen && (
+                        <div className="pointer-events-none absolute inset-0 flex animate-appear items-center justify-center">
                           <div ref={overlaysRef} className="relative h-full w-full rounded-md">
                             <LoadingConnectionOverlay
                               show={showSourceSwitchOverlay}
@@ -1269,6 +1323,7 @@ export default function WebRTCVideo({
                               />
                               <PointerLockBanner
                                 show={showPointerLockBanner}
+                                keyboard={isKeyboardLockActive}
                                 onLock={lockPointerInFullscreen}
                               />
                             </VideoBanners>
@@ -1289,6 +1344,19 @@ export default function WebRTCVideo({
                           </motion.div>
                         )}
                       </AnimatePresence>
+                      {screen && <div className="absolute inset-0 animate-appear">{screen}</div>}
+                      <InputLockDialog
+                        show={showInputLockDialog}
+                        keyboard={isKeyboardLockActive}
+                        onLock={() => {
+                          settings.setInputLockExplained(true);
+                          void lockPointerInFullscreen();
+                        }}
+                        onClose={() => {
+                          setPointerLockOfferEnded(true);
+                          settings.setInputLockExplained(true);
+                        }}
+                      />
                     </div>
                   </div>
                   <VirtualKeyboard />
@@ -1298,9 +1366,9 @@ export default function WebRTCVideo({
           </div>
         </div>
       </div>
-      {!hideStatusBar && !(isPhone && isVirtualKeyboardEnabled) && (
+      {!settings.hideStatusBar && !isFullscreen && !(isPhone && isVirtualKeyboardEnabled) && (
         <div className="row-start-3">
-          <InfoBar />
+          <InfoBar deviceName={deviceName} />
         </div>
       )}
     </div>

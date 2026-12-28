@@ -7,8 +7,8 @@ import {
   skipWithoutCapability,
   skipWithoutDeviceShell,
 } from "../helpers";
-import { agent, registerSharedSession, remoteHostExec } from "./shared";
 import { waitForKeyboardReady } from "./remote-agent";
+import { agent, registerSharedSession, remoteHostExec } from "./shared";
 
 interface OsServicesSettings {
   enabled: boolean;
@@ -95,7 +95,8 @@ async function waitForInterface(present: boolean): Promise<HostGadget> {
     .poll(
       () => {
         gadget = hostGadget();
-        return gadget?.interfaces.includes(OS_SERVICES_INTERFACE) ?? null;
+        if (!gadget?.interfaces.length) return null;
+        return gadget.interfaces.includes(OS_SERVICES_INTERFACE);
       },
       { timeout: 30_000, intervals: [1000] },
     )

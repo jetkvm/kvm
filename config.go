@@ -2,9 +2,11 @@ package kvm
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"github.com/jetkvm/kvm/internal/network/types"
 	"github.com/jetkvm/kvm/internal/sync"
 	"github.com/jetkvm/kvm/internal/usbgadget"
+	"github.com/jetkvm/kvm/internal/wireguard"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
@@ -101,6 +104,11 @@ type Config struct {
 	CloudToken           string               `json:"cloud_token"`
 	TailscaleEnabled     bool                 `json:"tailscale_enabled,omitempty"`
 	TailscaleControlURL  string               `json:"tailscale_control_url,omitempty"`
+	TailscaleExitNode    bool                 `json:"tailscale_exit_node,omitempty"`
+	NetbirdEnabled       bool                 `json:"netbird_enabled,omitempty"`
+	NetbirdManagementURL string               `json:"netbird_management_url,omitempty"`
+	VNCEnabled           bool                 `json:"vnc_enabled,omitempty"`
+	VNCPassword          string               `json:"vnc_password,omitempty"`
 	GoogleIdentity       string               `json:"google_identity"`
 	JigglerEnabled       bool                 `json:"jiggler_enabled"`
 	JigglerConfig        *JigglerConfig       `json:"jiggler_config"`
@@ -111,6 +119,8 @@ type Config struct {
 	LocalAuthMode        string               `json:"localAuthMode"` //TODO: fix it with migration
 	LocalAuthIdleMinutes int                  `json:"local_auth_idle_minutes"`
 	LocalLoopbackOnly    bool                 `json:"local_loopback_only"`
+	LocalAccessDisabled  bool                 `json:"local_access_disabled,omitempty"`
+	ExtraHostnames       []string             `json:"extra_hostnames,omitempty"`
 	WakeOnLanDevices     []WakeOnLanDevice    `json:"wake_on_lan_devices"`
 	KeyboardMacros       []KeyboardMacro      `json:"keyboard_macros"`
 	KeyboardLayout       string               `json:"keyboard_layout"`
@@ -121,6 +131,7 @@ type Config struct {
 	DisplayMaxBrightness int                  `json:"display_max_brightness"`
 	DisplayDimAfterSec   int                  `json:"display_dim_after_sec"`
 	DisplayOffAfterSec   int                  `json:"display_off_after_sec"`
+	DisplaySchedule      DisplaySchedule      `json:"display_schedule"`
 	TLSMode              string               `json:"tls_mode"` // options: "self-signed", "user-defined", ""
 	UsbConfig            *usbgadget.Config    `json:"usb_config"`
 	UsbDevices           *usbgadget.Devices   `json:"usb_devices"`
@@ -132,9 +143,12 @@ type Config struct {
 	HideDisplayWhenIdle  bool                 `json:"host_display_disable_when_idle"`
 	NativeMaxRestart     uint                 `json:"native_max_restart_attempts"`
 	MqttConfig           *MQTTConfig          `json:"mqtt_config"`
+	WireguardConfig      *wireguard.Config    `json:"wireguard_config"`
 	AudioEnabled         bool                 `json:"audio_enabled"`
 	OSServices           *OSServicesConfig    `json:"os_services"`
 	APIAccess            APIAccessConfig      `json:"api_access"`
+
+	UsbPointerType usbgadget.PointerType `json:"usb_pointer_type"`
 }
 
 // GetUpdateAPIURL returns the update API URL
@@ -191,6 +205,8 @@ var (
 		Keyboard:      true,
 		MassStorage:   true,
 		Audio:         true,
+		Camera:        true,
+		Microphone:    true,
 	}
 )
 
@@ -208,6 +224,7 @@ func getDefaultConfig() Config {
 		DisplayMaxBrightness: 64,
 		DisplayDimAfterSec:   120,  // 2 minutes
 		DisplayOffAfterSec:   1800, // 30 minutes
+		DisplaySchedule:      defaultDisplaySchedule,
 		JigglerEnabled:       false,
 		// This is the "Standard" jiggler option in the UI
 		JigglerConfig: func() *JigglerConfig { c := defaultJigglerConfig; return &c }(),
@@ -231,12 +248,17 @@ func getDefaultConfig() Config {
 			EnableActions:     true,
 			DebounceMs:        500,
 		},
+		WireguardConfig: defaultWireguardConfig(),
+
+		UsbPointerType: usbgadget.PointerMouse,
 	}
 }
 
 var (
 	config     *Config
 	configLock = &sync.Mutex{}
+	// configRemoved stops saves after a factory reset removed the config.
+	configRemoved bool
 )
 
 var (
@@ -296,10 +318,13 @@ func LoadConfig() {
 		loadedConfig.UsbConfig = getDefaultConfig().UsbConfig
 	}
 
+	if !loadedConfig.UsbPointerType.Valid() {
+		loadedConfig.UsbPointerType = usbgadget.PointerMouse
+	}
 	if loadedConfig.UsbDevices == nil {
 		loadedConfig.UsbDevices = getDefaultConfig().UsbDevices
-	} else if !usbDevicesConfigHasAudio(rawConfig) {
-		loadedConfig.UsbDevices.Audio = defaultUsbDevices.Audio
+	} else {
+		applyLegacyUSBDefaults(rawConfig, loadedConfig.UsbDevices)
 	}
 
 	if !loadedConfig.UsbDevices.Audio {
@@ -313,6 +338,7 @@ func LoadConfig() {
 	if loadedConfig.NetworkConfig == nil {
 		loadedConfig.NetworkConfig = getDefaultConfig().NetworkConfig
 	}
+	loadedConfig.NetworkConfig.Migrate()
 
 	if loadedConfig.JigglerConfig == nil {
 		loadedConfig.JigglerConfig = getDefaultConfig().JigglerConfig
@@ -320,6 +346,10 @@ func LoadConfig() {
 
 	if loadedConfig.MqttConfig == nil {
 		loadedConfig.MqttConfig = getDefaultConfig().MqttConfig
+	}
+
+	if loadedConfig.WireguardConfig == nil {
+		loadedConfig.WireguardConfig = defaultWireguardConfig()
 	}
 
 	if !slices.Contains(keyboard.Systems, loadedConfig.KeyboardTargetSystem) {
@@ -368,17 +398,25 @@ func LoadConfig() {
 	logger.Info().Str("path", configPath).Msg("config loaded")
 }
 
-func usbDevicesConfigHasAudio(rawConfig []byte) bool {
+func applyLegacyUSBDefaults(rawConfig []byte, devices *usbgadget.Devices) {
 	var payload struct {
 		UsbDevices map[string]json.RawMessage `json:"usb_devices"`
 	}
 
 	if err := json.Unmarshal(rawConfig, &payload); err != nil || payload.UsbDevices == nil {
-		return true
+		return
 	}
 
-	_, ok := payload.UsbDevices["audio"]
-	return ok
+	if _, ok := payload.UsbDevices["audio"]; !ok {
+		devices.Audio = defaultUsbDevices.Audio
+	}
+	// USB layouts saved before 0.5.12 have neither media device.
+	if _, ok := payload.UsbDevices["camera"]; !ok {
+		devices.Camera = false
+	}
+	if _, ok := payload.UsbDevices["microphone"]; !ok {
+		devices.Microphone = false
+	}
 }
 
 func SaveConfig() error {
@@ -393,9 +431,25 @@ func saveConfig(path string) error {
 	configLock.Lock()
 	defer configLock.Unlock()
 
+	if configRemoved {
+		return errors.New("the config was removed by a factory reset")
+	}
+
 	logger.Trace().Str("path", path).Msg("Saving config")
 
-	file, err := os.Create(path)
+	if err := writeConfigFile(path); err != nil {
+		return err
+	}
+
+	logger.Info().Str("path", path).Msg("config saved")
+	return nil
+}
+
+// writeConfigFile replaces the file in one step, so an exit or a power cut
+// during a save leaves the old config or the new one.
+func writeConfigFile(path string) error {
+	tmp := path + ".tmp"
+	file, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return fmt.Errorf("failed to create config file: %w", err)
 	}
@@ -406,13 +460,27 @@ func saveConfig(path string) error {
 	if err := encoder.Encode(config); err != nil {
 		return fmt.Errorf("failed to encode config: %w", err)
 	}
-
 	if err := file.Sync(); err != nil {
-		return fmt.Errorf("failed to wite config: %w", err)
+		return fmt.Errorf("failed to write config: %w", err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("failed to replace config: %w", err)
 	}
 
-	logger.Info().Str("path", path).Msg("config saved")
+	// The new config is in place, so a failure here is not a failed save.
+	if err := syncDirectory(filepath.Dir(path)); err != nil {
+		logger.Warn().Err(err).Str("path", path).Msg("failed to sync the config directory")
+	}
 	return nil
+}
+
+func syncDirectory(path string) error {
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }
 
 // redactConfigForDiagnostics returns a copy of c without its secrets, for the
@@ -423,12 +491,18 @@ func redactConfigForDiagnostics(c *Config) Config {
 	redacted.CloudToken = ""
 	redacted.LocalAuthToken = ""
 	redacted.HashedPassword = ""
+	redacted.VNCPassword = ""
 	redacted.GoogleIdentity = ""
 
 	if redacted.MqttConfig != nil {
 		mqttConfig := *redacted.MqttConfig
 		mqttConfig.Password = ""
 		redacted.MqttConfig = &mqttConfig
+	}
+
+	if redacted.WireguardConfig != nil {
+		wireguardConfig := redacted.WireguardConfig.Masked()
+		redacted.WireguardConfig = &wireguardConfig
 	}
 
 	redacted.NetworkConfig = redacted.NetworkConfig.Redacted()

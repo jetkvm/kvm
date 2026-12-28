@@ -33,3 +33,9 @@ var (
 
 	ErrSnapshotNoFrame = errors.New("the video capture has no frame")
 )
+
+type JPEGStream struct {
+	Enabled bool
+	FPS     int
+	Quality int
+}

@@ -32,6 +32,7 @@ const (
 var (
 	errScreenshotServiceVideo = errors.New("a screenshot is not available while OS Services sends the video. A person can turn off Video in the OS Services settings of the web UI. An Admin token can call setOsServicesSettings with settings {\"video_enabled\": false}")
 	errScreenshotSwitching    = errors.New("the video is switching between OS Services and the HDMI capture. Try again in a few seconds")
+	errScreenshotNoPicture    = errors.New("the connected computer sends no picture. Its display can be asleep. A key press can wake it")
 	errScreenshotNoAnswer     = errors.New("OS Services did not send the screenshot")
 	errScreenshotWrongImage   = errors.New("OS Services sent a screenshot that is not the image it describes")
 )
@@ -51,20 +52,37 @@ func (s *osServicesService) AccessibilityDone(id uint32, tree osservices.Accessi
 	}
 }
 
+func (s *osServicesService) snapshotStream() (osservices.State, error) {
+	deadline := time.Now().Add(screenshotStartTimeout)
+	for {
+		var st osservices.State
+		offered := false
+		s.do(func(session *osservices.Session) {
+			st = session.State()
+			if offered = session.SnapshotAvailable(); offered {
+				s.video.holdCapture()
+			}
+		})
+		switch {
+		case !offered:
+			return st, errScreenshotServiceVideo
+		case st.Source == osservices.SourceGuest && st.StreamStarted:
+			return st, nil
+		case !s.video.owned.Load():
+			return st, errScreenshotSwitching
+		case time.Now().After(deadline):
+			return st, errScreenshotNoPicture
+		}
+		time.Sleep(osServicesTick)
+	}
+}
+
 // osServicesScreenView is the screen while OS Services sends the video: the
 // stream's size, and the size of a screenshot of it.
 func osServicesScreenView() (*screenView, error) {
-	var st osservices.State
-	offered := false
-	osServices.do(func(session *osservices.Session) {
-		st = session.State()
-		offered = session.SnapshotAvailable()
-	})
-	if !offered {
-		return nil, errScreenshotServiceVideo
-	}
-	if st.Source != osservices.SourceGuest || !st.StreamStarted {
-		return nil, errScreenshotSwitching
+	st, err := osServices.snapshotStream()
+	if err != nil {
+		return nil, err
 	}
 	width, height := osservices.SnapshotImageSize(int(st.StreamWidth), int(st.StreamHeight), screenshotMaxWidth, screenshotMaxHeight)
 	return &screenView{sourceW: int(st.StreamWidth), sourceH: int(st.StreamHeight), viewW: width, viewH: height}, nil
@@ -77,6 +95,11 @@ func osServicesScreenshot(opts native.SnapshotOptions, settle time.Duration) (*n
 	s := osServices
 	s.snapshotMu.Lock()
 	defer s.snapshotMu.Unlock()
+	if s.video.owned.Load() {
+		if _, err := s.snapshotStream(); err != nil {
+			return nil, err
+		}
+	}
 	params := osservices.SnapshotParams{
 		X:         uint16(opts.CropX),
 		Y:         uint16(opts.CropY),

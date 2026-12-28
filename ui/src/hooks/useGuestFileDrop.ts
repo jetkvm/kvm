@@ -1,9 +1,9 @@
 import { useCallback, useEffect } from "react";
 import { create } from "zustand";
 
+import notifications from "@/notifications";
 import { useCapability, useRTCStore, useVideoStore } from "@hooks/stores";
 import { guestRpc } from "@hooks/useGuestClipboard";
-import notifications from "@/notifications";
 import { m } from "@localizations/messages.js";
 
 // One data channel message: a transfer id followed by file bytes. The device

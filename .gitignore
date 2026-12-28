@@ -18,3 +18,7 @@ ui/reports
 
 # compiled remote-agent test binary
 e2e/remote-agent/remote-agent
+
+.e2e-out/
+/tools/benches/*.env
+!/tools/benches/example.env

@@ -3,10 +3,7 @@ import { create } from "zustand";
 import type { Diagnosis, Facts } from "./diagnose";
 
 interface DiagnosisState {
-  live: Facts | null;
-  facts: Facts | null;
   diagnosis: Diagnosis;
-  overrides: Partial<Facts>;
   playError: string | null;
   edidChanges: number;
   sweepTitle: string | null;
@@ -14,9 +11,7 @@ interface DiagnosisState {
   answerState: Facts["answerState"];
   kvmHostAddresses: string[];
   held: boolean;
-  publish: (live: Facts, facts: Facts, diagnosis: Diagnosis) => void;
-  setOverride: <K extends keyof Facts>(key: K, value: Facts[K] | undefined) => void;
-  setOverrides: (overrides: Partial<Facts>) => void;
+  publish: (diagnosis: Diagnosis) => void;
   setPlayError: (playError: string | null) => void;
   edidChanged: () => void;
   setSweepTitle: (sweepTitle: string | null) => void;
@@ -29,10 +24,7 @@ interface DiagnosisState {
 const HOST_CANDIDATE = /^(?:a=)?candidate:\S+ \d+ \S+ \d+ (\S+) \d+ typ host/;
 
 export const useDiagnosisStore = create<DiagnosisState>(set => ({
-  live: null,
-  facts: null,
   diagnosis: { status: "ok" },
-  overrides: {},
   playError: null,
   edidChanges: 0,
   sweepTitle: null,
@@ -40,15 +32,7 @@ export const useDiagnosisStore = create<DiagnosisState>(set => ({
   answerState: "none",
   kvmHostAddresses: [],
   held: false,
-  publish: (live, facts, diagnosis) => set({ live, facts, diagnosis }),
-  setOverride: (key, value) =>
-    set(state => {
-      const overrides = { ...state.overrides };
-      if (value === undefined) delete overrides[key];
-      else overrides[key] = value;
-      return { overrides };
-    }),
-  setOverrides: overrides => set({ overrides }),
+  publish: diagnosis => set({ diagnosis }),
   setPlayError: playError => set({ playError }),
   edidChanged: () => set(state => ({ edidChanges: state.edidChanges + 1 })),
   sessionStarted: () => set({ answerState: "none", kvmHostAddresses: [] }),

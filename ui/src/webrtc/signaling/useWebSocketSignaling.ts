@@ -2,42 +2,52 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import pkg from "react-use-websocket";
 
-import { CLOUD_API } from "@/ui.config";
 import { localLoginPath, sessionExpiredLoginPath } from "@/api";
+import { useDiagnosisStore } from "@/diagnosis/store";
 import { isOnDevice } from "@/main";
+import { CLOUD_API } from "@/ui.config";
+import { isLinuxDesktop } from "@/utils";
 import { useRTCStore, useUiStore } from "@hooks/stores";
 import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
-import { isLinuxDesktop } from "@/utils";
-import { useDiagnosisStore } from "@/diagnosis/store";
 
+import { measurePlayoutMaxMs } from "../playoutDelay";
 import { leaveForDeviceVersion } from "./deviceVersion";
 import type { SignalingHook } from "./types";
 
 // React Router matches the route with a trailing slash and in any case.
 const isOtherSessionPath = (path: string) => /\/other-session\/?$/i.test(path);
 
-const useWebSocket = pkg.default ?? pkg;
+function unwrapCjsDefault(exports: typeof pkg | { default: typeof pkg }) {
+  return typeof exports === "function" ? exports : exports.default;
+}
+
+const useWebSocket = unwrapCjsDefault(pkg);
+
+const deviceCodecs = {
+  video: ["video/H264", "video/H265"],
+  audio: ["audio/G722", "audio/PCMU"],
+};
 
 /**
- * Removes H.265 from each video transceiver's preferred codec list so the
- * generated SDP offer does not advertise it. Called immediately before
- * createOffer() on Linux only — see jetkvm/kvm#1413 for context.
+ * Offers only the codecs that the device sends. The device takes 60 ms longer
+ * to answer when the offer has all codecs of the browser. On Linux the offer
+ * has no H.265: see jetkvm/kvm#1413.
  */
-function stripH265FromVideoTransceivers(pc: RTCPeerConnection) {
-  try {
-    const caps = RTCRtpReceiver.getCapabilities?.("video");
-    if (!caps) return;
-    const filtered = caps.codecs.filter(c => c.mimeType !== "video/H265");
-    if (filtered.length === caps.codecs.length) return;
-
-    for (const t of pc.getTransceivers()) {
-      // addTransceiver("video", ...) populates receiver.track with kind "video".
-      if (t.receiver.track?.kind !== "video") continue;
-      t.setCodecPreferences(filtered);
+function offerDeviceCodecs(pc: RTCPeerConnection) {
+  for (const transceiver of pc.getTransceivers()) {
+    const kind = transceiver.receiver.track.kind as keyof typeof deviceCodecs;
+    const codecs = (RTCRtpReceiver.getCapabilities?.(kind)?.codecs ?? []).filter(
+      ({ mimeType, sdpFmtpLine }) =>
+        deviceCodecs[kind].includes(mimeType) &&
+        !(mimeType === "video/H265" && isLinuxDesktop()) &&
+        !(mimeType === "video/H264" && !sdpFmtpLine?.includes("packetization-mode=1")),
+    );
+    if (codecs.length === 0) continue;
+    try {
+      transceiver.setCodecPreferences(codecs);
+    } catch (e) {
+      console.warn("[setupPeerConnection] setCodecPreferences failed", e);
     }
-    console.debug("[setupPeerConnection] Linux: stripped H.265 from video codec preferences");
-  } catch (e) {
-    console.warn("[setupPeerConnection] setCodecPreferences failed", e);
   }
 }
 
@@ -250,7 +260,9 @@ export const useWebSocketSignaling: SignalingHook = ({
         cache: "no-store",
         signal: controller.signal,
       });
-      if (response.status === 401 && !controller.signal.aborted) {
+      if (response.status === 421 && !controller.signal.aborted) {
+        window.location.reload();
+      } else if (response.status === 401 && !controller.signal.aborted) {
         window.location.assign(await localLoginPath(response));
       }
     } catch {
@@ -262,10 +274,9 @@ export const useWebSocketSignaling: SignalingHook = ({
   }, []);
 
   const networkReconnectNotBefore = useRef(0);
-  // A takeover (the message, or close code 4001) and an expired login (close
-  // code 4003) end the session; any other close reconnects.
+  // Stop retrying on takeover, login expiry, or loss of the current hostname.
   const willReconnect = (event: CloseEvent) =>
-    !sessionSupersededRef.current && event.code !== 4001 && event.code !== 4003;
+    !sessionSupersededRef.current && ![4001, 4003, 4421].includes(event.code);
 
   const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
 
@@ -293,6 +304,11 @@ export const useWebSocketSignaling: SignalingHook = ({
         console.debug("[Websocket] onClose", event);
         endVersionCheck();
         retirePeer(willReconnect(event) ? "connecting" : "closed");
+        if (event.code === 4421) {
+          // A page request shows the device's instructions for an unknown host.
+          window.location.reload();
+          return;
+        }
         if (event.code === 4003) {
           window.location.assign(sessionExpiredLoginPath);
           return;
@@ -456,6 +472,7 @@ export const useWebSocketSignaling: SignalingHook = ({
       return;
     }
     activePeerRef.current = pc;
+    const playoutMaxMs = measurePlayoutMaxMs();
 
     // Set up event listeners and data channels
     pc.onconnectionstatechange = () => {
@@ -470,16 +487,14 @@ export const useWebSocketSignaling: SignalingHook = ({
         console.debug("[setupPeerConnection] Creating offer");
         makingOffer.current = true;
 
-        if (isLinuxDesktop()) {
-          stripH265FromVideoTransceivers(pc);
-        }
+        offerDeviceCodecs(pc);
 
-        const offer = await pc.createOffer();
+        const [offer, videoPlayoutMaxMs] = await Promise.all([pc.createOffer(), playoutMaxMs]);
         if (!isCurrentPeer(pc)) return;
         await pc.setLocalDescription(offer);
         if (!isCurrentPeer(pc)) return;
         const sd = btoa(JSON.stringify(pc.localDescription));
-        sendWebRTCSignal("offer", { sd: sd });
+        sendWebRTCSignal("offer", { sd, videoPlayoutMaxMs });
       } catch (e) {
         if (!isCurrentPeer(pc)) return;
         console.error(

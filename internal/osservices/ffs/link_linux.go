@@ -163,10 +163,19 @@ func (l *Link) Wake() {
 
 // Write queues one message for the IN endpoint, all of it or none.
 func (l *Link) Write(envelope, head, body []byte) bool {
+	return l.write(inWriteWait, envelope, head, body)
+}
+
+// TryWrite is Write without the wait for room.
+func (l *Link) TryWrite(envelope, head, body []byte) bool {
+	return l.write(0, envelope, head, body)
+}
+
+func (l *Link) write(wait time.Duration, envelope, head, body []byte) bool {
 	need := len(envelope) + len(head) + len(body)
 	l.qmu.Lock()
 	defer l.qmu.Unlock()
-	deadline := time.Now().Add(inWriteWait)
+	deadline := time.Now().Add(wait)
 	for len(l.queue)+need > inQueueCapacity {
 		left := time.Until(deadline)
 		if left <= 0 || l.resetPending.Load() || l.stopping.Load() {
@@ -327,7 +336,15 @@ func (l *Link) reading() bool {
 }
 
 func (l *Link) reader() {
+	release, err := keepThread()
+	defer release()
+	if err != nil {
+		l.log.Warn().Err(err).Msg("OS Services: signals can interrupt a read")
+	}
 	buf := make([]byte, readCapacity)
+	wakeTimer := time.NewTimer(time.Hour)
+	wakeTimer.Stop()
+	defer wakeTimer.Stop()
 	for {
 		// A session that ended stops reading until the next RESET: the
 		// sender's writes then stall and it starts again.
@@ -335,7 +352,7 @@ func (l *Link) reader() {
 			if l.stopping.Load() {
 				return
 			}
-			l.waitWake(50 * time.Millisecond)
+			l.waitWakeTimer(wakeTimer, 50*time.Millisecond)
 		}
 		l.Mu.Lock()
 		length := l.framer.nextLength()
@@ -347,20 +364,20 @@ func (l *Link) reader() {
 		if err != nil {
 			// EAGAIN: the function is disabled. ESHUTDOWN and the like: it
 			// was disabled during the read. The events report both.
-			l.waitWake(disabledWait)
+			l.waitWakeTimer(wakeTimer, disabledWait)
 			continue
 		}
 		l.Mu.Lock()
 		l.framer.completed(buf[:n], length)
 		l.Mu.Unlock()
-		l.feed(buf[:n])
+		l.feed(buf[:n], wakeTimer)
 	}
 }
 
 // feed hands a read to the session. While a frame waits for a slot or
 // output for the browser, the rest of the read stays here, and the bus with
 // it.
-func (l *Link) feed(data []byte) {
+func (l *Link) feed(data []byte, wakeTimer *time.Timer) {
 	for len(data) > 0 && !l.stopping.Load() {
 		l.Mu.Lock()
 		if !l.session.Reading() {
@@ -376,16 +393,21 @@ func (l *Link) feed(data []byte) {
 			return
 		}
 		if holding || used == 0 {
-			l.waitWake(20 * time.Millisecond)
+			l.waitWakeTimer(wakeTimer, 20*time.Millisecond)
 		}
 	}
 }
 
-func (l *Link) waitWake(timeout time.Duration) {
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
+func (l *Link) waitWakeTimer(timer *time.Timer, timeout time.Duration) {
+	timer.Reset(timeout)
 	select {
 	case <-l.wake:
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
 	case <-timer.C:
 	}
 }
@@ -418,12 +440,7 @@ func (l *Link) writer() {
 				level = zerolog.DebugLevel
 			}
 			l.log.WithLevel(level).Err(err).Int("bytes", n).Msg("OS Services: IN write failed")
-			l.Mu.Lock()
-			if l.session.Open() || l.session.Reading() {
-				l.session.End("the IN endpoint did not drain")
-			}
-			l.Mu.Unlock()
-			l.flush()
+			l.writeFailed(generation)
 			zeroLengthDue = false
 			time.Sleep(20 * time.Millisecond)
 			continue
@@ -438,6 +455,23 @@ func (l *Link) writer() {
 		l.qcond.Broadcast()
 		l.qmu.Unlock()
 	}
+}
+
+// writeFailed ends the session of the failed write, if it is still the
+// current one.
+func (l *Link) writeFailed(generation uint64) {
+	l.Mu.Lock()
+	defer l.Mu.Unlock()
+	l.qmu.Lock()
+	current := l.generation == generation
+	l.qmu.Unlock()
+	if !current {
+		return
+	}
+	if l.session.Open() || l.session.Reading() {
+		l.session.End("the IN endpoint did not drain")
+	}
+	l.flush()
 }
 
 // --- OUT framer ---------------------------------------------------------------

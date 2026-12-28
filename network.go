@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"reflect"
+	"slices"
 	"time"
 
 	"github.com/jetkvm/kvm/internal/confparser"
@@ -144,7 +144,7 @@ func initNetwork() error {
 	if err := nm.AddInterface(NetIfName, nc); err != nil {
 		return fmt.Errorf("failed to add interface: %w", err)
 	}
-	_ = nm.CleanUpLegacyDHCPClients()
+	_ = nm.StopUnusedDHCPClient()
 
 	networkManager = nm
 
@@ -197,20 +197,18 @@ func setHostname(nm *nmlite.NetworkManager, hostname, domain string) error {
 	return nm.SetHostname(hostname, domain)
 }
 
-func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (rebootRequired bool, postRebootAction *ota.PostRebootAction) {
-	oldDhcpClient := oldConfig.DHCPClient.String
+func sameIPv4Static(a, b *types.IPv4StaticConfig) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Address == b.Address && a.Netmask == b.Netmask && a.Gateway == b.Gateway && slices.Equal(a.DNS, b.DNS)
+}
 
+func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (rebootRequired bool, postRebootAction *ota.PostRebootAction) {
 	l := networkLogger.With().
 		Interface("old", oldConfig.Redacted()).
 		Interface("new", newConfig.Redacted()).
 		Logger()
-
-	// DHCP client change always requires reboot
-	if newConfig.DHCPClient.String != oldDhcpClient {
-		rebootRequired = true
-		l.Info().Msg("DHCP client changed, reboot required")
-		return rebootRequired, postRebootAction
-	}
 
 	oldIPv4Mode := oldConfig.IPv4Mode.String
 	newIPv4Mode := newConfig.IPv4Mode.String
@@ -232,7 +230,7 @@ func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (re
 	}
 
 	// IPv4 static config changes require reboot
-	if !reflect.DeepEqual(oldConfig.IPv4Static, newConfig.IPv4Static) {
+	if newIPv4Mode == "static" && !sameIPv4Static(oldConfig.IPv4Static, newConfig.IPv4Static) {
 		rebootRequired = true
 
 		// Handle IP change for redirect (only if both are not nil and IP changed)
@@ -249,15 +247,10 @@ func shouldRebootForNetworkChange(oldConfig, newConfig *types.NetworkConfig) (re
 		return rebootRequired, postRebootAction
 	}
 
-	// IPv6 mode change requires reboot when using udhcpc
-	if newConfig.IPv6Mode.String != oldConfig.IPv6Mode.String && oldDhcpClient == "udhcpc" {
+	// IPv6 mode change requires reboot
+	if newConfig.IPv6Mode.String != oldConfig.IPv6Mode.String {
 		rebootRequired = true
-		l.Info().Msg("IPv6 mode changed with udhcpc, reboot required")
-	}
-
-	if newConfig.Hostname.String != oldConfig.Hostname.String {
-		rebootRequired = true
-		l.Info().Msg("Hostname changed, reboot required")
+		l.Info().Msg("IPv6 mode changed, reboot required")
 	}
 
 	return rebootRequired, postRebootAction
@@ -291,6 +284,7 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 		writeJSONRPCEvent("willReboot", postRebootAction, currentSession)
 	}
 
+	previousHostname := config.NetworkConfig.Hostname.String
 	_ = setHostname(networkManager, netConfig.Hostname.String, netConfig.Domain.String)
 
 	s := networkManager.SetInterfaceConfig(NetIfName, netConfig)
@@ -324,28 +318,24 @@ func rpcSetNetworkSettings(settings RpcNetworkSettings) (*RpcNetworkSettings, er
 		if err := hwReboot(true, postRebootAction, 0); err != nil {
 			return nil, err
 		}
+	} else if hostname := newConfig.Hostname.String; hostname != previousHostname {
+		l.Info().Str("from", previousHostname).Str("to", hostname).Msg("hostname changed, applying it without a reboot")
+		go applyHostname()
 	}
 
 	return toRpcNetworkSettings(newConfig), nil
 }
 
-func rpcRenewDHCPLease() error {
-	return networkManager.RenewDHCPLease(NetIfName)
+func applyHostname() {
+	if session := currentSession; session != nil {
+		writeJSONRPCEvent("networkState", rpcGetNetworkState(), session)
+	}
+	restartMdns()
+	restartTailscaleForHostname()
 }
 
-func rpcToggleDHCPClient() error {
-	switch config.NetworkConfig.DHCPClient.String {
-	case "jetdhcpc":
-		config.NetworkConfig.DHCPClient.String = "udhcpc"
-	case "udhcpc":
-		config.NetworkConfig.DHCPClient.String = "jetdhcpc"
-	}
-
-	if err := SaveConfig(); err != nil {
-		return err
-	}
-
-	return rpcReboot(true)
+func rpcRenewDHCPLease() error {
+	return networkManager.RenewDHCPLease(NetIfName)
 }
 
 func rpcGetPublicIPAddresses(refresh bool) ([]myip.PublicIP, error) {

@@ -16,6 +16,7 @@ func effectiveUsbDevices() *usbgadget.Devices {
 	}
 
 	devices := *config.UsbDevices
+	devices.PointerType = config.UsbPointerType
 	if camera.faulted() {
 		devices.Camera = false
 	}
@@ -76,11 +77,7 @@ func initUsbGadget() {
 		}
 	}()
 
-	gadget.SetOnKeyboardStateChange(func(state usbgadget.KeyboardState) {
-		if currentSession != nil {
-			currentSession.reportHidRPCKeyboardLedState(state)
-		}
-	})
+	gadget.SetOnKeyboardStateChange(keyboardStateChanged)
 
 	gadget.SetOnKeysDownChange(func(state usbgadget.KeysDownState) {
 		if currentSession != nil {
@@ -131,24 +128,77 @@ func moveMouse(dx int8, dy int8) error {
 
 func rpcWheelReport(wheelY int8, wheelX int8) error {
 	return rpcHidReport(func() error {
-		if gadget.HasAbsoluteMouse() {
+		if gadget.HasAbsoluteWheel() {
 			return gadget.AbsMouseWheelReport(wheelY, wheelX)
 		}
 		return gadget.RelMouseWheelReport(wheelY, wheelX)
 	})
 }
 
-func rpcWakeHost() error {
+// A suspended host takes no HID reports until it resumes the bus. A report
+// written before that times out and counts toward HID write recovery.
+const wakeResumeTimeout = 2 * time.Second
+
+type wakeTarget interface {
+	GetUsbState() string
+	IsBusSuspended() bool
+	WakeHost() error
+	TapShift() error
+}
+
+func rpcWakeHost(_ *Session, token *APIToken) error {
 	if gadget == nil {
 		return fmt.Errorf("USB gadget is not initialized")
 	}
+	admit := func() error { return nil }
+	if token != nil {
+		admit = func() error {
+			if apiErr := apiInputError(token); apiErr != nil {
+				return apiErr
+			}
+			return nil
+		}
+	}
+	return wakeHost(gadget, wakeResumeTimeout, admit)
+}
 
-	state := gadget.GetUsbState()
+func wakeHost(target wakeTarget, resumeTimeout time.Duration, admit func() error) error {
+	state := target.GetUsbState()
 	if !usbgadget.IsUSBStateAttached(state) {
 		return nil
 	}
 
-	return gadget.WakeHost()
+	if state != usbgadget.USBStateConfigured || target.IsBusSuspended() {
+		if err := target.WakeHost(); err != nil {
+			return err
+		}
+		if !waitForActiveBus(target, resumeTimeout) {
+			return nil
+		}
+		if err := admit(); err != nil {
+			return err
+		}
+		_ = target.TapShift()
+		return nil
+	}
+
+	if err := target.TapShift(); err != nil && !usbgadget.IsHIDTemporarilyUnavailableError(err) {
+		return err
+	}
+	return nil
+}
+
+func waitForActiveBus(target wakeTarget, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if target.GetUsbState() == usbgadget.USBStateConfigured && !target.IsBusSuspended() {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func rpcGetKeyboardLedState() (state usbgadget.KeyboardState) {
@@ -338,6 +388,13 @@ func attemptHidWriteRecovery(state string) string {
 	usbStateLock.Lock()
 	lastHidWriteRecoveryTry = now
 	usbStateLock.Unlock()
+
+	if err := gadget.TakeHidWriteRecoveryAttempt(); err != nil {
+		usbLogger.Warn().
+			Int("consecutive_timeouts", timeouts).
+			Msg(err.Error())
+		return state
+	}
 
 	usbLogger.Warn().
 		Int("consecutive_timeouts", timeouts).

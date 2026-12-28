@@ -13,41 +13,54 @@
 // The playout-delay extension is the sender-side counterpart: each outgoing
 // RTP packet carries the desired minimum and maximum playout delay (in
 // 10 ms increments). Chrome honours it as an authoritative override of its
-// adaptive logic. We send min=max=0 on every video packet, which keeps the
-// receiver pinned at the absolute floor.
+// adaptive logic. We send min=max=0 on audio packets, which keeps the
+// receiver pinned at the absolute floor, and min=0 on video packets. The
+// maximum of video is 0 too, unless the viewer asks for another; see SetVideoMax.
 //
 // Reference: https://webrtc.googlesource.com/src/+/HEAD/docs/native-code/rtp-hdrext/playout-delay/README.md
 package playoutdelay
 
 import (
+	"strings"
+	"sync/atomic"
+
 	"github.com/pion/interceptor"
 	"github.com/pion/rtp"
 )
 
 const URI = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
 
-// Factory creates playout-delay interceptors with the given min/max bounds
-// in 10 ms units. JetKVM uses min=max=0 — no buffering beyond decoder needs.
+// Factory creates the playout-delay interceptor of one session.
 type Factory struct {
-	MinDelay10ms uint16
-	MaxDelay10ms uint16
+	videoMax10ms atomic.Uint32
 }
 
-func NewFactory() *Factory {
-	return &Factory{MinDelay10ms: 0, MaxDelay10ms: 0}
+func New(videoMax10ms uint8) *Factory {
+	f := &Factory{}
+	f.SetVideoMax(videoMax10ms)
+	return f
+}
+
+// SetVideoMax sets the maximum of the next video packets in 10 ms units. With
+// 0, Chrome hands each frame to the compositor as it arrives. With a small
+// maximum, Chrome selects the newest frame at each refresh of the screen. Chrome
+// takes a change from 0 when the video element gets its source again. It does
+// not take a change to 0 in the same session.
+func (f *Factory) SetVideoMax(max10ms uint8) {
+	f.videoMax10ms.Store(uint32(max10ms))
+}
+
+func (f *Factory) VideoMax() uint8 {
+	return uint8(f.videoMax10ms.Load()) //nolint:gosec // SetVideoMax takes a uint8
 }
 
 func (f *Factory) NewInterceptor(_ string) (interceptor.Interceptor, error) {
-	return &playoutDelayInterceptor{
-		minDelay10ms: f.MinDelay10ms,
-		maxDelay10ms: f.MaxDelay10ms,
-	}, nil
+	return &playoutDelayInterceptor{factory: f}, nil
 }
 
 type playoutDelayInterceptor struct {
 	interceptor.NoOp
-	minDelay10ms uint16
-	maxDelay10ms uint16
+	factory *Factory
 }
 
 func (i *playoutDelayInterceptor) BindLocalStream(
@@ -65,26 +78,20 @@ func (i *playoutDelayInterceptor) BindLocalStream(
 		return writer
 	}
 
-	payload := encode(i.minDelay10ms, i.maxDelay10ms)
+	// The body is 12 bits of minimum and 12 bits of maximum, big-endian.
+	video := strings.HasPrefix(strings.ToLower(info.MimeType), "video/")
 	return interceptor.RTPWriterFunc(func(
 		header *rtp.Header,
 		rtpPayload []byte,
 		attributes interceptor.Attributes,
 	) (int, error) {
+		payload := []byte{0, 0, 0}
+		if video {
+			payload[2] = i.factory.VideoMax()
+		}
 		if err := header.SetExtension(extID, payload); err != nil {
 			return 0, err
 		}
 		return writer.Write(header, rtpPayload, attributes)
 	})
-}
-
-// encode packs the 3-byte body: 12 bits MIN, 12 bits MAX, big-endian.
-func encode(minDelay10ms, maxDelay10ms uint16) []byte {
-	min12 := minDelay10ms & 0x0FFF
-	max12 := maxDelay10ms & 0x0FFF
-	return []byte{
-		byte(min12 >> 4),
-		byte(min12<<4) | byte(max12>>8),
-		byte(max12),
-	}
 }

@@ -1,21 +1,26 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import vm from "node:vm";
+import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
-import ts from "typescript";
+import vm from "node:vm";
 
-// Execute the real DOM callbacks AND useKeyboard. Only React and transport are
-// stubbed. The receiver models USB rising edges; this is not a hardware test.
-const video = fs.readFileSync(new URL("../src/components/WebRTCVideo.tsx", import.meta.url), "utf8");
+// Execute the real DOM callbacks and useKeyboard with stubbed component dependencies.
+// The receiver models USB rising edges.
+const video = fs.readFileSync(
+  new URL("../src/components/WebRTCVideo.tsx", import.meta.url),
+  "utf8",
+);
 const keyboard = fs.readFileSync(new URL("../src/hooks/useKeyboard.ts", import.meta.url), "utf8");
 const mappings = fs.readFileSync(new URL("../src/keyboardMappings.ts", import.meta.url), "utf8");
-const compile = source => ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-}).outputText;
-const mappingContext = { exports: {} };
-vm.runInNewContext(compile(mappings), mappingContext);
-const { keys, modifiers } = mappingContext.exports;
-const hidKeyToModifierMask = Object.fromEntries(Object.entries(modifiers).map(([name, mask]) => [keys[name], mask]));
+const { keys, modifiers, eventKeyCode } = await import(
+  `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(mappings)).toString("base64")}`
+);
+const keyboardScript = stripTypeScriptTypes(keyboard)
+  .replace(/^import [\s\S]*? from "[^"]+";$/gm, "")
+  .replace(/^export (?:default )?/gm, "");
+const hidKeyToModifierMask = Object.fromEntries(
+  Object.entries(modifiers).map(([name, mask]) => [keys[name], mask]),
+);
 
 function fixture({ mac = true, remoteCaps = false } = {}) {
   let held = new Set();
@@ -24,15 +29,15 @@ function fixture({ mac = true, remoteCaps = false } = {}) {
   const reports = [];
   const timers = new Map();
   let timerId = 0;
-  const state = { keys: [0, 0, 0, 0, 0, 0], modifier: 0 };
   const reactRefs = [];
   let refIndex = 0;
   let effectDeps;
   let listenerCleanup;
   let ocr = false;
+  let typingField = null;
   const react = {
     useCallback: fn => fn,
-    useRef: value => reactRefs[refIndex++] ??= { current: value },
+    useRef: value => (reactRefs[refIndex++] ??= { current: value }),
   };
   const receive = (next, kind) => {
     assert.equal(channel.readyState, "open", "no writes to a closed session");
@@ -60,97 +65,122 @@ function fixture({ mac = true, remoteCaps = false } = {}) {
     reportKeyboardEvent,
     reportKeypressKeepAlive() {},
   };
-  const store = {
-    keysDownState: state,
-    setKeysDownState(next) { Object.assign(state, next); },
-    setKeyboardLedState() {},
-    setPasteModeEnabled() {},
-  };
-  const modules = {
-    react,
-    "@/hooks/hidRpc": {},
-    "@/notifications": { default: { error() {} } },
-    "@localizations/messages.js": { m: {} },
-    "@/hooks/stores": {
-      useRTCStore: selector => selector({ rpcHidChannel: channel }),
-      useHidStore: selector => selector(store),
-      hidKeyBufferSize: 6,
-      hidErrorRollOver: 1,
-    },
-    "@/hooks/useHidRpc": { useHidRpc: () => ({ ...transport, rpcHidReady: channel.readyState === "open" }) },
-    "@/hooks/useJsonRpc": { useJsonRpc: () => ({ send(method, params, callback) {
-      assert.equal(method, "keyboardReport");
-      reportKeyboardEvent([...params.keys], params.modifier);
-      callback({ result: {} });
-    } }) },
-    "@/keyboardMappings": mappingContext.exports,
-    "@/utils": { sleep: async () => {} },
-  };
   const context = vm.createContext({
-    exports: {},
-    require(name) { assert.ok(name in modules, `unexpected module ${name}`); return modules[name]; },
+    ...react,
+    keys,
+    modifiers,
+    eventKeyCode,
+    useRTCStore: selector => selector({ rpcHidChannel: channel }),
+    useHidStore: selector => selector({ setPasteModeEnabled() {} }),
+    hidKeyBufferSize: 6,
+    useHidRpc: () => ({ ...transport, rpcHidReady: channel.readyState === "open" }),
     console: { debug() {}, warn() {}, error() {} },
     AbortController,
     document: new EventTarget(),
     window: new EventTarget(),
-    setInterval(fn) { const id = ++timerId; timers.set(id, fn); return id; },
-    clearInterval(id) { timers.delete(id); },
-    setTimeout() { throw new Error("Caps Lock must not schedule a delayed release"); },
+    setInterval(fn) {
+      const id = ++timerId;
+      timers.set(id, fn);
+      return id;
+    },
+    clearInterval(id) {
+      timers.delete(id);
+    },
+    setTimeout() {
+      throw new Error("Caps Lock must not schedule a delayed release");
+    },
     clearTimeout() {},
   });
-  vm.runInContext(compile(keyboard), context);
+  vm.runInContext(keyboardScript, context);
   function render() {
     refIndex = 0;
-    const api = context.exports.default();
+    const api = context.useKeyboard();
     Object.assign(context, {
-      ...react, keys, useMemo: fn => fn(), isMac: () => mac, isWindows: () => false,
+      ...react,
+      keys,
+      useMemo: fn => fn(),
+      isMac: () => mac,
+      isWindows: () => false,
       useEffect(fn, deps) {
         if (!effectDeps || deps.some((dep, i) => dep !== effectDeps[i])) fn();
         effectDeps = deps;
       },
       peerConnection: channel,
       resetKeyboardState: api.resetKeyboardState,
-      isOcrMode: ocr, isKeyboardLockActive: true,
-      getAdjustedKeyCode: e => e.code,
-      useKeyboardLayout: () => null, useState: () => [null, () => {}],
-      isFullscreen: false, typingField: null, watching: false, osServices: false,
-      typeText() {}, useTypeByCharacter: () => ({ hidKey: (_e, code) => keys[code], keyDown: () => false, keyUp: () => false, beforePress() {} }),
-      audioAutoplayBlocked: false, guestClipboard: false, copyFromGuest() {},
-      takesClipboardChord: () => false, agentWatching: () => false,
-      useAgentStore: { getState: () => ({}) }, pasteHandler() {},
+      isOcrMode: ocr,
+      isKeyboardLockActive: true,
+      releaseHeldKey: api.releaseHeldKey,
+      useKeyboardLayout: () => null,
+      useState: () => [null, () => {}],
+      isFullscreen: false,
+      pasteField: null,
+      typingField,
+      watching: false,
+      osServices: false,
+      typeText() {},
+      useTypeByCharacter: ({ field }) => ({
+        hidKey: (_e, code) => keys[code],
+        keyDown: () => false,
+        keyUp: (_e, key) => !!field && key === keys.CapsLock,
+        beforePress: key => !!field && key === keys.CapsLock,
+      }),
+      audioAutoplayBlocked: false,
+      guestClipboard: false,
+      copyFromGuest() {},
+      takesClipboardChord: () => false,
+      agentWatching: () => false,
+      useAgentStore: { getState: () => ({}) },
+      pasteHandler() {},
       handleKeyPress: api.handleKeyPress,
     });
     // Execute production platform/ref declarations, retaining actual hook refs
     // across callback re-registration just as React does.
-    const declarations = video.slice(video.indexOf("  // AltGr Fix"), video.indexOf("  useResizeObserver("));
+    const declarations = video.slice(
+      video.indexOf("  // AltGr Fix"),
+      video.indexOf("  useResizeObserver("),
+    );
     assert.ok(declarations.includes("isWindowsClient"));
-    vm.runInContext(compile(declarations.replaceAll("const ", "var ")), context);
-    const start = video.includes("  const resetKeyboardInput = useCallback(")
-      ? video.indexOf("  const resetKeyboardInput = useCallback(")
-      : video.includes("  const handlePhysicalCapsLock = useCallback(")
-        ? video.indexOf("  const handlePhysicalCapsLock = useCallback(")
-        : video.indexOf("  const keyDownHandler = useCallback(");
+    vm.runInContext(stripTypeScriptTypes(declarations.replaceAll("const ", "var ")), context);
+    const start = video.indexOf("  // A click or key on the video is a user gesture");
     const end = video.indexOf("  const videoKeyUpHandler = useCallback(", start);
     assert.ok(start >= 0 && end > start, "actual event handler extraction");
-    vm.runInContext(compile(video.slice(start, end).replaceAll("const ", "var ")), context);
+    vm.runInContext(
+      stripTypeScriptTypes(video.slice(start, end).replaceAll("const ", "var ")),
+      context,
+    );
     // Install the real keyboard event effect, including abort cleanup. This
     // tests focus/blur/visibility wiring, not a hand-written lifecycle model.
-    const setup = video.slice(video.indexOf("  // Setup Keyboard Events"), video.indexOf("  // Setup Video Event Listeners"));
+    const setup = video.slice(
+      video.indexOf("  // Setup Keyboard Events"),
+      video.indexOf("  // Setup Video Event Listeners"),
+    );
     assert.ok(setup.includes("setupKeyboardEvents"));
     listenerCleanup?.();
-    context.useEffect = fn => { listenerCleanup = fn(); };
-    vm.runInContext(compile(setup), context);
+    context.useEffect = fn => {
+      listenerCleanup = fn();
+    };
+    vm.runInContext(stripTypeScriptTypes(setup), context);
     return api;
   }
   let api = render();
   return {
-    reports, timers,
-    get held() { return [...held]; },
-    get caps() { return caps; },
+    reports,
+    timers,
+    get held() {
+      return [...held];
+    },
+    get caps() {
+      return caps;
+    },
     event(type, capsLock, extra = {}) {
       const e = {
-        code: "CapsLock", key: "CapsLock", type: type === "down" ? "keydown" : "keyup", metaKey: false,
-        repeat: false, timeStamp: 0, preventDefault() {},
+        code: "CapsLock",
+        key: "CapsLock",
+        type: type === "down" ? "keydown" : "keyup",
+        metaKey: false,
+        repeat: false,
+        timeStamp: 0,
+        preventDefault() {},
         getModifierState: name => name === "CapsLock" && capsLock,
         ...extra,
       };
@@ -160,10 +190,26 @@ function fixture({ mac = true, remoteCaps = false } = {}) {
     reset: () => context.window.dispatchEvent(new Event("blur")),
     visibility: () => context.document.dispatchEvent(new Event("visibilitychange")),
     focus: () => context.document.dispatchEvent(new Event("focusin")),
-    setOcr(value) { ocr = value; api = render(); },
-    unmount() { listenerCleanup?.(); api.cleanup(); },
-    rerender() { api = render(); },
-    disconnect() { channel.readyState = "closed"; held.clear(); api.cleanup(); },
+    setOcr(value) {
+      ocr = value;
+      api = render();
+    },
+    setTyping(value) {
+      typingField = value ? {} : null;
+      api = render();
+    },
+    unmount() {
+      listenerCleanup?.();
+      api.cleanup();
+    },
+    rerender() {
+      api = render();
+    },
+    disconnect() {
+      channel.readyState = "closed";
+      held.clear();
+      api.cleanup();
+    },
     reconnect() {
       channel = { readyState: "open", generation: channel.generation + 1 };
       api = render();
@@ -273,9 +319,13 @@ for (const gap of ["visibility", "focus", "ocr", "replacement"]) {
     const f = fixture();
     await f.event("down", true);
     const count = f.reports.length;
-    if (gap === "ocr") { f.setOcr(true); f.setOcr(false); }
-    else if (gap === "replacement") { f.disconnect(); f.reconnect(); }
-    else f[gap]();
+    if (gap === "ocr") {
+      f.setOcr(true);
+      f.setOcr(false);
+    } else if (gap === "replacement") {
+      f.disconnect();
+      f.reconnect();
+    } else f[gap]();
     // visibility retains the existing full reset; all other observation-only
     // events send no keyboard reports.
     assert.equal(f.reports.length, count + (gap === "visibility" ? 1 : 0));
@@ -334,14 +384,19 @@ test("changed ordinary metadata invalidates an old paired-down across two gaps",
   // Second unseen change: Caps on elsewhere. A new Chromium up disables it.
   const count = f.reports.length;
   await f.event("up", false);
-  assert.equal(f.reports.length, count + 2, "new up-only press must not be mistaken for old release");
+  assert.equal(
+    f.reports.length,
+    count + 2,
+    "new up-only press must not be mistaken for old release",
+  );
   assert.equal(f.caps, false);
   assert.deepEqual(f.held, []);
 });
 
 test("ordinary letters and Shift retain their existing semantics", async () => {
   const f = fixture();
-  for (const key of ["ShiftLeft", "KeyA", "Digit1"]) await f.event("down", false, { code: key, key });
+  for (const key of ["ShiftLeft", "KeyA", "Digit1"])
+    await f.event("down", false, { code: key, key });
   assert.deepEqual(new Set(f.held), new Set([keys.ShiftLeft, keys.KeyA, keys.Digit1]));
   for (const key of ["Digit1", "KeyA", "ShiftLeft"]) await f.event("up", false, { code: key, key });
   assert.deepEqual(f.held, []);
@@ -358,4 +413,17 @@ test("virtual/macro-ready pulses bypass DOM normalization", async () => {
   }
   assert.equal(f.reports.length, 8);
   assert.equal(f.timers.size, 0);
+});
+
+test("type-by-character handles local Caps itself and resumes physical observation on exit", async () => {
+  const f = fixture();
+  await f.event("down", true);
+  f.setTyping(true);
+  await f.event("up", false);
+  await f.event("down", true);
+  assert.equal(f.reports.length, 2);
+  f.setTyping(false);
+  await f.event("down", true);
+  assert.equal(f.reports.length, 4);
+  assert.equal(f.caps, false);
 });

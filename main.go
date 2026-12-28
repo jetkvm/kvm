@@ -2,6 +2,7 @@ package kvm
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 	"net/http"
 	"os"
@@ -80,6 +81,9 @@ func Main() {
 
 	http.DefaultClient.Timeout = 1 * time.Minute
 
+	// NetBird uses the system pool for gRPC and relay connections. On devices
+	// without an OS certificate bundle, use the same roots as the HTTP client.
+	x509.SetFallbackRoots(rootcerts.ServerCertPool())
 	err = rootcerts.UpdateDefaultTransport()
 	if err != nil {
 		logger.Warn().Err(err).Msg("failed to load Root CA certificates")
@@ -111,6 +115,9 @@ func Main() {
 		logger.Error().Err(err).Msg("failed to initialize mDNS")
 	}
 
+	setProcTitle("initWireguard")
+	initWireguard()
+
 	setProcTitle("initPrometheus")
 	initPrometheus()
 	if err := setInitialVirtualMediaState(); err != nil {
@@ -123,6 +130,8 @@ func Main() {
 	initJiggler()
 
 	initTailscale()
+	initNetbird()
+	initVNC()
 
 	// Initialize MQTT
 	initMQTT()
@@ -149,7 +158,7 @@ func Main() {
 				continue
 			}
 
-			if currentSession != nil {
+			if currentSession != nil || vncViewers() > 0 {
 				logger.Debug().Msg("skipping update since a session is active")
 				time.Sleep(1 * time.Minute)
 				continue

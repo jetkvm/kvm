@@ -1,10 +1,5 @@
-import {
-  captureHardwareState,
-  configureTestUSB,
-  restoreHardwareState,
-  type HardwareState,
-} from "../helpers/hardware-state";
 import { test, expect } from "@playwright/test";
+
 import {
   callJsonRpc,
   skipWithoutRpc,
@@ -13,6 +8,12 @@ import {
   waitForWebRTCReady,
   waitForVideoDimensions,
 } from "../helpers";
+import {
+  captureHardwareState,
+  configureTestUSB,
+  restoreHardwareState,
+  type HardwareState,
+} from "../helpers/hardware-state";
 import { createRemoteAgent, type AudioDeviceInfo, skipWithoutRemoteHost } from "./remote-agent";
 import { remoteHostSetDPMS } from "./shared";
 

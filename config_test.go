@@ -10,6 +10,8 @@ import (
 	"github.com/guregu/null/v6"
 	"github.com/jetkvm/kvm/internal/native"
 	"github.com/jetkvm/kvm/internal/network/types"
+
+	"github.com/jetkvm/kvm/internal/usbgadget"
 )
 
 func TestRedactConfigForDiagnosticsLeavesOutSecrets(t *testing.T) {
@@ -18,6 +20,7 @@ func TestRedactConfigForDiagnosticsLeavesOutSecrets(t *testing.T) {
 		CloudToken:     "secret-cloud-token",
 		LocalAuthToken: "secret-local-auth-token",
 		HashedPassword: "secret-hashed-password",
+		VNCPassword:    "secretvn",
 		GoogleIdentity: "secret-google-identity",
 		MqttConfig:     &MQTTConfig{Username: "mqtt-user", Password: "secret-mqtt-password"},
 		NetworkConfig:  &types.NetworkConfig{HTTPProxy: null.StringFrom(proxy)},
@@ -36,6 +39,7 @@ func TestRedactConfigForDiagnosticsLeavesOutSecrets(t *testing.T) {
 		"secret-cloud-token",
 		"secret-local-auth-token",
 		"secret-hashed-password",
+		"secretvn",
 		"secret-google-identity",
 		"secret-mqtt-password",
 		"secret-proxy-password",
@@ -54,6 +58,7 @@ func TestRedactConfigForDiagnosticsLeavesOutSecrets(t *testing.T) {
 	if original.CloudToken != "secret-cloud-token" ||
 		original.LocalAuthToken != "secret-local-auth-token" ||
 		original.HashedPassword != "secret-hashed-password" ||
+		original.VNCPassword != "secretvn" ||
 		original.GoogleIdentity != "secret-google-identity" ||
 		original.MqttConfig.Password != "secret-mqtt-password" ||
 		original.NetworkConfig.HTTPProxy.String != proxy ||
@@ -100,6 +105,43 @@ func TestSetKeyboardMacrosLimitsChangedStepsToOneKeyboardReport(t *testing.T) {
 	}
 }
 
+func TestLoadConfigUSBMedia(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
+	for _, c := range []struct {
+		name, saved        string
+		camera, microphone bool
+	}{
+		{"first boot", "", true, true},
+		{"no USB settings", `{}`, true, true},
+		{"older keyboard-only layout", `{"usb_devices":{"keyboard":true,"absolute_mouse":false,"relative_mouse":false,"mass_storage":false,"audio":false}}`, false, false},
+		{"previous defaults", `{"usb_devices":{"camera":false,"microphone":false}}`, false, false},
+		{"camera only", `{"usb_devices":{"camera":true,"microphone":false}}`, true, false},
+		{"microphone only", `{"usb_devices":{"camera":false,"microphone":true}}`, false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+			if c.saved != "" {
+				if err := os.WriteFile(configPath, []byte(c.saved), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			config = nil
+			LoadConfig()
+			d := config.UsbDevices
+			if d.Camera != c.camera || d.Microphone != c.microphone {
+				t.Errorf("loaded camera=%t microphone=%t, want camera=%t microphone=%t", d.Camera, d.Microphone, c.camera, c.microphone)
+			}
+			if c.saved != "" {
+				data, err := os.ReadFile(configPath)
+				if err != nil || string(data) != c.saved {
+					t.Errorf("startup changed the saved config: %s, %v", data, err)
+				}
+			}
+		})
+	}
+}
+
 func TestLoadConfigMovesJetKVMEDIDsFromJETToCID(t *testing.T) {
 	previousConfig, previousPath := config, configPath
 	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
@@ -143,5 +185,103 @@ func TestLoadConfigReplacesAnUnknownKeyboardLayout(t *testing.T) {
 		if config.KeyboardLayout != want {
 			t.Errorf("saved layout %q loaded as %q, want %q", saved, config.KeyboardLayout, want)
 		}
+	}
+}
+
+func TestLoadConfigPointerType(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
+	for saved, want := range map[string]usbgadget.PointerType{
+		`{}`:                             usbgadget.PointerMouse,
+		`{"usb_pointer_type":"touch"}`:   usbgadget.PointerTouch,
+		`{"usb_pointer_type":"gamepad"}`: usbgadget.PointerMouse,
+	} {
+		configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+		if err := os.WriteFile(configPath, []byte(saved), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		config = nil
+		LoadConfig()
+		if config.UsbPointerType != want {
+			t.Errorf("%s: pointer type %q, want %q", saved, config.UsbPointerType, want)
+		}
+		if got := effectiveUsbDevices().PointerType; got != want {
+			t.Errorf("%s: the gadget gets %q, want %q", saved, got, want)
+		}
+	}
+}
+
+func TestSaveConfigNeverLeavesAPartialFile(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath = previousConfig, previousPath })
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	stored := getDefaultConfig()
+	stored.HashedPassword = "password-hash"
+	config = &stored
+	if err := SaveConfig(); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := os.Stat(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf("the config has mode %o, want 600", mode)
+	}
+
+	saved, stopped := make(chan error, 1), make(chan struct{})
+	t.Cleanup(func() { <-stopped })
+	go func() {
+		defer close(stopped)
+		for range 200 {
+			if err := SaveConfig(); err != nil {
+				saved <- err
+				return
+			}
+		}
+		saved <- nil
+	}()
+	for {
+		data, err := os.ReadFile(configPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var read Config
+		if err := json.Unmarshal(data, &read); err != nil {
+			t.Fatalf("read %d bytes during a save: %v", len(data), err)
+		}
+		if read.HashedPassword != stored.HashedPassword {
+			t.Fatal("the password is missing during a save")
+		}
+		select {
+		case err := <-saved:
+			if err != nil {
+				t.Fatal(err)
+			}
+			return
+		default:
+		}
+	}
+}
+
+func TestFactoryResetStopsLaterSaves(t *testing.T) {
+	previousConfig, previousPath := config, configPath
+	t.Cleanup(func() { config, configPath, configRemoved = previousConfig, previousPath, false })
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+	stored := getDefaultConfig()
+	config = &stored
+	if err := SaveConfig(); err != nil {
+		t.Fatal(err)
+	}
+
+	if errs := removeUserData([]string{configPath}); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	if err := SaveConfig(); err == nil {
+		t.Error("a save after the reset reports success")
+	}
+	if _, err := os.Stat(configPath); !os.IsNotExist(err) {
+		t.Errorf("the config exists after the reset: %v", err)
 	}
 }

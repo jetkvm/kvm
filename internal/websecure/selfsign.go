@@ -8,7 +8,8 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"net"
-	"strings"
+	"net/netip"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -18,14 +19,16 @@ import (
 const selfSignerCAMagicName = "__ca__"
 
 type SelfSigner struct {
-	store *CertStore
-	log   *zerolog.Logger
+	store    *CertStore
+	log      *zerolog.Logger
+	signLock sync.Mutex
 
 	caInfo pkix.Name
 
 	DefaultDomain string
 	DefaultOrg    string
 	DefaultOU     string
+	EarliestIssue time.Time
 }
 
 func NewSelfSigner(
@@ -54,8 +57,19 @@ func (s *SelfSigner) getCA() *tls.Certificate {
 	return s.createSelfSignedCert(selfSignerCAMagicName)
 }
 
+func (s *SelfSigner) expired(cert *tls.Certificate) bool {
+	leaf := cert.Leaf
+	if leaf == nil {
+		var err error
+		if leaf, err = x509.ParseCertificate(cert.Certificate[0]); err != nil {
+			return false
+		}
+	}
+	return !leaf.IsCA && leaf.Issuer.CommonName == s.caInfo.CommonName && time.Now().After(leaf.NotAfter)
+}
+
 func (s *SelfSigner) createSelfSignedCert(hostname string) *tls.Certificate {
-	if tlsCert := s.store.certificates[hostname]; tlsCert != nil {
+	if tlsCert := s.store.GetCertificate(hostname); tlsCert != nil && !s.expired(tlsCert) {
 		return tlsCert
 	}
 
@@ -82,6 +96,9 @@ func (s *SelfSigner) createSelfSignedCert(hostname string) *tls.Certificate {
 	}
 
 	notBefore := time.Now()
+	if notBefore.Before(s.EarliestIssue) {
+		notBefore = s.EarliestIssue
+	}
 	notAfter := notBefore.AddDate(1, 0, 0)
 
 	serialNumber, err := generateSerialNumber()
@@ -165,27 +182,38 @@ func (s *SelfSigner) createSelfSignedCert(hostname string) *tls.Certificate {
 	return tlsCert
 }
 
-// GetCertificate returns the certificate for the given hostname
-// returns nil if the certificate is not found
-func (s *SelfSigner) GetCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
+func (s *SelfSigner) hostnameFor(info *tls.ClientHelloInfo) string {
 	var hostname string
 	if info.ServerName != "" && info.ServerName != selfSignerCAMagicName {
 		hostname = info.ServerName
 	} else {
-		hostname = strings.Split(info.Conn.LocalAddr().String(), ":")[0]
+		address := info.Conn.LocalAddr().String()
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			host = address
+		}
+		if ip, err := netip.ParseAddr(host); err == nil {
+			return ip.WithZone("").String()
+		}
+		hostname = host
 	}
 
-	s.log.Info().Str("hostname", hostname).Strs("supported_protos", info.SupportedProtos).Msg("TLS handshake")
-
-	// convert hostname to punycode
 	h, err := idna.Lookup.ToASCII(hostname)
 	if err != nil {
 		s.log.Warn().Str("hostname", hostname).Err(err).Str("remote_addr", info.Conn.RemoteAddr().String()).Msg("Hostname is not valid")
-		hostname = s.DefaultDomain
-	} else {
-		hostname = h
+		return s.DefaultDomain
 	}
+	return h
+}
 
-	cert := s.createSelfSignedCert(hostname)
-	return cert, nil
+// GetCertificate returns the certificate for the given hostname
+// returns nil if the certificate is not found
+func (s *SelfSigner) GetCertificate(info *tls.ClientHelloInfo) (*tls.Certificate, error) {
+	hostname := s.hostnameFor(info)
+
+	s.log.Info().Str("hostname", hostname).Strs("supported_protos", info.SupportedProtos).Msg("TLS handshake")
+
+	s.signLock.Lock()
+	defer s.signLock.Unlock()
+	return s.createSelfSignedCert(hostname), nil
 }

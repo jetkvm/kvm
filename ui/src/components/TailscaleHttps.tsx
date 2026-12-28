@@ -1,11 +1,13 @@
-import { LuExternalLink } from "react-icons/lu";
+import { ArrowSquareOutIcon } from "@phosphor-icons/react/ArrowSquareOut";
+import { LockKeyholeMinimalisticIcon } from "@solar-icons/react/bold/lock-keyhole-minimalistic";
+import { GlobalIcon } from "@solar-icons/react/linear/global";
 
 import { Button, LinkButton } from "@components/Button";
 import { ConfirmDialog } from "@components/ConfirmDialog";
-import LoadingSpinner from "@components/LoadingSpinner";
+import { TailscaleIcon } from "@components/Icons";
+import { SettingsItem } from "@components/SettingsItem";
 import type { TailscaleStatus } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
-import { cx } from "@/cva.config";
 
 export type TailnetState =
   | "off"
@@ -38,7 +40,7 @@ export interface TailscaleHttpsActions {
   onTailscaleSettings: () => void;
 }
 
-const defaultControlURL = "https://controlplane.tailscale.com";
+export const defaultControlURL = "https://controlplane.tailscale.com";
 const tailnetAdminDNS = "https://login.tailscale.com/admin/dns";
 
 export function tailnetState(status: TailscaleStatus | null): TailnetState {
@@ -58,29 +60,7 @@ export function certState(cert: TailscaleCertState | undefined): CertState {
   return cert?.state ?? "off";
 }
 
-type Tone = "ok" | "attention" | "error" | "plain";
-
-const toneClass: Record<Tone, string> = {
-  ok: "text-green-700 dark:text-green-400",
-  attention: "text-amber-700 dark:text-amber-400",
-  error: "text-red-600 dark:text-red-400",
-  plain: "text-slate-700 dark:text-slate-300",
-};
-
-function Status({ tone, text, spinner }: { tone: Tone; text: string; spinner?: boolean }) {
-  return (
-    <span className={cx("flex items-center gap-x-1.5 text-sm font-medium", toneClass[tone])}>
-      {spinner && <LoadingSpinner className="size-3.5" />}
-      {text}
-    </span>
-  );
-}
-
-function Row({ children }: { children: React.ReactNode }) {
-  return <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">{children}</div>;
-}
-
-function formatRetryAfter(retryAfter: string) {
+export function formatRetryAfter(retryAfter: string) {
   return new Date(retryAfter).toLocaleString(undefined, {
     month: "short",
     day: "numeric",
@@ -96,142 +76,134 @@ export function TailscaleHttpsState({
   facts: TailscaleHttpsFacts;
   actions: TailscaleHttpsActions;
 }) {
+  const tailscaleSettings = (text: string) => (
+    <Button size="SM" theme="light" text={text} onClick={actions.onTailscaleSettings} />
+  );
+
   switch (facts.tailnet) {
     case "off":
       return (
-        <Row>
-          <Status tone="attention" text={m.access_tls_tailscale_off()} />
-          <Button
-            size="XS"
-            theme="light"
-            text={m.access_tls_tailscale_set_up()}
-            onClick={actions.onTailscaleSettings}
-          />
-        </Row>
+        <SettingsItem
+          status="attention"
+          title={m.access_tls_tailscale_off()}
+          action={tailscaleSettings(m.access_tls_tailscale_set_up())}
+        />
       );
     case "needsLogin":
+      return (
+        <SettingsItem
+          status="attention"
+          title={m.access_tls_tailscale_needs_login()}
+          action={tailscaleSettings(m.access_tls_tailscale_settings())}
+        />
+      );
     case "needsApproval":
       return (
-        <Row>
-          <Status
-            tone="attention"
-            text={
-              facts.tailnet === "needsLogin"
-                ? m.access_tls_tailscale_needs_login()
-                : m.access_tls_tailscale_needs_approval()
-            }
-          />
-          <Button
-            size="XS"
-            theme="light"
-            text={m.access_tls_tailscale_settings()}
-            onClick={actions.onTailscaleSettings}
-          />
-        </Row>
+        <SettingsItem
+          status="attention"
+          title={m.access_tls_tailscale_needs_approval()}
+          action={tailscaleSettings(m.access_tls_tailscale_settings())}
+        />
       );
     case "connecting":
-      return (
-        <Row>
-          <Status tone="plain" spinner text={m.access_tls_tailscale_connecting()} />
-        </Row>
-      );
+      return <SettingsItem loading title={m.access_tls_tailscale_connecting()} />;
     case "noCerts":
-      return (
-        <Row>
-          <Status tone="plain" text={m.access_tls_tailscale_no_certs()} />
-        </Row>
-      );
+      return <SettingsItem title={m.access_tls_tailscale_no_certs()} />;
     case "certsOff":
       return (
-        <Row>
-          <Status tone="attention" text={m.access_tls_tailscale_certs_off()} />
-          <LinkButton
-            size="XS"
-            theme="light"
-            text={m.access_tls_tailscale_turn_on_in_tailscale()}
-            TrailingIcon={LuExternalLink}
-            to={tailnetAdminDNS}
-            target="_blank"
-          />
-        </Row>
+        <SettingsItem
+          status="attention"
+          title={m.access_tls_tailscale_certs_off()}
+          action={
+            <LinkButton
+              size="SM"
+              theme="light"
+              text={m.access_tls_tailscale_turn_on_in_tailscale()}
+              TrailingIcon={ArrowSquareOutIcon}
+              to={tailnetAdminDNS}
+              target="_blank"
+            />
+          }
+        />
       );
   }
 
   switch (facts.cert) {
     case "getting":
-      return (
-        <Row>
-          <Status
-            tone="plain"
-            spinner
-            text={m.access_tls_tailscale_getting({ name: facts.name })}
-          />
-        </Row>
-      );
+      return <SettingsItem loading title={m.access_tls_tailscale_getting({ name: facts.name })} />;
     case "failed":
       return (
-        <div className="space-y-1">
-          <Row>
-            <Status tone="error" text={m.access_tls_tailscale_failed()} />
+        <SettingsItem
+          status="error"
+          title={m.access_tls_tailscale_failed()}
+          description={
+            facts.retryAfter
+              ? m.access_tls_tailscale_rate_limited({ time: formatRetryAfter(facts.retryAfter) })
+              : m.access_tls_tailscale_unreachable()
+          }
+          action={
             <Button
-              size="XS"
+              size="SM"
               theme="light"
               text={m.access_tls_tailscale_try_again()}
               onClick={actions.onRetry}
             />
-          </Row>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            {facts.retryAfter
-              ? m.access_tls_tailscale_rate_limited({
-                  time: formatRetryAfter(facts.retryAfter),
-                })
-              : m.access_tls_tailscale_unreachable()}
-          </p>
-        </div>
+          }
+        />
       );
     case "on":
       return (
-        <Row>
-          <Status tone="ok" text={m.access_tls_tailscale_trusted({ name: facts.name })} />
-          {!facts.openedOnName && (
-            <LinkButton
-              size="XS"
-              theme="light"
-              text={m.access_tls_tailscale_open()}
-              TrailingIcon={LuExternalLink}
-              to={`https://${facts.name}`}
-              target="_blank"
-            />
-          )}
-        </Row>
+        <SettingsItem
+          status="ok"
+          title={m.access_tls_tailscale_trusted({ name: facts.name })}
+          action={
+            !facts.openedOnName && (
+              <LinkButton
+                size="SM"
+                theme="light"
+                text={m.access_tls_tailscale_open()}
+                TrailingIcon={ArrowSquareOutIcon}
+                to={`https://${facts.name}`}
+                target="_blank"
+              />
+            )
+          }
+        />
       );
     case "off":
       return (
-        <Button
-          size="SM"
-          theme="primary"
-          text={m.access_tls_tailscale_turn_on()}
-          onClick={actions.onTurnOn}
+        <SettingsItem
+          title={facts.name}
+          action={
+            <Button
+              size="SM"
+              theme="primary"
+              text={m.access_tls_tailscale_turn_on()}
+              onClick={actions.onTurnOn}
+            />
+          }
         />
       );
   }
 }
 
-function PublicLogEntry({ name }: { name: string }) {
-  const today = new Date().toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+export function TailnetNameScope({ name }: { name: string }) {
   return (
-    <div className="overflow-hidden rounded-md border border-slate-800/15 text-sm dark:border-slate-300/20">
-      <div className="bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-400">
-        {m.access_tls_tailscale_public_log()}
+    <div className="divide-y divide-line well text-[13px] leading-5">
+      <div className="flex items-center gap-x-2.5 px-3 py-2.5">
+        <TailscaleIcon className="size-4" />
+        <span className="font-mono text-xs break-all text-ink">{name}</span>
       </div>
-      <div className="space-y-0.5 px-3 py-2">
-        <div className="font-mono text-xs break-all text-slate-950 dark:text-white">{name}</div>
-        <div className="text-xs text-slate-500 dark:text-slate-400">Let's Encrypt · {today}</div>
-      </div>
+      <ul className="space-y-1.5 px-3 py-2.5">
+        <li className="flex items-start gap-x-2.5 text-ink">
+          <LockKeyholeMinimalisticIcon className="mt-0.5 size-4 shrink-0 text-accent-ink" />
+          {m.access_tls_tailscale_dialog_private()}
+        </li>
+        <li className="flex items-start gap-x-2.5 text-ink-subtle">
+          <GlobalIcon className="mt-0.5 size-4 shrink-0" />
+          {m.access_tls_tailscale_dialog_public()}
+        </li>
+      </ul>
     </div>
   );
 }
@@ -252,17 +224,13 @@ export function TailscaleHttpsDialog({
       open={open}
       onClose={onClose}
       variant="info"
+      wide
       title={m.access_tls_tailscale_dialog_title()}
       description={m.access_tls_tailscale_dialog_description()}
       confirmText={m.access_tls_tailscale_turn_on()}
       onConfirm={onConfirm}
     >
-      <div className="space-y-2">
-        <PublicLogEntry name={name} />
-        <p className="text-sm text-slate-700 dark:text-slate-300">
-          {m.access_tls_tailscale_dialog_scope()}
-        </p>
-      </div>
+      <TailnetNameScope name={name} />
     </ConfirmDialog>
   );
 }

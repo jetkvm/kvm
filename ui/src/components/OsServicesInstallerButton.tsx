@@ -1,14 +1,10 @@
-import LoadingSpinner from "@components/LoadingSpinner";
+import { WifiSlashIcon } from "@phosphor-icons/react/WifiSlash";
+
 import { Button } from "@components/Button";
 import { SplitButtonCaret, SplitButtonGroup, SplitButtonPrimary } from "@components/SplitButton";
 import { useCapability } from "@hooks/stores";
 import { useOsServicesInstaller, useOsServicesInstallerCard } from "@hooks/useOsServicesInstaller";
-import { cx } from "@/cva.config";
 import { m } from "@localizations/messages.js";
-
-const Spinner = ({ className }: { className: string | undefined }) => (
-  <LoadingSpinner className={cx(className, "animate-spin")} />
-);
 
 // "Mount installer" mounts the installer disc in the KVM's firmware at once.
 // On a device with removable storage its menu saves the offline installer
@@ -36,7 +32,6 @@ export default function OsServicesInstallerButton({
         theme={theme}
         text={m.os_services_install_button()}
         loading={installer.mounting}
-        disabled={installer.mounting}
         onClick={() => void installer.mount()}
         data-testid={testId}
       />
@@ -48,8 +43,7 @@ export default function OsServicesInstallerButton({
         theme={theme}
         size="SM"
         label={m.os_services_install_button()}
-        icon={installer.mounting ? Spinner : undefined}
-        disabled={installer.mounting}
+        loading={installer.mounting}
         onClick={() => void installer.mount()}
         data-testid={testId}
       />
@@ -68,5 +62,25 @@ export default function OsServicesInstallerButton({
         ]}
       />
     </SplitButtonGroup>
+  );
+}
+
+export function OsServicesOfflineInstaller({
+  installer,
+}: {
+  installer: ReturnType<typeof useOsServicesInstaller>;
+}) {
+  const removableStorage = useCapability("removable_storage");
+  if (!removableStorage) return null;
+  return (
+    <Button
+      size="XS"
+      theme="blank"
+      text={m.os_services_install_offline()}
+      LeadingIcon={WifiSlashIcon}
+      disabled={installer.mounting}
+      onClick={() => void installer.mountOffline()}
+      data-testid="os-services-mount-offline-installer"
+    />
   );
 }

@@ -70,7 +70,7 @@ test("the rebooting overlay redirects when the signaling socket reopens first", 
     }),
   ]);
   holdHealthCheck = true;
-  await expect(page.getByText("Device is Rebooting")).toBeVisible();
+  await expect(page.getByText("This JetKVM is rebooting")).toBeVisible();
   await waitForDeviceReady(getDeviceHost(), 90_000);
 
   await expect

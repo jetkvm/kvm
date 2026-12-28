@@ -268,7 +268,7 @@ export async function getLocalVersion(options?: Partial<JsonRpcCallOptions>): Pr
 export type UpdateComponent = "app" | "system";
 export type UpdateComponents = Partial<Record<UpdateComponent, string>>;
 
-export interface updateParams {
+interface updateParams {
   components?: UpdateComponents;
 }
 

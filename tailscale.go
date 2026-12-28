@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jetkvm/kvm/internal/tailscale"
 )
@@ -19,7 +20,10 @@ var (
 	}
 )
 
+const tailscaleScriptNamesEvery = 30 * time.Second
+
 func initTailscale() {
+	go refreshTailscaleScriptNames()
 	if !config.TailscaleEnabled {
 		return
 	}
@@ -32,6 +36,27 @@ func initTailscale() {
 		_ = startTailscaleLocked("")
 		broadcastTailscaleStatus(tailscaleStatusLocked())
 	}()
+}
+
+func refreshTailscaleScriptNames() {
+	ticker := time.NewTicker(tailscaleScriptNamesEvery)
+	defer ticker.Stop()
+	for ; ; <-ticker.C {
+		readTailscaleNamesWithoutNode()
+	}
+}
+
+func readTailscaleNamesWithoutNode() {
+	tailscaleMu.Lock()
+	defer tailscaleMu.Unlock()
+	if tailscaleNode == nil {
+		setTailscaleHostNames(tailscaleStatusLocked())
+	}
+}
+
+func tailscaleStatusChanged(status *tailscale.Status) {
+	setTailscaleHostNames(status)
+	broadcastTailscaleStatus(status)
 }
 
 func startTailscaleLocked(authKey string) error {
@@ -50,10 +75,12 @@ func startTailscaleLocked(authKey string) error {
 		Hostname:   tailscaleHostname(),
 		ControlURL: config.TailscaleControlURL,
 		AuthKey:    authKey,
+		ExitNode:   config.TailscaleExitNode,
 		OpenLink:   tailscaleOpenLink,
 		Logf:       tailscaleLogf,
+		Errorf:     tailscaleErrorf,
 		Debugf:     tailscaleDebugf,
-		OnChange:   broadcastTailscaleStatus,
+		OnChange:   tailscaleStatusChanged,
 	})
 	if tailscaleStartErr != nil {
 		tailscaleNode = nil
@@ -70,12 +97,15 @@ func stopTailscaleLocked() {
 		tailscaleLogger.Warn().Err(err).Msg("failed to stop tailscale")
 	}
 	tailscaleNode = nil
+	setTailscaleHostNames(nil)
 }
 
 func logoutTailscaleLocked(controlURL string) error {
 	if node := tailscaleNode; node != nil {
 		tailscaleNode = nil
-		return node.Logout()
+		err := node.Logout()
+		setTailscaleHostNames(nil)
+		return err
 	}
 	if tailscale.CheckInstalled() {
 		return nil
@@ -85,8 +115,23 @@ func logoutTailscaleLocked(controlURL string) error {
 		Hostname:   tailscaleHostname(),
 		ControlURL: controlURL,
 		Logf:       tailscaleLogf,
+		Errorf:     tailscaleErrorf,
 		Debugf:     tailscaleDebugf,
 	})
+}
+
+func restartTailscaleForHostname() {
+	tailscaleMu.Lock()
+	defer tailscaleMu.Unlock()
+
+	if tailscaleNode == nil {
+		return
+	}
+
+	tailscaleLogger.Info().Str("hostname", tailscaleHostname()).Msg("restarting tailscale with the new hostname")
+	stopTailscaleLocked()
+	_ = startTailscaleLocked("")
+	broadcastTailscaleStatus(tailscaleStatusLocked())
 }
 
 func tailscaleHostname() string {
@@ -98,6 +143,10 @@ func tailscaleHostname() string {
 
 func tailscaleLogf(format string, args ...any) {
 	tailscaleLogger.Info().Msg(strings.TrimSpace(fmt.Sprintf(format, args...)))
+}
+
+func tailscaleErrorf(format string, args ...any) {
+	tailscaleLogger.Error().Msg(strings.TrimSpace(fmt.Sprintf(format, args...)))
 }
 
 func tailscaleDebugf(format string, args ...any) {
@@ -126,10 +175,11 @@ func tailscaleStatusLocked() *tailscale.Status {
 	}
 
 	status := &tailscale.Status{
-		Installed:  true,
-		Builtin:    true,
-		Enabled:    config.TailscaleEnabled,
-		ControlURL: tailscale.EffectiveControlURL(config.TailscaleControlURL),
+		HasStoredState: tailscale.HasStoredState(tailscaleStatePath),
+		Installed:      true,
+		Builtin:        true,
+		Enabled:        config.TailscaleEnabled,
+		ControlURL:     tailscale.EffectiveControlURL(config.TailscaleControlURL),
 	}
 	if tailscaleStartErr != nil {
 		status.Error = tailscaleStartErr.Error()
@@ -146,6 +196,13 @@ func rpcGetTailscaleStatus() (*tailscale.Status, error) {
 
 func rpcSetTailscaleEnabled(enabled bool) error {
 	ensureConfigLoaded()
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+	if !enabled {
+		if err := keepRemoteWayIn(remoteWayTailscale); err != nil {
+			return err
+		}
+	}
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
 
@@ -178,8 +235,35 @@ func rpcSetTailscaleEnabled(enabled bool) error {
 	return err
 }
 
+func rpcSetTailscaleExitNode(enabled bool) error {
+	ensureConfigLoaded()
+	tailscaleMu.Lock()
+	defer tailscaleMu.Unlock()
+
+	if tailscaleNode == nil {
+		return errTailscaleNotRunning
+	}
+	if err := tailscaleNode.SetExitNode(enabled); err != nil {
+		broadcastTailscaleStatus(tailscaleStatusLocked())
+		return fmt.Errorf("failed to set the exit node: %w", err)
+	}
+
+	config.TailscaleExitNode = enabled
+	err := SaveConfig()
+	broadcastTailscaleStatus(tailscaleStatusLocked())
+	if err != nil {
+		return fmt.Errorf("failed to save tailscale state: %w", err)
+	}
+	return nil
+}
+
 func rpcLoginTailscale(authKey string) error {
 	ensureConfigLoaded()
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+	if err := keepRemoteWayIn(remoteWayTailscale); err != nil {
+		return err
+	}
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
 
@@ -195,6 +279,11 @@ func rpcLoginTailscale(authKey string) error {
 
 func rpcLogoutTailscale() error {
 	ensureConfigLoaded()
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+	if err := keepRemoteWayIn(remoteWayTailscale); err != nil {
+		return err
+	}
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
 
@@ -260,6 +349,17 @@ func rpcSwitchTailscaleToBuiltin() error {
 
 func rpcSetTailscaleControlURL(controlURL string) error {
 	ensureConfigLoaded()
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+	requested, err := tailscale.NormalizeControlURL(controlURL)
+	if err != nil {
+		return err
+	}
+	if tailscale.EffectiveControlURL(requested) != tailscale.EffectiveControlURL(config.TailscaleControlURL) {
+		if err := keepRemoteWayIn(remoteWayTailscale); err != nil {
+			return err
+		}
+	}
 	tailscaleMu.Lock()
 	defer tailscaleMu.Unlock()
 

@@ -207,7 +207,7 @@ func TestVideoInvalidCapabilities(t *testing.T) {
 	}{
 		{"15 bytes", make([]byte, 15)},
 		{"17 bytes", make([]byte, 17)},
-		{"unknown flag", cat(le32(1|16), le32(1920), le32(1080), le32(60))},
+		{"unknown flag", cat(le32(1|32), le32(1920), le32(1080), le32(60))},
 		{"width 0", cat(le32(1), le32(0), le32(1080), le32(60))},
 		{"width over 16384", cat(le32(1), le32(16385), le32(1080), le32(60))},
 		{"height over 16384", cat(le32(1), le32(1920), le32(16385), le32(60))},
@@ -769,6 +769,140 @@ func TestVideoBackpressureAndGap(t *testing.T) {
 	}
 }
 
+func (h *harness) videoIdle() {
+	h.t.Helper()
+	h.v.noViewer = true
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(false, 1920, 1080, videoKbps1080p, 60)
+}
+
+func TestVideoIdleKeepsTheDisplay(t *testing.T) {
+	h := videoOpen(t, settings1080p())
+	h.registerVideo(3840, 2160, 60)
+	h.videoIdle()
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.videoWait(videoSwitchTimeoutMS)
+	h.s.DisplayStatus(true, true)
+	h.expectNone()
+
+	for i := 0; i <= videoRetrySwitches; i++ {
+		h.v.noViewer = false
+		h.s.DisplayStatus(true, true)
+		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+		h.videoStatus(true, true, 1920, 1080, 60, 0)
+		h.sendFrame(1000000, flagKey|flagSets, true, true, 100)
+		if len(h.v.frames) != i+1 {
+			t.Fatalf("viewer %d got no picture", i)
+		}
+		h.videoIdle()
+		h.videoStatus(false, false, 0, 0, 0, 0)
+		h.s.DisplayStatus(true, true)
+		h.expectNone()
+		if h.v.presents != 1 || h.v.restores != 0 || h.s.State().StreamStarted || h.source() != SourceGuest {
+			t.Fatalf("idle after viewer %d: presents %d restores %d source %v", i, h.v.presents, h.v.restores, h.source())
+		}
+	}
+}
+
+func TestVideoViewerReturnsKeepTheRetryBudget(t *testing.T) {
+	h := videoOpen(t, settings1080p())
+	for i := 0; i < 5; i++ {
+		h.v.noViewer = false
+		h.videoSwitchShown()
+		if h.v.presents != i+1 {
+			t.Fatalf("presents %d", h.v.presents)
+		}
+		for range 3 {
+			h.videoWait(3000)
+			h.videoIdle()
+			h.videoStatus(false, false, 0, 0, 0, 0)
+			h.videoWait(1000)
+			h.v.noViewer = false
+			h.s.DisplayStatus(true, true)
+			h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+			h.videoStatus(true, true, 1920, 1080, 30, 0)
+		}
+		h.videoIdle()
+		h.videoWait(1000)
+		h.videoReconnect()
+	}
+	if h.s.recovery.blocked || len(h.s.recovery.startsMS) != 0 {
+		t.Fatalf("shown switches counted: %+v", h.s.recovery)
+	}
+}
+
+func TestVideoViewerReturnsDuringIdleStop(t *testing.T) {
+	h := hevcShow(t)
+	h.videoIdle()
+	late := h.videoStatusPayload(true, true, 1920, 1080, 30, 0)
+	h.v.noViewer = false
+	h.s.ApplySettings(settings1080p())
+	h.s.DisplayStatus(true, true)
+	h.send(svcVideo, kVideoStatus, late)
+	h.sendFrame(1100000, 0, false, false, 20)
+	h.expectNone()
+	if len(h.v.frames) != 1 || h.s.State().StreamStarted {
+		t.Fatal("the old stream continued during the stop")
+	}
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+	h.videoStatus(true, true, 1920, 1080, 60, 0)
+	h.sendFrame(1200000, flagKey|flagSets, true, true, 100)
+	if len(h.v.frames) != 2 || h.v.streamCodec != CodecH264 || h.v.restores != 0 {
+		t.Fatalf("%d frames, codec %v, %d restores", len(h.v.frames), h.v.streamCodec, h.v.restores)
+	}
+}
+
+func TestVideoIdleStopWithoutAnAnswerRestoresHDMI(t *testing.T) {
+	h := videoShow(t)
+	h.videoIdle()
+	h.videoWait(videoDisableTimeoutMS - 100)
+	if h.v.restores != 0 {
+		t.Fatal("HDMI came back before the timeout")
+	}
+	h.videoWait(100)
+	h.s.DisplayStatus(false, false)
+	if h.v.restores != 1 || h.source() != SourcePhysical {
+		t.Fatalf("restores %d source %v", h.v.restores, h.source())
+	}
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.expectNone()
+	if h.source() != SourcePhysical {
+		t.Fatalf("a late answer moved the source to %v", h.source())
+	}
+}
+
+func TestVideoStartEndsBeforeTheIdleStop(t *testing.T) {
+	h := videoOpen(t, settings1080p())
+	h.registerVideo(1920, 1080, 60)
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 60)
+	h.v.noViewer = true
+	h.s.DisplayStatus(true, true)
+	h.expectNone()
+	h.videoStatus(true, true, 1920, 1080, 60, 0)
+	h.videoIdle()
+}
+
+func TestVideoTurnedOffDuringIdleStop(t *testing.T) {
+	h := videoShow(t)
+	h.videoIdle()
+	off := h.s.Settings()
+	off.VideoEnabled = false
+	h.s.ApplySettings(off)
+	h.expectVideoConfig(false, 1920, 1080, videoKbps1080p, 60)
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.v.noViewer = false
+	h.s.DisplayStatus(false, false)
+	h.expectNone()
+	if h.v.restores != 1 || h.source() != SourcePhysical {
+		t.Fatalf("restores %d source %v", h.v.restores, h.source())
+	}
+}
+
 // 45 s for the first enabled status; 15 s for the disabled status.
 func TestVideoTimers(t *testing.T) {
 	h := videoOpen(t, settings1080p())
@@ -1258,6 +1392,91 @@ func TestVideoFaultIgnoresMessages(t *testing.T) {
 	h.expectNone()
 }
 
+// A frame rate above 60 fps needs the fast display, and one below does not.
+func TestVideoFrameRatePresentsTheDisplayAgain(t *testing.T) {
+	h := videoOpen(t, settings1080p())
+	h.registerVideo(3840, 2160, 120)
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+	h.videoStatus(true, true, 1920, 1080, 120, 0)
+	settings := settings1080p()
+	for i, fps := range []uint32{60, 30, 90} {
+		settings.MaximumFPS = fps
+		h.s.ApplySettings(settings)
+		if presents := []int{2, 2, 3}[i]; h.v.presents != presents || h.v.presentFast != (fps > 60) {
+			t.Fatalf("%d fps: presents %d fast %v", fps, h.v.presents, h.v.presentFast)
+		}
+		h.s.DisplayStatus(true, true)
+		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, fps)
+	}
+}
+
+// A sender that stops because the display is away for the change shows video
+// again once the display is back, also when its status comes after the new
+// video.config. A sender that stops again gives up.
+func TestVideoStopsWhileTheDisplayChanges(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		h := videoShow(t)
+		h.registerVideo(3840, 2160, 120)
+		h.s.DisplayStatus(late, true)
+		if late {
+			h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+		}
+		h.videoStatus(false, false, 0, 0, 0, 0)
+		if h.v.restores != 0 {
+			t.Fatalf("late %t: the KVM went back to the hardware capture", late)
+		}
+		if !late {
+			h.expectNone()
+			h.s.DisplayStatus(true, true)
+		}
+		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+		h.videoStatus(true, true, 1920, 1080, 120, 0)
+		if h.source() != SourceGuest || h.v.streams != 2 {
+			t.Fatalf("late %t: source %v, %d streams after the change", late, h.source(), h.v.streams)
+		}
+		h.videoStatus(false, false, 0, 0, 0, 0)
+		if h.v.restores != 1 {
+			t.Fatalf("late %t: the KVM stayed with a sender that stopped", late)
+		}
+	}
+}
+
+// A status that answers an earlier video.config can arrive after the one for
+// the new display, and before the report of the lost display.
+func TestAnEarlierStatusDoesNotEndTheDisplayChange(t *testing.T) {
+	for _, c := range []struct {
+		afterMS  int64
+		restores int
+	}{{1000, 0}, {3000, 1}} {
+		h := videoShow(t)
+		h.registerVideo(3840, 2160, 120)
+		h.f.now += 5000
+		h.s.DisplayStatus(true, true)
+		h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+		h.videoStatus(true, false, 1920, 1080, 60, 0)
+		h.f.now += c.afterMS
+		h.tick()
+		h.videoStatus(false, false, 0, 0, 0, 0)
+		if h.v.restores != c.restores {
+			t.Errorf("%d ms after the change: %d restores, want %d", c.afterMS, h.v.restores, c.restores)
+		}
+	}
+}
+
+// A sender that raises its largest frame rate gets the fast display before
+// the new target.
+func TestVideoCapabilitiesPresentTheDisplayAgain(t *testing.T) {
+	h := videoShow(t)
+	h.registerVideo(3840, 2160, 120)
+	if h.v.presents != 2 || !h.v.presentFast {
+		t.Fatalf("presents %d fast %v", h.v.presents, h.v.presentFast)
+	}
+	h.expectNone()
+	h.s.DisplayStatus(true, true)
+	h.expectVideoConfig(true, 1920, 1080, videoKbps1080p, 120)
+}
+
 // Settings while showing: a new size presents the display again, as a
 // monitor that the target has not seen, and video.config follows once it
 // is up; other changes only send video.config.
@@ -1491,4 +1710,116 @@ func (p noKeyLater) PublicKey() ([]byte, bool) {
 		return nil, false
 	}
 	return p.fakePlatform.PublicKey()
+}
+
+func (h *harness) expectVideoSchedule(periodUS uint32, shiftUS int32) {
+	h.t.Helper()
+	m := h.expect(svcVideo, kVideoSchedule)
+	if !bytes.Equal(m.payload, cat(le32(periodUS), le32(uint32(shiftUS)))) {
+		h.t.Fatalf("video.schedule % x, want period %d shift %d", m.payload, periodUS, shiftUS)
+	}
+}
+
+func videoShowScheduled(t *testing.T, fps uint32) *harness {
+	t.Helper()
+	h := videoOpen(t, settings1080p())
+	h.videoFlags |= specFlagSchedule
+	h.registerVideo(3840, 2160, fps)
+	h.s.DisplayStatus(true, true)
+	h.expect(svcVideo, kVideoConfig)
+	h.videoStatus(true, true, 1920, 1080, fps, 0)
+	h.expectNone()
+	return h
+}
+
+func TestVideoScheduleReachesOnlyASenderThatTakesIt(t *testing.T) {
+	h := videoShowScheduled(t, 120)
+	if !h.s.State().StreamSchedule {
+		t.Fatal("the state does not offer the schedule")
+	}
+	h.s.VideoSchedule(16667, -4000)
+	h.expectVideoSchedule(16667, -4000)
+
+	h.f.failWrites = true
+	h.s.VideoSchedule(0, 0)
+	h.f.failWrites = false
+	if !h.s.Open() {
+		t.Fatal("a schedule that did not fit ended the session")
+	}
+	h.expectNone()
+	h.tick()
+	h.expectVideoSchedule(0, 0)
+	h.tick()
+	h.expectNone()
+
+	old := videoShow(t)
+	old.s.VideoSchedule(16667, 0)
+	old.expectNone()
+	if old.s.State().StreamSchedule {
+		t.Fatal("the state offers the schedule of a sender without it")
+	}
+}
+
+func TestVideoScheduleStartsAgainWithANewStream(t *testing.T) {
+	h := videoShowScheduled(t, 120)
+	h.videoStatus(true, true, 1920, 1080, 60, 0)
+	h.expectNone()
+	h.s.VideoSchedule(8333, 2000)
+	h.expectVideoSchedule(8333, 2000)
+	h.videoStatus(true, true, 1920, 1080, 120, 0)
+	h.expectVideoSchedule(8333, 0)
+
+	h.f.failWrites = true
+	h.videoStatus(true, true, 1920, 1080, 120, 0)
+	h.f.failWrites = false
+	h.tick()
+	h.expectVideoSchedule(8333, 0)
+	h.tick()
+	h.expectNone()
+}
+
+// The schedule can end while the sender has no stream.
+func TestVideoScheduleOfAnEarlierStreamEnds(t *testing.T) {
+	h := videoShowScheduled(t, 120)
+	h.s.VideoSchedule(8333, 0)
+	h.expectVideoSchedule(8333, 0)
+	h.v.noViewer = true
+	h.s.DisplayStatus(true, true)
+	h.expect(svcVideo, kVideoConfig)
+	h.videoStatus(false, false, 0, 0, 0, 0)
+	h.s.VideoSchedule(0, 0)
+	h.expectNone()
+	h.v.noViewer = false
+	h.s.DisplayStatus(true, true)
+	h.expect(svcVideo, kVideoConfig)
+	h.videoStatus(true, true, 1920, 1080, 120, 0)
+	h.expectVideoSchedule(0, 0)
+}
+
+func TestVideoScheduleKeepsToTheFrameRateCap(t *testing.T) {
+	type step struct{ fps, periodUS uint32 }
+	for _, c := range []struct {
+		senderFPS, periodUS uint32
+		steps               []step
+	}{
+		{120, 8333, []step{{118, 8333}, {100, 16666}, {0, 8333}}},
+		{60, 16667, []step{{50, 33334}, {24, 50001}, {5, 0}, {0, 16667}}},
+	} {
+		h := videoShowScheduled(t, c.senderFPS)
+		h.s.VideoSchedule(c.periodUS, 1000)
+		h.expectVideoSchedule(c.periodUS, 1000)
+		now := c.periodUS
+		for _, step := range c.steps {
+			settings := h.s.Settings()
+			settings.MaximumFPS = step.fps
+			h.s.ApplySettings(settings)
+			h.expect(svcVideo, kVideoConfig)
+			h.tick()
+			if step.periodUS != now {
+				h.expectVideoSchedule(step.periodUS, 0)
+				now = step.periodUS
+			}
+			h.expectNone()
+		}
+	}
 }

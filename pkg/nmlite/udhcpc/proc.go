@@ -137,6 +137,9 @@ func (c *DHCPClient) getProcess() *os.Process {
 }
 
 func (c *DHCPClient) GetProcess() *os.Process {
+	c.processMu.Lock()
+	defer c.processMu.Unlock()
+
 	if c.process == nil {
 		process := c.getProcess()
 		if process == nil {

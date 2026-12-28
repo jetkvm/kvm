@@ -1,11 +1,16 @@
 package kvm
 
 import (
+	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jetkvm/kvm/internal/diagnostics"
@@ -15,8 +20,8 @@ import (
 	"github.com/jetkvm/kvm/internal/playoutdelay"
 	"github.com/jetkvm/kvm/internal/rtpclock"
 	"github.com/jetkvm/kvm/internal/sync"
-	"github.com/jetkvm/kvm/internal/timinglog"
 	"github.com/jetkvm/kvm/internal/usbgadget"
+	"github.com/jetkvm/kvm/internal/videosend"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -26,14 +31,15 @@ import (
 	"github.com/pion/interceptor"
 	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
-	"github.com/pion/webrtc/v4/pkg/media"
 	"github.com/rs/zerolog"
 )
 
 type Session struct {
 	peerConnection           *webrtc.PeerConnection
 	VideoTrack               *webrtc.TrackLocalStaticSample
-	videoTap                 *timinglog.VideoTap
+	videoSender              *videosend.Sender
+	videoPlayout             *playoutdelay.Factory
+	videoPlayoutMax10ms      uint8
 	AudioTrack               *webrtc.TrackLocalStaticSample
 	ControlChannel           *webrtc.DataChannel
 	RPCChannel               *webrtc.DataChannel
@@ -59,8 +65,9 @@ type Session struct {
 
 	codecMimeType string
 
-	local     bool
-	signaling *websocket.Conn
+	local         bool
+	throughTunnel bool
+	signaling     *websocket.Conn
 
 	signalMu       sync.Mutex
 	signal         func(message any) error
@@ -70,6 +77,15 @@ type Session struct {
 	videoClockMu sync.Mutex
 	videoClock   rtpclock.Clock
 	videoSource  videoClockSource
+	videoElapsed time.Duration
+	videoReady   bool
+	videoStarted bool
+	videoSkipped int
+
+	earlyVideo     []earlyVideoFrame
+	earlyVideoSize int
+
+	videoFeedback videoFeedback
 }
 
 type videoClockSource int
@@ -83,13 +99,15 @@ const (
 // hardware capture and service video have different capture clocks, so the
 // first frame after a change of source moves the RTP clock by one nominal
 // frame.
-func (s *Session) writeVideoFrame(source videoClockSource, frame []byte, pts time.Duration) error {
+func (s *Session) writeVideoFrame(source videoClockSource, frame []byte, pts time.Duration) (timestamp uint32, sent bool, err error) {
 	s.videoClockMu.Lock()
 	defer s.videoClockMu.Unlock()
 
 	step := s.videoClock.Advance(pts)
 	if source != s.videoSource {
 		s.videoSource = source
+		// Only service video answers an overrun with a keyframe.
+		s.videoSender.LimitResends(source == videoClockService)
 		if source == videoClockHardware {
 			hardwareKeyframes.request()
 		}
@@ -97,33 +115,110 @@ func (s *Session) writeVideoFrame(source videoClockSource, frame []byte, pts tim
 			step = rtpclock.RestartStep
 		}
 	}
-	if step > 0 {
-		if err := s.VideoTrack.WriteSample(media.Sample{Duration: step}); err != nil {
-			return err
-		}
+	s.videoElapsed += step
+	if !s.videoStarted {
+		s.queueEarlyVideo(frame)
+		return s.sendEarlyVideoLocked()
 	}
-	return s.VideoTrack.WriteSample(media.Sample{Data: frame})
+	return s.videoSender.WriteFrame(s.VideoTrack, frame, s.videoElapsed)
+}
+
+type earlyVideoFrame struct {
+	data    []byte
+	elapsed time.Duration
+}
+
+const (
+	earlyVideoLimit   = 1 << 20
+	videoStartTimeout = 100 * time.Millisecond
+)
+
+func (s *Session) queueEarlyVideo(frame []byte) {
+	codec := osservices.CodecH264
+	if s.codecMimeType == webrtc.MimeTypeH265 {
+		codec = osservices.CodecH265
+	}
+	if osservices.AnnexBIsKeyframe(codec, frame) {
+		s.earlyVideo, s.earlyVideoSize = nil, 0
+	} else if s.earlyVideoSize+len(frame) > earlyVideoLimit {
+		s.earlyVideo, s.earlyVideoSize = nil, 0
+		requestVideoKeyframe()
+		return
+	} else if len(s.earlyVideo) == 0 {
+		s.skipVideoFrame()
+		return
+	}
+	s.earlyVideo = append(s.earlyVideo, earlyVideoFrame{bytes.Clone(frame), s.videoElapsed})
+	s.earlyVideoSize += len(frame)
+}
+
+func (s *Session) startVideo() {
+	s.videoClockMu.Lock()
+	defer s.videoClockMu.Unlock()
+	if s.videoReady || s.isClosed() {
+		return
+	}
+	s.videoReady = true
+	if len(s.earlyVideo) == 0 {
+		requestVideoKeyframe()
+	}
+	if _, _, err := s.sendEarlyVideoLocked(); err != nil {
+		webrtcLogger.Warn().Err(err).Msg("failed to send the first video frames")
+	}
+}
+
+func (s *Session) sendEarlyVideoLocked() (timestamp uint32, sent bool, err error) {
+	for s.videoReady && len(s.earlyVideo) > 0 {
+		frame := s.earlyVideo[0]
+		timestamp, sent, err = s.videoSender.WriteFrame(s.VideoTrack, frame.data, frame.elapsed)
+		if err != nil {
+			s.earlyVideo, s.earlyVideoSize = nil, 0
+			requestVideoKeyframe()
+		}
+		if !sent {
+			return timestamp, false, err
+		}
+		s.earlyVideo = s.earlyVideo[1:]
+		s.videoStarted = len(s.earlyVideo) == 0
+	}
+	return timestamp, sent, err
+}
+
+func (s *Session) skipVideoFrame() {
+	if !s.videoSender.Connected() {
+		return
+	}
+	if s.videoSkipped++; s.videoSkipped%keyframeRetryFrames == 0 {
+		requestVideoKeyframe()
+	}
 }
 
 var (
 	actionSessions      int = 0
 	activeSessionsMutex     = &sync.Mutex{}
+	videoViewers        atomic.Int32
 )
 
 func incrActiveSessions() int {
 	activeSessionsMutex.Lock()
-	defer activeSessionsMutex.Unlock()
-
 	actionSessions++
-	return actionSessions
+	n := actionSessions
+	activeSessionsMutex.Unlock()
+	if n == 1 {
+		vncSyncCoexistence()
+	}
+	return n
 }
 
 func decrActiveSessions() int {
 	activeSessionsMutex.Lock()
-	defer activeSessionsMutex.Unlock()
-
 	actionSessions--
-	return actionSessions
+	n := actionSessions
+	activeSessionsMutex.Unlock()
+	if n == 0 {
+		vncSyncCoexistence()
+	}
+	return n
 }
 
 func getActiveSessions() int {
@@ -185,12 +280,15 @@ type hidQueueMessage struct {
 }
 
 type SessionConfig struct {
-	ICEServers []string
-	LocalIP    string
-	IsCloud    bool
-	ws         *websocket.Conn
-	Logger     *zerolog.Logger
-	MDNSMode   string
+	ICEServers    []string
+	LocalIP       string
+	IsCloud       bool
+	ThroughTunnel bool
+	ws            *websocket.Conn
+	Logger        *zerolog.Logger
+	MDNSMode      string
+	// VideoPlayoutMaxMs is the maximum playout delay the browser asks for.
+	VideoPlayoutMaxMs uint8
 }
 
 // negotiateAudioCodec returns the audio MIME type to use, or "" if the browser
@@ -226,7 +324,7 @@ func (s *Session) attachAudioTrack(offerSDP string) error {
 	}
 	s.AudioTrack = track
 	webrtcLogger.Info().Str("codec", audioMime).Msg("audio track added")
-	go drainRTCP(sender)
+	go drainRTCP(sender, nil)
 	return nil
 }
 
@@ -257,9 +355,10 @@ func preferDecodableAudioCodecs(pc *webrtc.PeerConnection) {
 	}
 }
 
-// drainRTCP reads and discards RTCP packets from a sender. Required for NACK
-// handling on outgoing tracks; the sender stops on connection close.
-func drainRTCP(sender *webrtc.RTPSender) {
+// drainRTCP reads the RTCP packets of a sender: keyframe requests, and the
+// receiver's view of the route for feedback. Required for NACK handling on
+// outgoing tracks; the sender stops on connection close.
+func drainRTCP(sender *webrtc.RTPSender, feedback *videoFeedback) {
 	buf := make([]byte, 1500)
 	for {
 		n, _, err := sender.Read(buf)
@@ -271,6 +370,10 @@ func drainRTCP(sender *webrtc.RTPSender) {
 				switch packet.(type) {
 				case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
 					requestVideoKeyframe()
+				default:
+					if feedback != nil {
+						feedback.handle(packet)
+					}
 				}
 			}
 		}
@@ -334,7 +437,10 @@ func (s *Session) ExchangeOffer(offerStr string) (string, error) {
 			return "", err
 		}
 
-		go drainRTCP(rtpSender)
+		if encodings := rtpSender.GetParameters().Encodings; len(encodings) > 0 {
+			s.videoFeedback.ssrc = uint32(encodings[0].SSRC)
+		}
+		go drainRTCP(rtpSender, &s.videoFeedback)
 	}
 
 	if err := s.attachAudioTrack(offer.SDP); err != nil {
@@ -539,26 +645,19 @@ func (s *Session) sendCandidate(candidate webrtc.ICECandidateInit) error {
 
 func getOnHidMessageHandler(session *Session, scopedLogger *zerolog.Logger, channel string) func(msg webrtc.DataChannelMessage) {
 	return func(msg webrtc.DataChannelMessage) {
-		l := scopedLogger.With().
-			Str("channel", channel).
-			Int("length", len(msg.Data)).
-			Logger()
-		// only log data if the log level is debug or lower
-		if scopedLogger.GetLevel() > zerolog.DebugLevel {
-			l = l.With().Str("data", string(msg.Data)).Logger()
-		}
-
 		if msg.IsString {
-			l.Warn().Msg("received string data in HID RPC message handler")
+			scopedLogger.Warn().Str("channel", channel).Int("length", len(msg.Data)).Msg("received string data in HID RPC message handler")
 			return
 		}
 
 		if len(msg.Data) < 1 {
-			l.Warn().Msg("received empty data in HID RPC message handler")
+			scopedLogger.Warn().Str("channel", channel).Int("length", len(msg.Data)).Msg("received empty data in HID RPC message handler")
 			return
 		}
 
-		l.Trace().Msg("received data in HID RPC message handler")
+		if scopedLogger.GetLevel() <= zerolog.TraceLevel {
+			scopedLogger.Trace().Str("channel", channel).Int("length", len(msg.Data)).Bytes("data", msg.Data).Msg("received data in HID RPC message handler")
+		}
 
 		if hidMessageCountsAsLocalAuthActivity(hidrpc.MessageType(msg.Data[0])) {
 			session.recordLocalAuthActivity()
@@ -582,7 +681,7 @@ func getOnHidMessageHandler(session *Session, scopedLogger *zerolog.Logger, chan
 		// Enqueue to ensure ordered processing
 		queueIndex := hidrpc.GetQueueIndex(hidrpc.MessageType(msg.Data[0]))
 		if queueIndex >= len(session.hidQueue) || queueIndex < 0 {
-			l.Warn().Int("queueIndex", queueIndex).Msg("received data in HID RPC message handler, but queue index not found")
+			scopedLogger.Warn().Str("channel", channel).Int("length", len(msg.Data)).Int("queueIndex", queueIndex).Msg("received data in HID RPC message handler, but queue index not found")
 			queueIndex = 3
 		}
 
@@ -591,10 +690,45 @@ func getOnHidMessageHandler(session *Session, scopedLogger *zerolog.Logger, chan
 			channel:            channel,
 			admission:          keyboardAdmission.Load(),
 		}); !ok {
-			l.Warn().Int("queueIndex", queueIndex).Msg("received data in HID RPC message handler, but queue is nil")
+			scopedLogger.Warn().Str("channel", channel).Int("length", len(msg.Data)).Int("queueIndex", queueIndex).Msg("received data in HID RPC message handler, but queue is nil")
 			return
 		}
 	}
+}
+
+var nextCertificate = make(chan *webrtc.Certificate, 1)
+
+const certificateDelay = 3 * time.Second
+
+func sessionCertificate() (*webrtc.Certificate, error) {
+	time.AfterFunc(certificateDelay, prepareCertificate)
+	select {
+	case certificate := <-nextCertificate:
+		if time.Now().Before(certificate.Expires()) {
+			return certificate, nil
+		}
+	default:
+	}
+	return generateCertificate()
+}
+
+func prepareCertificate() {
+	certificate, err := generateCertificate()
+	if err != nil {
+		return
+	}
+	select {
+	case nextCertificate <- certificate:
+	default:
+	}
+}
+
+func generateCertificate() (*webrtc.Certificate, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	return webrtc.GenerateCertificate(key)
 }
 
 func newSession(config SessionConfig) (*Session, error) {
@@ -652,8 +786,9 @@ func newSession(config SessionConfig) (*Session, error) {
 		return nil, err
 	}
 	// Negotiate the playout-delay RTP header extension on both audio and
-	// video. The interceptor below stamps min=max=0 on every outgoing
-	// packet so Chrome's receive-side jitter buffer can't ratchet upward.
+	// video. The interceptor below stamps min=max=0, or the low
+	// maximum that the browser asked for, on every outgoing packet so
+	// Chrome's receive-side jitter buffer can't ratchet upward.
 	// Audio is registered too because Chrome's AV-sync layer pulls video
 	// up to whatever the audio jitter buffer is — pinning video alone
 	// isn't enough when the USB UAC1 capture path has any inherent
@@ -667,41 +802,66 @@ func newSession(config SessionConfig) (*Session, error) {
 			return nil, err
 		}
 	}
+	if err := mediaEngine.RegisterHeaderExtension(
+		webrtc.RTPHeaderExtensionCapability{URI: videosend.AbsSendTimeURI},
+		webrtc.RTPCodecTypeVideo,
+	); err != nil {
+		scopedLogger.Warn().Err(err).Msg("Failed to register abs-send-time header extension")
+		return nil, err
+	}
 	interceptorRegistry := &interceptor.Registry{}
 	if err := webrtc.RegisterDefaultInterceptors(mediaEngine, interceptorRegistry); err != nil {
 		scopedLogger.Warn().Err(err).Msg("Failed to register default interceptors")
 		return nil, err
 	}
-	interceptorRegistry.Add(playoutdelay.NewFactory())
-	// The tap is the last interceptor: it sees each video packet of the
-	// track one time, and no packet that is sent again.
-	videoTap := &timinglog.VideoTap{}
-	interceptorRegistry.Add(videoTap)
+	playout := playoutdelay.New(config.VideoPlayoutMaxMs / 10)
+	interceptorRegistry.Add(playout)
+	videoSender, err := videosend.New(playout)
+	if err != nil {
+		scopedLogger.Warn().Err(err).Msg("Failed to create the video sender")
+		return nil, err
+	}
+	if err := videoSender.Configure(&webrtcSettingEngine, interceptorRegistry); err != nil {
+		scopedLogger.Warn().Err(err).Msg("Failed to configure the video sender")
+		return nil, err
+	}
+	webrtcSettingEngine.SetDTLSInsecureSkipHelloVerify(true)
 
 	api := webrtc.NewAPI(
 		webrtc.WithSettingEngine(webrtcSettingEngine),
 		webrtc.WithMediaEngine(mediaEngine),
 		webrtc.WithInterceptorRegistry(interceptorRegistry),
 	)
+	certificate, err := sessionCertificate()
+	if err != nil {
+		scopedLogger.Warn().Err(err).Msg("Failed to create the session certificate")
+		return nil, err
+	}
 	peerConnection, err := api.NewPeerConnection(webrtc.Configuration{
-		ICEServers: []webrtc.ICEServer{iceServer},
+		ICEServers:   []webrtc.ICEServer{iceServer},
+		Certificates: []webrtc.Certificate{*certificate},
 	})
 	if err != nil {
 		scopedLogger.Warn().Err(err).Msg("Failed to create PeerConnection")
 		return nil, err
 	}
 
+	videoSender.Watch(peerConnection)
+
 	session := &Session{
-		peerConnection: peerConnection,
-		videoTap:       videoTap,
-		done:           make(chan struct{}),
-		rpcQueue:       make(chan webrtc.DataChannelMessage, 256),
+		peerConnection:      peerConnection,
+		videoSender:         videoSender,
+		videoPlayout:        playout,
+		videoPlayoutMax10ms: config.VideoPlayoutMaxMs / 10,
+		done:                make(chan struct{}),
+		rpcQueue:            make(chan webrtc.DataChannelMessage, 256),
 	}
 	if !config.IsCloud {
 		session.local = true
-		session.signaling = config.ws
+		session.throughTunnel = config.ThroughTunnel
 	}
 	if config.ws != nil {
+		session.signaling = config.ws
 		session.signal = func(message any) error {
 			return wsjson.Write(context.Background(), config.ws, message)
 		}
@@ -739,6 +899,7 @@ func newSession(config SessionConfig) (*Session, error) {
 			}
 		}()
 
+		go session.startVideo()
 		scopedLogger.Info().Str("label", d.Label()).Uint16("id", *d.ID()).Msg("New DataChannel")
 
 		switch d.Label() {
@@ -802,7 +963,7 @@ func newSession(config SessionConfig) (*Session, error) {
 
 	peerConnection.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		if state == webrtc.PeerConnectionStateConnected {
-			requestVideoKeyframe()
+			time.AfterFunc(videoStartTimeout, session.startVideo)
 		}
 	})
 
@@ -811,6 +972,9 @@ func newSession(config SessionConfig) (*Session, error) {
 		if connectionState == webrtc.ICEConnectionStateConnected {
 			if !isConnected {
 				isConnected = true
+				if session.VideoTrack != nil {
+					videoViewers.Add(1)
+				}
 				onActiveSessionsChanged()
 				if incrActiveSessions() == 1 {
 					onFirstSessionConnected(session)
@@ -844,6 +1008,9 @@ func newSession(config SessionConfig) (*Session, error) {
 			}
 			if isConnected {
 				isConnected = false
+				if session.VideoTrack != nil {
+					videoViewers.Add(-1)
+				}
 				onActiveSessionsChanged()
 				if decrActiveSessions() == 0 {
 					scopedLogger.Info().Msg("last session disconnected, stopping video stream")
@@ -886,7 +1053,7 @@ func startNativeVideoLocked(session *Session) {
 	if videoPausedBy != nil || osServicesOwnsVideo() {
 		return
 	}
-	_ = nativeInstance.VideoSetCodecType(sessionVideoCodecType(session))
+	setNativeVideoCodecLocked(sessionVideoCodecType(session))
 	_ = nativeInstance.VideoStart()
 }
 
@@ -909,13 +1076,84 @@ func releaseVideoPause(session *Session) {
 	videoPausedBy = nil
 	if currentSession != nil && currentSession != session {
 		startNativeVideoLocked(currentSession)
+	} else if vncVideoHeld.Load() {
+		startVNCVideoLocked()
+	}
+}
+
+func prepareVideo(session *Session) {
+	if session.VideoTrack == nil {
+		return
+	}
+	videoPauseMu.Lock()
+	if activeSession() == session {
+		if getActiveSessions() > 0 {
+			if int(nativeVideoCodec.Load()) != sessionVideoCodecType(session) {
+				startNativeVideoLocked(session)
+			}
+		} else if !vncVideoHeld.Load() {
+			stopVideoSleepModeTicker()
+			_ = setHostDisplayAdvertised(true, "session_connecting", false)
+			startNativeVideoLocked(session)
+			stopVideoWhenIdle()
+		}
+	}
+	videoPauseMu.Unlock()
+	requestVideoKeyframe()
+}
+
+const videoIdleHold = 10 * time.Second
+
+var videoIdleTimer *time.Timer
+
+func stopVideoWhenIdle() {
+	if videoIdleTimer != nil {
+		videoIdleTimer.Stop()
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(videoIdleHold, func() {
+		screenshotMu.Lock()
+		defer screenshotMu.Unlock()
+		videoPauseMu.Lock()
+		defer videoPauseMu.Unlock()
+		if videoIdleTimer != timer {
+			return
+		}
+		videoIdleTimer = nil
+		releaseVideoLocked("video_idle")
+	})
+	videoIdleTimer = timer
+}
+
+func releaseVideo(reason string) {
+	screenshotMu.Lock()
+	defer screenshotMu.Unlock()
+	videoPauseMu.Lock()
+	defer videoPauseMu.Unlock()
+	releaseVideoLocked(reason)
+}
+
+func releaseVideoLocked(reason string) {
+	if !screenshotUntil.IsZero() || videoIdleTimer != nil || vncVideoHeld.Load() ||
+		(getActiveSessions() > 0 && videoPausedBy == nil) {
+		return
+	}
+	_ = nativeInstance.VideoStop()
+	if getActiveSessions() == 0 {
+		_ = applyHostDisplayAdvertisement(reason)
+		startVideoSleepModeTicker()
 	}
 }
 
 func onFirstSessionConnected(session *Session) {
 	stopVideoSleepModeTicker()
 	_ = setHostDisplayAdvertised(true, "first_session_connected", false)
-	startNativeVideoForSession(session)
+	videoPauseMu.Lock()
+	defer videoPauseMu.Unlock()
+	if current := activeSession(); current != nil {
+		session = current
+	}
+	startNativeVideoLocked(session)
 }
 
 // onSessionConnected runs per session when ICE reaches Connected. Uses the
@@ -935,7 +1173,20 @@ func onLastSessionDisconnected() {
 	_ = rpcKeyboardReport(0, keyboardClearStateKeys)
 	// The closing session already released its own audio capture. A replacement
 	// may have connected since the zero-session decision, so do not stop its audio.
-	stopNativeVideo()
-	_ = applyHostDisplayAdvertisement("last_session_disconnected")
-	startVideoSleepModeTicker()
+	videoPauseMu.Lock()
+	if vncVideoHeld.Load() {
+		// A replacement session that connected after the zero-session decision
+		// owns the video and has set its own codec.
+		if getActiveSessions() == 0 {
+			startVNCVideoLocked()
+		}
+		videoPauseMu.Unlock()
+		return
+	}
+	// The same holds without a viewer: the video of a replacement session
+	// must keep running.
+	if getActiveSessions() == 0 {
+		stopVideoWhenIdle()
+	}
+	videoPauseMu.Unlock()
 }

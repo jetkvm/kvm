@@ -33,6 +33,7 @@ func setupMetricsAuthTest(t *testing.T, authMode string) func(metricsRequest) *h
 		LocalAuthMode:  authMode,
 		LocalAuthToken: metricsTestToken,
 		HashedPassword: string(hash),
+		ExtraHostnames: []string{"example.com", "kvm.local"},
 	}
 	passwordRateLimiter = NewRateLimiter()
 	t.Cleanup(func() {

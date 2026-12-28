@@ -36,7 +36,10 @@ const (
 	kVideoFrame    = 5
 	kVideoKeyframe = 6
 	kVideoSnapshot = 7
-	kVideoImage    = 8
+	kVideoSchedule = 9
+
+	specFlagSchedule = 1 << 4
+	kVideoImage      = 8
 
 	kClipCaps    = 1
 	kClipGet     = 2
@@ -251,6 +254,10 @@ func (f *fakePlatform) Write(envelope, head, body []byte) bool {
 	return true
 }
 
+func (f *fakePlatform) TryWrite(envelope, head, body []byte) bool {
+	return f.Write(envelope, head, body)
+}
+
 func (f *fakePlatform) SessionEnded(reason string) {
 	f.ended++
 	f.endReason = reason
@@ -381,6 +388,7 @@ type fakeVideo struct {
 	presents      int
 	presentWidth  uint32
 	presentHeight uint32
+	presentFast   bool
 	serials       []uint32
 	presentFails  bool
 	restores      int
@@ -408,13 +416,14 @@ type fakeVideo struct {
 	keyframePending uint32
 	keyframeDone    []keyframeDoneEvent
 
-	manual       bool
-	stale        bool
-	estimateKbps uint32
-	sentKbps     uint32
-	intervalMS   int64
-	ceilingKbps  uint32
-	usOffset     int64
+	manual                                  bool
+	stale                                   bool
+	newRoute, overrun, clear, lossy, slower bool
+	estimateKbps                            uint32
+	sentKbps                                uint32
+	intervalMS                              int64
+	ceilingKbps                             uint32
+	usOffset                                int64
 }
 
 func newFakeVideo(t *testing.T, clock *fakePlatform) *fakeVideo {
@@ -429,13 +438,14 @@ func newFakeVideo(t *testing.T, clock *fakePlatform) *fakeVideo {
 
 func (v *fakeVideo) NowUS() int64 { return v.clock.now*1000 + v.usOffset }
 
-func (v *fakeVideo) DisplayPresent(width, height, serial uint32) bool {
+func (v *fakeVideo) DisplayPresent(width, height, serial uint32, fast bool) bool {
 	if serial == 0 {
 		v.t.Errorf("DisplayPresent with serial 0")
 	}
 	v.presents++
 	v.serials = append(v.serials, serial)
 	v.presentWidth, v.presentHeight = width, height
+	v.presentFast = fast
 	return !v.presentFails
 }
 
@@ -452,6 +462,8 @@ func (v *fakeVideo) VideoStream(width, height, fps uint32, codec Codec) int {
 	}
 	return v.capacity
 }
+
+func (v *fakeVideo) VideoWanted() bool { return !v.noViewer }
 
 func (v *fakeVideo) VideoStopped() {
 	if v.reserved {
@@ -519,7 +531,8 @@ func (v *fakeVideo) KeyframeDone(generation uint32, delivered bool) {
 func (v *fakeVideo) VideoNetwork(ceilingKbps uint32) VideoNetwork {
 	now := v.clock.now
 	v.ceilingKbps = ceilingKbps
-	n := VideoNetwork{Adaptive: !v.manual}
+	n := VideoNetwork{Adaptive: !v.manual, NewRoute: v.newRoute, Overrun: v.overrun}
+	v.newRoute = false
 	if now/1000 != v.intervalMS/1000 {
 		v.intervalMS = now
 		n.Interval = true
@@ -528,6 +541,7 @@ func (v *fakeVideo) VideoNetwork(ceilingKbps uint32) VideoNetwork {
 			n.EstimateKbps = ceilingKbps
 		}
 		n.Cut = !v.stale
+		n.Clear, n.Lossy, n.Slower = v.clear, v.lossy, v.slower
 		n.SentKbps = v.sentKbps
 	}
 	return n
@@ -754,6 +768,9 @@ func (h *harness) checkConfig(m sentMessage, terminal, files bool, display strin
 	// The KVM takes bit 3 of codec_flags.
 	if snapshot, ok := config["video_snapshot"].(bool); !ok || !snapshot {
 		h.t.Fatalf("session.config %s without video_snapshot true", m.payload)
+	}
+	if schedule, ok := config["video_schedule"].(bool); !ok || !schedule {
+		h.t.Fatalf("session.config %s without video_schedule true", m.payload)
 	}
 }
 

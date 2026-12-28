@@ -1,6 +1,6 @@
-import { CLOUD_BACKWARDS_COMPATIBLE_VERSION, CLOUD_ENABLE_VERSIONED_UI } from "@/ui.config";
 import { selectCloudUiVersion, versionedCloudPath } from "@/cloudVersion";
 import { isOnDevice } from "@/main";
+import { CLOUD_BACKWARDS_COMPATIBLE_VERSION, CLOUD_ENABLE_VERSIONED_UI } from "@/ui.config";
 
 const BUNDLE_CHECK_TIMEOUT_MS = 5000;
 

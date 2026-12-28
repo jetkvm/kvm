@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -20,7 +21,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/pion/webrtc/v4"
-	"github.com/psanford/httpreadat"
 )
 
 // rebindAndRecoverHID performs a corrective USB rebind with recovery poller
@@ -262,7 +262,16 @@ func unmountImageLocked() error {
 	virtualMediaStateMutex.Lock()
 	defer virtualMediaStateMutex.Unlock()
 
+	// The eject waits for a read in progress, so a stalled read must end first.
+	reader := httpRangeReader.Load()
+	if reader != nil {
+		reader.Close()
+	}
+
 	if err := ejectMassStorageImage(); err != nil {
+		if reader != nil && currentVirtualMediaState != nil {
+			httpRangeReader.Store(newHTTPMediaReader(currentVirtualMediaState.URL, currentVirtualMediaState.Size))
+		}
 		return fmt.Errorf("failed to unmount image: %w", err)
 	}
 
@@ -271,6 +280,7 @@ func unmountImageLocked() error {
 		nbdDevice.Close()
 		nbdDevice = nil
 	}
+	httpRangeReader.Store(nil)
 	currentVirtualMediaState = nil
 	return nil
 }
@@ -285,7 +295,7 @@ func rpcUnmountImage() error {
 	return nil
 }
 
-var httpRangeReader *httpreadat.RangeReader
+var httpRangeReader atomic.Pointer[httpMediaReader]
 
 func getInitialVirtualMediaState() (*VirtualMediaState, error) {
 	cdromEnabled, err := getMassStorageCDROMEnabled()
@@ -367,7 +377,6 @@ func prepareHTTPMount(url string, mode VirtualMediaMode) error {
 	if currentVirtualMediaState != nil {
 		return fmt.Errorf("another virtual media is already mounted")
 	}
-	httpRangeReader = httpreadat.New(url)
 	logger.Info().Str("url", url).Int64("size", urlInfo.Size).Msg("using remote url")
 
 	// f_mass_storage refuses cdrom and ro while the LUN holds an open medium,
@@ -381,6 +390,7 @@ func prepareHTTPMount(url string, mode VirtualMediaMode) error {
 		return fmt.Errorf("failed to set mass storage mode: %w", err)
 	}
 
+	httpRangeReader.Store(newHTTPMediaReader(url, urlInfo.Size))
 	currentVirtualMediaState = &VirtualMediaState{
 		Source: HTTP,
 		Mode:   mode,
@@ -709,6 +719,58 @@ func (p pendingUpload) write(data []byte) (int, error) {
 	return p.File.Write(data)
 }
 
+const (
+	uploadBufferSize = 256 << 10
+	uploadBuffers    = 8
+)
+
+func (p pendingUpload) receive(r io.Reader, interruptRead func()) (written int64, err error) {
+	free := make(chan []byte, uploadBuffers)
+	for range uploadBuffers {
+		free <- make([]byte, uploadBufferSize)
+	}
+	full := make(chan []byte, uploadBuffers)
+	var writeErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for data := range full {
+			var n int
+			n, writeErr = p.write(data)
+			written += int64(n)
+			if writeErr != nil {
+				interruptRead()
+				return
+			}
+			free <- data[:uploadBufferSize]
+		}
+	}()
+
+	for err == nil {
+		select {
+		case <-done:
+			return written, writeErr
+		case buffer := <-free:
+			var n int
+			for n < len(buffer) && err == nil {
+				var read int
+				read, err = r.Read(buffer[n:])
+				n += read
+			}
+			full <- buffer[:n]
+		}
+	}
+	close(full)
+	<-done
+	if writeErr != nil {
+		return written, writeErr
+	}
+	if err == io.EOF {
+		return written, nil
+	}
+	return written, err
+}
+
 type UploadProgress struct {
 	Size                 int64
 	AlreadyUploadedBytes int64
@@ -779,29 +841,18 @@ func handleUploadHttp(c *gin.Context) {
 	totalBytesWritten := pendingUpload.AlreadyUploadedBytes
 	defer func() { finishUpload(uploadId, pendingUpload, totalBytesWritten) }()
 
-	reader := c.Request.Body
-	buffer := make([]byte, 32*1024)
-	for {
-		n, err := reader.Read(buffer)
-		if err != nil && err != io.EOF {
-			logger.Warn().Err(err).Str("uploadId", uploadId).Msg("failed to read from request body")
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read upload data"})
-			return
-		}
-
-		if n > 0 {
-			bytesWritten, err := pendingUpload.write(buffer[:n])
-			if err != nil {
-				logger.Warn().Err(err).Str("uploadId", uploadId).Msg("failed to write to file")
-				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to write upload data"})
-				return
-			}
-			totalBytesWritten += int64(bytesWritten)
-		}
-
-		if err == io.EOF {
-			break
-		}
+	written, err := pendingUpload.receive(c.Request.Body, func() {
+		_ = http.NewResponseController(c.Writer).SetReadDeadline(time.Now())
+	})
+	totalBytesWritten += written
+	if err != nil {
+		logger.Warn().Err(err).Str("uploadId", uploadId).Msg("failed to receive the upload")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to receive upload data"})
+		return
+	}
+	if totalBytesWritten != pendingUpload.Size {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "The upload does not match the size of the file"})
+		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "Upload completed"})

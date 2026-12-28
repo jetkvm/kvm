@@ -2,9 +2,7 @@
 // Run from ui/: node tests/jsonrpc-channel-close.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-const require = createRequire(new URL("../package.json", import.meta.url));
-const ts = require("typescript");
+import { stripTypeScriptTypes } from "node:module";
 
 const state = { channel: null, backoffs: [] };
 globalThis.rpcCloseTest = state;
@@ -17,9 +15,7 @@ const source = readFileSync(new URL("../src/utils/jsonrpc.ts", import.meta.url),
     'import { sleep } from "@/utils";',
     "const sleep = async ms => { globalThis.rpcCloseTest.backoffs.push(ms); };",
   );
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-});
+const outputText = stripTypeScriptTypes(source);
 const rpc = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`
 );

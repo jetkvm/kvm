@@ -31,6 +31,11 @@ func (u *UsbGadget) WakeHost() error {
 	return os.WriteFile(path.Join(udcClassPath, u.udc, "srp"), []byte("1"), 0200)
 }
 
+func (u *UsbGadget) IsBusSuspended() bool {
+	link, err := os.ReadFile(path.Join("/sys/kernel/debug/usb", u.udc, "link_state"))
+	return err == nil && strings.HasSuffix(strings.TrimSpace(string(link)), "Suspend")
+}
+
 // hidgDevicePath is the chardev used to verify HID function health after rebind.
 const hidgDevicePath = "/dev/hidg0"
 
@@ -202,7 +207,8 @@ func (u *UsbGadget) withHIDRebind(rebind func() error) error {
 // GetUsbState returns the current state of the USB gadget
 func (u *UsbGadget) GetUsbState() (state string) {
 	stateFile := path.Join(udcClassPath, u.udc, "state")
-	stateBytes, err := os.ReadFile(stateFile)
+	var buf [64]byte
+	n, err := readSysfsSmall(stateFile, buf[:])
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "not attached"
@@ -211,7 +217,7 @@ func (u *UsbGadget) GetUsbState() (state string) {
 		}
 		return "unknown"
 	}
-	return strings.TrimSpace(string(stateBytes))
+	return strings.TrimSpace(string(buf[:n]))
 }
 
 // IsUDCBound checks if the UDC state is bound.

@@ -74,7 +74,7 @@ test("the USB settings name the changes that make room for one more device", asy
   test.setTimeout(120_000);
   const set = { ...ALL, audio: false, microphone: false, camera: false };
   await withDevices(page, set, async () => {
-    await open(page, "/settings/hardware");
+    await open(page, "/settings/usb");
     const fixes = page.getByTestId("usb-device-fixes");
     await expect(fixes).toHaveCount(0);
 
@@ -103,31 +103,43 @@ test("the USB settings name the changes that make room for one more device", asy
   });
 });
 
-test("the popover has a microphone and a camera row only while their USB devices are on", async ({
-  page,
-}) => {
+test("Audio & camera lets users enable each USB input without sharing it", async ({ page }) => {
   test.setTimeout(120_000);
-  const set = { ...ALL, camera: false, microphone: false };
+  const set = { ...ALL, serial_console: false, camera: false, microphone: false };
   await withDevices(page, set, async () => {
     await open(page, "/");
     const button = page.getByTestId("action-bar-host-media");
-    await expect(button).toHaveText("Audio");
+    await expect(button).toHaveAccessibleName("Audio & camera");
     await button.click();
     await expect(page.getByTestId("host-media-speaker")).toBeVisible();
-    await expect(page.getByTestId("host-media-microphone")).toHaveCount(0);
-    await expect(page.getByTestId("host-media-camera")).toHaveCount(0);
+    await expect(page.getByTestId("host-media-microphone-status")).toHaveText("Off");
+    await expect(page.getByTestId("host-media-camera-status")).toHaveText("Off");
+    expect(await devices(page)).toEqual(set);
 
-    await open(page, "/settings/hardware");
-    await page.getByTestId("usb-device-camera").check();
-    await page.getByTestId("usb-device-update").click();
-    await expect.poll(() => devices(page), { timeout: 30_000 }).toEqual({ ...set, camera: true });
-    await expect(button).toHaveText("Audio & Camera");
-
-    await open(page, "/");
-    await expect(button).toHaveText("Audio & Camera");
-    await button.click();
+    await page.getByTestId("host-media-camera-turn-on").click();
     await expect(page.getByTestId("host-media-camera-share")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("host-media-microphone")).toHaveCount(0);
+    expect(await devices(page)).toEqual({ ...set, camera: true });
+
+    await page.getByTestId("host-media-microphone-turn-on").click();
+    await expect(page.getByTestId("host-media-microphone-share")).toBeVisible({ timeout: 30_000 });
+    expect(await devices(page)).toEqual({ ...set, camera: true, microphone: true });
+    await expect(page.getByTestId("host-media-camera-share")).toBeVisible();
+  });
+});
+
+test("the camera popover asks before changing other USB devices", async ({ page }) => {
+  test.setTimeout(120_000);
+  const set = { ...ALL, audio: false, microphone: false, camera: false };
+  await withDevices(page, set, async () => {
+    await open(page, "/");
+    await page.getByTestId("action-bar-host-media").click();
+    await page.getByTestId("host-media-camera-turn-on").click();
+    const fix = page.getByTestId("usb-device-fix-mass_storage-off");
+    await expect(fix).toBeVisible();
+    expect(await devices(page)).toEqual(set);
+    await fix.click();
+    await expect(page.getByTestId("host-media-camera-share")).toBeVisible({ timeout: 30_000 });
+    expect(await devices(page)).toEqual({ ...set, camera: true, mass_storage: false });
   });
 });
 
@@ -156,7 +168,7 @@ test("a microphone share stops when the USB microphone turns off", async ({ page
     expect(await captured()).toEqual(["live"]);
 
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("link", { name: "Hardware" }).click();
+    await page.getByRole("link", { name: "USB", exact: true }).click();
     await page.getByTestId("usb-device-microphone").uncheck();
     await page.getByTestId("usb-device-update").click();
     await expect
@@ -202,7 +214,7 @@ test("the speaker popover turns USB audio on", async ({ page }) => {
 test("the USB settings turn each mouse off and on by itself", async ({ page }) => {
   test.setTimeout(180_000);
   await withDevices(page, ALL, async () => {
-    await open(page, "/settings/hardware");
+    await open(page, "/settings/usb");
     const update = page.getByTestId("usb-device-update");
     for (const [testId, device] of [
       ["usb-device-absolute-mouse", "absolute_mouse"],
@@ -224,7 +236,7 @@ test("the USB settings turn each mouse off and on by itself", async ({ page }) =
 });
 
 const modeShown = (page: Page, mode: "absolute" | "relative") =>
-  expect(page.getByTestId(`mouse-mode-${mode}`).locator("svg")).toHaveClass(/opacity-100/);
+  expect(page.getByTestId(`mouse-mode-${mode}`)).toBeChecked();
 
 test("the mouse settings turn on the USB mouse of the chosen mode when it is off", async ({
   page,
@@ -233,7 +245,7 @@ test("the mouse settings turn on the USB mouse of the chosen mode when it is off
   const set = { ...ALL, relative_mouse: false };
   await withDevices(page, set, async () => {
     await storeMouseMode(page, "relative");
-    await open(page, "/settings/mouse");
+    await open(page, "/settings/input");
     await modeShown(page, "absolute");
 
     await page.getByTestId("mouse-mode-relative").click();
@@ -249,7 +261,7 @@ test("the mouse settings ask which USB device to turn off when the mouse of the 
   const set = { ...ALL, relative_mouse: false, audio: false, microphone: false };
   await withDevices(page, set, async () => {
     await storeMouseMode(page, "relative");
-    await open(page, "/settings/mouse");
+    await open(page, "/settings/input");
     await modeShown(page, "absolute");
 
     await page.getByTestId("mouse-mode-relative").click();
@@ -271,7 +283,7 @@ test("a mouse mode that the user cancelled does not start when its USB mouse tur
   const set = { ...ALL, relative_mouse: false, audio: false, microphone: false };
   await withDevices(page, set, async () => {
     await storeMouseMode(page, "absolute");
-    await open(page, "/settings/mouse");
+    await open(page, "/settings/input");
     await page.getByTestId("mouse-mode-relative").click();
     await page.getByTestId("usb-device-fixes-cancel").click();
     await expect(page.getByTestId("usb-device-fixes")).toHaveCount(0);
@@ -282,7 +294,7 @@ test("a mouse mode that the user cancelled does not start when its USB mouse tur
       { devices: { ...set, relative_mouse: true, mass_storage: false, os_services: false } },
       30_000,
     );
-    await open(page, "/settings/mouse");
+    await open(page, "/settings/input");
     await modeShown(page, "absolute");
   });
 });
@@ -294,7 +306,7 @@ test("a mouse mode that needs no USB change closes the question about the other 
   const set = { ...ALL, relative_mouse: false, audio: false, microphone: false };
   await withDevices(page, set, async () => {
     await storeMouseMode(page, "absolute");
-    await open(page, "/settings/mouse");
+    await open(page, "/settings/input");
     await page.getByTestId("mouse-mode-relative").click();
     await expect(page.getByTestId("usb-device-fixes")).toBeVisible();
 
@@ -305,7 +317,9 @@ test("a mouse mode that needs no USB change closes the question about the other 
   });
 });
 
-test("the USB settings match the default preset only with both mice", async ({ page }) => {
+test("restoring USB defaults enables both mice, the camera and the microphone", async ({
+  page,
+}) => {
   test.setTimeout(120_000);
   const set = {
     ...ALL,
@@ -315,16 +329,13 @@ test("the USB settings match the default preset only with both mice", async ({ p
     microphone: false,
   };
   await withDevices(page, set, async () => {
-    await open(page, "/settings/hardware");
-    const preset = page
-      .locator("select")
-      .filter({ has: page.locator('option[value="keyboard_only"]') });
-    await expect(preset).toHaveValue("custom");
-
+    await open(page, "/settings/usb");
+    const preset = page.getByTestId("usb-device-preset");
+    await expect(preset).toHaveAttribute("data-value", "custom");
     await page.getByTestId("usb-device-restore-default").click();
     await expect
       .poll(() => devices(page), { timeout: 30_000 })
-      .toEqual({ ...set, absolute_mouse: true });
-    await expect(preset).toHaveValue("default", { timeout: 30_000 });
+      .toEqual({ ...ALL, serial_console: false });
+    await expect(preset).toHaveAttribute("data-value", "default", { timeout: 30_000 });
   });
 });

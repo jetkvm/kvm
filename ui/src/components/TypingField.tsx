@@ -5,6 +5,7 @@ export default function TypingField({ ref }: { ref: Ref<HTMLTextAreaElement> }) 
     <textarea
       ref={ref}
       aria-hidden
+      data-typing-field
       tabIndex={-1}
       autoComplete="off"
       autoCorrect="off"

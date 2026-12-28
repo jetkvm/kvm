@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 
+import { isInCloud } from "@/main";
 import { useVideoStreamPause } from "@hooks/useVideoStreamPause";
 
 export function useHiddenVideoStreamPause(): void {
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
+    if (!isInCloud) return;
+
     let timeout: ReturnType<typeof setTimeout> | undefined;
 
     const updateVisibility = () => {

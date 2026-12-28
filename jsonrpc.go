@@ -386,15 +386,7 @@ func rpcSetBacklightSettings(params BacklightSettings) error {
 
 	logger.Info().Int("max_brightness", config.DisplayMaxBrightness).Int("dim_after", config.DisplayDimAfterSec).Int("off_after", config.DisplayOffAfterSec).Msg("rpc: display: settings applied")
 
-	// If the device started up with auto-dim and/or auto-off set to zero, the display init
-	// method will not have started the tickers. So in case that has changed, attempt to start the tickers now.
-	startBacklightTickers()
-
-	// Wake the display after the settings are altered, this ensures the tickers
-	// are reset to the new settings, and will bring the display up to maxBrightness.
-	// Calling with force set to true, to ignore the current state of the display, and force
-	// it to reset the tickers.
-	wakeDisplay(true, "backlight_settings_changed")
+	wakeDisplay("backlight_settings_changed")
 	return nil
 }
 
@@ -498,6 +490,9 @@ func rpcSetVideoStreamPaused(session *Session, paused bool, hiddenTab bool) erro
 	if paused {
 		videoPausedBy = session
 		videoPauseForHiddenTab = hiddenTab
+		if hiddenTab && vncVideoHeld.Load() {
+			return nil
+		}
 		return nativeInstance.VideoStop()
 	}
 	if videoPausedBy != nil && videoPausedBy != session {
@@ -829,22 +824,40 @@ func resetConfig() error {
 // factoryResetPaths lists all user data paths that should be removed during a factory reset.
 var factoryResetPaths = []string{
 	configPath,
+	configPath + ".tmp",
 	configPath + ".bak",
+	configPath + ".bak.tmp",
 	imagesFolder,
 	tlsStorePath,
 	sshKeyDir,
 	tailscaleStatePath,
+	netbirdStatePath,
 	serialSettingsPath,
 	SerialCommandHistoryPath,
 	failsafeDefaultLastCrashPath,
 	osServicesKeyPath,
 }
 
+// removeUserData removes the paths and stops later saves of the config.
+func removeUserData(paths []string) []error {
+	configLock.Lock()
+	defer configLock.Unlock()
+	configRemoved = true
+	var errs []error
+	for _, path := range paths {
+		if err := os.RemoveAll(path); err != nil {
+			logger.Warn().Err(err).Str("path", path).Msg("failed to remove path during factory reset")
+			errs = append(errs, err)
+		}
+	}
+	return errs
+}
+
 func rpcFactoryReset() error {
 	logger.Info().Msg("Factory reset initiated, removing all user data")
 
 	if config.CloudToken != "" && config.CloudURL != "" {
-		if err := rpcDeregisterDevice(); err != nil {
+		if err := deregisterDevice(); err != nil {
 			logger.Warn().Err(err).Msg("failed to deregister device from cloud during factory reset")
 		}
 	}
@@ -855,13 +868,15 @@ func rpcFactoryReset() error {
 		logger.Warn().Err(err).Msg("failed to log out of tailscale during factory reset")
 	}
 
-	var errs []error
-	for _, path := range factoryResetPaths {
-		if err := os.RemoveAll(path); err != nil {
-			logger.Warn().Err(err).Str("path", path).Msg("failed to remove path during factory reset")
-			errs = append(errs, err)
-		}
+	netbirdRegistrationMu.Lock()
+	defer netbirdRegistrationMu.Unlock()
+	netbirdMu.Lock()
+	defer netbirdMu.Unlock()
+	if err := logoutNetbirdLocked(config.NetbirdManagementURL); err != nil {
+		logger.Warn().Err(err).Msg("failed to log out of netbird during factory reset")
 	}
+
+	errs := removeUserData(factoryResetPaths)
 
 	if len(errs) > 0 {
 		logger.Warn().Int("errors", len(errs)).Msg("factory reset completed with errors, rebooting anyway")
@@ -971,7 +986,7 @@ func rpcSendCustomCommand(command string) error {
 }
 
 func rpcGetSerialSettings() (SerialSettings, error) {
-	return getSerialSettings()
+	return getSerialSettings(serialSettingsPath)
 }
 
 func rpcSetSerialSettings(settings SerialSettings) error {
@@ -1096,7 +1111,11 @@ func applyUsbDevices(devices usbgadget.Devices) error {
 	return updateUsbRelatedConfig()
 }
 
+var usbDevicesMu sync.Mutex
+
 func rpcSetUsbDevices(set usbDeviceSet) error {
+	usbDevicesMu.Lock()
+	defer usbDevicesMu.Unlock()
 	if set.osServices() != osServicesEnabled() {
 		s, err := requireOSServices()
 		if err != nil {
@@ -1110,13 +1129,51 @@ func rpcSetUsbDevices(set usbDeviceSet) error {
 	return applyUsbDevices(set.Devices)
 }
 
+func rpcGetUsbPointerType() (usbgadget.PointerType, error) {
+	return config.UsbPointerType, nil
+}
+
+func rpcSetUsbPointerType(pointerType string) error {
+	t := usbgadget.PointerType(pointerType)
+	if !t.Valid() {
+		return errors.New("type must be mouse, pen or touch")
+	}
+	usbDevicesMu.Lock()
+	defer usbDevicesMu.Unlock()
+	devices := *config.UsbDevices
+	devices.AbsoluteMouse = true
+	if err := gadget.CheckDeviceSet(devices, osServicesEnabled()); err != nil {
+		return err
+	}
+	previousType, previousDevices := config.UsbPointerType, *config.UsbDevices
+	config.UsbPointerType = t
+	err := applyUsbDevices(devices)
+	// UpdateGadgetConfig logs a failure and returns nil.
+	if err == nil && gadget.ActivePointerType() != t {
+		err = errors.New("failed to change the USB pointer type")
+	}
+	if err != nil {
+		config.UsbPointerType = previousType
+		return errors.Join(err, applyUsbDevices(previousDevices))
+	}
+	return nil
+}
+
 func rpcSetCloudUrl(apiUrl string, appUrl string) error {
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
 	currentCloudURL := config.CloudURL
+	if currentCloudURL != apiUrl {
+		if err := keepRemoteWayIn(remoteWayCloud); err != nil {
+			return err
+		}
+	}
 	config.CloudURL = apiUrl
 	config.CloudAppURL = appUrl
 
 	if currentCloudURL != apiUrl {
 		disconnectCloud(fmt.Errorf("cloud url changed from %s to %s", currentCloudURL, apiUrl))
+		setCloudConnectionState(CloudConnectionStateDisconnected)
 	}
 
 	if publicIPState != nil {
@@ -1299,9 +1356,15 @@ func rpcGetLocalLoopbackOnly() (bool, error) {
 }
 
 func rpcSetLocalLoopbackOnly(enabled bool) error {
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+
 	// Check if the setting is actually changing
 	if config.LocalLoopbackOnly == enabled {
 		return nil
+	}
+	if enabled && config.LocalAccessDisabled {
+		return errLocalAccessOff
 	}
 
 	// Update the setting
@@ -1607,10 +1670,11 @@ var rpcHandlers = map[string]RPCHandler{
 	"absMouseReport":             {Func: rpcAbsMouseReport, Params: []string{"x", "y", "buttons"}, Input: true, Role: APIRoleControl},
 	"relMouseReport":             {Func: rpcRelMouseReport, Params: []string{"dx", "dy", "buttons"}, Input: true, Role: APIRoleControl},
 	"wheelReport":                {Func: rpcWheelReport, Params: []string{"wheelY", "wheelX"}, Input: true, Role: APIRoleControl},
-	"wakeHost":                   {Func: rpcWakeHost, Role: APIRoleControl},
+	"wakeHost":                   {Func: rpcWakeHost, Input: true, Role: APIRoleControl},
 	"getVideoState":              {Func: rpcGetVideoState, Role: APIRoleView},
 	"getOsServicesSettings":      {Func: rpcGetOsServicesSettings},
 	"setOsServicesSettings":      {Func: rpcSetOsServicesSettings, Params: []string{"settings"}},
+	"setVideoSchedule":           {Func: rpcSetVideoSchedule, Params: []string{"periodUs", "shiftUs"}, Role: APIRoleWebUI},
 	"guestClipboardGet":          {Func: rpcGuestClipboardGet, Role: APIRoleControl},
 	"guestClipboardSet":          {Func: rpcGuestClipboardSet, Params: []string{"text"}, Role: APIRoleControl},
 	"guestFileDrop":              {Func: rpcGuestFileDrop, Params: []string{"drop"}},
@@ -1676,6 +1740,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"getDisplayRotation":         {Func: rpcGetDisplayRotation},
 	"setBacklightSettings":       {Func: rpcSetBacklightSettings, Params: []string{"params"}},
 	"getBacklightSettings":       {Func: rpcGetBacklightSettings},
+	"setDisplaySchedule":         {Func: rpcSetDisplaySchedule, Params: []string{"params"}},
+	"getDisplaySchedule":         {Func: rpcGetDisplaySchedule},
 	"setAudioConfig":             {Func: rpcSetAudioConfig, Params: []string{"params"}},
 	"getAudioConfig":             {Func: rpcGetAudioConfig},
 	"getDCPowerState":            {Func: rpcGetDCPowerState, Role: APIRoleView},
@@ -1694,6 +1760,8 @@ var rpcHandlers = map[string]RPCHandler{
 	"setTerminalPaused":          {Func: rpcSetTerminalPaused, Params: []string{"terminalPaused"}},
 	"getUsbDevices":              {Func: rpcGetUsbDevices},
 	"setUsbDevices":              {Func: rpcSetUsbDevices, Params: []string{"devices"}},
+	"getUsbPointerType":          {Func: rpcGetUsbPointerType},
+	"setUsbPointerType":          {Func: rpcSetUsbPointerType, Params: []string{"type"}},
 	"checkUsbDevices":            {Func: rpcCheckUsbDevices, Params: []string{"devices"}, OptionalParams: []string{"keep"}},
 	"getCameraState":             {Func: rpcGetCameraState},
 	"getMicrophoneState":         {Func: rpcGetMicrophoneState},
@@ -1710,16 +1778,29 @@ var rpcHandlers = map[string]RPCHandler{
 	"runKeyboardMacro":           {Func: rpcRunKeyboardMacro, Params: []string{"macro"}, Role: APIRoleControl},
 	"getLocalLoopbackOnly":       {Func: rpcGetLocalLoopbackOnly},
 	"setLocalLoopbackOnly":       {Func: rpcSetLocalLoopbackOnly, Params: []string{"enabled"}},
+	"getLocalAccess":             {Func: rpcGetLocalAccess, Role: APIRoleWebUI},
+	"setLocalAccess":             {Func: rpcSetLocalAccess, Params: []string{"enabled"}, Role: APIRoleWebUI},
+	"getExtraHostnames":          {Func: rpcGetExtraHostnames},
+	"setExtraHostnames":          {Func: rpcSetExtraHostnames, Params: []string{"hostnames"}},
 	"getDefaultLogLevel":         {Func: rpcGetDefaultLogLevel},
 	"setDefaultLogLevel":         {Func: rpcSetDefaultLogLevel, Params: []string{"level"}},
 	"emitTestLog":                {Func: rpcEmitTestLog, Params: []string{"level"}, Role: APIRoleWebUI},
 	"getPublicIPAddresses":       {Func: rpcGetPublicIPAddresses, Params: []string{"refresh"}},
 	"getTailscaleStatus":         {Func: rpcGetTailscaleStatus},
+	"getVNCState":                {Func: rpcGetVNCState},
+	"setVNCEnabled":              {Func: rpcSetVNCEnabled, Params: []string{"enabled"}},
+	"setVNCPassword":             {Func: rpcSetVNCPassword, Params: []string{"password"}, Role: APIRoleWebUI},
 	"setTailscaleEnabled":        {Func: rpcSetTailscaleEnabled, Params: []string{"enabled"}},
+	"setTailscaleExitNode":       {Func: rpcSetTailscaleExitNode, Params: []string{"enabled"}},
 	"loginTailscale":             {Func: rpcLoginTailscale, Params: []string{"authKey"}},
 	"logoutTailscale":            {Func: rpcLogoutTailscale},
 	"switchTailscaleToBuiltin":   {Func: rpcSwitchTailscaleToBuiltin},
 	"setTailscaleControlURL":     {Func: rpcSetTailscaleControlURL, Params: []string{"controlURL"}},
+	"getNetbirdStatus":           {Func: rpcGetNetbirdStatus},
+	"setNetbirdEnabled":          {Func: rpcSetNetbirdEnabled, Params: []string{"enabled"}},
+	"loginNetbird":               {Func: rpcLoginNetbird, Params: []string{"setupKey"}},
+	"logoutNetbird":              {Func: rpcLogoutNetbird},
+	"setNetbirdManagementURL":    {Func: rpcSetNetbirdManagementURL, Params: []string{"managementURL"}},
 	"getMqttSettings":            {Func: rpcGetMqttSettings},
 	"setMqttSettings":            {Func: rpcSetMqttSettings, Params: []string{"settings"}},
 	"getMqttStatus":              {Func: rpcGetMqttStatus},
@@ -1729,4 +1810,9 @@ var rpcHandlers = map[string]RPCHandler{
 	"setPersonControl":           {Func: rpcSetPersonControl, Params: []string{"held"}, Role: APIRoleWebUI},
 	"createApiToken":             {Func: rpcCreateAPIToken, Params: []string{"name", "role", "client"}, OptionalParams: []string{"expiresInDays"}, Role: APIRoleWebUI},
 	"revokeApiToken":             {Func: rpcRevokeAPIToken, Params: []string{"id"}, Role: APIRoleWebUI},
+	"getWireguardSettings":       {Func: rpcGetWireguardSettings},
+	"setWireguardSettings":       {Func: rpcSetWireguardSettings, Params: []string{"settings"}},
+	"generateWireguardKey":       {Func: rpcGenerateWireguardKey},
+	"getWireguardStatus":         {Func: rpcGetWireguardStatus},
+	"parseWireguardConfig":       {Func: rpcParseWireguardConfig, Params: []string{"text"}},
 }

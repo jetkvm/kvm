@@ -120,6 +120,10 @@ The role of the token sets the tools that the agent gets.
 - All coordinates are pixels in the image from `screenshot`.
 - `click`, `move_mouse`, `drag`, and `scroll` need the absolute mouse. When it is
   off in **Settings > Hardware**, they return an error.
+- As a pen tablet, the JetKVM has no middle button, and `scroll` needs the
+  relative mouse. As a touch screen, it has only the left button and no wheel.
+  `click` and `scroll` return an error for input that the pointer does not
+  have. Use `drag` to swipe.
 - Each tool that changes the screen returns a new screenshot. The JetKVM waits
   until the screen stops changing, for a maximum of 1.2 seconds.
 - With **Screen elements for agents** on in the OS Services settings, each
@@ -201,6 +205,24 @@ says what to do.
 | 200 | -32603 | The method failed. The cause is in `data`. |
 | 503 | -32603 | No screenshot is available. The message gives the cause. |
 
+While the JetKVM has no password, it answers only to its IP addresses, its
+hostname (also with `.local` and with its DNS domain), its Tailscale and
+NetBird names, `localhost`, and the names in **Settings > Password and HTTPS >
+Other names for this JetKVM**. It also accepts the hostname from the active
+DHCPv4 lease. If the lease supplies a short hostname and a domain, it accepts
+the combined name too, for example `jetkvm1.wl.lan`.
+
+With udhcpc, JetKVM waits for a new lease update before accepting a name
+from a file already on disk. It requests a renewal at startup if that file
+contains a hostname. JetKVM rechecks the hostname for session offers and ICE
+candidates on an open local signaling connection. If the name is no longer
+valid, the browser reloads the page to show the recovery instructions.
+
+A request with another name in its `Host` header gets HTTP status 421 and
+`{"error":"Unknown host","hint":"..."}`. Add the name to the list, or set a
+password. The methods `getExtraHostnames` and `setExtraHostnames` read and
+write the list.
+
 ## Rules
 
 - **A person has priority.** After a person presses a key, clicks, or scrolls in
@@ -226,6 +248,9 @@ says what to do.
 - The JetKVM stores a hash of each token. It cannot show a token again.
 - With `http://`, the token is sent as clear text. Use the API on a network that
   you trust, or use the Tailscale address of the JetKVM.
+- While **Local network access** is off, the JetKVM accepts API calls only
+  through Tailscale and WireGuard. It closes other connections without an
+  answer.
 - Give each script its own token with the lowest role that works. Revoke a token
   when you stop using it.
 - An Admin token can change the network settings, install an update, and reset
@@ -311,6 +336,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `deleteStorageFile` | `filename`: string |  |
 | `deregisterDevice` |  |  |
 | `factoryReset` |  |  |
+| `generateWireguardKey` |  | string |
 | `getAudioConfig` |  | object |
 | `getAutoUpdateState` |  | boolean |
 | `getBacklightSettings` |  | object |
@@ -320,8 +346,10 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getDevChannelState` |  | boolean |
 | `getDevModeState` |  | object |
 | `getDisplayRotation` |  | object |
+| `getDisplaySchedule` |  | object |
 | `getEDID` |  | string |
 | `getEDIDPresets` |  | object[] |
+| `getExtraHostnames` |  | string[] |
 | `getHostDisplayIdleMode` |  | object |
 | `getJigglerConfig` |  | object |
 | `getLocalAuthSessionTimeout` |  | number |
@@ -329,6 +357,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getMicrophoneState` |  | object |
 | `getMqttSettings` |  | object |
 | `getMqttStatus` |  | object |
+| `getNetbirdStatus` |  | object |
 | `getNetworkSettings` |  | object |
 | `getNetworkState` |  | object |
 | `getOsServicesSettings` |  | object |
@@ -344,13 +373,20 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `getUpdateStatus` |  | object |
 | `getUsbConfig` |  | object |
 | `getUsbDevices` |  | object |
+| `getUsbPointerType` |  | string |
+| `getVNCState` |  | object |
 | `getVideoCodecPreference` |  | string |
 | `getVideoLogStatus` |  | string |
 | `getVideoSleepMode` |  | object |
+| `getWireguardSettings` |  | object |
+| `getWireguardStatus` |  | object |
 | `guestFileDrop` | `drop`: object | object |
 | `guestUpdateStart` |  |  |
+| `loginNetbird` | `setupKey`: string |  |
 | `loginTailscale` | `authKey`: string |  |
+| `logoutNetbird` |  |  |
 | `logoutTailscale` |  |  |
+| `parseWireguardConfig` | `text`: string | object |
 | `reboot` | `force`: boolean |  |
 | `renewDHCPLease` |  |  |
 | `retryTailscaleCertificate` |  |  |
@@ -364,7 +400,9 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setDefaultLogLevel` | `level`: string |  |
 | `setDevChannelState` | `enabled`: boolean |  |
 | `setDisplayRotation` | `params`: object |  |
+| `setDisplaySchedule` | `params`: object |  |
 | `setEDID` | `edid`: string |  |
+| `setExtraHostnames` | `hostnames`: string[] | string[] |
 | `setHostDisplayIdleMode` | `enabled`: boolean |  |
 | `setJigglerConfig` | `jigglerConfig`: object |  |
 | `setKeyboardLayout` | `layout`: string |  |
@@ -373,6 +411,8 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setLocalAuthSessionTimeout` | `timeoutMinutes`: number |  |
 | `setLocalLoopbackOnly` | `enabled`: boolean |  |
 | `setMqttSettings` | `settings`: object |  |
+| `setNetbirdEnabled` | `enabled`: boolean |  |
+| `setNetbirdManagementURL` | `managementURL`: string |  |
 | `setNetworkSettings` | `settings`: object | object |
 | `setOsServicesSettings` | `settings`: object | object |
 | `setSerialCommandHistory` | `commandHistory`: string[] |  |
@@ -381,13 +421,17 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setTLSState` | `state`: object |  |
 | `setTailscaleControlURL` | `controlURL`: string |  |
 | `setTailscaleEnabled` | `enabled`: boolean |  |
+| `setTailscaleExitNode` | `enabled`: boolean |  |
 | `setTerminalPaused` | `terminalPaused`: boolean |  |
 | `setUsbConfig` | `usbConfig`: object |  |
 | `setUsbDevices` | `devices`: object |  |
 | `setUsbEmulationState` | `enabled`: boolean |  |
+| `setUsbPointerType` | `type`: string |  |
+| `setVNCEnabled` | `enabled`: boolean | object |
 | `setVideoCodecPreference` | `codec`: string |  |
 | `setVideoSleepMode` | `duration`: number |  |
 | `setWakeOnLanDevices` | `params`: object |  |
+| `setWireguardSettings` | `settings`: object |  |
 | `startStorageFileUpload` | `filename`: string, `size`: number | object |
 | `switchTailscaleToBuiltin` |  |  |
 | `testMqttConnection` | `settings`: object | object |
@@ -401,11 +445,15 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `createApiToken` | `name`: string, `role`: string, `client`: string, `expiresInDays?`: number | object |
 | `emitTestLog` | `level`: string |  |
 | `getApiAccess` |  | object |
+| `getLocalAccess` |  | object |
 | `revokeApiToken` | `id`: string |  |
 | `setApiAccessEnabled` | `enabled`: boolean |  |
 | `setDevModeState` | `enabled`: boolean |  |
+| `setLocalAccess` | `enabled`: boolean | object |
 | `setPersonControl` | `held`: boolean |  |
 | `setSSHKeyState` | `sshKey`: string |  |
+| `setVNCPassword` | `password`: string | object |
+| `setVideoSchedule` | `periodUs`: number, `shiftUs`: number |  |
 | `setVideoStreamPaused` | `paused`: boolean, `hiddenTab`: boolean |  |
 | `startCloudAdoption` |  | string |
 

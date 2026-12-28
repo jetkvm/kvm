@@ -168,6 +168,7 @@ func (u *UsbGadget) clearHidWriteTimeoutStreaks() {
 	defer u.hidWriteStreakLock.Unlock()
 
 	clear(u.hidWriteTimeoutStreaks)
+	u.keyboardReportQueued = false
 }
 
 func (u *UsbGadget) ClearHidWriteTimeoutStreaks() {

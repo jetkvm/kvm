@@ -1,7 +1,7 @@
 import { useLocation, useSearchParams } from "react-router";
 
-import { m } from "@localizations/messages.js";
 import AuthLayout from "@components/AuthLayout";
+import { m } from "@localizations/messages.js";
 
 export default function LoginRoute() {
   const [sq] = useSearchParams();
@@ -11,7 +11,6 @@ export default function LoginRoute() {
   if (deviceId) {
     return (
       <AuthLayout
-        showCounter={true}
         title={m.auth_connect_to_cloud()}
         description={m.auth_connect_to_cloud_description()}
         action={m.auth_connect_to_cloud_action()}

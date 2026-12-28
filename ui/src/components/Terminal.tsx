@@ -1,21 +1,39 @@
-import { ChevronDownIcon, PauseCircleIcon, PlayCircleIcon } from "@heroicons/react/16/solid";
-import { MutableRefObject, useEffect, useMemo, useCallback, useRef, useState } from "react";
-import { useXTerm } from "react-xtermjs";
+import { CaretDownIcon } from "@phosphor-icons/react/CaretDown";
+import { PauseIcon } from "@phosphor-icons/react/Pause";
+import { PlayIcon } from "@phosphor-icons/react/Play";
+import { SettingsIcon } from "@solar-icons/react/linear/settings";
+import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { Unicode11Addon } from "@xterm/addon-unicode11";
-import { ClipboardAddon } from "@xterm/addon-clipboard";
+import {
+  MutableRefObject,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useCallback,
+  useRef,
+  useState,
+} from "react";
+import { useXTerm } from "react-xtermjs";
 
-import { m } from "@localizations/messages.js";
-import { cx } from "@/cva.config";
-import { AvailableTerminalTypes, useUiStore, useTerminalStore } from "@/hooks/stores";
 import { CommandInput } from "@/components/CommandInput";
+import { cx } from "@/cva.config";
+import {
+  AvailableTerminalTypes,
+  useSettingsStore,
+  useUiStore,
+  useTerminalStore,
+} from "@/hooks/stores";
 import { JsonRpcResponse, useJsonRpc } from "@/hooks/useJsonRpc";
 import notifications from "@/notifications";
 import { Button } from "@components/Button";
+import { selectedTerminalTheme, terminalThemes } from "@components/terminalThemes";
 import { KeyBar, PhoneKey } from "@components/VirtualKeyboardPhone";
+import { useDeviceUiNavigation } from "@hooks/useAppNavigation";
 import usePhoneLayout from "@hooks/usePhoneLayout";
+import { m } from "@localizations/messages.js";
 
 const isWebGl2Supported = !!document.createElement("canvas").getContext("webgl2");
 
@@ -81,7 +99,7 @@ function TerminalKeyBar({
   ];
   return (
     <KeyBar
-      className="h-10 bg-slate-200 px-0.5 py-0.5 dark:bg-slate-900"
+      className="h-10 bg-surface-strong px-0.5 py-0.5 dark:bg-canvas"
       onArrow={code => cursor(code)}
     >
       {barKeys.map(([label, onPress, down]) => (
@@ -97,33 +115,12 @@ function TerminalKeyBar({
   );
 }
 
-// Terminal theme configuration
-const SOLARIZED_THEME = {
-  background: "#0f172a", // Solarized base03
-  foreground: "#839496", // Solarized base0
-  cursor: "#93a1a1", // Solarized base1
-  cursorAccent: "#002b36", // Solarized base03
-  black: "#073642", // Solarized base02
-  red: "#dc322f", // Solarized red
-  green: "#859900", // Solarized green
-  yellow: "#b58900", // Solarized yellow
-  blue: "#268bd2", // Solarized blue
-  magenta: "#d33682", // Solarized magenta
-  cyan: "#2aa198", // Solarized cyan
-  white: "#eee8d5", // Solarized base2
-  brightBlack: "#002b36", // Solarized base03
-  brightRed: "#cb4b16", // Solarized orange
-  brightGreen: "#586e75", // Solarized base01
-  brightYellow: "#657b83", // Solarized base00
-  brightBlue: "#839496", // Solarized base0
-  brightMagenta: "#6c71c4", // Solarized violet
-  brightCyan: "#93a1a1", // Solarized base1
-  brightWhite: "#fdf6e3", // Solarized base3
-} as const;
+const TERMINAL_FALLBACK_FONT = "Menlo, Monaco, 'Courier New', monospace";
+const TERMINAL_FONT = `'Source Code Pro Variable', ${TERMINAL_FALLBACK_FONT}`;
 
 const TERMINAL_CONFIG = {
-  theme: SOLARIZED_THEME,
-  fontFamily: "'Fira Code', Menlo, Monaco, 'Courier New', monospace",
+  theme: terminalThemes.JetKVM,
+  fontFamily: TERMINAL_FALLBACK_FONT,
   fontSize: 13,
   allowProposedApi: true,
   scrollback: 1000,
@@ -153,7 +150,9 @@ function Terminal({
 }) {
   const { terminalType, setTerminalType, setDisableVideoFocusTrap, disableVideoFocusTrap } =
     useUiStore();
+  const { navigateTo } = useDeviceUiNavigation();
   const { terminator } = useTerminalStore();
+  const theme = terminalThemes[useSettingsStore(selectedTerminalTheme)];
   const { instance, ref } = useXTerm({ options: TERMINAL_CONFIG });
   const fitAddonRef = useRef<FitAddon | null>(null);
   const [terminalPaused, setTerminalPaused] = useState(false);
@@ -164,6 +163,11 @@ function Terminal({
     modsRef.current = next;
     setModsState(next);
   }, []);
+
+  // Replacing the options object recreates xterm and loses the session history.
+  useLayoutEffect(() => {
+    if (instance) instance.options.theme = theme;
+  }, [instance, theme]);
 
   const isTerminalTypeEnabled = useMemo(() => {
     console.log("Terminal type:", terminalType, "Checking against:", type);
@@ -336,6 +340,10 @@ function Terminal({
 
     const handleResize = () => fitAddon.fit();
 
+    void document.fonts.load(`13px ${TERMINAL_FONT}`).then(() => {
+      instance.options.fontFamily = TERMINAL_FONT;
+    });
+
     // Handle resize event
     window.addEventListener("resize", handleResize);
     return () => {
@@ -347,7 +355,9 @@ function Terminal({
   // The guest terminal fills its panel from the moment it appears, not only
   // after a window resize, since the guest's shell is sized to it.
   useEffect(() => {
-    if ((type === "guest" || isPhone) && isTerminalTypeEnabled) fitAddonRef.current?.fit();
+    if ((type === "guest" || type === "serial" || isPhone) && isTerminalTypeEnabled) {
+      fitAddonRef.current?.fit();
+    }
   }, [instance, isPhone, isTerminalTypeEnabled, type]);
 
   useEffect(() => {
@@ -364,69 +374,67 @@ function Terminal({
 
   return (
     <div onKeyDown={e => e.stopPropagation()} onKeyUp={e => e.stopPropagation()}>
-      <div>
+      <div
+        inert={!isTerminalTypeEnabled}
+        aria-hidden={!isTerminalTypeEnabled}
+        className={cx(
+          "fixed bottom-0 z-10 w-full transition-transform duration-[450ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+          isTerminalTypeEnabled ? "translate-y-0" : "pointer-events-none translate-y-full",
+        )}
+      >
         <div
-          className={cx(
-            [
-              // Base styles
-              "fixed bottom-0 z-30 w-full transform transition duration-500 ease-in-out",
-              "translate-y-0",
-            ],
-            {
-              "pointer-events-none translate-y-[500px] opacity-100 transition duration-300":
-                !isTerminalTypeEnabled,
-              "pointer-events-auto translate-y-0 opacity-100 transition duration-300":
-                isTerminalTypeEnabled,
-            },
-          )}
+          className="flex h-[500px] max-h-dvh w-full flex-col"
+          style={{ background: theme.background }}
         >
-          <div className="flex h-[500px] w-full flex-col bg-[#0f172a]">
-            <div className="flex items-center justify-center border-y border-y-slate-800/30 bg-white px-2 py-4 dark:border-y-slate-300/20 dark:bg-slate-800">
-              <h2 className="self-center font-sans text-sm leading-none font-medium text-slate-700 select-none dark:text-slate-300">
-                {title}
-              </h2>
-              <div className="absolute right-2">
-                {terminalType == "serial" && (
-                  <Button
-                    size="XS"
-                    theme="light"
-                    text={terminalPaused ? "Resume" : "Pause"}
-                    LeadingIcon={terminalPaused ? PlayCircleIcon : PauseCircleIcon}
-                    onClick={() => {
-                      handleTerminalPauseChange();
-                    }}
-                    data-testid={undefined}
-                  />
-                )}
+          <div className="flex h-10 shrink-0 items-center justify-between gap-x-3 border-y border-line bg-column pr-1.5 pl-4">
+            <h2 className="truncate font-display text-[13px] leading-5 font-medium text-ink select-none">
+              {title}
+            </h2>
+            <div className="flex shrink-0 items-center gap-x-1">
+              {type === "serial" && (
                 <Button
                   size="XS"
-                  theme="light"
-                  text={m.hide()}
-                  LeadingIcon={ChevronDownIcon}
-                  onClick={() => setTerminalType("none")}
-                  data-testid={undefined}
-                />
-              </div>
-            </div>
-
-            {isPhone && isTerminalTypeEnabled && instance && (
-              <TerminalKeyBar instance={instance} mods={mods} setMods={setMods} />
-            )}
-            <div className="min-h-0 flex-1 p-3">
-              <div
-                key="serial"
-                ref={ref}
-                style={{ height: terminalType === "serial" ? "90%" : "100%", width: "100%" }}
-              />
-              {terminalType == "serial" && (
-                <CommandInput
-                  placeholder="Type serial command…  (Enter to send • ↑/↓ history • Ctrl+R search)"
-                  onSend={sendLine}
-                  className="mt-2"
+                  theme="blank"
+                  text={terminalPaused ? m.serial_console_resume() : m.serial_console_pause()}
+                  LeadingIcon={terminalPaused ? PlayIcon : PauseIcon}
+                  onClick={handleTerminalPauseChange}
                 />
               )}
+              <Button
+                size="XS"
+                theme="blank"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  // Give the dialog the terminal as its focus return target.
+                  instance?.focus();
+                  navigateTo("/settings/appearance");
+                }}
+                text={isPhone && type === "serial" ? undefined : m.action_bar_settings()}
+                aria-label={m.action_bar_settings()}
+                LeadingIcon={SettingsIcon}
+              />
+              <Button
+                size="XS"
+                theme="blank"
+                text={m.hide()}
+                LeadingIcon={CaretDownIcon}
+                onClick={() => setTerminalType("none")}
+              />
             </div>
           </div>
+
+          {isPhone && isTerminalTypeEnabled && instance && (
+            <TerminalKeyBar instance={instance} mods={mods} setMods={setMods} />
+          )}
+          <div className="min-h-0 flex-1 overflow-hidden px-4 py-3">
+            <div ref={ref} className="h-full w-full" />
+          </div>
+          {type === "serial" && (
+            <CommandInput
+              className="z-10 shrink-0 border-t border-line bg-column px-3 py-2"
+              onSend={sendLine}
+            />
+          )}
         </div>
       </div>
     </div>

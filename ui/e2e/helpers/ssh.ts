@@ -1,7 +1,9 @@
-import * as fs from "fs";
 import { exec } from "child_process";
+import * as fs from "fs";
 import { promisify } from "util";
+
 import { test } from "@playwright/test";
+
 import { getDeviceHost, waitForDeviceReady } from "./device";
 
 const execAsync = promisify(exec);
@@ -96,7 +98,9 @@ export async function sshExec(cmd: string, ignoreErrors = false): Promise<string
 }
 
 export async function resetConfigViaSSH(): Promise<void> {
-  await sshExec("rm -rf /userdata/kvm_config.json /userdata/jetkvm/tailscale");
+  await sshExec(
+    "rm -rf /userdata/kvm_config.json /userdata/jetkvm/tailscale /userdata/jetkvm/netbird",
+  );
   await sshExec("sync");
 }
 

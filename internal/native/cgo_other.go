@@ -18,7 +18,9 @@ func crash() {
 
 func uiInit(rotation uint16) {}
 
-func uiTick() {}
+func uiTick() uint32 {
+	return 33
+}
 
 func uiSetVar(name string, value string) {}
 
@@ -94,6 +96,10 @@ func videoInit(factor float64) error {
 
 func videoShutdown() {}
 
+func videoSetTransport(sockFd, ringFd int) error {
+	return errNotSupported
+}
+
 func videoStart() {}
 
 func videoStop() {}
@@ -107,6 +113,8 @@ func videoGetStreamingStatus() VideoStreamingStatus {
 func videoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
 	return nil, errNotSupported
 }
+
+func videoSetJPEGStream(stream JPEGStream) {}
 
 func videoLogStatus() string {
 	return ""

@@ -16,6 +16,7 @@ type webRequest struct {
 	target      string
 	host        string
 	origin      string
+	accept      string
 	contentType string
 	body        string
 	cookie      *http.Cookie
@@ -28,6 +29,9 @@ func (st *sessionTimeoutTest) serve(wr webRequest) *httptest.ResponseRecorder {
 	}
 	if wr.origin != "" {
 		req.Header.Set("Origin", wr.origin)
+	}
+	if wr.accept != "" {
+		req.Header.Set("Accept", wr.accept)
 	}
 	if wr.contentType != "" {
 		req.Header.Set("Content-Type", wr.contentType)

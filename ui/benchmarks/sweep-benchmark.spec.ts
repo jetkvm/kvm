@@ -1,10 +1,11 @@
+import { execSync } from "child_process";
+
 /**
  * Bitrate sweep benchmark.
  *
  * Run: JETKVM_URL=http://<kvm-ip> JETKVM_REMOTE_HOST=<user@host-ip> npx playwright test --config=benchmarks/playwright.config.ts
  */
 import { test, expect, type Page } from "@playwright/test";
-import { execSync } from "child_process";
 
 import { ensureLocalAuthMode, waitForWebRTCReady, callJsonRpc } from "../e2e/helpers";
 

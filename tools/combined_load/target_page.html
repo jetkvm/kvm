@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>JetKVM combined load: target page</title>
+<style>
+  html, body { margin: 0; background: #202020; overflow: hidden; }
+  canvas { display: block; }
+  #noise { position: fixed; left: 0; top: 0; z-index: 0; display: none; }
+  #picture { position: relative; z-index: 1; }
+</style>
+</head>
+<body>
+<canvas id="noise"></canvas>
+<canvas id="picture" width="960" height="540"></canvas>
+<script id="content">
+const WIDTH = 960;
+const HEIGHT = 540;
+const BACKGROUND = '#202020';
+const BOXES = 8;
+
+const TONE_HZ = 220;
+const TONE_GAIN = 0.05;
+const BEEP_HZ = 1000;
+const BEEP_GAIN = 0.25;
+const BEEP_SECONDS = 0.1;
+const BEEP_RAMP_SECONDS = 0.005;
+
+function boxes(n) {
+  return Array.from({ length: BOXES }, (unused, i) => ({
+    x: (n * (i + 2) * 2) % 900, y: 20 + i * 62, width: 60, height: 50,
+    colour: `hsl(${(n * 3 + i * 45) % 360} 80% 50%)`,
+  }));
+}
+
+const NOISE_OCTAVES = 7;
+const NOISE_PERSISTENCE = 0.8;
+const NOISE_CHANNELS = [[330, 11], [300, 23], [360, 37]];
+function noiseLattice(x, y, seed) {
+  let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 2147483647);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function valueNoise(x, y, seed) {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const sx = (x - xi) ** 2 * (3 - 2 * (x - xi));
+  const sy = (y - yi) ** 2 * (3 - 2 * (y - yi));
+  const a = noiseLattice(xi, yi, seed);
+  const b = noiseLattice(xi + 1, yi, seed);
+  const c = noiseLattice(xi, yi + 1, seed);
+  const d = noiseLattice(xi + 1, yi + 1, seed);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+function fractalNoise(x, y, seed) {
+  let sum = 0;
+  let total = 0;
+  for (let octave = 0, amplitude = 1; octave < NOISE_OCTAVES; octave++, amplitude *= NOISE_PERSISTENCE) {
+    sum += amplitude * valueNoise(x / 2 ** (7 - octave), y / 2 ** (7 - octave), seed + octave);
+    total += amplitude;
+  }
+  return sum / total;
+}
+function noisePixels(width, height) {
+  const pixels = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      NOISE_CHANNELS.forEach(([gain, seed], channel) => { pixels[at + channel] = gain * fractalNoise(x, y, seed); });
+      pixels[at + 3] = 255;
+    }
+  }
+  return pixels;
+}
+
+const MINI_NAME = /JetKVM|USB Emulation Device/i;
+function miniDevice(devices, kind) {
+  return devices.find(device => device.kind === kind && MINI_NAME.test(device.label) &&
+    device.deviceId !== 'default' && device.deviceId !== 'communications') ?? null;
+}
+
+const QUIET_BLOCK_MS = 5;
+const QUIET_LEVEL = 0.005;
+function quietCounter(sampleRate) {
+  const block = Math.round(sampleRate * QUIET_BLOCK_MS / 1000);
+  let energy = 0;
+  let filled = 0;
+  return samples => {
+    let quiet = 0;
+    for (const x of samples) {
+      energy += x * x;
+      if (++filled < block) continue;
+      if (Math.sqrt(energy / block) < QUIET_LEVEL) quiet++;
+      energy = filled = 0;
+    }
+    return quiet * QUIET_BLOCK_MS;
+  };
+}
+</script>
+<script>
+const canvas = document.getElementById('picture');
+const context = canvas.getContext('2d', { alpha: false });
+
+let audio = null;
+let beep = null;
+let miniAudio = null;
+let soundWanted = false;
+
+function stopSound() {
+  audio?.close().catch(() => undefined);
+  audio = null;
+  beep = null;
+}
+
+async function startSound(device) {
+  let context = null;
+  try {
+    context = new AudioContext({ sinkId: { type: 'none' } });
+    if (context.sinkId?.type !== 'none') throw new Error('the browser cannot start without an output');
+    await context.setSinkId(device.deviceId);
+    if (context.sinkId !== device.deviceId) throw new Error('the browser did not take the output');
+    context.addEventListener('error', stopSound);
+    const tone = context.createOscillator();
+    const toneGain = context.createGain();
+    tone.frequency.value = TONE_HZ;
+    toneGain.gain.value = TONE_GAIN;
+    tone.connect(toneGain).connect(context.destination);
+    tone.start();
+    const beepTone = context.createOscillator();
+    const beepGain = context.createGain();
+    beepTone.frequency.value = BEEP_HZ;
+    beepGain.gain.value = 0;
+    beepTone.connect(beepGain).connect(context.destination);
+    beepTone.start();
+    audio = context;
+    beep = beepGain;
+  } catch {
+    await context?.close();
+  }
+}
+
+let settling = null;
+function settleSound() {
+  settling = (settling ?? Promise.resolve()).then(async () => {
+    const devices = await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) ?? [];
+    miniAudio = miniDevice(devices, 'audiooutput');
+    if (audio && (!soundWanted || miniAudio?.deviceId !== audio.sinkId)) stopSound();
+    if (soundWanted && miniAudio && !audio) await startSound(miniAudio);
+  }).catch(() => undefined);
+}
+navigator.mediaDevices?.addEventListener('devicechange', () => {
+  stopSound();
+  settleSound();
+});
+
+const media = { camera: null, microphone: null };
+let mediaWanted = { camera: false, microphone: false };
+let mediaFound = { camera: null, microphone: null };
+let mediaError = null;
+
+async function openCamera(device) {
+  const stream = await navigator.mediaDevices.getUserMedia({ video: {
+    deviceId: { exact: device.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 },
+  } });
+  const [track] = stream.getVideoTracks();
+  const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
+  const state = { track, frames: 0, lastAt: performance.now(), gapMs: 0, width: 0, height: 0,
+    close: () => track.stop() };
+  (async () => {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      const now = performance.now();
+      state.gapMs = Math.max(state.gapMs, now - state.lastAt);
+      state.lastAt = now;
+      state.frames++;
+      state.width = value.displayWidth;
+      state.height = value.displayHeight;
+      value.close();
+    }
+  })().catch(() => undefined);
+  return state;
+}
+
+async function openMicrophone(device) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    deviceId: { exact: device.deviceId }, channelCount: 1,
+    echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+  } });
+  const [track] = stream.getAudioTracks();
+  const context = new AudioContext({ sinkId: { type: 'none' } });
+  const tap = context.createScriptProcessor(1024, 1, 1);
+  const quiet = quietCounter(context.sampleRate);
+  const state = { track, energy: 0, samples: 0, quietMs: 0,
+    close: () => {
+      track.stop();
+      context.close().catch(() => undefined);
+    } };
+  tap.onaudioprocess = event => {
+    const samples = event.inputBuffer.getChannelData(0);
+    for (const x of samples) state.energy += x * x;
+    state.samples += samples.length;
+    state.quietMs += quiet(samples);
+  };
+  context.createMediaStreamSource(stream).connect(tap);
+  tap.connect(context.destination);
+  return state;
+}
+
+const OPEN = { camera: openCamera, microphone: openMicrophone };
+let mediaSettling = null;
+function settleMedia() {
+  mediaSettling = (mediaSettling ?? Promise.resolve()).then(async () => {
+    const devices = await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) ?? [];
+    mediaFound = { camera: miniDevice(devices, 'videoinput'), microphone: miniDevice(devices, 'audioinput') };
+    for (const part of Object.keys(media)) {
+      if (media[part] && (!mediaWanted[part] || media[part].track.readyState === 'ended')) {
+        media[part].close();
+        media[part] = null;
+      }
+      if (!mediaWanted[part] || !mediaFound[part] || media[part]) continue;
+      try {
+        media[part] = await OPEN[part](mediaFound[part]);
+        mediaError = null;
+      } catch (e) {
+        mediaError = `${part}: ${e.name}: ${e.message}`;
+      }
+    }
+  }).catch(() => undefined);
+}
+navigator.mediaDevices?.addEventListener('devicechange', settleMedia);
+
+function wantMedia(wanted) {
+  mediaWanted = { camera: Boolean(wanted.camera), microphone: Boolean(wanted.microphone) };
+  if (Object.keys(media).some(part => mediaWanted[part] !== Boolean(media[part]) || media[part]?.track.readyState === 'ended')) {
+    settleMedia();
+  }
+}
+
+function cameraReport(now, seconds) {
+  const camera = media.camera;
+  if (!camera) return null;
+  const report = { framesPerSecond: Math.round(camera.frames / seconds),
+    gapMs: Math.round(Math.max(camera.gapMs, now - camera.lastAt)), width: camera.width, height: camera.height };
+  camera.frames = 0;
+  camera.gapMs = 0;
+  return report;
+}
+
+function microphoneReport() {
+  const microphone = media.microphone;
+  if (!microphone) return null;
+  const report = { level: microphone.samples ? Math.sqrt(microphone.energy / microphone.samples) : 0,
+    quietMs: microphone.quietMs, samples: microphone.samples };
+  Object.assign(microphone, { energy: 0, samples: 0, quietMs: 0 });
+  return report;
+}
+
+let nextBeep = 1;
+function scheduleBeeps(startedAt) {
+  if (!audio) return;
+  const output = audio.getOutputTimestamp();
+  if (audio.currentTime < (output.performanceTime > 0 ? 1 : 2)) return;
+  const audioTimeAt = output.performanceTime > 0
+    ? ms => output.contextTime + (ms - output.performanceTime) / 1000
+    : ms => audio.currentTime + (ms - performance.now()) / 1000;
+  const now = (performance.now() - startedAt) / 1000;
+  nextBeep = Math.max(nextBeep, Math.ceil(now + 0.05));
+  for (; nextBeep < now + 0.6; nextBeep++) {
+    const at = audioTimeAt(startedAt + nextBeep * 1000);
+    beep.gain.setValueAtTime(0, at);
+    beep.gain.linearRampToValueAtTime(BEEP_GAIN, at + BEEP_RAMP_SECONDS);
+    beep.gain.setValueAtTime(BEEP_GAIN, at + BEEP_SECONDS - BEEP_RAMP_SECONDS);
+    beep.gain.linearRampToValueAtTime(0, at + BEEP_SECONDS);
+  }
+}
+
+settleSound();
+
+const noise = document.getElementById('noise');
+let noiseShown = false;
+let noiseSize = '';
+let noiseDrawn = false;
+let windowBefore = null;
+function drawNoise() {
+  const width = Math.round(window.innerWidth * window.devicePixelRatio);
+  const height = Math.round(window.innerHeight * window.devicePixelRatio);
+  if (!noiseShown) return;
+  noiseDrawn = true;
+  if (noiseSize === `${width}x${height}`) return;
+  noiseSize = `${width}x${height}`;
+  noise.width = width;
+  noise.height = height;
+  noise.style.width = `${window.innerWidth}px`;
+  noise.style.height = `${window.innerHeight}px`;
+  noise.getContext('2d', { alpha: false }).putImageData(new ImageData(noisePixels(width, height), width, height), 0, 0);
+}
+function wantNoise(wanted) {
+  if (Boolean(wanted) === noiseShown) return;
+  noiseShown = Boolean(wanted);
+  noise.style.display = noiseShown ? 'block' : 'none';
+  if (noiseShown) {
+    windowBefore = { x: window.screenX, y: window.screenY, width: window.outerWidth, height: window.outerHeight };
+    window.moveTo(screen.availLeft ?? 0, screen.availTop ?? 0);
+    window.resizeTo(screen.availWidth, screen.availHeight);
+    noiseDrawn = false;
+    setTimeout(drawNoise, 3000);
+  } else if (windowBefore) {
+    window.resizeTo(windowBefore.width, windowBefore.height);
+    window.moveTo(windowBefore.x, windowBefore.y);
+  }
+}
+window.addEventListener('resize', drawNoise);
+
+const startedAt = performance.now();
+let frame = 0;
+
+function draw() {
+  frame++;
+  context.fillStyle = BACKGROUND;
+  context.fillRect(0, 0, WIDTH, HEIGHT);
+  for (const box of boxes(frame)) {
+    context.fillStyle = box.colour;
+    context.fillRect(box.x, box.y, box.width, box.height);
+  }
+  context.fillStyle = '#ffffff';
+  context.font = '28px monospace';
+  context.fillText(String(frame), 20, 530);
+  context.fillText(audio ? 'sound on' : soundWanted && !miniAudio ? 'no Mini audio' : 'sound off', 700, 530);
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+setInterval(() => scheduleBeeps(startedAt), 250);
+
+let drawnPerSecond = 0;
+let mediaReport = { camera: null, microphone: null };
+function report() {
+  const now = performance.now();
+  return fetch('/target-page/report', {
+    method: 'POST',
+    body: JSON.stringify({
+      seconds: (now - startedAt) / 1000,
+      clock: Date.now(),
+      framesPerSecond: drawnPerSecond,
+      width: Math.round(window.innerWidth * window.devicePixelRatio),
+      height: Math.round(window.innerHeight * window.devicePixelRatio),
+      pictureWidth: Math.round(WIDTH * window.devicePixelRatio),
+      pictureHeight: Math.round(HEIGHT * window.devicePixelRatio),
+      audioOutput: miniAudio?.label ?? null,
+      sound: Boolean(audio),
+      noise: noiseShown && noiseDrawn,
+      screenWidth: Math.round(screen.width * window.devicePixelRatio),
+      screenHeight: Math.round(screen.height * window.devicePixelRatio),
+      cameraInput: mediaFound.camera?.label ?? null,
+      microphoneInput: mediaFound.microphone?.label ?? null,
+      mediaError,
+      ...mediaReport,
+    }),
+  }).then(response => response.json());
+}
+
+function wantSound(wanted) {
+  if (Boolean(wanted) === soundWanted && Boolean(audio) === soundWanted) return;
+  soundWanted = Boolean(wanted);
+  settleSound();
+  settling.then(report).catch(() => undefined);
+}
+
+let reportedFrames = 0;
+let reportedAt = startedAt;
+setInterval(() => {
+  const now = performance.now();
+  drawnPerSecond = Math.round((frame - reportedFrames) * 1000 / (now - reportedAt));
+  mediaReport = { camera: cameraReport(now, (now - reportedAt) / 1000), microphone: microphoneReport() };
+  reportedFrames = frame;
+  reportedAt = now;
+  report().then(answer => {
+    wantNoise(answer.noise);
+    wantSound(answer.sound);
+    wantMedia(answer);
+  }).catch(() => undefined);
+}, 1000);
+
+(async () => {
+  for (;;) {
+    try {
+      const response = await fetch('/target-page/sound?wanted=' + soundWanted);
+      wantSound((await response.json()).sound);
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+  }
+})();
+</script>
+</body>
+</html>

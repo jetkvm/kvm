@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+
 import {
   callJsonRpc,
   waitForWebRTCReady,
@@ -197,12 +198,13 @@ test.describe("Remote Host Agent: display", () => {
     // Disconnect WebRTC by navigating the shared page away
     await sharedPage.goto("about:blank");
 
-    // Wait for the 3s sleep timer + margin
-    await new Promise(r => setTimeout(r, 5000));
-
-    // Verify the HDMI capture chip entered sleep via sysfs
-    const sleepState = (await sshExec(`cat ${SLEEP_MODE_SYSFS}`)).trim();
-    expect(sleepState, "HDMI capture chip should be sleeping").toBe("1");
+    await expect
+      .poll(async () => (await sshExec(`cat ${SLEEP_MODE_SYSFS}`)).trim(), {
+        message: "HDMI capture chip should be sleeping",
+        intervals: [500],
+        timeout: 20_000,
+      })
+      .toBe("1");
 
     // Reconnect — session start wakes the chip
     await sharedPage.goto("/", { waitUntil: "networkidle" });
@@ -265,10 +267,6 @@ test.describe("Remote Host Agent: display", () => {
     }
   });
 
-  // ═══════════════════════════════════════════
-  // PANEL VISIBILITY: HIDE HEADER BAR / STATUS BAR
-  // ═══════════════════════════════════════════
-
   test("video: a session that takes over shows the picture in less than 1.5 seconds", async () => {
     test.setTimeout(90_000);
     await sharedPage.goto("/", { waitUntil: "networkidle" });
@@ -296,20 +294,16 @@ test.describe("Remote Host Agent: display", () => {
     await ensureRpcReady(sharedPage);
   });
 
-  test("panel-visibility: hide and show header and status bars via appearance settings", async () => {
-    const checkboxFor = (label: string) => sharedPage.getByRole("checkbox", { name: label });
-
-    const headerBar = sharedPage.locator('img[alt=""]').first();
+  test("panel-visibility: hide and show the status bar via appearance settings", async () => {
+    const hideStatusBar = sharedPage.getByRole("switch", { name: "Hide status bar" });
+    const statusBar = sharedPage.getByText("Caps Lock").first();
 
     await sharedPage.evaluate(() => {
       const stored = localStorage.getItem("settings");
       if (stored) {
         const parsed = JSON.parse(stored);
         if (parsed.state) {
-          delete parsed.state.hideHeaderBar;
           delete parsed.state.hideStatusBar;
-          delete parsed.state.showHeaderBar;
-          delete parsed.state.showStatusBar;
           localStorage.setItem("settings", JSON.stringify(parsed));
         }
       }
@@ -317,30 +311,21 @@ test.describe("Remote Host Agent: display", () => {
 
     await sharedPage.goto("/", { waitUntil: "networkidle" });
     await waitForWebRTCReady(sharedPage);
-    await expect(headerBar).toBeVisible({ timeout: 5000 });
+    await expect(statusBar).toBeVisible({ timeout: 5000 });
 
     await sharedPage.goto("/settings/appearance", { waitUntil: "networkidle" });
-    await checkboxFor("Hide header bar").check();
+    await hideStatusBar.check();
 
     await sharedPage.goto("/", { waitUntil: "networkidle" });
     await waitForWebRTCReady(sharedPage);
-    await expect(headerBar).not.toBeVisible({ timeout: 5000 });
+    await expect(statusBar).not.toBeVisible({ timeout: 5000 });
 
     await sharedPage.goto("/settings/appearance", { waitUntil: "networkidle" });
-    await checkboxFor("Hide status bar").check();
+    await hideStatusBar.uncheck();
 
     await sharedPage.goto("/", { waitUntil: "networkidle" });
     await waitForWebRTCReady(sharedPage);
-    await expect(headerBar).not.toBeVisible({ timeout: 5000 });
-    await expect(sharedPage.getByText("Caps Lock").first()).not.toBeVisible({ timeout: 5000 });
-
-    await sharedPage.goto("/settings/appearance", { waitUntil: "networkidle" });
-    await checkboxFor("Hide header bar").uncheck();
-    await checkboxFor("Hide status bar").uncheck();
-
-    await sharedPage.goto("/", { waitUntil: "networkidle" });
-    await waitForWebRTCReady(sharedPage);
-    await expect(headerBar).toBeVisible({ timeout: 5000 });
+    await expect(statusBar).toBeVisible({ timeout: 5000 });
   });
 
   // ═══════════════════════════════════════════
@@ -372,12 +357,13 @@ test.describe("Remote Host Agent: display", () => {
       // Disconnect WebRTC so there are no active sessions → sleep timer starts
       await sharedPage.goto("about:blank");
 
-      // Wait for sleep timer + margin
-      await new Promise(r => setTimeout(r, 6000));
-
-      // Verify chip entered sleep mode
-      const sleepState = (await sshExec(`cat ${SLEEP_MODE_SYSFS}`)).trim();
-      expect(sleepState, "Capture chip should be in sleep mode").toBe("1");
+      await expect
+        .poll(async () => (await sshExec(`cat ${SLEEP_MODE_SYSFS}`)).trim(), {
+          message: "Capture chip should be in sleep mode",
+          intervals: [500],
+          timeout: 20_000,
+        })
+        .toBe("1");
 
       // Toggle DPMS off on the remote host (simulates host GPU cutting signal)
       remoteHostSetDPMS(true);

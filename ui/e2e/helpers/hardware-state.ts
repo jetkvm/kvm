@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+
 import { callJsonRpc, ensureRpcReady } from "./device";
 
 export interface UsbConfig {

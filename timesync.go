@@ -12,25 +12,25 @@ var (
 	builtTimestamp string
 )
 
-func isTimeSyncNeeded() bool {
-	if builtTimestamp == "" {
-		timesyncLogger.Warn().Msg("built timestamp is not set, time sync is needed")
-		return true
-	}
-
-	ts, err := strconv.Atoi(builtTimestamp)
+func builtTime() (time.Time, error) {
+	ts, err := strconv.ParseInt(builtTimestamp, 10, 64)
 	if err != nil {
-		timesyncLogger.Warn().Str("error", err.Error()).Msg("failed to parse built timestamp")
+		return time.Time{}, err
+	}
+	return time.Unix(ts, 0), nil
+}
+
+func isTimeSyncNeeded() bool {
+	built, err := builtTime()
+	if err != nil {
+		timesyncLogger.Warn().Err(err).Msg("built timestamp is not usable, time sync is needed")
 		return true
 	}
 
-	// builtTimestamp is UNIX timestamp in seconds
-	builtTime := time.Unix(int64(ts), 0)
 	now := time.Now()
-
-	if now.Sub(builtTime) < 0 {
+	if now.Before(built) {
 		timesyncLogger.Warn().
-			Str("built_time", builtTime.Format(time.RFC3339)).
+			Str("built_time", built.Format(time.RFC3339)).
 			Str("now", now.Format(time.RFC3339)).
 			Msg("system time is behind the built time, time sync is needed")
 		return true

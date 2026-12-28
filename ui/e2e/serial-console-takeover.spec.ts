@@ -1,11 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
-import {
-  callJsonRpc,
-  ensureNoPasswordViaAPI,
-  skipWithoutRpc,
-  waitForWebRTCReady,
-  withRpcPage,
-} from "./helpers";
+
+import { callJsonRpc, ensureNoPasswordViaAPI, waitForWebRTCReady, withRpcPage } from "./helpers";
 
 // Every session opens a serial data channel and the device makes it the
 // console broker's sink. On a takeover the device closes the replaced peer
@@ -73,56 +68,59 @@ async function expectNoEcho(page: Page, tag: string): Promise<void> {
   ).toBe(false);
 }
 
-// The device's built-in defaults; getSerialSettings errors until a settings
-// file exists.
-const DEFAULT_SERIAL_SETTINGS = {
-  baudRate: 115200,
-  dataBits: 8,
-  parity: "none",
-  stopBits: "1",
-  terminator: { label: "LF (\\n)", value: "\n" },
-  hideSerialSettings: false,
-  enableEcho: false,
-  normalizeMode: "names",
-  normalizeLineEnd: "keep",
-  tabRender: "",
-  preserveANSI: true,
-  showNLTag: false,
-  buttons: [],
-};
-
 test.describe("serial console sink across a session takeover", () => {
-  let settingsChanged = false;
-  let settings: Record<string, unknown> = DEFAULT_SERIAL_SETTINGS;
+  let settingsToRestore: Record<string, unknown> | undefined;
   let extension: string | undefined;
 
   test.beforeAll(async ({ browser }) => {
     await ensureNoPasswordViaAPI();
     await withRpcPage(browser, async page => {
-      await skipWithoutRpc(page, "getSerialSettings", "serial console");
+      // Read once. A failed read must stop setup before we overwrite the device's settings.
+      let settings: Record<string, unknown>;
       try {
         settings = (await callJsonRpc(page, "getSerialSettings")) as Record<string, unknown>;
-      } catch {
-        // No settings file yet: the device runs on its defaults.
+      } catch (error) {
+        test.skip(
+          /method not found/i.test(String(error)),
+          "device has no serial console (getSerialSettings)",
+        );
+        throw error;
       }
+      expect(settings).toMatchObject({
+        baudRate: expect.any(Number),
+        dataBits: expect.any(Number),
+        parity: expect.any(String),
+        stopBits: expect.any(String),
+        enableEcho: expect.any(Boolean),
+      });
+      // Go returns null when the saved settings omit the quick command list.
+      if (settings.buttons !== null) expect(settings.buttons).toEqual(expect.any(Array));
+
       // The console reads the extension port only while it is the active
       // extension.
       extension = (await callJsonRpc(page, "getActiveExtension")) as string;
       await callJsonRpc(page, "setActiveExtension", {
         extensionId: "serial-console",
       });
-      await callJsonRpc(page, "setSerialSettings", {
-        settings: { ...settings, enableEcho: true },
-      });
-      settingsChanged = true;
+      if (!settings.enableEcho) {
+        settingsToRestore = settings;
+        await callJsonRpc(page, "setSerialSettings", {
+          settings: { ...settings, enableEcho: true },
+        });
+      }
     });
   });
 
   test.afterAll(async ({ browser }) => {
     if (extension === undefined) return;
     await withRpcPage(browser, async page => {
-      if (settingsChanged) await callJsonRpc(page, "setSerialSettings", { settings });
-      await callJsonRpc(page, "setActiveExtension", { extensionId: extension });
+      try {
+        if (settingsToRestore) {
+          await callJsonRpc(page, "setSerialSettings", { settings: settingsToRestore });
+        }
+      } finally {
+        await callJsonRpc(page, "setActiveExtension", { extensionId: extension });
+      }
     });
   });
 

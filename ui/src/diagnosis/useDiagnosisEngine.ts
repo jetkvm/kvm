@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useHidStore, useRTCStore, useVideoStore } from "@hooks/stores";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
-import { isOnDevice } from "@/main";
 import api from "@/api";
+import { POLL_MS } from "@/connection/quality";
+import { useConnectionStatsStore } from "@/connection/store";
+import { isOnDevice } from "@/main";
 import { CLOUD_API } from "@/ui.config";
 import { isLinuxDesktop } from "@/utils";
+import { useHidStore, useRTCStore, useVideoStore } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
 
+import { createAutoWake } from "./autoWake";
 import { diagnose, WAIT_LIMIT_MS, type Browser, type Facts } from "./diagnose";
 import { runSelfTest, type SelfTestResult } from "./selfTest";
 import { useDiagnosisStore } from "./store";
-import { useConnectionStatsStore } from "@/connection/store";
-import { POLL_MS } from "@/connection/quality";
 
 const SELF_TEST_DELAY_MS = 2000;
 const RATE_WINDOW_MS = 2000;
@@ -19,6 +20,8 @@ const RESUME_GRACE_MS = RATE_WINDOW_MS + POLL_MS;
 const FIRST_STATS_QUESTION = 7;
 const PROBE_TIMEOUT_MS = 2000;
 const PROBE_INTERVAL_MS = 3000;
+
+const autoWake = createAutoWake();
 
 function detectBrowser(): Browser {
   const ua = navigator.userAgent;
@@ -274,15 +277,24 @@ export function useDiagnosisEngine({
   const rpcOpen = useRTCStore(state => state.rpcDataChannel?.readyState === "open");
   const hdmiState = useVideoStore(state => state.hdmiState);
   const usbState = useHidStore(state => state.usbState);
-  const overrides = useDiagnosisStore(state => state.overrides);
   const playError = useDiagnosisStore(state => state.playError);
   const answerState = useDiagnosisStore(state => state.answerState);
   const kvmHostAddresses = useDiagnosisStore(state => state.kvmHostAddresses);
   const held = useDiagnosisStore(state => state.held);
   const publish = useDiagnosisStore(state => state.publish);
+  const { send } = useJsonRpc();
 
   const [environment] = useState(readEnvironment);
   const peerConnected = peerConnectionState === "connected";
+
+  useEffect(() => {
+    autoWake({ deviceId, rpcOpen, peerConnected, paused, hdmiState }, () =>
+      send("wakeHost", {}, (resp: JsonRpcResponse) => {
+        if ("error" in resp) console.error("Failed to wake host", resp.error);
+      }),
+    );
+  }, [deviceId, rpcOpen, peerConnected, paused, hdmiState, send]);
+
   const iceWasConnected = useIceWasConnected(peerConnection);
   const httpReachable = useProbe(isOnDevice && !socketOpen, probeDeviceStatus, false);
   const probeCloud = useCallback(
@@ -339,8 +351,7 @@ export function useDiagnosisEngine({
     ],
   );
 
-  const merged = useMemo(() => ({ ...live, ...overrides }), [live, overrides]);
-  const first = diagnose({ ...merged, msWaiting: 0 });
+  const first = diagnose({ ...live, msWaiting: 0 });
   const openQuestion = first.status === "waiting" ? first.question : 0;
   const heldVideo = held && openQuestion > 5;
   const running = openQuestion !== 0 && !heldVideo && !paused && !pageHidden;
@@ -396,8 +407,6 @@ export function useDiagnosisEngine({
     const { elapsed, since } = clock.current;
     const msWaiting =
       openQuestion === 0 ? 0 : elapsed + (since === null ? 0 : Math.max(0, now - since));
-    const liveFacts = { ...live, msWaiting };
-    const facts = { ...liveFacts, ...overrides };
-    publish(liveFacts, facts, paused ? { status: "ok" } : diagnose(facts));
-  }, [live, overrides, openQuestion, running, now, paused, publish]);
+    publish(paused ? { status: "ok" } : diagnose({ ...live, msWaiting }));
+  }, [live, openQuestion, running, now, paused, publish]);
 }

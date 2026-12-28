@@ -55,6 +55,7 @@ var sources = []source{
 	{"ru-RU", "kbdru", "iso", "Русская", nil, "ru", "Russian"},
 	{"sl-SI", "kbdcr", "iso", "Slovenian", nil, "si", "Slovenian"},
 	{"sv-SE", "kbdsw", "iso", "Svenska", nil, "se", "Swedish-Pro"},
+	{"uk-UA", "kbdur1", "iso", "Українська", nil, "ua", "Ukrainian-PC"},
 }
 
 type system struct {

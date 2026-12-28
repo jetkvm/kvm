@@ -838,6 +838,66 @@ func (x *VideoSnapshotResponse) GetFingerprint() uint64 {
 	return 0
 }
 
+type VideoSetJPEGStreamRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Enabled       bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Fps           int32                  `protobuf:"varint,2,opt,name=fps,proto3" json:"fps,omitempty"`
+	Quality       int32                  `protobuf:"varint,3,opt,name=quality,proto3" json:"quality,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VideoSetJPEGStreamRequest) Reset() {
+	*x = VideoSetJPEGStreamRequest{}
+	mi := &file_internal_native_proto_native_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VideoSetJPEGStreamRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VideoSetJPEGStreamRequest) ProtoMessage() {}
+
+func (x *VideoSetJPEGStreamRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_native_proto_native_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VideoSetJPEGStreamRequest.ProtoReflect.Descriptor instead.
+func (*VideoSetJPEGStreamRequest) Descriptor() ([]byte, []int) {
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *VideoSetJPEGStreamRequest) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *VideoSetJPEGStreamRequest) GetFps() int32 {
+	if x != nil {
+		return x.Fps
+	}
+	return 0
+}
+
+func (x *VideoSetJPEGStreamRequest) GetQuality() int32 {
+	if x != nil {
+		return x.Quality
+	}
+	return 0
+}
+
 type GetLVGLVersionResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
@@ -847,7 +907,7 @@ type GetLVGLVersionResponse struct {
 
 func (x *GetLVGLVersionResponse) Reset() {
 	*x = GetLVGLVersionResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[16]
+	mi := &file_internal_native_proto_native_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -859,7 +919,7 @@ func (x *GetLVGLVersionResponse) String() string {
 func (*GetLVGLVersionResponse) ProtoMessage() {}
 
 func (x *GetLVGLVersionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[16]
+	mi := &file_internal_native_proto_native_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -872,7 +932,7 @@ func (x *GetLVGLVersionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLVGLVersionResponse.ProtoReflect.Descriptor instead.
 func (*GetLVGLVersionResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{16}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GetLVGLVersionResponse) GetVersion() string {
@@ -891,7 +951,7 @@ type UIObjHideRequest struct {
 
 func (x *UIObjHideRequest) Reset() {
 	*x = UIObjHideRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[17]
+	mi := &file_internal_native_proto_native_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -903,7 +963,7 @@ func (x *UIObjHideRequest) String() string {
 func (*UIObjHideRequest) ProtoMessage() {}
 
 func (x *UIObjHideRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[17]
+	mi := &file_internal_native_proto_native_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -916,7 +976,7 @@ func (x *UIObjHideRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjHideRequest.ProtoReflect.Descriptor instead.
 func (*UIObjHideRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{17}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *UIObjHideRequest) GetObjName() string {
@@ -935,7 +995,7 @@ type UIObjHideResponse struct {
 
 func (x *UIObjHideResponse) Reset() {
 	*x = UIObjHideResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[18]
+	mi := &file_internal_native_proto_native_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -947,7 +1007,7 @@ func (x *UIObjHideResponse) String() string {
 func (*UIObjHideResponse) ProtoMessage() {}
 
 func (x *UIObjHideResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[18]
+	mi := &file_internal_native_proto_native_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -960,7 +1020,7 @@ func (x *UIObjHideResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjHideResponse.ProtoReflect.Descriptor instead.
 func (*UIObjHideResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{18}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *UIObjHideResponse) GetSuccess() bool {
@@ -979,7 +1039,7 @@ type UIObjShowRequest struct {
 
 func (x *UIObjShowRequest) Reset() {
 	*x = UIObjShowRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[19]
+	mi := &file_internal_native_proto_native_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -991,7 +1051,7 @@ func (x *UIObjShowRequest) String() string {
 func (*UIObjShowRequest) ProtoMessage() {}
 
 func (x *UIObjShowRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[19]
+	mi := &file_internal_native_proto_native_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1004,7 +1064,7 @@ func (x *UIObjShowRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjShowRequest.ProtoReflect.Descriptor instead.
 func (*UIObjShowRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{19}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *UIObjShowRequest) GetObjName() string {
@@ -1023,7 +1083,7 @@ type UIObjShowResponse struct {
 
 func (x *UIObjShowResponse) Reset() {
 	*x = UIObjShowResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[20]
+	mi := &file_internal_native_proto_native_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1035,7 +1095,7 @@ func (x *UIObjShowResponse) String() string {
 func (*UIObjShowResponse) ProtoMessage() {}
 
 func (x *UIObjShowResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[20]
+	mi := &file_internal_native_proto_native_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1048,7 +1108,7 @@ func (x *UIObjShowResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjShowResponse.ProtoReflect.Descriptor instead.
 func (*UIObjShowResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{20}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *UIObjShowResponse) GetSuccess() bool {
@@ -1068,7 +1128,7 @@ type UISetVarRequest struct {
 
 func (x *UISetVarRequest) Reset() {
 	*x = UISetVarRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[21]
+	mi := &file_internal_native_proto_native_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1080,7 +1140,7 @@ func (x *UISetVarRequest) String() string {
 func (*UISetVarRequest) ProtoMessage() {}
 
 func (x *UISetVarRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[21]
+	mi := &file_internal_native_proto_native_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1093,7 +1153,7 @@ func (x *UISetVarRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UISetVarRequest.ProtoReflect.Descriptor instead.
 func (*UISetVarRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{21}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *UISetVarRequest) GetName() string {
@@ -1119,7 +1179,7 @@ type UIGetVarRequest struct {
 
 func (x *UIGetVarRequest) Reset() {
 	*x = UIGetVarRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[22]
+	mi := &file_internal_native_proto_native_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1131,7 +1191,7 @@ func (x *UIGetVarRequest) String() string {
 func (*UIGetVarRequest) ProtoMessage() {}
 
 func (x *UIGetVarRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[22]
+	mi := &file_internal_native_proto_native_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1144,7 +1204,7 @@ func (x *UIGetVarRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIGetVarRequest.ProtoReflect.Descriptor instead.
 func (*UIGetVarRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{22}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *UIGetVarRequest) GetName() string {
@@ -1163,7 +1223,7 @@ type UIGetVarResponse struct {
 
 func (x *UIGetVarResponse) Reset() {
 	*x = UIGetVarResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[23]
+	mi := &file_internal_native_proto_native_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1175,7 +1235,7 @@ func (x *UIGetVarResponse) String() string {
 func (*UIGetVarResponse) ProtoMessage() {}
 
 func (x *UIGetVarResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[23]
+	mi := &file_internal_native_proto_native_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1188,7 +1248,7 @@ func (x *UIGetVarResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIGetVarResponse.ProtoReflect.Descriptor instead.
 func (*UIGetVarResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{23}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *UIGetVarResponse) GetValue() string {
@@ -1208,7 +1268,7 @@ type UIObjAddStateRequest struct {
 
 func (x *UIObjAddStateRequest) Reset() {
 	*x = UIObjAddStateRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[24]
+	mi := &file_internal_native_proto_native_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1220,7 +1280,7 @@ func (x *UIObjAddStateRequest) String() string {
 func (*UIObjAddStateRequest) ProtoMessage() {}
 
 func (x *UIObjAddStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[24]
+	mi := &file_internal_native_proto_native_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1233,7 +1293,7 @@ func (x *UIObjAddStateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjAddStateRequest.ProtoReflect.Descriptor instead.
 func (*UIObjAddStateRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{24}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *UIObjAddStateRequest) GetObjName() string {
@@ -1259,7 +1319,7 @@ type UIObjAddStateResponse struct {
 
 func (x *UIObjAddStateResponse) Reset() {
 	*x = UIObjAddStateResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[25]
+	mi := &file_internal_native_proto_native_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1271,7 +1331,7 @@ func (x *UIObjAddStateResponse) String() string {
 func (*UIObjAddStateResponse) ProtoMessage() {}
 
 func (x *UIObjAddStateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[25]
+	mi := &file_internal_native_proto_native_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1284,7 +1344,7 @@ func (x *UIObjAddStateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjAddStateResponse.ProtoReflect.Descriptor instead.
 func (*UIObjAddStateResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{25}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *UIObjAddStateResponse) GetSuccess() bool {
@@ -1304,7 +1364,7 @@ type UIObjClearStateRequest struct {
 
 func (x *UIObjClearStateRequest) Reset() {
 	*x = UIObjClearStateRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[26]
+	mi := &file_internal_native_proto_native_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1316,7 +1376,7 @@ func (x *UIObjClearStateRequest) String() string {
 func (*UIObjClearStateRequest) ProtoMessage() {}
 
 func (x *UIObjClearStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[26]
+	mi := &file_internal_native_proto_native_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1329,7 +1389,7 @@ func (x *UIObjClearStateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjClearStateRequest.ProtoReflect.Descriptor instead.
 func (*UIObjClearStateRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{26}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *UIObjClearStateRequest) GetObjName() string {
@@ -1355,7 +1415,7 @@ type UIObjClearStateResponse struct {
 
 func (x *UIObjClearStateResponse) Reset() {
 	*x = UIObjClearStateResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[27]
+	mi := &file_internal_native_proto_native_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1367,7 +1427,7 @@ func (x *UIObjClearStateResponse) String() string {
 func (*UIObjClearStateResponse) ProtoMessage() {}
 
 func (x *UIObjClearStateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[27]
+	mi := &file_internal_native_proto_native_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1380,7 +1440,7 @@ func (x *UIObjClearStateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjClearStateResponse.ProtoReflect.Descriptor instead.
 func (*UIObjClearStateResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{27}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *UIObjClearStateResponse) GetSuccess() bool {
@@ -1400,7 +1460,7 @@ type UIObjAddFlagRequest struct {
 
 func (x *UIObjAddFlagRequest) Reset() {
 	*x = UIObjAddFlagRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[28]
+	mi := &file_internal_native_proto_native_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1412,7 +1472,7 @@ func (x *UIObjAddFlagRequest) String() string {
 func (*UIObjAddFlagRequest) ProtoMessage() {}
 
 func (x *UIObjAddFlagRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[28]
+	mi := &file_internal_native_proto_native_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1425,7 +1485,7 @@ func (x *UIObjAddFlagRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjAddFlagRequest.ProtoReflect.Descriptor instead.
 func (*UIObjAddFlagRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{28}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *UIObjAddFlagRequest) GetObjName() string {
@@ -1451,7 +1511,7 @@ type UIObjAddFlagResponse struct {
 
 func (x *UIObjAddFlagResponse) Reset() {
 	*x = UIObjAddFlagResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[29]
+	mi := &file_internal_native_proto_native_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1463,7 +1523,7 @@ func (x *UIObjAddFlagResponse) String() string {
 func (*UIObjAddFlagResponse) ProtoMessage() {}
 
 func (x *UIObjAddFlagResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[29]
+	mi := &file_internal_native_proto_native_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1476,7 +1536,7 @@ func (x *UIObjAddFlagResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjAddFlagResponse.ProtoReflect.Descriptor instead.
 func (*UIObjAddFlagResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{29}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *UIObjAddFlagResponse) GetSuccess() bool {
@@ -1496,7 +1556,7 @@ type UIObjClearFlagRequest struct {
 
 func (x *UIObjClearFlagRequest) Reset() {
 	*x = UIObjClearFlagRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[30]
+	mi := &file_internal_native_proto_native_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1508,7 +1568,7 @@ func (x *UIObjClearFlagRequest) String() string {
 func (*UIObjClearFlagRequest) ProtoMessage() {}
 
 func (x *UIObjClearFlagRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[30]
+	mi := &file_internal_native_proto_native_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1521,7 +1581,7 @@ func (x *UIObjClearFlagRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjClearFlagRequest.ProtoReflect.Descriptor instead.
 func (*UIObjClearFlagRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{30}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *UIObjClearFlagRequest) GetObjName() string {
@@ -1547,7 +1607,7 @@ type UIObjClearFlagResponse struct {
 
 func (x *UIObjClearFlagResponse) Reset() {
 	*x = UIObjClearFlagResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[31]
+	mi := &file_internal_native_proto_native_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1559,7 +1619,7 @@ func (x *UIObjClearFlagResponse) String() string {
 func (*UIObjClearFlagResponse) ProtoMessage() {}
 
 func (x *UIObjClearFlagResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[31]
+	mi := &file_internal_native_proto_native_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1572,7 +1632,7 @@ func (x *UIObjClearFlagResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjClearFlagResponse.ProtoReflect.Descriptor instead.
 func (*UIObjClearFlagResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{31}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *UIObjClearFlagResponse) GetSuccess() bool {
@@ -1592,7 +1652,7 @@ type UIObjSetOpacityRequest struct {
 
 func (x *UIObjSetOpacityRequest) Reset() {
 	*x = UIObjSetOpacityRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[32]
+	mi := &file_internal_native_proto_native_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1604,7 +1664,7 @@ func (x *UIObjSetOpacityRequest) String() string {
 func (*UIObjSetOpacityRequest) ProtoMessage() {}
 
 func (x *UIObjSetOpacityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[32]
+	mi := &file_internal_native_proto_native_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1617,7 +1677,7 @@ func (x *UIObjSetOpacityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjSetOpacityRequest.ProtoReflect.Descriptor instead.
 func (*UIObjSetOpacityRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{32}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *UIObjSetOpacityRequest) GetObjName() string {
@@ -1643,7 +1703,7 @@ type UIObjSetOpacityResponse struct {
 
 func (x *UIObjSetOpacityResponse) Reset() {
 	*x = UIObjSetOpacityResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[33]
+	mi := &file_internal_native_proto_native_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1655,7 +1715,7 @@ func (x *UIObjSetOpacityResponse) String() string {
 func (*UIObjSetOpacityResponse) ProtoMessage() {}
 
 func (x *UIObjSetOpacityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[33]
+	mi := &file_internal_native_proto_native_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1668,7 +1728,7 @@ func (x *UIObjSetOpacityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjSetOpacityResponse.ProtoReflect.Descriptor instead.
 func (*UIObjSetOpacityResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{33}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *UIObjSetOpacityResponse) GetSuccess() bool {
@@ -1688,7 +1748,7 @@ type UIObjFadeInRequest struct {
 
 func (x *UIObjFadeInRequest) Reset() {
 	*x = UIObjFadeInRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[34]
+	mi := &file_internal_native_proto_native_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1700,7 +1760,7 @@ func (x *UIObjFadeInRequest) String() string {
 func (*UIObjFadeInRequest) ProtoMessage() {}
 
 func (x *UIObjFadeInRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[34]
+	mi := &file_internal_native_proto_native_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1713,7 +1773,7 @@ func (x *UIObjFadeInRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjFadeInRequest.ProtoReflect.Descriptor instead.
 func (*UIObjFadeInRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{34}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *UIObjFadeInRequest) GetObjName() string {
@@ -1739,7 +1799,7 @@ type UIObjFadeInResponse struct {
 
 func (x *UIObjFadeInResponse) Reset() {
 	*x = UIObjFadeInResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[35]
+	mi := &file_internal_native_proto_native_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1751,7 +1811,7 @@ func (x *UIObjFadeInResponse) String() string {
 func (*UIObjFadeInResponse) ProtoMessage() {}
 
 func (x *UIObjFadeInResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[35]
+	mi := &file_internal_native_proto_native_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1764,7 +1824,7 @@ func (x *UIObjFadeInResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjFadeInResponse.ProtoReflect.Descriptor instead.
 func (*UIObjFadeInResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{35}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *UIObjFadeInResponse) GetSuccess() bool {
@@ -1784,7 +1844,7 @@ type UIObjFadeOutRequest struct {
 
 func (x *UIObjFadeOutRequest) Reset() {
 	*x = UIObjFadeOutRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[36]
+	mi := &file_internal_native_proto_native_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1796,7 +1856,7 @@ func (x *UIObjFadeOutRequest) String() string {
 func (*UIObjFadeOutRequest) ProtoMessage() {}
 
 func (x *UIObjFadeOutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[36]
+	mi := &file_internal_native_proto_native_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1809,7 +1869,7 @@ func (x *UIObjFadeOutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjFadeOutRequest.ProtoReflect.Descriptor instead.
 func (*UIObjFadeOutRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{36}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *UIObjFadeOutRequest) GetObjName() string {
@@ -1835,7 +1895,7 @@ type UIObjFadeOutResponse struct {
 
 func (x *UIObjFadeOutResponse) Reset() {
 	*x = UIObjFadeOutResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[37]
+	mi := &file_internal_native_proto_native_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1847,7 +1907,7 @@ func (x *UIObjFadeOutResponse) String() string {
 func (*UIObjFadeOutResponse) ProtoMessage() {}
 
 func (x *UIObjFadeOutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[37]
+	mi := &file_internal_native_proto_native_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1860,7 +1920,7 @@ func (x *UIObjFadeOutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjFadeOutResponse.ProtoReflect.Descriptor instead.
 func (*UIObjFadeOutResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{37}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *UIObjFadeOutResponse) GetSuccess() bool {
@@ -1880,7 +1940,7 @@ type UIObjSetLabelTextRequest struct {
 
 func (x *UIObjSetLabelTextRequest) Reset() {
 	*x = UIObjSetLabelTextRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[38]
+	mi := &file_internal_native_proto_native_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1892,7 +1952,7 @@ func (x *UIObjSetLabelTextRequest) String() string {
 func (*UIObjSetLabelTextRequest) ProtoMessage() {}
 
 func (x *UIObjSetLabelTextRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[38]
+	mi := &file_internal_native_proto_native_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1905,7 +1965,7 @@ func (x *UIObjSetLabelTextRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjSetLabelTextRequest.ProtoReflect.Descriptor instead.
 func (*UIObjSetLabelTextRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{38}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *UIObjSetLabelTextRequest) GetObjName() string {
@@ -1931,7 +1991,7 @@ type UIObjSetLabelTextResponse struct {
 
 func (x *UIObjSetLabelTextResponse) Reset() {
 	*x = UIObjSetLabelTextResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[39]
+	mi := &file_internal_native_proto_native_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1943,7 +2003,7 @@ func (x *UIObjSetLabelTextResponse) String() string {
 func (*UIObjSetLabelTextResponse) ProtoMessage() {}
 
 func (x *UIObjSetLabelTextResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[39]
+	mi := &file_internal_native_proto_native_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1956,7 +2016,7 @@ func (x *UIObjSetLabelTextResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjSetLabelTextResponse.ProtoReflect.Descriptor instead.
 func (*UIObjSetLabelTextResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{39}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *UIObjSetLabelTextResponse) GetSuccess() bool {
@@ -1976,7 +2036,7 @@ type UIObjSetImageSrcRequest struct {
 
 func (x *UIObjSetImageSrcRequest) Reset() {
 	*x = UIObjSetImageSrcRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[40]
+	mi := &file_internal_native_proto_native_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1988,7 +2048,7 @@ func (x *UIObjSetImageSrcRequest) String() string {
 func (*UIObjSetImageSrcRequest) ProtoMessage() {}
 
 func (x *UIObjSetImageSrcRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[40]
+	mi := &file_internal_native_proto_native_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2001,7 +2061,7 @@ func (x *UIObjSetImageSrcRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjSetImageSrcRequest.ProtoReflect.Descriptor instead.
 func (*UIObjSetImageSrcRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{40}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *UIObjSetImageSrcRequest) GetObjName() string {
@@ -2027,7 +2087,7 @@ type UIObjSetImageSrcResponse struct {
 
 func (x *UIObjSetImageSrcResponse) Reset() {
 	*x = UIObjSetImageSrcResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[41]
+	mi := &file_internal_native_proto_native_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2039,7 +2099,7 @@ func (x *UIObjSetImageSrcResponse) String() string {
 func (*UIObjSetImageSrcResponse) ProtoMessage() {}
 
 func (x *UIObjSetImageSrcResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[41]
+	mi := &file_internal_native_proto_native_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2052,7 +2112,7 @@ func (x *UIObjSetImageSrcResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UIObjSetImageSrcResponse.ProtoReflect.Descriptor instead.
 func (*UIObjSetImageSrcResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{41}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *UIObjSetImageSrcResponse) GetSuccess() bool {
@@ -2071,7 +2131,7 @@ type DisplaySetRotationRequest struct {
 
 func (x *DisplaySetRotationRequest) Reset() {
 	*x = DisplaySetRotationRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[42]
+	mi := &file_internal_native_proto_native_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2083,7 +2143,7 @@ func (x *DisplaySetRotationRequest) String() string {
 func (*DisplaySetRotationRequest) ProtoMessage() {}
 
 func (x *DisplaySetRotationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[42]
+	mi := &file_internal_native_proto_native_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2096,7 +2156,7 @@ func (x *DisplaySetRotationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisplaySetRotationRequest.ProtoReflect.Descriptor instead.
 func (*DisplaySetRotationRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{42}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *DisplaySetRotationRequest) GetRotation() uint32 {
@@ -2115,7 +2175,7 @@ type DisplaySetRotationResponse struct {
 
 func (x *DisplaySetRotationResponse) Reset() {
 	*x = DisplaySetRotationResponse{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[43]
+	mi := &file_internal_native_proto_native_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2127,7 +2187,7 @@ func (x *DisplaySetRotationResponse) String() string {
 func (*DisplaySetRotationResponse) ProtoMessage() {}
 
 func (x *DisplaySetRotationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[43]
+	mi := &file_internal_native_proto_native_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2140,7 +2200,7 @@ func (x *DisplaySetRotationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisplaySetRotationResponse.ProtoReflect.Descriptor instead.
 func (*DisplaySetRotationResponse) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{43}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *DisplaySetRotationResponse) GetSuccess() bool {
@@ -2160,7 +2220,7 @@ type UpdateLabelIfChangedRequest struct {
 
 func (x *UpdateLabelIfChangedRequest) Reset() {
 	*x = UpdateLabelIfChangedRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[44]
+	mi := &file_internal_native_proto_native_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2172,7 +2232,7 @@ func (x *UpdateLabelIfChangedRequest) String() string {
 func (*UpdateLabelIfChangedRequest) ProtoMessage() {}
 
 func (x *UpdateLabelIfChangedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[44]
+	mi := &file_internal_native_proto_native_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2185,7 +2245,7 @@ func (x *UpdateLabelIfChangedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateLabelIfChangedRequest.ProtoReflect.Descriptor instead.
 func (*UpdateLabelIfChangedRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{44}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *UpdateLabelIfChangedRequest) GetObjName() string {
@@ -2212,7 +2272,7 @@ type UpdateLabelAndChangeVisibilityRequest struct {
 
 func (x *UpdateLabelAndChangeVisibilityRequest) Reset() {
 	*x = UpdateLabelAndChangeVisibilityRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[45]
+	mi := &file_internal_native_proto_native_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2224,7 +2284,7 @@ func (x *UpdateLabelAndChangeVisibilityRequest) String() string {
 func (*UpdateLabelAndChangeVisibilityRequest) ProtoMessage() {}
 
 func (x *UpdateLabelAndChangeVisibilityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[45]
+	mi := &file_internal_native_proto_native_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2237,7 +2297,7 @@ func (x *UpdateLabelAndChangeVisibilityRequest) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use UpdateLabelAndChangeVisibilityRequest.ProtoReflect.Descriptor instead.
 func (*UpdateLabelAndChangeVisibilityRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{45}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *UpdateLabelAndChangeVisibilityRequest) GetObjName() string {
@@ -2264,7 +2324,7 @@ type SwitchToScreenIfRequest struct {
 
 func (x *SwitchToScreenIfRequest) Reset() {
 	*x = SwitchToScreenIfRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[46]
+	mi := &file_internal_native_proto_native_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2276,7 +2336,7 @@ func (x *SwitchToScreenIfRequest) String() string {
 func (*SwitchToScreenIfRequest) ProtoMessage() {}
 
 func (x *SwitchToScreenIfRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[46]
+	mi := &file_internal_native_proto_native_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2289,7 +2349,7 @@ func (x *SwitchToScreenIfRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchToScreenIfRequest.ProtoReflect.Descriptor instead.
 func (*SwitchToScreenIfRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{46}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *SwitchToScreenIfRequest) GetScreenName() string {
@@ -2315,7 +2375,7 @@ type SwitchToScreenIfDifferentRequest struct {
 
 func (x *SwitchToScreenIfDifferentRequest) Reset() {
 	*x = SwitchToScreenIfDifferentRequest{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[47]
+	mi := &file_internal_native_proto_native_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2327,7 +2387,7 @@ func (x *SwitchToScreenIfDifferentRequest) String() string {
 func (*SwitchToScreenIfDifferentRequest) ProtoMessage() {}
 
 func (x *SwitchToScreenIfDifferentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[47]
+	mi := &file_internal_native_proto_native_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2340,7 +2400,7 @@ func (x *SwitchToScreenIfDifferentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SwitchToScreenIfDifferentRequest.ProtoReflect.Descriptor instead.
 func (*SwitchToScreenIfDifferentRequest) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{47}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *SwitchToScreenIfDifferentRequest) GetScreenName() string {
@@ -2366,7 +2426,7 @@ type Event struct {
 
 func (x *Event) Reset() {
 	*x = Event{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[48]
+	mi := &file_internal_native_proto_native_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2378,7 +2438,7 @@ func (x *Event) String() string {
 func (*Event) ProtoMessage() {}
 
 func (x *Event) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[48]
+	mi := &file_internal_native_proto_native_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2391,7 +2451,7 @@ func (x *Event) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Event.ProtoReflect.Descriptor instead.
 func (*Event) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{48}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *Event) GetType() string {
@@ -2482,7 +2542,7 @@ type VideoFrame struct {
 
 func (x *VideoFrame) Reset() {
 	*x = VideoFrame{}
-	mi := &file_internal_native_proto_native_proto_msgTypes[49]
+	mi := &file_internal_native_proto_native_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2494,7 +2554,7 @@ func (x *VideoFrame) String() string {
 func (*VideoFrame) ProtoMessage() {}
 
 func (x *VideoFrame) ProtoReflect() protoreflect.Message {
-	mi := &file_internal_native_proto_native_proto_msgTypes[49]
+	mi := &file_internal_native_proto_native_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2507,7 +2567,7 @@ func (x *VideoFrame) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VideoFrame.ProtoReflect.Descriptor instead.
 func (*VideoFrame) Descriptor() ([]byte, []int) {
-	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{49}
+	return file_internal_native_proto_native_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *VideoFrame) GetFrame() []byte {
@@ -2581,7 +2641,11 @@ const file_internal_native_proto_native_proto_rawDesc = "" +
 	"\rsource_height\x18\x03 \x01(\x05R\fsourceHeight\x12\x14\n" +
 	"\x05width\x18\x04 \x01(\x05R\x05width\x12\x16\n" +
 	"\x06height\x18\x05 \x01(\x05R\x06height\x12 \n" +
-	"\vfingerprint\x18\x06 \x01(\x04R\vfingerprint\"2\n" +
+	"\vfingerprint\x18\x06 \x01(\x04R\vfingerprint\"a\n" +
+	"\x19VideoSetJPEGStreamRequest\x12\x18\n" +
+	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x10\n" +
+	"\x03fps\x18\x02 \x01(\x05R\x03fps\x12\x18\n" +
+	"\aquality\x18\x03 \x01(\x05R\aquality\"2\n" +
 	"\x16GetLVGLVersionResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\"-\n" +
 	"\x10UIObjHideRequest\x12\x19\n" +
@@ -2675,7 +2739,7 @@ const file_internal_native_proto_native_proto_rawDesc = "" +
 	"VideoFrame\x12\x14\n" +
 	"\x05frame\x18\x01 \x01(\fR\x05frame\x12\x1f\n" +
 	"\vduration_ns\x18\x02 \x01(\x03R\n" +
-	"durationNs2\x8e\x14\n" +
+	"durationNs2\xd6\x14\n" +
 	"\rNativeService\x12:\n" +
 	"\aIsReady\x12\x16.native.IsReadyRequest\x1a\x17.native.IsReadyResponse\x12D\n" +
 	"\x11VideoSetSleepMode\x12 .native.VideoSetSleepModeRequest\x1a\r.native.Empty\x12E\n" +
@@ -2692,7 +2756,8 @@ const file_internal_native_proto_native_proto_rawDesc = "" +
 	"\n" +
 	"VideoStart\x12\r.native.Empty\x1a\r.native.Empty\x124\n" +
 	"\x14VideoRequestKeyframe\x12\r.native.Empty\x1a\r.native.Empty\x12L\n" +
-	"\rVideoSnapshot\x12\x1c.native.VideoSnapshotRequest\x1a\x1d.native.VideoSnapshotResponse\x12?\n" +
+	"\rVideoSnapshot\x12\x1c.native.VideoSnapshotRequest\x1a\x1d.native.VideoSnapshotResponse\x12F\n" +
+	"\x12VideoSetJPEGStream\x12!.native.VideoSetJPEGStreamRequest\x1a\r.native.Empty\x12?\n" +
 	"\x0eGetLVGLVersion\x12\r.native.Empty\x1a\x1e.native.GetLVGLVersionResponse\x12@\n" +
 	"\tUIObjHide\x12\x18.native.UIObjHideRequest\x1a\x19.native.UIObjHideResponse\x12@\n" +
 	"\tUIObjShow\x12\x18.native.UIObjShowRequest\x1a\x19.native.UIObjShowResponse\x122\n" +
@@ -2727,7 +2792,7 @@ func file_internal_native_proto_native_proto_rawDescGZIP() []byte {
 	return file_internal_native_proto_native_proto_rawDescData
 }
 
-var file_internal_native_proto_native_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
+var file_internal_native_proto_native_proto_msgTypes = make([]protoimpl.MessageInfo, 51)
 var file_internal_native_proto_native_proto_goTypes = []any{
 	(*Empty)(nil),                                 // 0: native.Empty
 	(*IsReadyRequest)(nil),                        // 1: native.IsReadyRequest
@@ -2745,44 +2810,45 @@ var file_internal_native_proto_native_proto_goTypes = []any{
 	(*VideoLogStatusResponse)(nil),                // 13: native.VideoLogStatusResponse
 	(*VideoSnapshotRequest)(nil),                  // 14: native.VideoSnapshotRequest
 	(*VideoSnapshotResponse)(nil),                 // 15: native.VideoSnapshotResponse
-	(*GetLVGLVersionResponse)(nil),                // 16: native.GetLVGLVersionResponse
-	(*UIObjHideRequest)(nil),                      // 17: native.UIObjHideRequest
-	(*UIObjHideResponse)(nil),                     // 18: native.UIObjHideResponse
-	(*UIObjShowRequest)(nil),                      // 19: native.UIObjShowRequest
-	(*UIObjShowResponse)(nil),                     // 20: native.UIObjShowResponse
-	(*UISetVarRequest)(nil),                       // 21: native.UISetVarRequest
-	(*UIGetVarRequest)(nil),                       // 22: native.UIGetVarRequest
-	(*UIGetVarResponse)(nil),                      // 23: native.UIGetVarResponse
-	(*UIObjAddStateRequest)(nil),                  // 24: native.UIObjAddStateRequest
-	(*UIObjAddStateResponse)(nil),                 // 25: native.UIObjAddStateResponse
-	(*UIObjClearStateRequest)(nil),                // 26: native.UIObjClearStateRequest
-	(*UIObjClearStateResponse)(nil),               // 27: native.UIObjClearStateResponse
-	(*UIObjAddFlagRequest)(nil),                   // 28: native.UIObjAddFlagRequest
-	(*UIObjAddFlagResponse)(nil),                  // 29: native.UIObjAddFlagResponse
-	(*UIObjClearFlagRequest)(nil),                 // 30: native.UIObjClearFlagRequest
-	(*UIObjClearFlagResponse)(nil),                // 31: native.UIObjClearFlagResponse
-	(*UIObjSetOpacityRequest)(nil),                // 32: native.UIObjSetOpacityRequest
-	(*UIObjSetOpacityResponse)(nil),               // 33: native.UIObjSetOpacityResponse
-	(*UIObjFadeInRequest)(nil),                    // 34: native.UIObjFadeInRequest
-	(*UIObjFadeInResponse)(nil),                   // 35: native.UIObjFadeInResponse
-	(*UIObjFadeOutRequest)(nil),                   // 36: native.UIObjFadeOutRequest
-	(*UIObjFadeOutResponse)(nil),                  // 37: native.UIObjFadeOutResponse
-	(*UIObjSetLabelTextRequest)(nil),              // 38: native.UIObjSetLabelTextRequest
-	(*UIObjSetLabelTextResponse)(nil),             // 39: native.UIObjSetLabelTextResponse
-	(*UIObjSetImageSrcRequest)(nil),               // 40: native.UIObjSetImageSrcRequest
-	(*UIObjSetImageSrcResponse)(nil),              // 41: native.UIObjSetImageSrcResponse
-	(*DisplaySetRotationRequest)(nil),             // 42: native.DisplaySetRotationRequest
-	(*DisplaySetRotationResponse)(nil),            // 43: native.DisplaySetRotationResponse
-	(*UpdateLabelIfChangedRequest)(nil),           // 44: native.UpdateLabelIfChangedRequest
-	(*UpdateLabelAndChangeVisibilityRequest)(nil), // 45: native.UpdateLabelAndChangeVisibilityRequest
-	(*SwitchToScreenIfRequest)(nil),               // 46: native.SwitchToScreenIfRequest
-	(*SwitchToScreenIfDifferentRequest)(nil),      // 47: native.SwitchToScreenIfDifferentRequest
-	(*Event)(nil),                                 // 48: native.Event
-	(*VideoFrame)(nil),                            // 49: native.VideoFrame
+	(*VideoSetJPEGStreamRequest)(nil),             // 16: native.VideoSetJPEGStreamRequest
+	(*GetLVGLVersionResponse)(nil),                // 17: native.GetLVGLVersionResponse
+	(*UIObjHideRequest)(nil),                      // 18: native.UIObjHideRequest
+	(*UIObjHideResponse)(nil),                     // 19: native.UIObjHideResponse
+	(*UIObjShowRequest)(nil),                      // 20: native.UIObjShowRequest
+	(*UIObjShowResponse)(nil),                     // 21: native.UIObjShowResponse
+	(*UISetVarRequest)(nil),                       // 22: native.UISetVarRequest
+	(*UIGetVarRequest)(nil),                       // 23: native.UIGetVarRequest
+	(*UIGetVarResponse)(nil),                      // 24: native.UIGetVarResponse
+	(*UIObjAddStateRequest)(nil),                  // 25: native.UIObjAddStateRequest
+	(*UIObjAddStateResponse)(nil),                 // 26: native.UIObjAddStateResponse
+	(*UIObjClearStateRequest)(nil),                // 27: native.UIObjClearStateRequest
+	(*UIObjClearStateResponse)(nil),               // 28: native.UIObjClearStateResponse
+	(*UIObjAddFlagRequest)(nil),                   // 29: native.UIObjAddFlagRequest
+	(*UIObjAddFlagResponse)(nil),                  // 30: native.UIObjAddFlagResponse
+	(*UIObjClearFlagRequest)(nil),                 // 31: native.UIObjClearFlagRequest
+	(*UIObjClearFlagResponse)(nil),                // 32: native.UIObjClearFlagResponse
+	(*UIObjSetOpacityRequest)(nil),                // 33: native.UIObjSetOpacityRequest
+	(*UIObjSetOpacityResponse)(nil),               // 34: native.UIObjSetOpacityResponse
+	(*UIObjFadeInRequest)(nil),                    // 35: native.UIObjFadeInRequest
+	(*UIObjFadeInResponse)(nil),                   // 36: native.UIObjFadeInResponse
+	(*UIObjFadeOutRequest)(nil),                   // 37: native.UIObjFadeOutRequest
+	(*UIObjFadeOutResponse)(nil),                  // 38: native.UIObjFadeOutResponse
+	(*UIObjSetLabelTextRequest)(nil),              // 39: native.UIObjSetLabelTextRequest
+	(*UIObjSetLabelTextResponse)(nil),             // 40: native.UIObjSetLabelTextResponse
+	(*UIObjSetImageSrcRequest)(nil),               // 41: native.UIObjSetImageSrcRequest
+	(*UIObjSetImageSrcResponse)(nil),              // 42: native.UIObjSetImageSrcResponse
+	(*DisplaySetRotationRequest)(nil),             // 43: native.DisplaySetRotationRequest
+	(*DisplaySetRotationResponse)(nil),            // 44: native.DisplaySetRotationResponse
+	(*UpdateLabelIfChangedRequest)(nil),           // 45: native.UpdateLabelIfChangedRequest
+	(*UpdateLabelAndChangeVisibilityRequest)(nil), // 46: native.UpdateLabelAndChangeVisibilityRequest
+	(*SwitchToScreenIfRequest)(nil),               // 47: native.SwitchToScreenIfRequest
+	(*SwitchToScreenIfDifferentRequest)(nil),      // 48: native.SwitchToScreenIfDifferentRequest
+	(*Event)(nil),                                 // 49: native.Event
+	(*VideoFrame)(nil),                            // 50: native.VideoFrame
 }
 var file_internal_native_proto_native_proto_depIdxs = []int32{
 	3,  // 0: native.Event.video_state:type_name -> native.VideoState
-	49, // 1: native.Event.video_frame:type_name -> native.VideoFrame
+	50, // 1: native.Event.video_frame:type_name -> native.VideoFrame
 	1,  // 2: native.NativeService.IsReady:input_type -> native.IsReadyRequest
 	4,  // 3: native.NativeService.VideoSetSleepMode:input_type -> native.VideoSetSleepModeRequest
 	0,  // 4: native.NativeService.VideoGetSleepMode:input_type -> native.Empty
@@ -2798,65 +2864,67 @@ var file_internal_native_proto_native_proto_depIdxs = []int32{
 	0,  // 14: native.NativeService.VideoStart:input_type -> native.Empty
 	0,  // 15: native.NativeService.VideoRequestKeyframe:input_type -> native.Empty
 	14, // 16: native.NativeService.VideoSnapshot:input_type -> native.VideoSnapshotRequest
-	0,  // 17: native.NativeService.GetLVGLVersion:input_type -> native.Empty
-	17, // 18: native.NativeService.UIObjHide:input_type -> native.UIObjHideRequest
-	19, // 19: native.NativeService.UIObjShow:input_type -> native.UIObjShowRequest
-	21, // 20: native.NativeService.UISetVar:input_type -> native.UISetVarRequest
-	22, // 21: native.NativeService.UIGetVar:input_type -> native.UIGetVarRequest
-	24, // 22: native.NativeService.UIObjAddState:input_type -> native.UIObjAddStateRequest
-	26, // 23: native.NativeService.UIObjClearState:input_type -> native.UIObjClearStateRequest
-	28, // 24: native.NativeService.UIObjAddFlag:input_type -> native.UIObjAddFlagRequest
-	30, // 25: native.NativeService.UIObjClearFlag:input_type -> native.UIObjClearFlagRequest
-	32, // 26: native.NativeService.UIObjSetOpacity:input_type -> native.UIObjSetOpacityRequest
-	34, // 27: native.NativeService.UIObjFadeIn:input_type -> native.UIObjFadeInRequest
-	36, // 28: native.NativeService.UIObjFadeOut:input_type -> native.UIObjFadeOutRequest
-	38, // 29: native.NativeService.UIObjSetLabelText:input_type -> native.UIObjSetLabelTextRequest
-	40, // 30: native.NativeService.UIObjSetImageSrc:input_type -> native.UIObjSetImageSrcRequest
-	42, // 31: native.NativeService.DisplaySetRotation:input_type -> native.DisplaySetRotationRequest
-	44, // 32: native.NativeService.UpdateLabelIfChanged:input_type -> native.UpdateLabelIfChangedRequest
-	45, // 33: native.NativeService.UpdateLabelAndChangeVisibility:input_type -> native.UpdateLabelAndChangeVisibilityRequest
-	46, // 34: native.NativeService.SwitchToScreenIf:input_type -> native.SwitchToScreenIfRequest
-	47, // 35: native.NativeService.SwitchToScreenIfDifferent:input_type -> native.SwitchToScreenIfDifferentRequest
-	0,  // 36: native.NativeService.DoNotUseThisIsForCrashTestingOnly:input_type -> native.Empty
-	0,  // 37: native.NativeService.StreamEvents:input_type -> native.Empty
-	2,  // 38: native.NativeService.IsReady:output_type -> native.IsReadyResponse
-	0,  // 39: native.NativeService.VideoSetSleepMode:output_type -> native.Empty
-	5,  // 40: native.NativeService.VideoGetSleepMode:output_type -> native.VideoGetSleepModeResponse
-	6,  // 41: native.NativeService.VideoSleepModeSupported:output_type -> native.VideoSleepModeSupportedResponse
-	0,  // 42: native.NativeService.VideoSetQualityFactor:output_type -> native.Empty
-	8,  // 43: native.NativeService.VideoGetQualityFactor:output_type -> native.VideoGetQualityFactorResponse
-	0,  // 44: native.NativeService.VideoSetCodecType:output_type -> native.Empty
-	10, // 45: native.NativeService.VideoGetCodecType:output_type -> native.VideoGetCodecTypeResponse
-	0,  // 46: native.NativeService.VideoSetEDID:output_type -> native.Empty
-	12, // 47: native.NativeService.VideoGetEDID:output_type -> native.VideoGetEDIDResponse
-	13, // 48: native.NativeService.VideoLogStatus:output_type -> native.VideoLogStatusResponse
-	0,  // 49: native.NativeService.VideoStop:output_type -> native.Empty
-	0,  // 50: native.NativeService.VideoStart:output_type -> native.Empty
-	0,  // 51: native.NativeService.VideoRequestKeyframe:output_type -> native.Empty
-	15, // 52: native.NativeService.VideoSnapshot:output_type -> native.VideoSnapshotResponse
-	16, // 53: native.NativeService.GetLVGLVersion:output_type -> native.GetLVGLVersionResponse
-	18, // 54: native.NativeService.UIObjHide:output_type -> native.UIObjHideResponse
-	20, // 55: native.NativeService.UIObjShow:output_type -> native.UIObjShowResponse
-	0,  // 56: native.NativeService.UISetVar:output_type -> native.Empty
-	23, // 57: native.NativeService.UIGetVar:output_type -> native.UIGetVarResponse
-	25, // 58: native.NativeService.UIObjAddState:output_type -> native.UIObjAddStateResponse
-	27, // 59: native.NativeService.UIObjClearState:output_type -> native.UIObjClearStateResponse
-	29, // 60: native.NativeService.UIObjAddFlag:output_type -> native.UIObjAddFlagResponse
-	31, // 61: native.NativeService.UIObjClearFlag:output_type -> native.UIObjClearFlagResponse
-	33, // 62: native.NativeService.UIObjSetOpacity:output_type -> native.UIObjSetOpacityResponse
-	35, // 63: native.NativeService.UIObjFadeIn:output_type -> native.UIObjFadeInResponse
-	37, // 64: native.NativeService.UIObjFadeOut:output_type -> native.UIObjFadeOutResponse
-	39, // 65: native.NativeService.UIObjSetLabelText:output_type -> native.UIObjSetLabelTextResponse
-	41, // 66: native.NativeService.UIObjSetImageSrc:output_type -> native.UIObjSetImageSrcResponse
-	43, // 67: native.NativeService.DisplaySetRotation:output_type -> native.DisplaySetRotationResponse
-	0,  // 68: native.NativeService.UpdateLabelIfChanged:output_type -> native.Empty
-	0,  // 69: native.NativeService.UpdateLabelAndChangeVisibility:output_type -> native.Empty
-	0,  // 70: native.NativeService.SwitchToScreenIf:output_type -> native.Empty
-	0,  // 71: native.NativeService.SwitchToScreenIfDifferent:output_type -> native.Empty
-	0,  // 72: native.NativeService.DoNotUseThisIsForCrashTestingOnly:output_type -> native.Empty
-	48, // 73: native.NativeService.StreamEvents:output_type -> native.Event
-	38, // [38:74] is the sub-list for method output_type
-	2,  // [2:38] is the sub-list for method input_type
+	16, // 17: native.NativeService.VideoSetJPEGStream:input_type -> native.VideoSetJPEGStreamRequest
+	0,  // 18: native.NativeService.GetLVGLVersion:input_type -> native.Empty
+	18, // 19: native.NativeService.UIObjHide:input_type -> native.UIObjHideRequest
+	20, // 20: native.NativeService.UIObjShow:input_type -> native.UIObjShowRequest
+	22, // 21: native.NativeService.UISetVar:input_type -> native.UISetVarRequest
+	23, // 22: native.NativeService.UIGetVar:input_type -> native.UIGetVarRequest
+	25, // 23: native.NativeService.UIObjAddState:input_type -> native.UIObjAddStateRequest
+	27, // 24: native.NativeService.UIObjClearState:input_type -> native.UIObjClearStateRequest
+	29, // 25: native.NativeService.UIObjAddFlag:input_type -> native.UIObjAddFlagRequest
+	31, // 26: native.NativeService.UIObjClearFlag:input_type -> native.UIObjClearFlagRequest
+	33, // 27: native.NativeService.UIObjSetOpacity:input_type -> native.UIObjSetOpacityRequest
+	35, // 28: native.NativeService.UIObjFadeIn:input_type -> native.UIObjFadeInRequest
+	37, // 29: native.NativeService.UIObjFadeOut:input_type -> native.UIObjFadeOutRequest
+	39, // 30: native.NativeService.UIObjSetLabelText:input_type -> native.UIObjSetLabelTextRequest
+	41, // 31: native.NativeService.UIObjSetImageSrc:input_type -> native.UIObjSetImageSrcRequest
+	43, // 32: native.NativeService.DisplaySetRotation:input_type -> native.DisplaySetRotationRequest
+	45, // 33: native.NativeService.UpdateLabelIfChanged:input_type -> native.UpdateLabelIfChangedRequest
+	46, // 34: native.NativeService.UpdateLabelAndChangeVisibility:input_type -> native.UpdateLabelAndChangeVisibilityRequest
+	47, // 35: native.NativeService.SwitchToScreenIf:input_type -> native.SwitchToScreenIfRequest
+	48, // 36: native.NativeService.SwitchToScreenIfDifferent:input_type -> native.SwitchToScreenIfDifferentRequest
+	0,  // 37: native.NativeService.DoNotUseThisIsForCrashTestingOnly:input_type -> native.Empty
+	0,  // 38: native.NativeService.StreamEvents:input_type -> native.Empty
+	2,  // 39: native.NativeService.IsReady:output_type -> native.IsReadyResponse
+	0,  // 40: native.NativeService.VideoSetSleepMode:output_type -> native.Empty
+	5,  // 41: native.NativeService.VideoGetSleepMode:output_type -> native.VideoGetSleepModeResponse
+	6,  // 42: native.NativeService.VideoSleepModeSupported:output_type -> native.VideoSleepModeSupportedResponse
+	0,  // 43: native.NativeService.VideoSetQualityFactor:output_type -> native.Empty
+	8,  // 44: native.NativeService.VideoGetQualityFactor:output_type -> native.VideoGetQualityFactorResponse
+	0,  // 45: native.NativeService.VideoSetCodecType:output_type -> native.Empty
+	10, // 46: native.NativeService.VideoGetCodecType:output_type -> native.VideoGetCodecTypeResponse
+	0,  // 47: native.NativeService.VideoSetEDID:output_type -> native.Empty
+	12, // 48: native.NativeService.VideoGetEDID:output_type -> native.VideoGetEDIDResponse
+	13, // 49: native.NativeService.VideoLogStatus:output_type -> native.VideoLogStatusResponse
+	0,  // 50: native.NativeService.VideoStop:output_type -> native.Empty
+	0,  // 51: native.NativeService.VideoStart:output_type -> native.Empty
+	0,  // 52: native.NativeService.VideoRequestKeyframe:output_type -> native.Empty
+	15, // 53: native.NativeService.VideoSnapshot:output_type -> native.VideoSnapshotResponse
+	0,  // 54: native.NativeService.VideoSetJPEGStream:output_type -> native.Empty
+	17, // 55: native.NativeService.GetLVGLVersion:output_type -> native.GetLVGLVersionResponse
+	19, // 56: native.NativeService.UIObjHide:output_type -> native.UIObjHideResponse
+	21, // 57: native.NativeService.UIObjShow:output_type -> native.UIObjShowResponse
+	0,  // 58: native.NativeService.UISetVar:output_type -> native.Empty
+	24, // 59: native.NativeService.UIGetVar:output_type -> native.UIGetVarResponse
+	26, // 60: native.NativeService.UIObjAddState:output_type -> native.UIObjAddStateResponse
+	28, // 61: native.NativeService.UIObjClearState:output_type -> native.UIObjClearStateResponse
+	30, // 62: native.NativeService.UIObjAddFlag:output_type -> native.UIObjAddFlagResponse
+	32, // 63: native.NativeService.UIObjClearFlag:output_type -> native.UIObjClearFlagResponse
+	34, // 64: native.NativeService.UIObjSetOpacity:output_type -> native.UIObjSetOpacityResponse
+	36, // 65: native.NativeService.UIObjFadeIn:output_type -> native.UIObjFadeInResponse
+	38, // 66: native.NativeService.UIObjFadeOut:output_type -> native.UIObjFadeOutResponse
+	40, // 67: native.NativeService.UIObjSetLabelText:output_type -> native.UIObjSetLabelTextResponse
+	42, // 68: native.NativeService.UIObjSetImageSrc:output_type -> native.UIObjSetImageSrcResponse
+	44, // 69: native.NativeService.DisplaySetRotation:output_type -> native.DisplaySetRotationResponse
+	0,  // 70: native.NativeService.UpdateLabelIfChanged:output_type -> native.Empty
+	0,  // 71: native.NativeService.UpdateLabelAndChangeVisibility:output_type -> native.Empty
+	0,  // 72: native.NativeService.SwitchToScreenIf:output_type -> native.Empty
+	0,  // 73: native.NativeService.SwitchToScreenIfDifferent:output_type -> native.Empty
+	0,  // 74: native.NativeService.DoNotUseThisIsForCrashTestingOnly:output_type -> native.Empty
+	49, // 75: native.NativeService.StreamEvents:output_type -> native.Event
+	39, // [39:76] is the sub-list for method output_type
+	2,  // [2:39] is the sub-list for method input_type
 	2,  // [2:2] is the sub-list for extension type_name
 	2,  // [2:2] is the sub-list for extension extendee
 	0,  // [0:2] is the sub-list for field type_name
@@ -2867,7 +2935,7 @@ func file_internal_native_proto_native_proto_init() {
 	if File_internal_native_proto_native_proto != nil {
 		return
 	}
-	file_internal_native_proto_native_proto_msgTypes[48].OneofWrappers = []any{
+	file_internal_native_proto_native_proto_msgTypes[49].OneofWrappers = []any{
 		(*Event_VideoState)(nil),
 		(*Event_IndevEvent)(nil),
 		(*Event_RpcEvent)(nil),
@@ -2879,7 +2947,7 @@ func file_internal_native_proto_native_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_internal_native_proto_native_proto_rawDesc), len(file_internal_native_proto_native_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   50,
+			NumMessages:   51,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

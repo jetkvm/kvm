@@ -20,6 +20,12 @@ import (
 // for the test.
 func testOSServices(t *testing.T, settings osservices.Settings) *osServicesService {
 	t.Helper()
+	return testOSServicesOn(t, settings, func(s *osServicesService) osservices.Platform { return s })
+}
+
+// testOSServicesOn runs the session on the platform that wrap makes.
+func testOSServicesOn(t *testing.T, settings osservices.Settings, wrap func(*osServicesService) osservices.Platform) *osServicesService {
+	t.Helper()
 	s := &osServicesService{
 		key:           ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)),
 		start:         time.Now(),
@@ -28,7 +34,7 @@ func testOSServices(t *testing.T, settings osservices.Settings) *osServicesServi
 		treeWaits:     map[uint32]chan osservices.AccessibilityTree{},
 	}
 	s.link = ffs.NewLink(osServicesLogger, "")
-	s.session = osservices.New(s, settings)
+	s.session = osservices.New(wrap(s), settings)
 	s.link.SetSession(s.session)
 	status := s.session.USBReset()
 	s.session.TransportDrained()
@@ -97,6 +103,48 @@ func testJPEG(t *testing.T, width, height int) []byte {
 		t.Fatal(err)
 	}
 	return out.Bytes()
+}
+
+func TestScreenshotWakesIdleGuestVideo(t *testing.T) {
+	s := testOSServices(t, osservices.Settings{VideoEnabled: true, Width: 1920, Height: 1080})
+	s.video.ops = make(chan func(), 2)
+	s.receive(t, 1, 1, le16s(1|8, 0, 3840, 0, 2160, 0, 60, 0))
+	s.video.presented.Store(true)
+	tick := func() (st osservices.State) {
+		s.do(func(session *osservices.Session) {
+			s.video.tick(session)
+			st = session.State()
+		})
+		return st
+	}
+	tick()
+	s.receive(t, 1, 4, make([]byte, 32))
+	tick()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := osServicesScreenshot(native.SnapshotOptions{}, 0)
+		done <- err
+	}()
+	for deadline := time.Now().Add(time.Second); tick().Source != osservices.SourceSwitchingToGuest; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the screenshot did not start the stream")
+		}
+	}
+	s.receive(t, 1, 4, []byte{1, 0, 0, 1}, le16s(1920, 0, 1080, 0, 60, 0), make([]byte, 16))
+	s.waitForRequest(t, 1, true)
+	s.do(func(*osservices.Session) { s.video.captureUntil = time.Time{} })
+	if !tick().StreamStarted {
+		t.Fatal("the stream stopped before the image came")
+	}
+	frame := le16s(1920, 1080, 0, 0, 1920, 1080, 1280, 720)
+	s.receive(t, 1, 8, []byte{1, 0, 0, 0, 0, 0, 0, 0}, frame, testJPEG(t, 1280, 720))
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if tick().StreamStarted || len(s.video.ops) != 1 {
+		t.Fatal("the screenshot left the stream on or changed the display")
+	}
 }
 
 func TestOSServicesScreenshotTakesTheSnapshotAnswer(t *testing.T) {

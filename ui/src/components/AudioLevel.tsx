@@ -71,7 +71,7 @@ export function AudioLevel({
       aria-valuemax={0}
       aria-valuenow={FLOOR_DB}
       data-testid={testId}
-      className="h-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"
+      className="h-1 overflow-hidden rounded-full bg-line-strong"
     >
       <div ref={bar} style={empty} className="h-full origin-left rounded-full bg-green-500" />
     </div>

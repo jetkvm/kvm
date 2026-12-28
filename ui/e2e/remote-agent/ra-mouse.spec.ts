@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+
 import {
   callJsonRpc,
   sendAbsMouseMove,
@@ -422,7 +423,7 @@ test.describe("Remote Host Agent: mouse", () => {
     const connected = await agent!.expectJetKVMConnected();
 
     const chooseMode = async (mode: "absolute" | "relative") => {
-      await sharedPage.goto("/settings/mouse", { waitUntil: "networkidle" });
+      await sharedPage.goto("/settings/input", { waitUntil: "networkidle" });
       await waitForWebRTCReady(sharedPage);
       await sharedPage.getByTestId(`mouse-mode-${mode}`).click();
       await sharedPage.goto("/", { waitUntil: "networkidle" });

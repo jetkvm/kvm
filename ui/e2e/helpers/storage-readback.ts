@@ -1,5 +1,6 @@
-import { createRemoteAgent } from "../remote-agent/remote-agent";
 import { expect, type Page } from "@playwright/test";
+
+import { createRemoteAgent } from "../remote-agent/remote-agent";
 import { callJsonRpc } from "./device";
 import { captureHardwareState, configureTestUSB, restoreHardwareState } from "./hardware-state";
 

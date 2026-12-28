@@ -289,3 +289,53 @@ export function decodeModifiers(modifier: number) {
     isAltGrActive: (modifier & modifiers.AltGr) !== 0,
   };
 }
+
+export function eventKeyCode(e: KeyboardEvent) {
+  const key = e.key;
+  let code = e.code;
+
+  if (code == "IntlBackslash" && ["`", "~"].includes(key)) {
+    code = "Backquote";
+  } else if (code == "Backquote" && ["§", "±"].includes(key)) {
+    code = "IntlBackslash";
+  }
+  // For Japanese 106/109
+  else if (code === "IntlYen") {
+    code = "Yen";
+  } else if (code === "IntlRo") {
+    code = "KeyRO";
+  } else if (code === "Convert") {
+    code = "Henkan";
+  } else if (code === "NonConvert") {
+    code = "Muhenkan";
+  } else if (key === "Shift" && code === "") {
+    // Microsoft IME fix
+    code = "ShiftRight";
+  }
+
+  return code;
+}
+
+export function isEditableTarget(target: EventTarget | null) {
+  const element = target as HTMLElement | null;
+  return (
+    !!element &&
+    (element.isContentEditable || element.tagName === "INPUT" || element.tagName === "TEXTAREA")
+  );
+}
+
+// Firefox fires `paste` for Ctrl+Shift+V only while a text field has the focus.
+export function lendFocus(field: HTMLElement | null) {
+  const owner = document.activeElement;
+  if (!field || isEditableTarget(owner)) return () => {};
+  field.focus({ preventScroll: true });
+  return () => {
+    if (document.activeElement !== field) return;
+    if (owner instanceof HTMLElement) owner.focus({ preventScroll: true });
+    if (document.activeElement === field) field.blur();
+  };
+}
+
+export function isTypingField(target: EventTarget | null) {
+  return (target as HTMLElement | null)?.dataset?.typingField !== undefined;
+}

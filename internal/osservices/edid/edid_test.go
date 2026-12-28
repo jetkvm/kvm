@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -52,7 +53,7 @@ func (m guestMode) String() string { return fmt.Sprintf("%dx%d", m.width, m.heig
 
 func build(t *testing.T, width, height int, serial uint32) []byte {
 	t.Helper()
-	got, err := edid.Build(width, height, serial)
+	got, err := edid.Build(width, height, serial, false)
 	if err != nil {
 		t.Fatalf("Build(%d, %d, %#08x): %v", width, height, serial, err)
 	}
@@ -471,7 +472,7 @@ func TestSupported(t *testing.T) {
 		if got := edid.Supported(c.width, c.height); got != c.want {
 			t.Errorf("Supported(%d, %d) = %t, want %t", c.width, c.height, got, c.want)
 		}
-		got, err := edid.Build(c.width, c.height, 1)
+		got, err := edid.Build(c.width, c.height, 1, false)
 		if c.want {
 			continue
 		}
@@ -547,5 +548,81 @@ func TestHex(t *testing.T) {
 		if got := edid.Hex(c.in); got != c.want {
 			t.Errorf("Hex(% X) = %q, want %q", c.in, got, c.want)
 		}
+	}
+}
+
+func TestFastDisplay(t *testing.T) {
+	for _, tc := range []struct {
+		width, height, hz int
+	}{
+		{1280, 720, 240},
+		{1920, 1080, 225},
+		{2560, 1440, 120},
+	} {
+		t.Run(fmt.Sprintf("%dx%d", tc.width, tc.height), func(t *testing.T) {
+			e, err := edid.Build(tc.width, tc.height, 1, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cta := e[block:]
+			if blockSum(e) != 0 || blockSum(cta) != 0 {
+				t.Fatal("bad block checksum")
+			}
+			d := decodeDTD(e[54:])
+			hz := float64(d.pixelClockKHz) * 1000 / float64(d.hTotal*d.vTotal)
+			if d.width != tc.width || d.height != tc.height || math.Abs(hz-float64(tc.hz)) > 0.1 {
+				t.Fatalf("preferred timing %+v at %.2f Hz, want %d Hz", d, hz, tc.hz)
+			}
+			limits := e[90:108]
+			if int(limits[6]) < tc.hz || uint32(limits[8])*uint32(d.hTotal) < d.pixelClockKHz || uint32(limits[9])*10000 < d.pixelClockKHz {
+				t.Errorf("the preferred timing exceeds the range limits %x", limits)
+			}
+			var formats, ycbcr420 []byte
+			linkMHz := 0
+			for blocks := cta[4:cta[2]]; len(blocks) > 0; {
+				size := int(blocks[0] & 31)
+				data := blocks[1 : size+1]
+				switch tag := blocks[0] >> 5; {
+				case tag == 2:
+					formats = data
+				case tag == 3 && bytes.HasPrefix(data, []byte{0x03, 0x0c, 0x00}):
+					linkMHz = max(linkMHz, int(data[6])*5)
+				case tag == 3 && bytes.HasPrefix(data, []byte{0xd8, 0x5d, 0xc4}):
+					if limit := int(data[4]) * 5; limit <= 340 || data[5]&0x80 == 0 {
+						t.Errorf("HDMI Forum block %x offers %d MHz without the HDMI 2.0 link", data, limit)
+					} else {
+						linkMHz = limit
+					}
+				case tag == 7 && data[0] == 14:
+					ycbcr420 = data[1:]
+				}
+				blocks = blocks[size+1:]
+			}
+			if uint32(linkMHz)*1000 < d.pixelClockKHz {
+				t.Errorf("the link offers %d MHz, the preferred timing needs %d kHz", linkMHz, d.pixelClockKHz)
+			}
+			// Without the preferred timing, the desktop takes the largest mode,
+			// which is the size that the user chose, at 60 Hz.
+			fallback := decodeDTD(cta[cta[2]:])
+			for _, m := range guestModes {
+				got := fallback.is(m)
+				if m.vic != 0 {
+					got = bytes.Contains(append(formats, ycbcr420...), []byte{m.vic})
+				}
+				if want := m.height <= tc.height; got != want {
+					t.Errorf("%s at 60 Hz offered: %v, want %v", m, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestFast2160pIsThe60HzDisplay(t *testing.T) {
+	got, err := edid.Build(3840, 2160, 1, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, build(t, 3840, 2160, 1)) {
+		t.Error("2160p has no mode above 60 Hz that fits the link")
 	}
 }

@@ -2,7 +2,6 @@ import { test, expect } from "@playwright/test";
 
 import {
   getCurrentVersion,
-  reconnectAfterReboot,
   rebootDeviceViaSSH,
   verifyHidAndVideo,
   ensureLocalAuthMode,
@@ -12,13 +11,15 @@ import {
   restoreDeviceUpdateUrl,
   setIncludePreRelease,
   getOTAEnvVars,
+  getDeviceHost,
+  waitForDeviceReady,
   type MockUpdateServer,
   type OTAEnvVars,
 } from "./helpers";
 
 /**
  * Verifies that custom/specific-version updates bypass GPG signature checks.
- * Uses tryUpdateComponents with customVersionUpdate=true.
+ * Uses tryUpdateComponents with customVersionUpdate=true and resetConfig=true.
  */
 test.describe("OTA Specific Version Unsigned", () => {
   test.setTimeout(420000);
@@ -48,7 +49,9 @@ test.describe("OTA Specific Version Unsigned", () => {
     });
   });
 
-  test("specific-version update succeeds without signature @ota", async ({ page }) => {
+  test("specific-version update succeeds without signature and resets the config @ota", async ({
+    page,
+  }) => {
     await test.step("Configure mock API and stable channel", async () => {
       await configureDeviceUpdateUrl(mockServer.url);
       await setIncludePreRelease(false);
@@ -57,7 +60,7 @@ test.describe("OTA Specific Version Unsigned", () => {
 
     await test.step(`Custom version update to ${env.releaseVersion}`, async () => {
       await page.goto(
-        `/settings/general/update?custom_app_version=${env.releaseVersion}&reset_config=false`,
+        `/settings/general/update?custom_app_version=${env.releaseVersion}&reset_config=true`,
       );
       await page.waitForLoadState("networkidle");
 
@@ -73,10 +76,15 @@ test.describe("OTA Specific Version Unsigned", () => {
         { timeout: 30000 },
       );
 
-      await reconnectAfterReboot(page, 35000);
+      await page.waitForTimeout(35000);
+      await waitForDeviceReady(getDeviceHost(), 60000);
+    });
 
-      const finalVersion = await getCurrentVersion(page);
-      expect(finalVersion).toBe(env.releaseVersion);
+    await test.step("Verify the config reset and the version", async () => {
+      const status = await (await page.request.get("/device/status")).json();
+      expect(status.isSetup, "The reset must return the device to the setup flow").toBe(false);
+      await ensureLocalAuthMode(page, { mode: "noPassword" });
+      expect(await getCurrentVersion(page)).toBe(env.releaseVersion);
     });
 
     await test.step("Verify HID and video", async () => {

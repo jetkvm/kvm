@@ -40,7 +40,7 @@ func setupAPIAccessTest(t *testing.T) *apiAccessTest {
 	for name, handler := range rpcHandlers {
 		previousHandlers[name] = handler
 	}
-	config = &Config{APIAccess: APIAccessConfig{Enabled: true}}
+	config = &Config{APIAccess: APIAccessConfig{Enabled: true}, ExtraHostnames: []string{"example.com"}}
 	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
 	at := &apiAccessTest{t: t, now: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}
 	apiNow = func() time.Time { return at.now }

@@ -1,13 +1,9 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+
 import { test, expect, type Page } from "@playwright/test";
-import {
-  captureHardwareState,
-  configureTestUSB,
-  restoreHardwareState,
-  type HardwareState,
-} from "../helpers/hardware-state";
+
 import {
   callJsonRpc,
   ensureNoPasswordViaAPI,
@@ -16,6 +12,12 @@ import {
   skipWithoutRpc,
   waitForWebRTCReady,
 } from "../helpers";
+import {
+  captureHardwareState,
+  configureTestUSB,
+  restoreHardwareState,
+  type HardwareState,
+} from "../helpers/hardware-state";
 import { waitForAudioStream } from "../helpers/video";
 import {
   createRemoteAgent,

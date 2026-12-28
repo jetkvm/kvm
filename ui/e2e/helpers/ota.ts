@@ -1,12 +1,14 @@
+import { execSync } from "child_process";
+import * as crypto from "crypto";
+import * as fs from "fs";
 import * as http from "http";
 import * as https from "https";
-import * as fs from "fs";
-import * as crypto from "crypto";
 import * as os from "os";
 import * as path from "path";
-import { execSync } from "child_process";
+
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+
 import { sshExec } from "./ssh";
 
 export interface MockUpdateServerConfig {
@@ -275,7 +277,7 @@ export function toPreReleaseVersion(version: string): string {
 
 /**
  * Navigate to the update page, dismiss a cached error (Retry button) if present,
- * and click "Update Now".
+ * and click "Update now".
  */
 export async function triggerUpdate(page: Page): Promise<void> {
   await page.goto("/settings/general/update");
@@ -286,7 +288,7 @@ export async function triggerUpdate(page: Page): Promise<void> {
     await retryButton.click();
   }
 
-  const updateButton = page.getByRole("button", { name: "Update Now" });
+  const updateButton = page.getByRole("button", { name: "Update now" });
   await expect(updateButton).toBeVisible({ timeout: 30000 });
   await updateButton.click();
 }

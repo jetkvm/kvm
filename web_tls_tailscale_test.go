@@ -31,6 +31,8 @@ type certFixture struct {
 	requests []string
 	results  []certResult
 	now      time.Time
+	retries  []time.Duration
+	retry    func()
 }
 
 type certResult struct {
@@ -56,6 +58,10 @@ func newCertFixture(t *testing.T, mode string) *certFixture {
 		},
 		now:      func() time.Time { return f.now },
 		runFetch: func(run func()) { f.pending = append(f.pending, run) },
+		after: func(d time.Duration, run func()) {
+			f.retries = append(f.retries, d)
+			f.retry = run
+		},
 	}
 	return f
 }
@@ -222,20 +228,53 @@ func TestTailscaleCertRenewsWithoutIncomingRequests(t *testing.T) {
 	assert.Same(t, renewed, f.t.certificateFor(testTailnetName))
 }
 
-func TestTailscaleCertFailureIsRetriedAfterAnHour(t *testing.T) {
+func TestTailscaleCertFailureAtBootIsRetriedInSeconds(t *testing.T) {
 	f := newCertFixture(t, tlsModeTailscale)
-	f.results = []certResult{{err: errors.New("x509: certificate has expired or is not yet valid")}, {cert: certValidFor(t, testTailnetName, 89*24*time.Hour)}}
+	f.results = []certResult{{err: errors.New("lookup acme-v02.api.letsencrypt.org on [::1]:53: connection refused")}, {cert: certValidFor(t, testTailnetName, 89*24*time.Hour)}}
 	f.t.setDomain(testTailnetName)
 	f.finishFetches()
+	require.Equal(t, []time.Duration{5 * time.Second}, f.retries)
 
-	f.now = testNow.Add(59 * time.Minute)
+	f.now = testNow.Add(4 * time.Second)
 	f.t.ensure(false)
 	assert.Empty(t, f.pending)
 
-	f.now = testNow.Add(61 * time.Minute)
-	f.t.ensure(false)
+	f.now = testNow.Add(5 * time.Second)
+	f.retry()
 	f.finishFetches()
 	assert.Equal(t, "on", f.t.snapshot().State)
+	assert.Len(t, f.retries, 1)
+}
+
+func TestTailscaleCertFailuresAreRetriedLessOftenUpToOnceAnHour(t *testing.T) {
+	f := newCertFixture(t, tlsModeTailscale)
+	for range 12 {
+		f.results = append(f.results, certResult{err: errors.New("acme: timeout")})
+	}
+	f.t.setDomain(testTailnetName)
+	f.finishFetches()
+	for len(f.retries) < 12 {
+		f.now = f.now.Add(f.retries[len(f.retries)-1])
+		f.retry()
+		f.finishFetches()
+	}
+
+	assert.Equal(t, []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second}, f.retries[:3])
+	assert.Equal(t, []time.Duration{time.Hour, time.Hour}, f.retries[10:])
+}
+
+func TestTailscaleCertRetriesStartOverForANewName(t *testing.T) {
+	f := newCertFixture(t, tlsModeTailscale)
+	f.results = []certResult{{err: errors.New("acme: timeout")}, {err: errors.New("acme: timeout")}, {err: errors.New("acme: timeout")}}
+	f.t.setDomain(testTailnetName)
+	f.finishFetches()
+	f.now = f.now.Add(5 * time.Second)
+	f.retry()
+	f.finishFetches()
+
+	f.t.setDomain("renamed.tail1234.ts.net")
+	f.finishFetches()
+	assert.Equal(t, []time.Duration{5 * time.Second, 10 * time.Second, 5 * time.Second}, f.retries)
 }
 
 func pageLoad(url string) *http.Request {

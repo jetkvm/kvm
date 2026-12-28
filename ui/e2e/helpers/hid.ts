@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
+
 import {
   waitForDecodedFrames,
   waitForVideoDimensions,
@@ -126,6 +127,14 @@ export async function storeMouseMode(page: Page, mode: "absolute" | "relative"):
     settings.state.mouseMode = mouseMode;
     localStorage.setItem("settings", JSON.stringify(settings));
   }, mode);
+}
+
+export async function storeInputLockExplained(page: Page, explained: boolean): Promise<void> {
+  await page.evaluate(inputLockExplained => {
+    const settings = JSON.parse(localStorage.getItem("settings") ?? '{"state":{},"version":0}');
+    settings.state.inputLockExplained = inputLockExplained;
+    localStorage.setItem("settings", JSON.stringify(settings));
+  }, explained);
 }
 
 export async function captureVideoRegionFingerprint(

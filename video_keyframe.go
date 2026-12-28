@@ -44,3 +44,5 @@ func (k *keyframeRequester) fire() {
 		nativeLogger.Warn().Err(err).Msg("failed to request a video keyframe")
 	}
 }
+
+const keyframeRetryFrames = 60

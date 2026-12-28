@@ -1,10 +1,5 @@
-import {
-  captureHardwareState,
-  configureTestUSB,
-  restoreHardwareState,
-  type HardwareState,
-} from "../helpers/hardware-state";
 import { test, expect, type Page } from "@playwright/test";
+
 import {
   callJsonRpc,
   closePasteModal,
@@ -18,6 +13,12 @@ import {
   startPaste,
   waitForWebRTCReady,
 } from "../helpers";
+import {
+  captureHardwareState,
+  configureTestUSB,
+  restoreHardwareState,
+  type HardwareState,
+} from "../helpers/hardware-state";
 import { KEY, createRemoteAgent, skipWithoutRemoteHost } from "./remote-agent";
 
 // A paste is sent to the device at once as text pieces of at most 512
@@ -216,7 +217,11 @@ test("a macro that starts while phone keyboard text is typed lets the text finis
     await expect.poll(typedText, { timeout: 10_000, intervals: [100] }).toMatch(/^a{5,99}$/);
     await page
       .getByTestId("virtual-keyboard-phone")
-      .getByRole("button", { name: replacement.name, exact: true })
+      .getByRole("button", { name: "Macros", exact: true })
+      .click();
+    await page
+      .getByTestId("virtual-keyboard-phone-macros")
+      .getByRole("menuitem", { name: replacement.name, exact: true })
       .click();
     await expect.poll(typedText, { timeout: 20_000 }).toBe(text + "b".repeat(10));
   } finally {

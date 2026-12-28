@@ -1,10 +1,11 @@
+import { test, expect } from "@playwright/test";
+
+import { ensureNoPasswordViaAPI, ensureRpcReady, sendAbsMouseMove } from "../helpers";
 import {
   captureHardwareState,
   configureTestUSB,
   restoreHardwareState,
 } from "../helpers/hardware-state";
-import { test, expect } from "@playwright/test";
-import { ensureNoPasswordViaAPI, ensureRpcReady, sendAbsMouseMove } from "../helpers";
 import { createRemoteAgent, skipWithoutRemoteHost } from "./remote-agent";
 
 const agent = createRemoteAgent();

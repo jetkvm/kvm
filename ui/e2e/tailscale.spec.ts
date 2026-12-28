@@ -1,19 +1,22 @@
 import { exec } from "child_process";
 import { createHash } from "crypto";
 import * as fs from "fs";
+import * as net from "net";
 import * as os from "os";
 import * as path from "path";
+import * as tls from "tls";
 import { promisify } from "util";
 
 import { test, expect, type Browser, type Page } from "@playwright/test";
 
-import type { TailscaleStatus } from "../src/hooks/stores";
+import type { LocalAccess, TailscaleStatus } from "../src/hooks/stores";
 import {
   callJsonRpc,
   copyFileToDevice,
   ensureNoPasswordViaAPI,
   getDeviceHost,
   ensureRpcReady,
+  openAccessSettings,
   rebootDeviceViaSSH,
   skipWithoutDeviceShell,
   sshExec,
@@ -61,8 +64,9 @@ test.describe.configure({ mode: "serial" });
 async function openTailscaleSettings(page: Page) {
   await ensureRpcReady(page, { navigateFirst: true });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("link", { name: "Remote access", exact: true }).click();
   await page.getByRole("link", { name: "Tailscale", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Tailscale", exact: true, level: 2 })).toBeVisible(
+  await expect(page.getByRole("heading", { name: "Tailscale", exact: true, level: 1 })).toBeVisible(
     {
       timeout: 20_000,
     },
@@ -70,10 +74,7 @@ async function openTailscaleSettings(page: Page) {
 }
 
 function tailscaleBadge(page: Page, text: string) {
-  return page
-    .getByRole("heading", { name: "Tailscale", exact: true, level: 2 })
-    .locator("../..")
-    .getByText(text, { exact: true });
+  return page.getByTestId("tailscale-status").getByText(text, { exact: true });
 }
 
 async function tailscaleStatus(page: Page) {
@@ -165,11 +166,19 @@ async function scriptTailscaledRunning() {
   return out !== "pids:";
 }
 
+async function confirmSwitchToBuiltin(page: Page) {
+  await page.getByRole("button", { name: "Switch", exact: true }).click();
+  await page
+    .locator("form")
+    .filter({ has: page.getByRole("heading", { name: "Switch to the built-in client?" }) })
+    .getByRole("button", { name: "Switch", exact: true })
+    .click();
+}
+
 async function switchToBuiltinInUI(page: Page, tailnetIPv4: string) {
   await openTailscaleSettings(page);
   expect((await tailscaleStatus(page)).builtin).toBe(false);
-  await page.getByRole("button", { name: "Switch" }).first().click();
-  await page.getByRole("dialog").getByRole("button", { name: "Switch" }).click();
+  await confirmSwitchToBuiltin(page);
 
   await expect(page.getByText("Switched to the built-in Tailscale client")).toBeVisible({
     timeout: 60_000,
@@ -186,6 +195,78 @@ async function switchToBuiltinInUI(page: Page, tailnetIPv4: string) {
   await expect(tailscaleBadge(page, "Connected")).toBeVisible({ timeout: 30_000 });
   expect(await existingScriptPaths()).toEqual([]);
   expect(await scriptTailscaledRunning()).toBe(false);
+}
+
+const OTHER_CONTROL_URL = CONTROL_URL ? "" : "https://controlplane.example.com";
+const LAST_REMOTE_WAY = "turn on local network access first: this is the last remote way in";
+
+function answerOnNewConnection(
+  port: number,
+  secure: boolean,
+  host = getDeviceHost(),
+): Promise<string> {
+  return new Promise(resolve => {
+    const socket = secure
+      ? tls.connect({ host, port, rejectUnauthorized: false })
+      : net.connect({ host, port });
+    let received = "";
+    let secured = false;
+    const done = (result: string) => {
+      socket.destroy();
+      resolve(result);
+    };
+    const closed = () =>
+      done(received ? received.split("\r\n")[0] : secured ? "closed after TLS" : "closed");
+    socket.setTimeout(10_000, () => done("timeout"));
+    socket.on(secure ? "secureConnect" : "connect", () => {
+      secured = secure;
+      socket.write(`GET /device/status HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`);
+    });
+    socket.on("data", chunk => {
+      received += chunk.toString();
+      if (received.includes("\r\n")) done(received.split("\r\n")[0]);
+    });
+    socket.on("error", closed);
+    socket.on("close", closed);
+  });
+}
+
+function openSignalingSocket(): Promise<WebSocket> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(`ws://${getDeviceHost()}/webrtc/signaling/client`);
+    socket.onopen = () => resolve(socket);
+    socket.onerror = () => reject(new Error("the signaling socket did not open"));
+  });
+}
+
+function signalingSocket(): Promise<"open" | "closed" | "timeout"> {
+  return new Promise(resolve => {
+    const socket = new WebSocket(`ws://${getDeviceHost()}/webrtc/signaling/client`);
+    const timer = setTimeout(() => resolve("timeout"), 10_000);
+    socket.onopen = () => {
+      clearTimeout(timer);
+      socket.close();
+      resolve("open");
+    };
+    socket.onerror = () => {
+      clearTimeout(timer);
+      resolve("closed");
+    };
+  });
+}
+
+async function joinTailnet(page: Page) {
+  await callJsonRpc(page, "setTailscaleControlURL", { controlURL: CONTROL_URL }, 30_000);
+  await callJsonRpc(page, "setTailscaleEnabled", { enabled: true }, 30_000);
+  if (!(await tailscaleStatus(page)).running) {
+    await callJsonRpc(page, "loginTailscale", { authKey: AUTH_KEY }, 60_000);
+  }
+  await expect
+    .poll(async () => (await tailscaleStatus(page)).self?.tailscaleIPs ?? [], {
+      timeout: 60_000,
+    })
+    .toContainEqual(expect.stringMatching(/^100\./));
+  return (await tailscaleStatus(page)).self!.tailscaleIPs.find(ip => !ip.includes(":"))!;
 }
 
 test.afterAll(async ({ browser }) => {
@@ -214,14 +295,14 @@ test("enabling Tailscale brings up the tunnel interface and offers a login link"
   await callJsonRpc(page, "setTailscaleControlURL", { controlURL: CONTROL_URL }, 30_000);
 
   await openTailscaleSettings(page);
-  const toggle = page.getByRole("checkbox", { name: "Enable Tailscale" });
+  const toggle = page.getByRole("switch", { name: "Enable Tailscale" });
   await expect(toggle).not.toBeChecked();
   expect((await sshExec("ip link show tailscale0", true)).trim()).toBe("");
 
   await toggle.click();
   await expect(toggle).toBeChecked({ timeout: 30_000 });
 
-  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({
+  await expect(tailscaleBadge(page, "Needs login")).toBeVisible({
     timeout: 60_000,
   });
   const loginLink = page.locator(`a[href^="${LOGIN_ORIGIN}/"]`);
@@ -250,12 +331,13 @@ test("an auth key joins the tailnet, and the UI and WebRTC work over the tailnet
 
   await callJsonRpc(page, "setTailscaleControlURL", { controlURL: CONTROL_URL }, 30_000);
   await openTailscaleSettings(page);
-  await page.getByRole("checkbox", { name: "Enable Tailscale" }).click();
-  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({
+  await page.getByRole("switch", { name: "Enable Tailscale" }).click();
+  await expect(tailscaleBadge(page, "Needs login")).toBeVisible({
     timeout: 60_000,
   });
 
-  await page.getByLabel("Auth Key").fill(AUTH_KEY);
+  await page.getByRole("button", { name: "Use an auth key" }).click();
+  await page.getByLabel("Auth key").fill(AUTH_KEY);
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(tailscaleBadge(page, "Connected")).toBeVisible({
     timeout: 60_000,
@@ -274,7 +356,9 @@ test("an auth key joins the tailnet, and the UI and WebRTC work over the tailnet
       timeout: 60_000,
     })
     .toContain(tailnetIPv4);
-  expect((await tailscaleStatus(page)).running).toBe(true);
+  await expect
+    .poll(async () => (await tailscaleStatus(page)).running, { timeout: 60_000 })
+    .toBe(true);
   await page.close();
 
   await withPage(browser, `http://${tailnetIPv4}`, async tailnetPage => {
@@ -289,11 +373,178 @@ test("an auth key joins the tailnet, and the UI and WebRTC work over the tailnet
   await withPage(browser, process.env.JETKVM_URL!, async lanPage => {
     await openTailscaleSettings(lanPage);
     await lanPage.getByRole("button", { name: "Log out", exact: true }).click();
-    await expect(tailscaleBadge(lanPage, "Needs Login")).toBeVisible({
+    await expect(tailscaleBadge(lanPage, "Needs login")).toBeVisible({
       timeout: 60_000,
     });
     expect((await tailscaleStatus(lanPage)).self?.tailscaleIPs ?? []).toEqual([]);
   });
+});
+
+test("the exit node switch offers the default routes and forwards only tunnel traffic", async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  test.skip(!AUTH_KEY, "set TAILSCALE_AUTHKEY (and TAILSCALE_CONTROL_URL for a custom server)");
+  await skipWithoutBuiltinTailscale(page);
+  await skipWithoutDeviceShell();
+  const forwarding = async () =>
+    (
+      await sshExec("cat /proc/sys/net/ipv4/ip_forward /proc/sys/net/ipv6/conf/all/forwarding")
+    ).trim();
+  const exitNodeState = async () => (await tailscaleStatus(page)).exitNode;
+
+  await joinTailnet(page);
+  await openTailscaleSettings(page);
+  const exitNode = page.getByRole("switch", { name: "Exit node" });
+  await expect(exitNode).not.toBeChecked();
+  expect(await forwarding()).toBe("0\n0");
+
+  await exitNode.click();
+  await expect(exitNode).toBeChecked({ timeout: 30_000 });
+  await expect(
+    page
+      .getByText("Exit node needs approval", { exact: true })
+      .or(page.getByTestId("tailscale-exit-node-status")),
+  ).toBeVisible({ timeout: 30_000 });
+  expect(await forwarding()).toBe("1\n1");
+  const rules = await sshExec("nft list table inet jetkvm-exit-node");
+  expect(rules).toContain("hook forward priority filter; policy drop;");
+  expect(rules).toContain('iifname "tailscale0" oifname != "tailscale0" masquerade');
+
+  await rebootDeviceViaSSH();
+  await ensureRpcReady(page, { navigateFirst: true, timeoutMs: 90_000 });
+  await expect.poll(async () => (await exitNodeState())?.enabled, { timeout: 60_000 }).toBe(true);
+  expect(await forwarding()).toBe("1\n1");
+
+  await openTailscaleSettings(page);
+  await expect(exitNode).toBeChecked({ timeout: 30_000 });
+  await exitNode.click();
+  await expect(exitNode).not.toBeChecked({ timeout: 30_000 });
+  expect((await exitNodeState())?.enabled).toBe(false);
+  expect(await forwarding()).toBe("0\n0");
+  expect(await sshExec("nft list tables")).not.toContain("jetkvm-exit-node");
+});
+
+test("local network access turns off only through a remote way and then refuses the local network", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(300_000);
+  test.skip(!AUTH_KEY, "set TAILSCALE_AUTHKEY (and TAILSCALE_CONTROL_URL for a custom server)");
+  await skipWithoutBuiltinTailscale(page);
+
+  const tailnetIPv4 = await joinTailnet(page);
+  const controlURL = (await tailscaleStatus(page)).controlURL;
+  expect(
+    ((await callJsonRpc(page, "getWireguardSettings")) as { enabled: boolean }).enabled,
+    "WireGuard must be off so that Tailscale is the only remote way in",
+  ).toBe(false);
+  expect(
+    ((await callJsonRpc(page, "getCloudState")) as { connected: boolean }).connected,
+    "JetKVM Cloud must be off so that Tailscale is the only remote way in",
+  ).toBe(false);
+  const tlsWasOff = ["", "disabled"].includes(
+    ((await callJsonRpc(page, "getTLSState")) as { mode: string }).mode,
+  );
+  try {
+    if (tlsWasOff) {
+      await callJsonRpc(page, "setTLSState", {
+        state: { mode: "self-signed", certificate: "", privateKey: "" },
+      });
+    }
+    await expect.poll(() => answerOnNewConnection(443, true), { timeout: 20_000 }).toMatch(/ 200 /);
+    expect(await answerOnNewConnection(80, false)).toMatch(/ 200 /);
+
+    expect(await callJsonRpc(page, "getLocalAccess")).toEqual({
+      enabled: true,
+      remoteSession: false,
+    } satisfies LocalAccess);
+    await expect(callJsonRpc(page, "setLocalAccess", { enabled: false })).rejects.toThrow(
+      "open the web interface through Tailscale, NetBird, WireGuard or JetKVM Cloud to turn this off",
+    );
+    await openAccessSettings(page);
+    await expect(page.getByRole("switch", { name: "Local network access" })).toBeDisabled({
+      timeout: 30_000,
+    });
+    await expect(
+      page.getByText("Open this page through Tailscale, NetBird or WireGuard to turn it off."),
+    ).toBeVisible();
+
+    const lanPage = page;
+    const openLanSocket = await openSignalingSocket();
+    await withPage(browser, `http://${tailnetIPv4}`, async tailnetPage => {
+      try {
+        await openAccessSettings(tailnetPage);
+        const localAccess = tailnetPage.getByRole("switch", {
+          name: "Local network access",
+        });
+        await expect(localAccess).toBeChecked({ timeout: 30_000 });
+        await expect(localAccess).toBeEnabled();
+        expect(openLanSocket.readyState).toBe(WebSocket.OPEN);
+        await localAccess.click();
+        const dialog = tailnetPage.getByRole("dialog");
+        await expect(dialog).toContainText("Menu > Advanced > Local Access");
+        await dialog.getByRole("button", { name: "Turn off" }).click();
+        await expect(localAccess).not.toBeChecked({ timeout: 20_000 });
+
+        for (const port of [80, 443]) {
+          for (let attempt = 0; attempt < 3; attempt++) {
+            expect(await answerOnNewConnection(port, port === 443), `port ${port}`).toBe("closed");
+          }
+        }
+        expect(await answerOnNewConnection(443, true, tailnetIPv4)).toMatch(/ 200 /);
+        await expect
+          .poll(() => openLanSocket.readyState, { timeout: 10_000 })
+          .toBe(WebSocket.CLOSED);
+        expect(await signalingSocket()).toBe("closed");
+        await expect(
+          lanPage.evaluate(() =>
+            fetch("/device/status", { cache: "no-store" }).then(r => r.status),
+          ),
+        ).rejects.toThrow();
+
+        await expect(
+          callJsonRpc(tailnetPage, "setLocalLoopbackOnly", { enabled: true }),
+        ).rejects.toThrow("turn on local network access first");
+        for (const [method, params] of [
+          ["setTailscaleEnabled", { enabled: false }],
+          ["logoutTailscale", {}],
+          ["loginTailscale", { authKey: AUTH_KEY }],
+          ["setTailscaleControlURL", { controlURL: OTHER_CONTROL_URL }],
+        ] as const) {
+          await expect(callJsonRpc(tailnetPage, method, params), method).rejects.toThrow(
+            LAST_REMOTE_WAY,
+          );
+        }
+        const status = await tailscaleStatus(tailnetPage);
+        expect(status.running).toBe(true);
+        expect(status.controlURL).toBe(controlURL);
+        expect(await callJsonRpc(tailnetPage, "getLocalAccess")).toEqual({
+          enabled: false,
+          remoteSession: true,
+        } satisfies LocalAccess);
+        await tailnetPage.goto("/");
+        await waitForWebRTCReady(tailnetPage);
+        await openAccessSettings(tailnetPage);
+        await expect(
+          tailnetPage.getByRole("switch", { name: "Local network access" }),
+        ).not.toBeChecked({ timeout: 30_000 });
+      } finally {
+        await callJsonRpc(tailnetPage, "setLocalAccess", { enabled: true }, 30_000);
+      }
+    });
+
+    expect(await answerOnNewConnection(80, false)).toMatch(/ 200 /);
+    expect(await answerOnNewConnection(443, true)).toMatch(/ 200 /);
+    expect(await signalingSocket()).toBe("open");
+  } finally {
+    if (tlsWasOff) {
+      await ensureRpcReady(page, { navigateFirst: true, timeoutMs: 60_000 });
+      await callJsonRpc(page, "setTLSState", {
+        state: { mode: "disabled", certificate: "", privateKey: "" },
+      });
+    }
+  }
 });
 
 test("switching a script installation keeps the tailnet address and removes the script files", async ({
@@ -358,12 +609,11 @@ test("a script installation that never logged in switches and the built-in clien
     .toContain('"BackendState": "NeedsLogin"');
 
   await openTailscaleSettings(page);
-  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({ timeout: 30_000 });
+  await expect(tailscaleBadge(page, "Needs login")).toBeVisible({ timeout: 30_000 });
   await expect(
     page.getByText("This installation is not logged in. Switch to the built-in client to log in."),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Switch" }).first().click();
-  await page.getByRole("dialog").getByRole("button", { name: "Switch" }).click();
+  await confirmSwitchToBuiltin(page);
 
   await expect(page.getByText("Switched to the built-in Tailscale client")).toBeVisible({
     timeout: 60_000,
@@ -371,12 +621,12 @@ test("a script installation that never logged in switches and the built-in clien
   await expect
     .poll(async () => (await tailscaleStatus(page)).builtin, { timeout: 60_000 })
     .toBe(true);
-  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByLabel("Auth Key")).toBeVisible();
+  await expect(tailscaleBadge(page, "Needs login")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Use an auth key" })).toBeVisible();
   await expect(
     page
-      .getByRole("button", { name: "Get Login Link" })
-      .or(page.getByRole("link", { name: /^https?:\/\// })),
+      .getByRole("button", { name: "Log in to Tailscale" })
+      .or(page.getByRole("link", { name: "Log in to Tailscale" })),
   ).toBeVisible();
   expect(await existingScriptPaths()).toEqual([]);
   expect(await scriptTailscaledRunning()).toBe(false);
@@ -445,7 +695,7 @@ test("a switch cut off before the state copy leaves the device usable", async ({
 
   await ensureRpcReady(page, { navigateFirst: true, timeoutMs: 90_000 });
   await openTailscaleSettings(page);
-  await expect(tailscaleBadge(page, "Needs Login")).toBeVisible({ timeout: 60_000 });
+  await expect(tailscaleBadge(page, "Needs login")).toBeVisible({ timeout: 60_000 });
   const status = await tailscaleStatus(page);
   expect(status.builtin).toBe(true);
   expect(status.enabled).toBe(true);

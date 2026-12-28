@@ -64,13 +64,16 @@ const (
 	// SPS and PPS (and VPS) kept from the stream for keyframes that come
 	// without them.
 	videoParameterSetsMax = 1024
-	// Static targets sent in video.config when the settings name none.
-	videoKbps720p  = 5000
-	videoKbps1080p = 8000
-	videoKbps1440p = 12000
-	// The hardware path's ceiling for any target.
-	videoKbpsMax = 12000
-	videoFPSMax  = 60
+	// Static targets sent in video.config when the settings name none. The
+	// network's estimate lowers them on a route that carries less.
+	videoKbps720p  = 10000
+	videoKbps1080p = 15000
+	videoKbps1440p = 20000
+	// The ceiling for any target.
+	videoKbpsMax = 20000
+	videoFPSMax  = 120
+	// The KVM display offers 2160p at 60 Hz only.
+	videoFPSMax4K = 60
 	// The uplink holds the stream back when frames wait for a slot this
 	// share of the time (permille) in this many intervals in a row.
 	videoPressurePermille    = 250
@@ -181,6 +184,9 @@ type Platform interface {
 	// or none. It returns false when it does not fit; the session then
 	// ends, as the KVM ends it when a write does not complete in 2 seconds.
 	Write(envelope, head, body []byte) bool
+	// TryWrite is Write for a message that the session can do without: it
+	// does not wait for room, and false does not end the session.
+	TryWrite(envelope, head, body []byte) bool
 	// SessionEnded: the transport drops what is queued for the IN endpoint
 	// and stops reading OUT until the next RESET.
 	SessionEnded(reason string)
@@ -261,16 +267,18 @@ type VideoFrame struct {
 type VideoPlatform interface {
 	NowUS() int64
 	// DisplayPresent stops hardware capture and presents the KVM display
-	// to the target: width x height preferred, an EDID with this serial.
+	// to the target: width x height preferred, an EDID with this serial. A
+	// fast display has a refresh rate above 60 Hz where the size allows it.
 	// It returns false when the display cannot be presented. The platform
 	// reports progress with DisplayStatus.
-	DisplayPresent(width, height, serial uint32) bool
+	DisplayPresent(width, height, serial uint32, fast bool) bool
 	// DisplayRestore removes the KVM display and restarts hardware capture.
 	DisplayRestore()
+	VideoWanted() bool
 	// VideoStream: a coded sequence starts. It returns the bytes one access
 	// unit of the stream may take, or 0 when the KVM cannot show it.
 	VideoStream(width, height, fps uint32, codec Codec) int
-	// VideoStopped: service video stopped for a switch to hardware capture.
+	// VideoStopped: service video stopped.
 	VideoStopped()
 	// FrameReserve is a slot for one access unit of length bytes. nil with
 	// busy: every slot is taken, try again; nil without: no viewer takes
@@ -300,8 +308,18 @@ type KeyframePlatform interface {
 type VideoNetwork struct {
 	// Adaptive: the target follows the receiver feedback.
 	Adaptive bool
+	// NewRoute: the first call for another browser. Nothing is known yet
+	// about the route to it.
+	NewRoute bool
 	// Interval: an interval of about a second ended since the last call.
-	Interval     bool
+	Interval bool
+	// The browser's reports about the interval. Lossy: it lost a part.
+	// Slower: its estimate went down to less than it was sent, as when a
+	// queue on the route grows. Clear: it reported its loss, and nothing
+	// speaks against a higher bitrate. None is set without a report.
+	Clear, Lossy, Slower bool
+	// The route just lost more than the platform sends again.
+	Overrun      bool
 	EstimateKbps uint32
 	Cut          bool
 	SentKbps     uint32
@@ -537,6 +555,19 @@ type Session struct {
 	videoSenderEnabled  bool
 	videoDisablePending bool
 	videoStreamStarted  bool
+	// The browser's picture period, and the period of the last
+	// video.schedule: both 0 without a schedule. The frame-rate cap of the
+	// last video.config.
+	videoPeriodUS     uint32
+	videoPeriodSentUS uint32
+	videoConfigFPS    uint32
+	// The display changed during the stream, and a disabled status can still
+	// be about the old one: until videoDisplayChangeMS after videoDisplayMS,
+	// the time of the video.config for the new one.
+	videoDisplayChange bool
+	videoDisplayMS     int64
+	// The display presented last is the fast one.
+	videoFastDisplay bool
 	// The codec changed while video showed; enabled statuses of the old
 	// codec are stale until one of the new codec arrives.
 	videoCodecChanging bool
@@ -590,6 +621,7 @@ type Session struct {
 	videoDisplayHeld    bool
 	recovery            videoRecovery
 	videoSwitchRefunded bool
+	videoShownMS        int64
 	videoPTSValid       bool
 	videoPTSUS          uint64
 	VideoCounters       VideoCounters
@@ -659,6 +691,7 @@ func (s *Session) clearVideo() {
 	s.videoSenderEnabled = false
 	s.videoDisablePending = false
 	s.videoStreamStarted = false
+	s.videoPeriodSentUS = 0
 	s.videoResetPending = false
 	s.videoCodecChanging = false
 	s.videoError = ""
@@ -718,9 +751,13 @@ func (s *Session) endSession(reason string) {
 // writeMessage queues one message of a head and a body; false when it did
 // not fit. The caller ends the session then.
 func (s *Session) writeMessage(service, kind uint16, head, body []byte) bool {
+	return s.writeWith(s.p.Write, service, kind, head, body)
+}
+
+func (s *Session) writeWith(write func(envelope, head, body []byte) bool, service, kind uint16, head, body []byte) bool {
 	var envelope [EnvelopeLen]byte
 	putEnvelope(envelope[:], service, kind, uint32(len(head)+len(body)))
-	if !s.p.Write(envelope[:], head, body) {
+	if !write(envelope[:], head, body) {
 		return false
 	}
 	s.Counters.BytesOut += uint64(EnvelopeLen + len(head) + len(body))
@@ -766,8 +803,11 @@ func (s *Session) sendSessionConfig() bool {
 		// This KVM takes the snapshot flag in video.capabilities
 		// (videoFlagSnapshot).
 		VideoSnapshot bool `json:"video_snapshot"`
+		// This KVM takes the schedule flag in video.capabilities
+		// (VideoFlagSchedule).
+		VideoSchedule bool `json:"video_schedule"`
 	}{s.settings.TerminalEnabled, s.settings.FilesEnabled, s.configDisplay, true, true,
-		s.settings.AccessibilityEnabled, true})
+		s.settings.AccessibilityEnabled, true, true})
 	if err != nil {
 		s.endSession("session.config: " + err.Error())
 		return false
@@ -1003,7 +1043,7 @@ func keepsPayload(service, kind uint16) bool {
 		return kind >= sessionHello && kind <= sessionInfo
 	case ServiceVideo:
 		return kind == videoCapabilities || kind == videoStatus || kind == videoConfig || kind == videoRequestKeyframe ||
-			kind == videoSnapshot || kind == videoImage
+			kind == videoSnapshot || kind == videoImage || kind == videoSchedule
 	case ServiceClipboard:
 		return (kind >= clipboardCapabilities && kind <= clipboardStatus) || kind == clipboardConfig
 	case ServiceTerminal:
@@ -1447,6 +1487,8 @@ type State struct {
 	StreamFPS       uint32
 	StreamCodec     Codec
 	StreamStarted   bool
+	// The stream follows VideoSchedule.
+	StreamSchedule bool
 }
 
 // State returns what the browser shows.
@@ -1476,6 +1518,7 @@ func (s *Session) State() State {
 	if st.VideoRegistered {
 		st.VideoCodecFlags = s.videoCodecFlags
 	}
+	st.StreamSchedule = s.videoAccepting() && s.videoCodecFlags&VideoFlagSchedule != 0
 	st.SenderInfo = connected && s.senderInfoValid
 	if st.SenderInfo {
 		st.SenderVersion = s.senderVersion

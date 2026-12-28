@@ -320,3 +320,15 @@ func (l *Layout) Missing(text string) []string {
 	}
 	return missing
 }
+
+func (l *Layout) DeadStroke(legend string) (Stroke, bool) {
+	for layer := range layerCount {
+		for _, key := range TypingOrder {
+			legends := l.Keys[key]
+			if layer < len(legends) && legends[layer] == legend && slices.Contains(l.Dead[key], layer) {
+				return Stroke{Key: key, Modifiers: layerModifiers[layer]}, true
+			}
+		}
+	}
+	return Stroke{}, false
+}

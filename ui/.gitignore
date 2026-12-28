@@ -25,3 +25,4 @@ dist-ssr
 /screenshot.png
 # compiled remote-agent binaries
 /e2e/remote-agent/bin/
+*.tsbuildinfo

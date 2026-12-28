@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-const require = createRequire(new URL("../package.json", import.meta.url));
-const ts = require("typescript");
+import { stripTypeScriptTypes } from "node:module";
 
 const source = readFileSync(
   new URL("../src/connection/quality.ts", import.meta.url),
@@ -11,9 +9,7 @@ const source = readFileSync(
   'import { m } from "@localizations/messages.js";',
   "const m = new Proxy({}, { get: (_, key) => () => key });",
 );
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-});
+const outputText = stripTypeScriptTypes(source);
 const { readSample, toPoint, appendPoint, series, assess, pathUsage } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`
 );

@@ -1,10 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import { expectMountedImageHash } from "../helpers/storage-readback";
-import { ensureUSBEmulationState } from "../helpers/hardware-state";
+
 import { test, expect, type Page } from "@playwright/test";
+
 import { callJsonRpc, ensureRpcReady, waitForLedState } from "../helpers";
-import { agent, registerSharedSession, remoteHostExec } from "./shared";
+import { ensureUSBEmulationState } from "../helpers/hardware-state";
+import { expectMountedImageHash } from "../helpers/storage-readback";
 import { waitForKeyboardReady } from "./remote-agent";
+import { agent, registerSharedSession, remoteHostExec } from "./shared";
 
 let page: Page;
 let uploadedFilename: string | undefined;
@@ -102,11 +104,10 @@ test("USB reconnect preserves mounted media bytes and keyboard input", async () 
   uploadedFilename = filename;
   const data = randomBytes(1024 * 1024);
   const sha256 = createHash("sha256").update(data).digest("hex");
-  await page.goto("/mount");
+  await page.goto("/");
   await ensureRpcReady(page);
-  await page.getByText("JetKVM Storage Mount").click();
-  await page.getByRole("button", { name: /^(next|continue)$/i }).click();
-  await page.getByRole("button", { name: /^upload (a )?new image$/i }).click();
+  await callJsonRpc(page, "unmountImage").catch(() => undefined);
+  await page.getByRole("button", { name: "Virtual media" }).click();
   await page
     .locator('input[type="file"]')
     .setInputFiles({ name: filename, mimeType: "application/octet-stream", buffer: data });

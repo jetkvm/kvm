@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -128,5 +129,56 @@ func TestSetUsbDevicesRefusesASetThatDoesNotFit(t *testing.T) {
 	}
 	if *config.UsbDevices != current {
 		t.Fatalf("stored devices %+v, want %+v", *config.UsbDevices, current)
+	}
+}
+
+func TestSetUsbPointerTypeRefusesWhenTheAbsoluteMouseDoesNotFit(t *testing.T) {
+	current := usbgadget.Devices{RelativeMouse: true, Keyboard: true, MassStorage: true, Camera: true}
+	useUsbDevices(t, current)
+	config.UsbPointerType = usbgadget.PointerMouse
+	if err := gadget.CheckDeviceSet(current, false); err != nil {
+		t.Fatalf("the starting set does not fit: %v", err)
+	}
+
+	if err := rpcSetUsbPointerType("touch"); !errors.Is(err, usbgadget.ErrEndpointLayout) {
+		t.Fatalf("got %v, want ErrEndpointLayout", err)
+	}
+	if err := rpcSetUsbPointerType("finger"); err == nil {
+		t.Error("an unknown type was accepted")
+	}
+	if config.UsbPointerType != usbgadget.PointerMouse || *config.UsbDevices != current {
+		t.Errorf("a refused type changed the config: %q %+v", config.UsbPointerType, *config.UsbDevices)
+	}
+}
+
+func TestSetUsbPointerTypeKeepsTheOldTypeWhenTheSaveFails(t *testing.T) {
+	current := usbgadget.Devices{RelativeMouse: true, Keyboard: true}
+	useUsbDevices(t, current)
+	config.UsbPointerType = usbgadget.PointerPen
+	previousPath := configPath
+	t.Cleanup(func() { configPath = previousPath })
+	configPath = filepath.Join(t.TempDir(), "missing", "kvm_config.json")
+
+	if err := rpcSetUsbPointerType("touch"); err == nil {
+		t.Fatal("a failed save was reported as a success")
+	}
+	if config.UsbPointerType != usbgadget.PointerPen || *config.UsbDevices != current {
+		t.Errorf("after a failed save: %q %+v", config.UsbPointerType, *config.UsbDevices)
+	}
+}
+
+func TestSetUsbPointerTypeKeepsTheOldTypeWhenTheGadgetFails(t *testing.T) {
+	current := usbgadget.Devices{RelativeMouse: true, Keyboard: true}
+	useUsbDevices(t, current)
+	config.UsbPointerType = usbgadget.PointerPen
+	previousPath := configPath
+	t.Cleanup(func() { configPath = previousPath })
+	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
+
+	if err := rpcSetUsbPointerType("touch"); err == nil {
+		t.Fatal("a failed gadget change was reported as a success")
+	}
+	if config.UsbPointerType != usbgadget.PointerPen || *config.UsbDevices != current {
+		t.Errorf("after a failed gadget change: %q %+v", config.UsbPointerType, *config.UsbDevices)
 	}
 }

@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+const (
+	VideoCodecH264 = 0
+	VideoCodecH265 = 1
+)
+
 const sleepModeFile = "/sys/devices/platform/ff470000.i2c/i2c-4/4-000f/sleep_mode"
 
 // DefaultEDID is the default EDID for the video stream.
@@ -22,8 +27,6 @@ const DefaultEDID = "00FFFFFFFFFFFF000D24010001EEFFC0302301038047287856EE91A3544
 
 // DisabledEDID is an internal sentinel that disables EDID and pulls HDMI HPD low.
 const DisabledEDID = "__JETKVM_DISABLED_EDID__"
-
-var extraLockTimeout = 5 * time.Second
 
 // VideoState is the state of the video stream.
 type VideoState struct {
@@ -124,32 +127,12 @@ func (n *Native) VideoSleepModeSupported() bool {
 	return n.sleepModeSupported
 }
 
-// useExtraLock uses the extra lock to execute a function.
-// if the lock is currently held by another goroutine, returns an error.
-//
-// it's used to ensure that only one change is made to the video stream at a time.
-// as the change usually requires to restart video streaming
-// TODO: check video streaming status instead of using a hardcoded timeout
-func (n *Native) useExtraLock(fn func() error) error {
-	if !n.extraLock.TryLock() {
-		return fmt.Errorf("the previous change hasn't been completed yet")
-	}
-	err := fn()
-	if err == nil {
-		time.Sleep(extraLockTimeout)
-	}
-	n.extraLock.Unlock()
-	return err
-}
-
 // VideoSetQualityFactor sets the quality factor for the video stream.
 func (n *Native) VideoSetQualityFactor(factor float64) error {
 	n.videoLock.Lock()
 	defer n.videoLock.Unlock()
 
-	return n.useExtraLock(func() error {
-		return videoSetStreamQualityFactor(factor)
-	})
+	return videoSetStreamQualityFactor(factor)
 }
 
 // VideoGetQualityFactor gets the quality factor for the video stream.
@@ -187,14 +170,7 @@ func (n *Native) VideoSetEDID(edid string) error {
 		edid = DefaultEDID
 	}
 
-	setEDID := func() error {
-		return videoSetEDID(edid)
-	}
-	if disableEDID || videoGetStreamingStatus() == VideoStreamingStatusInactive {
-		return setEDID()
-	}
-
-	return n.useExtraLock(setEDID)
+	return videoSetEDID(edid)
 }
 
 // VideoGetEDID gets the EDID for the video stream.
@@ -237,23 +213,14 @@ func (n *Native) VideoSnapshot(opts SnapshotOptions) (*Snapshot, error) {
 	return snapshot, err
 }
 
-// VideoStart starts the video stream.
+func (n *Native) VideoSetJPEGStream(stream JPEGStream) error {
+	videoSetJPEGStream(stream)
+	return nil
+}
+
 func (n *Native) VideoStart() error {
 	n.videoLock.Lock()
 	defer n.videoLock.Unlock()
-
-	// check if the chip is currently in sleep mode
-	wasSleeping, _ := n.getSleepMode()
-
-	// disable sleep mode before starting video
-	_ = n.setSleepMode(false)
-
-	// when waking from sleep, the capture chip needs time to re-lock the HDMI
-	// signal before we can start streaming (similar to the delay in useExtraLock)
-	if wasSleeping {
-		n.l.Info().Msg("capture chip was sleeping, waiting for signal re-lock")
-		time.Sleep(extraLockTimeout)
-	}
 
 	videoStart()
 	return nil

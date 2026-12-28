@@ -1,9 +1,13 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
+import { FULL_AREA, watchPicture } from "./pictureArea";
+import { useMouseMode, useMouseStore, useSettingsStore, useVideoStore } from "./stores";
+import { createTouchPointer } from "./touchPointer";
 import { useHidRpc } from "./useHidRpc";
-import { useMouseMode, useMouseStore, useSettingsStore } from "./stores";
 
 export type PointerSample = Pick<MouseEvent, "offsetX" | "offsetY" | "buttons">;
+
+export type MouseMotion = PointerSample & Pick<MouseEvent, "movementX" | "movementY">;
 
 export interface AbsMouseMoveHandlerProps {
   videoClientWidth: number;
@@ -14,17 +18,46 @@ export interface AbsMouseMoveHandlerProps {
 
 export default function useMouse() {
   // states
-  const { setMousePosition, setMouseMove } = useMouseStore();
+  const setMousePosition = useMouseStore(state => state.setMousePosition);
+  const setMouseMove = useMouseStore(state => state.setMouseMove);
   const mouseMode = useMouseMode();
-  const [blockWheelEvent, setBlockWheelEvent] = useState(false);
+  const pointerType = useMouseStore(state => state.pointerType);
+  // Wheel throttling must not restart the listener and drop queued movement.
+  const nextScrollAt = useRef(0);
 
-  const { scrollThrottling, invertScroll } = useSettingsStore();
+  const { scrollThrottling, invertScroll, pointerArea } = useSettingsStore();
+  const videoElement = useVideoStore(state => state.videoElement);
 
   // Track last absolute mouse position for resetMousePosition
   const lastAbsPos = useRef({ x: 0, y: 0 });
+  const absButtons = useRef(0);
 
   // RPC hooks
   const { reportAbsMouseEvent, reportRelMouseEvent, reportWheelEvent } = useHidRpc();
+  const touchPointer = useMemo(
+    () =>
+      mouseMode === "absolute" && pointerType === "touch"
+        ? createTouchPointer(reportAbsMouseEvent)
+        : null,
+    [mouseMode, pointerType, reportAbsMouseEvent],
+  );
+  useEffect(() => () => touchPointer?.lift(), [touchPointer]);
+
+  const picture = useRef(FULL_AREA);
+  const inPicture =
+    pointerArea === "picture" &&
+    mouseMode === "absolute" &&
+    (pointerType === "pen" || pointerType === "touch");
+  useEffect(() => {
+    if (!inPicture || !videoElement) return;
+    const stop = watchPicture(videoElement, area => {
+      if (!absButtons.current) picture.current = area;
+    });
+    return () => {
+      stop();
+      picture.current = FULL_AREA;
+    };
+  }, [inPicture, videoElement]);
   // Mouse-related
 
   const sendRelMouseMovement = useCallback(
@@ -53,7 +86,7 @@ export default function useMouse() {
   );
 
   const getRelMouseMoveHandler = useCallback(
-    () => (e: MouseEvent) => {
+    () => (e: MouseMotion) => {
       // Send mouse movement
       const { buttons } = e;
       sendRelMouseMovement(e.movementX, e.movementY, buttons);
@@ -66,12 +99,14 @@ export default function useMouse() {
       if (mouseMode !== "absolute") return;
       // Keep L/R/M/X1/X2; drop pen-eraser and any future high bits.
       const b = buttons & 0x1f;
-      reportAbsMouseEvent(x, y, b);
+      absButtons.current = b;
+      if (touchPointer) touchPointer.move(x, y, b);
+      else reportAbsMouseEvent(x, y, b);
       // We set that for the debug info bar
       setMousePosition(x, y);
       lastAbsPos.current = { x, y };
     },
-    [reportAbsMouseEvent, setMousePosition, mouseMode],
+    [reportAbsMouseEvent, setMousePosition, mouseMode, touchPointer],
   );
 
   const getAbsMouseMoveHandler = useCallback(
@@ -100,6 +135,18 @@ export default function useMouse() {
           offsetY = (videoClientHeight - effectiveHeight) / 2;
         }
 
+        const bars = picture.current;
+        offsetX += effectiveWidth * bars.x;
+        offsetY += effectiveHeight * bars.y;
+        effectiveWidth *= 1 - 2 * bars.x;
+        effectiveHeight *= 1 - 2 * bars.y;
+        const outside =
+          e.offsetX < offsetX ||
+          e.offsetX > offsetX + effectiveWidth ||
+          e.offsetY < offsetY ||
+          e.offsetY > offsetY + effectiveHeight;
+        if (bars !== FULL_AREA && outside && !absButtons.current) return;
+
         // Clamp mouse position within the effective video boundaries
         const clampedX = Math.min(Math.max(offsetX, e.offsetX), offsetX + effectiveWidth);
         const clampedY = Math.min(Math.max(offsetY, e.offsetY), offsetY + effectiveHeight);
@@ -119,45 +166,46 @@ export default function useMouse() {
     [mouseMode, sendAbsMouseMovement],
   );
 
-  const getMouseWheelHandler = useCallback(
-    () => (e: WheelEvent) => {
-      if (scrollThrottling && blockWheelEvent) {
-        return;
-      }
+  const scrollBy = useCallback(
+    (stepsY: number, stepsX: number) => {
+      if (scrollThrottling && performance.now() < nextScrollAt.current) return;
 
-      const clampWheel = (delta: number): number => {
-        const isAccel = Math.abs(delta) >= 100;
-        const scrollValue = isAccel ? delta / 100 : Math.sign(delta);
-        return Math.max(-127, Math.min(127, scrollValue));
-      };
+      const clamp = (steps: number) => Math.max(-127, Math.min(127, steps));
 
       // Negate Y: browser deltaY positive = scroll down, HID Wheel positive = scroll up
-      const wheelY = (invertScroll ? 1 : -1) * clampWheel(e.deltaY);
+      const wheelY = (invertScroll ? 1 : -1) * clamp(stepsY);
       // X conventions already match (positive = right), but macOS Natural Scrolling
       // inverts both axes at OS level, so we negate X to counteract when inverted
-      const wheelX = (invertScroll ? -1 : 1) * clampWheel(e.deltaX);
+      const wheelX = (invertScroll ? -1 : 1) * clamp(stepsX);
 
       if (wheelY === 0 && wheelX === 0) return;
 
-      reportWheelEvent(wheelY, wheelX);
+      if (touchPointer) touchPointer.wheel(wheelY, wheelX);
+      else reportWheelEvent(wheelY, wheelX);
 
-      // Apply blocking delay based of throttling settings
-      if (scrollThrottling && !blockWheelEvent) {
-        setBlockWheelEvent(true);
-        setTimeout(() => setBlockWheelEvent(false), scrollThrottling);
-      }
+      if (scrollThrottling) nextScrollAt.current = performance.now() + scrollThrottling;
     },
-    [reportWheelEvent, blockWheelEvent, scrollThrottling, invertScroll],
+    [reportWheelEvent, scrollThrottling, invertScroll, touchPointer],
+  );
+
+  const getMouseWheelHandler = useCallback(
+    () => (e: WheelEvent) => {
+      const steps = (delta: number) => (Math.abs(delta) >= 100 ? delta / 100 : Math.sign(delta));
+      scrollBy(steps(e.deltaY), steps(e.deltaX));
+    },
+    [scrollBy],
   );
 
   const resetMousePosition = useCallback(() => {
+    touchPointer?.lift();
     sendAbsMouseMovement(lastAbsPos.current.x, lastAbsPos.current.y, 0);
-  }, [sendAbsMouseMovement]);
+  }, [sendAbsMouseMovement, touchPointer]);
 
   return {
     getRelMouseMoveHandler,
     getAbsMouseMoveHandler,
     getMouseWheelHandler,
+    scrollBy,
     resetMousePosition,
     releaseRelMouseButtons,
   };

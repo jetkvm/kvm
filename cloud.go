@@ -29,7 +29,6 @@ type CloudRegisterRequest struct {
 	Token      string `json:"token"`
 	CloudAPI   string `json:"cloudApi"`
 	OidcGoogle string `json:"oidcGoogle"`
-	ClientId   string `json:"clientId"`
 	State      string `json:"state"`
 }
 
@@ -299,7 +298,8 @@ func handleCloudRegister(c *gin.Context) {
 	}
 
 	var tokenResp struct {
-		SecretToken string `json:"secretToken"`
+		SecretToken    string `json:"secretToken"`
+		GoogleClientID string `json:"googleClientId"`
 	}
 	if err := json.NewDecoder(apiResp.Body).Decode(&tokenResp); err != nil {
 		c.JSON(500, gin.H{"error": "Failed to parse token response: " + err.Error()})
@@ -311,6 +311,11 @@ func handleCloudRegister(c *gin.Context) {
 		return
 	}
 
+	if tokenResp.GoogleClientID == "" {
+		c.JSON(500, gin.H{"error": "The cloud did not send its Google client ID"})
+		return
+	}
+
 	provider, err := oidc.NewProvider(c, googleOIDCIssuer)
 	if err != nil {
 		cloudLogger.Error().Err(err).Msg("failed to initialize OIDC provider")
@@ -319,7 +324,7 @@ func handleCloudRegister(c *gin.Context) {
 	}
 
 	oidcConfig := &oidc.Config{
-		ClientID: req.ClientId,
+		ClientID: tokenResp.GoogleClientID,
 	}
 
 	verifier := provider.Verifier(oidcConfig)
@@ -449,7 +454,7 @@ func runWebsocketClient() error {
 	wsResetMetrics(true, "cloud", wsURL.Host)
 
 	// we don't have a source for the cloud connection
-	return handleWebRTCSignalWsMessages(c, true, wsURL.Host, connectionId, "", "", scopedLogger)
+	return handleWebRTCSignalWsMessages(c, true, wsURL.Host, connectionId, "", "", "", false, scopedLogger)
 }
 
 func authenticateSession(ctx context.Context, c *websocket.Conn, req WebRTCSessionRequest) error {
@@ -512,12 +517,14 @@ func handleSessionRequest(
 	}
 
 	session, err := newSession(SessionConfig{
-		ws:         c,
-		IsCloud:    isCloudConnection,
-		LocalIP:    req.IP,
-		ICEServers: req.ICEServers,
-		Logger:     scopedLogger,
-		MDNSMode:   config.NetworkConfig.MDNSMode.String,
+		ws:                c,
+		IsCloud:           isCloudConnection,
+		LocalIP:           req.IP,
+		ICEServers:        req.ICEServers,
+		ThroughTunnel:     req.ThroughTunnel,
+		VideoPlayoutMaxMs: req.VideoPlayoutMaxMs,
+		Logger:            scopedLogger,
+		MDNSMode:          config.NetworkConfig.MDNSMode.String,
 	})
 	if err != nil {
 		_ = wsjson.Write(context.Background(), c, gin.H{"error": err})
@@ -530,6 +537,7 @@ func handleSessionRequest(
 		return err
 	}
 	takeOverCurrentSession(session)
+	go prepareVideo(session)
 
 	cloudLogger.Info().Interface("session", session).Msg("new session accepted")
 	cloudLogger.Trace().Interface("session", session).Msg("new session accepted")
@@ -571,6 +579,8 @@ func RunWebsocketClient() {
 }
 
 type CloudState struct {
+	// Connected indicates registration. Online tracks the live connection.
+	Online    bool   `json:"online"`
 	Connected bool   `json:"connected"`
 	URL       string `json:"url,omitempty"`
 	AppURL    string `json:"appUrl,omitempty"`
@@ -578,49 +588,67 @@ type CloudState struct {
 
 func rpcGetCloudState() CloudState {
 	return CloudState{
+		Online:    cloudConnected(),
 		Connected: config.CloudToken != "" && config.CloudURL != "",
 		URL:       config.CloudURL,
 		AppURL:    config.CloudAppURL,
 	}
 }
 
-func rpcDeregisterDevice() error {
-	if config.CloudToken == "" || config.CloudURL == "" {
-		return fmt.Errorf("cloud token or URL is not set")
-	}
-
-	req, err := http.NewRequest(http.MethodDelete, config.CloudURL+"/devices/"+GetDeviceID(), nil)
+func removeDeviceFromCloud(cloudURL string, cloudToken string) error {
+	req, err := http.NewRequest(http.MethodDelete, cloudURL+"/devices/"+GetDeviceID(), nil)
 	if err != nil {
 		return fmt.Errorf("failed to create deregister request: %w", err)
 	}
 
-	req.Header.Set("Authorization", "Bearer "+config.CloudToken)
+	req.Header.Set("Authorization", "Bearer "+cloudToken)
 	client := &http.Client{Timeout: CloudAPIRequestTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("failed to send deregister request: %w", err)
 	}
-
 	defer resp.Body.Close()
+
 	// We consider both 200 OK and 404 Not Found as successful deregistration.
 	// 200 OK means the device was found and deregistered.
 	// 404 Not Found means the device is not in the database, which could be due to various reasons
 	// (e.g., wrong cloud token, already deregistered). Regardless of the reason, we can safely remove it.
 	if resp.StatusCode == http.StatusNotFound || (resp.StatusCode >= 200 && resp.StatusCode < 300) {
-		config.CloudToken = ""
-		config.GoogleIdentity = ""
-
-		if err := SaveConfig(); err != nil {
-			return fmt.Errorf("failed to save configuration after deregistering: %w", err)
-		}
-
-		cloudLogger.Info().Msg("device deregistered, disconnecting from cloud")
-		disconnectCloud(fmt.Errorf("device deregistered"))
-
-		setCloudConnectionState(CloudConnectionStateNotConfigured)
-
 		return nil
 	}
 
 	return fmt.Errorf("deregister request failed with status: %s", resp.Status)
+}
+
+func rpcDeregisterDevice() error {
+	localAccessMu.Lock()
+	defer localAccessMu.Unlock()
+	if err := keepRemoteWayIn(remoteWayCloud); err != nil {
+		return err
+	}
+	return deregisterDevice()
+}
+
+func deregisterDevice() error {
+	if config.CloudToken == "" || config.CloudURL == "" {
+		return fmt.Errorf("cloud token or URL is not set")
+	}
+
+	if err := removeDeviceFromCloud(config.CloudURL, config.CloudToken); err != nil {
+		cloudLogger.Warn().Err(err).Msg("could not remove the device from the cloud, deregistering on the device only")
+	}
+
+	config.CloudToken = ""
+	config.GoogleIdentity = ""
+
+	if err := SaveConfig(); err != nil {
+		return fmt.Errorf("failed to save configuration after deregistering: %w", err)
+	}
+
+	cloudLogger.Info().Msg("device deregistered, disconnecting from cloud")
+	disconnectCloud(fmt.Errorf("device deregistered"))
+
+	setCloudConnectionState(CloudConnectionStateNotConfigured)
+
+	return nil
 }

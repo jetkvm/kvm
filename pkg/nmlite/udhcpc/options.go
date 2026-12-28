@@ -1,11 +1,12 @@
 package udhcpc
 
 func (u *DHCPClient) GetNtpServers() []string {
-	if u.lease == nil {
+	lease := u.GetLease()
+	if lease == nil {
 		return nil
 	}
-	servers := make([]string, len(u.lease.NTPServers))
-	for i, server := range u.lease.NTPServers {
+	servers := make([]string, len(lease.NTPServers))
+	for i, server := range lease.NTPServers {
 		servers[i] = server.String()
 	}
 	return servers

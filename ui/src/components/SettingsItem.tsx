@@ -10,65 +10,109 @@ interface SettingsItemProps {
   readonly badgeTheme?: keyof typeof badgeTheme;
   readonly className?: string;
   readonly loading?: boolean;
+  readonly status?: keyof typeof statusDot;
   readonly children?: React.ReactNode;
+  readonly action?: React.ReactNode;
   readonly size?: SettingsItemSize;
 }
 
 const badgeTheme = {
-  info: "bg-blue-500 text-white",
-  success: "bg-green-500 text-white",
-  warning: "bg-yellow-500 text-white",
-  danger: "bg-red-500 text-white",
+  neutral: "bg-surface-strong text-ink-muted",
+  info: "bg-blue-700/10 text-blue-700 dark:bg-blue-400/15 dark:text-blue-300",
+  success: "bg-green-600/10 text-green-700 dark:bg-green-400/15 dark:text-green-300",
+  warning: "bg-yellow-500/15 text-yellow-800 dark:bg-yellow-400/15 dark:text-yellow-200",
+  danger: "bg-red-600/10 text-red-700 dark:bg-red-400/15 dark:text-red-300",
 };
+
+const statusDot = {
+  ok: "bg-green-500",
+  attention: "bg-amber-500",
+  error: "bg-red-500",
+};
+
+const row = "flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-6 gap-y-2";
+const control =
+  "ml-auto max-w-full shrink-0 max-md:field:w-full max-md:field:*:w-full! max-md:field:*:max-w-none! max-md:field:[&>*>div]:min-w-0 max-md:field:[&>*>div]:grow";
 
 export function SettingsItem(props: SettingsItemProps) {
   const {
     title,
     description,
     badge,
-    badgeTheme: badgeThemeProp = "danger",
+    badgeTheme: badgeThemeProp = "neutral",
     children,
+    action,
     className,
     loading,
+    status,
     size = "MD",
   } = props;
-  const badgeThemeClass = badgeTheme[badgeThemeProp];
-
   const isSM = size === "SM";
 
-  return (
-    <label
-      className={cx("flex items-center justify-between gap-x-8 rounded select-none", className)}
-    >
-      <div className="space-y-0.5">
-        <div className="flex items-center gap-x-2">
-          <div
-            className={cx(
-              "flex items-center font-semibold text-black dark:text-white",
-              isSM ? "text-sm" : "text-base",
-            )}
-          >
-            {title}
-            {badge && (
-              <span
-                className={cx(
-                  "ml-2 rounded-full px-2 py-1 text-[10px] leading-none font-medium text-white",
-                  badgeThemeClass,
-                )}
-              >
-                {badge}
-              </span>
-            )}
-          </div>
-          {loading && <LoadingSpinner className="h-4 w-4 text-blue-500" />}
+  const text = (
+    <div className={cx("flex-1 space-y-0.5", description ? "min-w-40" : "min-w-fit")}>
+      <div className="flex items-center gap-x-2">
+        <div
+          className={cx(
+            "flex items-center font-medium text-ink",
+            isSM ? "text-[13px] leading-5" : "text-sm leading-5 md:text-[13px]",
+          )}
+        >
+          {status && (
+            <span
+              aria-hidden
+              className={cx("mr-2 size-1.5 shrink-0 rounded-full", statusDot[status])}
+            />
+          )}
+          {title}
+          {badge && (
+            <span
+              className={cx(
+                "ml-2 rounded-full px-2 py-1 text-[11px] leading-none font-medium",
+                badgeTheme[badgeThemeProp],
+              )}
+            >
+              {badge}
+            </span>
+          )}
         </div>
-        {description && (
-          <div className={cx("text-slate-700 dark:text-slate-300", isSM ? "text-xs" : "text-sm")}>
-            {description}
-          </div>
-        )}
+        {loading && <LoadingSpinner className="h-4 w-4 text-accent-ink" />}
       </div>
-      {children ? <div>{children}</div> : null}
+      {description && (
+        <div
+          className={cx(
+            "text-ink-subtle",
+            isSM ? "text-xs leading-4" : "text-[13px] leading-5 md:text-[12.5px] md:leading-[18px]",
+          )}
+        >
+          {description}
+        </div>
+      )}
+    </div>
+  );
+
+  if (!children) {
+    return (
+      <div className={cx(row, "select-none", className)}>
+        {text}
+        {action && <div className={control}>{action}</div>}
+      </div>
+    );
+  }
+
+  const field = (
+    <label className={cx(row, "select-none", !action && className)}>
+      {text}
+      <div className={control}>{children}</div>
     </label>
+  );
+
+  if (!action) return field;
+
+  return (
+    <div className={cx("flex flex-wrap items-center gap-x-3 gap-y-2", className)}>
+      {field}
+      <div className="shrink-0">{action}</div>
+    </div>
   );
 }

@@ -1,6 +1,5 @@
-import { CheckCircleIcon } from "@heroicons/react/24/solid"; // adjust import if you use a different icon set
+import { CheckIcon } from "@phosphor-icons/react/Check";
 
-import LoadingSpinner from "@components/LoadingSpinner"; // adjust import path if needed
 import { m } from "@localizations/messages.js";
 
 export interface UpdatePart {
@@ -19,7 +18,6 @@ export default function UpdatingStatusCard({
   part: UpdatePart;
   testIdPrefix?: string;
 }) {
-  // Determine the phase based on status text
   const getPhaseTestId = () => {
     if (!testIdPrefix) return undefined;
     const statusLower = part.status.toLowerCase();
@@ -30,38 +28,35 @@ export default function UpdatingStatusCard({
   };
 
   const phaseTestId = getPhaseTestId();
+  const percent = Math.round(part.progress);
 
   return (
     <div className="space-y-2" data-testid={phaseTestId}>
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-semibold text-black dark:text-white">{label}</p>
-        {part.progress < 100 ? (
-          <LoadingSpinner className="h-4 w-4 text-blue-700 dark:text-blue-500" />
+      <div className="flex items-center justify-between gap-x-4 text-[13px] leading-5">
+        <span className="min-w-0 font-medium wrap-anywhere text-ink">{label}</span>
+        {percent < 100 ? (
+          <span
+            className="text-ink-muted tabular-nums"
+            data-testid={phaseTestId ? `${phaseTestId}-text` : undefined}
+          >{`${percent}%`}</span>
         ) : (
-          <CheckCircleIcon className="h-4 w-4 text-blue-700 dark:text-blue-500" />
+          <CheckIcon weight="bold" className="size-4 shrink-0 text-accent-ink" />
         )}
       </div>
       <div
-        className="h-2.5 w-full overflow-hidden rounded-full bg-slate-300 dark:bg-slate-600"
+        className="h-1 overflow-hidden rounded-full bg-line-strong"
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={Math.round(part.progress)}
+        aria-valuenow={percent}
         aria-label={m.general_update_status_progress({ part: label })}
       >
         <div
-          className="h-2.5 rounded-full bg-blue-700 transition-all duration-500 ease-linear dark:bg-blue-500"
+          className="h-full rounded-full bg-accent transition-[width] duration-500 ease-linear motion-reduce:transition-none"
           style={{ width: `${part.progress}%` }}
         />
       </div>
-      <div className="flex justify-between text-sm text-slate-600 dark:text-slate-300">
-        <span>{part.status}</span>
-        {part.progress < 100 ? (
-          <span
-            data-testid={phaseTestId ? `${phaseTestId}-text` : undefined}
-          >{`${Math.round(part.progress)}%`}</span>
-        ) : null}
-      </div>
+      <div className="text-[12.5px] leading-[18px] text-ink-subtle">{part.status}</div>
     </div>
   );
 }

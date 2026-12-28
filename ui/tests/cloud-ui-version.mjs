@@ -1,19 +1,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { stripTypeScriptTypes } from "node:module";
 const packageJson = new URL("../package.json", import.meta.url);
-const require = createRequire(packageJson);
-const ts = require("typescript");
 
 const source = readFileSync(new URL("../src/cloudVersion.ts", import.meta.url), "utf8").replace(
   'import semver from "semver";',
   `import { createRequire } from "node:module";\nconst semver = createRequire(${JSON.stringify(packageJson.href)})("semver");`,
 );
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-});
+const outputText = stripTypeScriptTypes(source);
 const cloudVersionModule = `data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`;
-const { selectCloudUiVersion, versionedCloudPath } = await import(cloudVersionModule);
+const { selectCloudUiVersion, unversionedCloudPath, versionedCloudPath } = await import(
+  cloudVersionModule
+);
 
 const floor = "0.5.0";
 const pathFor = (pathname, deviceVersion) =>
@@ -50,6 +48,22 @@ for (const deviceVersion of ["0.5.11", "0.4.8", "not-a-version", "0.5.11-mini"])
   assert.equal(pathFor(moved, deviceVersion), null, `${deviceVersion}: the new address stays`);
 }
 
+const unversionedAddress = page => new URL(unversionedCloudPath(page), "https://cloud.test").href;
+
+assert.equal(
+  unversionedAddress("devices/abc/settings/mouse"),
+  "https://cloud.test/devices/abc/settings/mouse",
+  "an address with a version keeps the page",
+);
+assert.equal(unversionedAddress(""), "https://cloud.test/", "a version without a page");
+for (const prefix of ["/", "//", "\\", "/\\", "\t/", "\n/", "\r\\", "/\t/", "\t\n\r//"]) {
+  assert.equal(
+    unversionedAddress(`${prefix}other.test/page`),
+    "https://cloud.test/other.test/page",
+    `${JSON.stringify(prefix)} before the page stays on the cloud address`,
+  );
+}
+
 async function loadDeviceVersion({ versionedUi }) {
   const signalingSource = readFileSync(
     new URL("../src/webrtc/signaling/deviceVersion.ts", import.meta.url),
@@ -62,11 +76,9 @@ async function loadDeviceVersion({ versionedUi }) {
     .replace('"@/cloudVersion"', JSON.stringify(cloudVersionModule))
     .replace('"@/main"', '"data:text/javascript,export const isOnDevice=false;"');
   return import(
-    `data:text/javascript;base64,${Buffer.from(
-      ts.transpileModule(signalingSource, {
-        compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-      }).outputText,
-    ).toString("base64")}`
+    `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(signalingSource)).toString(
+      "base64",
+    )}`
   );
 }
 const { leaveForDeviceVersion } = await loadDeviceVersion({ versionedUi: true });

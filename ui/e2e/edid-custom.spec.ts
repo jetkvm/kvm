@@ -3,6 +3,7 @@ import { test, expect } from "@playwright/test";
 import {
   callJsonRpc,
   ensureLocalAuthMode,
+  selectOption,
   skipWithoutCapability,
   waitForWebRTCReady,
 } from "./helpers";
@@ -27,19 +28,19 @@ test("custom EDID validation preserves the selected preset @custom-edid", async 
     await callJsonRpc(page, "setEDID", { edid: target.edid });
     await page.goto("/settings/video");
     await waitForWebRTCReady(page);
-    const select = page.locator("select").filter({ has: page.locator('option[value="custom"]') });
-    await select.selectOption("custom");
+    const select = page.getByTestId("edid-select");
+    await selectOption(select, "custom");
     await page.getByPlaceholder("00F...").fill("invalid EDID");
-    await page.getByRole("button", { name: "Set Custom EDID", exact: true }).click();
+    await page.getByRole("button", { name: "Set EDID", exact: true }).click();
     await expect(page.getByText(/Failed to set EDID/)).toBeVisible();
     expect(((await callJsonRpc(page, "getEDID")) as string).toLowerCase()).toBe(
       target.edid.toLowerCase(),
     );
     await expect(page.getByPlaceholder("00F...")).toHaveValue("invalid EDID");
-    await expect(select).toHaveValue("custom");
+    await expect(select).toHaveAttribute("data-value", "custom");
 
     await page.getByRole("button", { name: "Restore to default", exact: true }).click();
-    await expect(select).toHaveValue(presets[0].edid, { timeout: 20_000 });
+    await expect(select).toHaveAttribute("data-value", presets[0].edid, { timeout: 20_000 });
     await expect(page.getByPlaceholder("00F...")).toHaveCount(0);
     expect(((await callJsonRpc(page, "getEDID")) as string).toLowerCase()).toBe(
       presets[0].edid.toLowerCase(),

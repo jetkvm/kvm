@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
-import { KeySequence, useMacrosStore, generateMacroId } from "@hooks/stores";
-import { MacroForm } from "@components/MacroForm";
-import { SettingsPageHeader } from "@components/SettingsPageheader";
 import { DEFAULT_DELAY } from "@/constants/macros";
 import notifications from "@/notifications";
 import { normalizeSortOrders } from "@/utils";
+import { MacroForm } from "@components/MacroForm";
+import { SettingsPageHeader } from "@components/SettingsPageheader";
+import { KeySequence, useMacrosStore, generateMacroId } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
 
 export default function SettingsMacrosAddRoute() {
@@ -41,7 +41,7 @@ export default function SettingsMacrosAddRoute() {
   };
 
   return (
-    <div className="space-y-4">
+    <>
       <SettingsPageHeader title={m.macros_add_new()} description={m.macros_add_description()} />
       <MacroForm
         initialData={{
@@ -52,6 +52,6 @@ export default function SettingsMacrosAddRoute() {
         onCancel={() => navigate("../")}
         isSubmitting={isSaving}
       />
-    </div>
+    </>
   );
 }

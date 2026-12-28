@@ -88,7 +88,7 @@ test.describe("Agents and API access", () => {
         await dismissSessionTakeoverDialog(page);
         const allow = page
           .locator("label", { hasText: "Allow agents and API access" })
-          .getByRole("checkbox");
+          .getByRole("switch");
         await allow.click();
         await expect(allow).toBeChecked();
         await page.getByRole("button", { name: "Create API token" }).first().click();
