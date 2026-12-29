@@ -474,8 +474,21 @@ var mcpKeyNames = map[string]string{
 	"'": "Quote", ",": "Comma", ".": "Period", "/": "Slash", "`": "Backquote",
 }
 
+func mcpLayoutKey(layout *keyboard.Layout, char string) string {
+	if layout == nil {
+		return ""
+	}
+	strokes := layout.Chars[char]
+	if len(strokes) != 1 || len(strokes[0].Modifiers) > 0 {
+		return ""
+	}
+	return strokes[0].Key
+}
+
 func mcpKeyStep(combo string) (keyboard.MacroStep, error) {
 	step := keyboard.MacroStep{Delay: 50}
+	// Without a layout, the keys keep their US positions.
+	layout, _ := currentKeyboardLayout()
 	for _, part := range strings.Split(combo, "+") {
 		part = strings.TrimSpace(part)
 		if part == "" {
@@ -488,7 +501,10 @@ func mcpKeyStep(combo string) (keyboard.MacroStep, error) {
 		}
 		key := part
 		runes := []rune(lower)
+		layoutKey := mcpLayoutKey(layout, lower)
 		switch {
+		case layoutKey != "":
+			key = layoutKey
 		case mcpKeyNames[lower] != "":
 			key = mcpKeyNames[lower]
 		case len(runes) == 1 && runes[0] >= 'a' && runes[0] <= 'z':

@@ -262,7 +262,18 @@ func TestMCPHandshake(t *testing.T) {
 	}
 }
 
+func useKeyboardLayout(t *testing.T, layout string) {
+	t.Helper()
+	previous := config
+	t.Cleanup(func() { config = previous })
+	defaults := getDefaultConfig()
+	config = &defaults
+	config.KeyboardLayout = layout
+	config.KeyboardTargetSystem = keyboard.SystemWindows
+}
+
 func TestMCPKeyNames(t *testing.T) {
+	useKeyboardLayout(t, "en-US")
 	for combo, want := range map[string]keyboard.MacroStep{
 		"enter":           {Keys: []string{"Enter"}},
 		"Ctrl+C":          {Keys: []string{"KeyC"}, Modifiers: []string{"ControlLeft"}},
@@ -288,7 +299,36 @@ func TestMCPKeyNames(t *testing.T) {
 	}
 }
 
+func TestMCPKeyStepFollowsTheKeyboardLayout(t *testing.T) {
+	for layout, combos := range map[string]map[string]string{
+		"en-US": {"ctrl+z": "KeyZ", "ctrl+a": "KeyA", "ctrl+-": "Minus", "ctrl+/": "Slash", "ctrl+1": "Digit1", "enter": "Enter"},
+		"fr-FR": {
+			"ctrl+z": "KeyW", "Ctrl+Z": "KeyW", "ctrl+shift+z": "KeyW", "ctrl+w": "KeyZ", "ctrl+a": "KeyQ", "ctrl+c": "KeyC",
+			"ctrl+m": "Semicolon", "ctrl+-": "Digit6", "ctrl+,": "KeyM", "ctrl+/": "Slash", "ctrl+1": "Digit1",
+			"enter": "Enter", "f1": "F1", "space": "Space", "KeyZ": "KeyZ",
+		},
+		"de-DE": {
+			"ctrl+z": "KeyY", "ctrl+y": "KeyZ", "ctrl+a": "KeyA", "ctrl+-": "Slash", "ctrl+[": "BracketLeft", "ctrl+`": "Backquote",
+			"enter": "Enter", "f1": "F1",
+		},
+		"ru-RU": {"ctrl+z": "KeyZ", "ctrl+a": "KeyA", "ctrl+-": "Minus", "enter": "Enter", "f1": "F1"},
+	} {
+		t.Run(layout, func(t *testing.T) {
+			useKeyboardLayout(t, layout)
+			for combo, want := range combos {
+				got, err := mcpKeyStep(combo)
+				if err != nil {
+					t.Errorf("%s: %v", combo, err)
+				} else if !slices.Equal(got.Keys, []string{want}) {
+					t.Errorf("%s: got keys %v, want %s", combo, got.Keys, want)
+				}
+			}
+		})
+	}
+}
+
 func TestMCPKeyStepRefusesAnEmptyKeyName(t *testing.T) {
+	useKeyboardLayout(t, "en-US")
 	for _, combo := range []string{"", "  ", "ctrl+", "+c", "ctrl++c"} {
 		if step, err := mcpKeyStep(combo); err == nil {
 			t.Errorf("%q: got keys %v modifiers %v, want an error", combo, step.Keys, step.Modifiers)
