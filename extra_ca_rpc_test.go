@@ -22,11 +22,149 @@ import (
 // useExtraCAPath points the app at a file in a temporary directory.
 func useExtraCAPath(t *testing.T) string {
 	t.Helper()
-	savedPath, savedLoaded := extraCAPath, extraCALoaded
+	savedPath, savedLoaded, savedResetting := extraCAPath, extraCALoaded, extraCAResetting
 	extraCAPath = filepath.Join(t.TempDir(), "jetkvm", "extra-ca.pem")
 	extraCALoaded = nil
-	t.Cleanup(func() { extraCAPath, extraCALoaded = savedPath, savedLoaded })
+	extraCAResetting = false
+	t.Cleanup(func() { extraCAPath, extraCALoaded, extraCAResetting = savedPath, savedLoaded, savedResetting })
 	return extraCAPath
+}
+
+// removeUserDataForTest runs the removal step of a factory reset and undoes
+// what it leaves behind in the process.
+func removeUserDataForTest(t *testing.T, paths []string) []error {
+	t.Helper()
+	configLock.Lock()
+	saved := configRemoved
+	configLock.Unlock()
+	defer func() {
+		configLock.Lock()
+		configRemoved = saved
+		configLock.Unlock()
+	}()
+	return removeUserData(paths)
+}
+
+func TestExtraCAStateCountsWhatTheLoaderIgnores(t *testing.T) {
+	path := useExtraCAPath(t)
+	ca := newTestCert(t, "ca", true, nil)
+	key := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("not a real key")})
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := joinPEM(ca.pem, badDER(), key, []byte("-----BEGIN CERTIFICATE-----\nMIIB\n"))
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state, _ := rpcGetExtraCA()
+	if state.Status != extraCAStatusOK || state.Total != 1 || len(state.Certificates) != 1 || state.Unreadable != 3 {
+		t.Fatalf("%+v", state)
+	}
+}
+
+func TestExtraCAFactoryResetWaitsForASaveAndRefusesLaterOnes(t *testing.T) {
+	path := useExtraCAPath(t)
+	ca := newTestCert(t, "ca", true, nil)
+	savedSync := extraCASyncDir
+	defer func() { extraCASyncDir = savedSync }()
+
+	// The directory does not exist yet, so the first flush comes before the
+	// file is written. Hold the save there.
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	extraCASyncDir = func(dir string) error {
+		once.Do(func() {
+			close(entered)
+			<-release
+		})
+		return savedSync(dir)
+	}
+	saveDone := make(chan error, 1)
+	go func() {
+		_, err := saveExtraCA(string(ca.pem))
+		saveDone <- err
+	}()
+	select {
+	case <-entered:
+	case err := <-saveDone:
+		t.Fatalf("the save returned before its first flush: %v", err)
+	case <-time.After(10 * time.Second):
+		close(release)
+		t.Fatal("the save neither reached its first flush nor returned")
+	}
+
+	resetDone := make(chan []error, 1)
+	go func() { resetDone <- removeUserDataForTest(t, []string{path}) }()
+	var errs []error
+	early := false
+	// With the lock the reset cannot finish here, however long the wait is.
+	select {
+	case errs = <-resetDone:
+		early = true
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	if err := <-saveDone; err != nil {
+		t.Fatal(err)
+	}
+	if !early {
+		errs = <-resetDone
+	}
+	if early || len(errs) != 0 {
+		t.Fatalf("reset finished during a save: %v, errors %v", early, errs)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("the save in progress restored the file: %v", err)
+	}
+
+	if _, err := saveExtraCA(string(ca.pem)); err == nil {
+		t.Fatal("saved after a factory reset")
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("a late save restored the file: %v", err)
+	}
+}
+
+func TestExtraCARemoveRetriesTheFlushOfAnAbsentFile(t *testing.T) {
+	path := useExtraCAPath(t)
+	ca := newTestCert(t, "ca", true, nil)
+	savedSync := extraCASyncDir
+	defer func() { extraCASyncDir = savedSync }()
+
+	// No directory: nothing to remove or flush.
+	if _, err := rpcRemoveExtraCA(); err != nil {
+		t.Fatalf("missing directory: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Fatalf("the directory was created: %v", err)
+	}
+
+	if _, err := saveExtraCA(string(ca.pem)); err != nil {
+		t.Fatal(err)
+	}
+	var flushed []string
+	fail := true
+	extraCASyncDir = func(dir string) error {
+		flushed = append(flushed, dir)
+		if fail {
+			return errors.New("no space")
+		}
+		return nil
+	}
+	var notDurable *notDurableError
+	for attempt := 1; attempt <= 2; attempt++ {
+		if _, err := rpcRemoveExtraCA(); !errors.As(err, &notDurable) {
+			t.Fatalf("attempt %d: got %v", attempt, err)
+		}
+	}
+	fail = false
+	if _, err := rpcRemoveExtraCA(); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(path)
+	if !slices.Equal(flushed, []string{dir, dir, dir}) {
+		t.Fatalf("flushed %v", flushed)
+	}
 }
 
 // saveExtraCA does what the web UI does: check the text, then save what was checked.

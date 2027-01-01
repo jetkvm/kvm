@@ -7,6 +7,7 @@ import { cx } from "@/cva.config";
 import notifications from "@/notifications";
 import { sleep } from "@/utils";
 import {
+  canReplace,
   clockOffset,
   EXTRA_CA_MAX_CERTS,
   EXTRA_CA_MAX_INPUT_BYTES,
@@ -14,7 +15,9 @@ import {
   expiryOf,
   hasExpired,
   inputBytes,
+  latestOnly,
   notCaCount,
+  showsEditor,
   usableCertificates,
   type ExtraCaCertificate,
   type ExtraCaCheck,
@@ -311,6 +314,9 @@ export function ExtraCaSection() {
   const [rebooting, setRebooting] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  // The user chose to replace a usable file: it stays until the new one is saved.
+  const [replacing, setReplacing] = useState(false);
+  const [confirmReplace, setConfirmReplace] = useState(false);
   const [clock, setClock] = useState(() => Date.now());
   const [offset, setOffset] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -320,7 +326,7 @@ export function ExtraCaSection() {
   // Every edit, upload and clear takes a new number. An answer or a file that
   // arrives for an older number is dropped.
   const inputRev = useRef(0);
-  const loadSeq = useRef(0);
+  const [reads] = useState(latestOnly);
   const opRef = useRef<Op>("idle");
   const busy = op !== "idle" || rebooting;
   const now = clock + offset;
@@ -367,18 +373,23 @@ export function ExtraCaSection() {
     setClock(Date.now());
     // A confirmation for a file that is gone is not about anything any more.
     if (state.status === "absent") setConfirmRemove(false);
+    // Nor is a replacement of a file that is no longer usable.
+    if (!canReplace(state)) {
+      setReplacing(false);
+      setConfirmReplace(false);
+    }
   }, []);
 
   const load = useCallback(async () => {
-    const seq = ++loadSeq.current;
+    const isCurrent = reads.take();
     const reply = await call("getExtraCA", {});
-    if (seq !== loadSeq.current) return; // a newer answer decides
+    if (!isCurrent()) return; // a newer answer or a change decides
     if (!reply.ok) {
       setLoadError(reply.message);
       return;
     }
     applyState(reply.result as ExtraCaState);
-  }, [call, applyState]);
+  }, [call, applyState, reads]);
 
   // Read the file when the page opens, when the connection comes back, and when
   // the user returns to the page. A change over SSH shows up that way.
@@ -473,12 +484,15 @@ export function ExtraCaSection() {
       fingerprints: checked.certificates.map(cert => cert.fingerprint),
     });
     startOp("idle");
+    reads.invalidate(); // a read sent before this answer may show the old file
+    setConfirmReplace(false);
     if (!reply.ok) {
       notifications.error(m.extra_ca_save_failed({ error: reply.message }));
       void load(); // the file may have changed anyway
       return;
     }
     applyState(reply.result as ExtraCaState);
+    setReplacing(false);
     edit("");
     settle();
   };
@@ -488,6 +502,7 @@ export function ExtraCaSection() {
     startOp("removing");
     const reply = await call("removeExtraCA", {});
     startOp("idle");
+    reads.invalidate();
     setConfirmRemove(false);
     if (!reply.ok) {
       notifications.error(m.extra_ca_remove_failed({ error: reply.message }));
@@ -520,9 +535,7 @@ export function ExtraCaSection() {
   const installed = saved?.certificates ?? [];
   const path = saved?.path || EXTRA_CA_PATH;
   const usable = usableCertificates(installed).length;
-  const showEditor =
-    saved !== null &&
-    (saved.status === "absent" || (saved.status === "unusable" && saved.canRemove));
+  const showEditor = saved !== null && showsEditor(saved, replacing);
 
   const removeButton = (
     <Button
@@ -533,6 +546,21 @@ export function ExtraCaSection() {
       data-testid="extra-ca-remove"
       disabled={busy}
       onClick={() => setConfirmRemove(true)}
+    />
+  );
+
+  const replaceButton = (
+    <Button
+      size="SM"
+      theme="light"
+      type="button"
+      text={replacing ? m.extra_ca_replace_cancel() : m.extra_ca_replace()}
+      data-testid={replacing ? "extra-ca-replace-cancel" : "extra-ca-replace"}
+      disabled={busy}
+      onClick={() => {
+        setReplacing(!replacing);
+        edit("");
+      }}
     />
   );
 
@@ -619,7 +647,12 @@ export function ExtraCaSection() {
             }
             badge={saved.restartNeeded ? m.extra_ca_badge_pending() : m.extra_ca_badge_active()}
             badgeTheme={saved.restartNeeded ? "warning" : "success"}
-            action={removeButton}
+            action={
+              <div className="flex flex-wrap justify-end gap-2">
+                {canReplace(saved) && replaceButton}
+                {removeButton}
+              </div>
+            }
           />
         ) : saved.status === "unusable" ? (
           <SettingsItem
@@ -748,11 +781,17 @@ export function ExtraCaSection() {
                   size="SM"
                   theme="primary"
                   type="button"
-                  text={saveExpired ? m.extra_ca_save_expired() : m.extra_ca_save()}
+                  text={
+                    saveExpired
+                      ? m.extra_ca_save_expired()
+                      : replacing
+                        ? m.extra_ca_replace_save()
+                        : m.extra_ca_save()
+                  }
                   data-testid="extra-ca-save"
                   disabled={!canSave}
                   loading={op === "saving"}
-                  onClick={() => void save()}
+                  onClick={() => (replacing ? setConfirmReplace(true) : void save())}
                 />
                 <Button
                   size="SM"
@@ -817,6 +856,17 @@ export function ExtraCaSection() {
         confirmText={m.extra_ca_remove()}
         isConfirming={op === "removing"}
         onConfirm={() => void remove()}
+      />
+
+      <ConfirmDialog
+        open={confirmReplace}
+        onClose={() => setConfirmReplace(false)}
+        title={m.extra_ca_replace_title()}
+        description={m.extra_ca_replace_description()}
+        variant="warning"
+        confirmText={m.extra_ca_replace_save()}
+        isConfirming={op === "saving"}
+        onConfirm={() => void save()}
       />
     </>
   );

@@ -12,6 +12,9 @@ const {
   inputBytes,
   notCaCount,
   usableCertificates,
+  latestOnly,
+  canReplace,
+  showsEditor,
 } = await import(
   `data:text/javascript;base64,${Buffer.from(stripTypeScriptTypes(source)).toString("base64")}`
 );
@@ -67,6 +70,29 @@ test("the size is counted in UTF-8 bytes, and only certificates without a proble
     usableCertificates([{ fingerprint: "a" }, { fingerprint: "b", problem: "not_ca" }]),
     [{ fingerprint: "a" }],
   );
+});
+
+test("a read that was under way when the file changed does not count", () => {
+  const reads = latestOnly();
+  const first = reads.take();
+  assert.equal(first(), true);
+  reads.invalidate(); // a save or remove answered
+  assert.equal(first(), false);
+  const second = reads.take();
+  assert.equal(second(), true);
+  const third = reads.take();
+  assert.equal(second(), false);
+  assert.equal(third(), true);
+});
+
+test("a usable file is replaced only when asked, without removing it first", () => {
+  const usable = { status: "ok", canRemove: true };
+  assert.equal(canReplace(usable), true);
+  assert.equal(showsEditor(usable, false), false);
+  assert.equal(showsEditor(usable, true), true);
+  assert.equal(showsEditor({ status: "absent", canRemove: false }, false), true);
+  assert.equal(showsEditor({ status: "unusable", canRemove: true }, false), true);
+  assert.equal(showsEditor({ status: "unusable", canRemove: false }, true), false);
 });
 
 test("expired and not-a-CA certificates are found in a list", () => {

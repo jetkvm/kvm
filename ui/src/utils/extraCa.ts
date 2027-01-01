@@ -98,6 +98,36 @@ export function inputBytes(text: string) {
   return new TextEncoder().encode(text).length;
 }
 
+/**
+ * Tells whether an answer still counts. `take` numbers a request and makes older
+ * ones stale; `invalidate` makes every request so far stale, as after a change
+ * to the file.
+ */
+export function latestOnly() {
+  let latest = 0;
+  return {
+    take() {
+      const ticket = ++latest;
+      return () => ticket === latest;
+    },
+    invalidate() {
+      latest++;
+    },
+  };
+}
+
+/** A usable file can be replaced in place, if it is one the device can rewrite. */
+export function canReplace(state: Pick<ExtraCaState, "status" | "canRemove">) {
+  return state.status === "ok" && state.canRemove;
+}
+
+/** Whether to offer the text box: nothing usable is saved, or the user chose to replace it. */
+export function showsEditor(state: Pick<ExtraCaState, "status" | "canRemove">, replacing: boolean) {
+  if (state.status === "absent") return true;
+  if (state.status === "unusable") return state.canRemove;
+  return replacing && canReplace(state);
+}
+
 /** The certificates the device uses from a file: the ones without a problem. */
 export function usableCertificates(certificates: ExtraCaCertificate[]) {
   return certificates.filter(cert => !cert.problem);

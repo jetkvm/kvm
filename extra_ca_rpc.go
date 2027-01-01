@@ -81,7 +81,7 @@ type ExtraCAState struct {
 	Reason        string               `json:"reason,omitempty"` // why an unusable file is, see extraCAFile* and extraCAFileNoUsable
 	Certificates  []ExtraCACertificate `json:"certificates"`     // at most extraCAMaxListed, in file order, skipped ones included
 	Total         int                  `json:"total"`            // certificates in the file
-	Unreadable    int                  `json:"unreadable"`       // blocks that are not certificates, not listed
+	Unreadable    int                  `json:"unreadable"`       // invalid, malformed or non-certificate blocks, not listed
 	CanRemove     bool                 `json:"canRemove"`        // the file is a regular file, so Remove can delete it
 	Path          string               `json:"path"`
 	RestartNeeded bool                 `json:"restartNeeded"` // the usable certificates differ from what the running app loaded
@@ -90,6 +90,10 @@ type ExtraCAState struct {
 }
 
 var extraCAMu sync.Mutex
+
+// extraCAResetting is set, under extraCAMu, once a factory reset has started to
+// remove user data. A later save would restore the previous owner's CA.
+var extraCAResetting bool
 
 // extraCASyncDir flushes a directory. Tests replace it to inject failures.
 var extraCASyncDir = syncDir
@@ -212,7 +216,7 @@ func extraCAStateFromFile() ExtraCAState {
 	case reason != "":
 		state.Status, state.Reason = extraCAStatusUnusable, reason
 	default:
-		entries, _, _ := parseExtraCAs(data)
+		entries, other, malformed := parseExtraCAs(data)
 		state.Certificates = extraCADetails(entries, extraCAMaxListed)
 		for _, entry := range entries {
 			switch {
@@ -223,6 +227,8 @@ func extraCAStateFromFile() ExtraCAState {
 			}
 		}
 		state.Total = len(entries) - state.Unreadable
+		// What the loader ignores without an entry is not a certificate either.
+		state.Unreadable += other + malformed
 		state.Status = extraCAStatusOK
 		if len(fingerprints) == 0 {
 			state.Status, state.Reason = extraCAStatusUnusable, extraCAFileNoUsable
@@ -315,10 +321,15 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 }
 
 // removeFileDurably removes the regular file at path, if there is one, and
-// flushes the directory. A symbolic link or other special file is refused.
+// flushes the directory. A symbolic link or other special file is refused. An
+// absent file still has its directory flushed, so that a removal which could
+// not be flushed can be tried again. A missing directory is left alone.
 func removeFileDurably(path string) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
+		if err := extraCASyncDir(filepath.Dir(path)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return &notDurableError{err}
+		}
 		return nil
 	}
 	if err != nil {
@@ -377,6 +388,9 @@ func rpcSetExtraCA(pemText string, fingerprints []string) (ExtraCAState, error) 
 
 	extraCAMu.Lock()
 	defer extraCAMu.Unlock()
+	if extraCAResetting {
+		return ExtraCAState{}, errors.New("the certificates cannot be saved: a factory reset is under way")
+	}
 	err := writeFileAtomic(extraCAPath, candidate.pem, 0o600)
 	var notDurable *notDurableError
 	if err != nil && !errors.As(err, &notDurable) {

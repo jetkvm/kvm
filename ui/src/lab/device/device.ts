@@ -125,9 +125,11 @@ export function createLabDevice(scenario: string) {
     emit("netbirdStatus", values.getNetbirdStatus);
   };
 
+  const extraCa = createExtraCa(values, scenario, Boolean(rebooted));
+
   const actions: Record<string, Handler> = {
     ...createWireguard(values, state),
-    ...createExtraCa(values, Boolean(rebooted)),
+    ...extraCa.actions,
     reboot,
     tryUpdate: update,
     tryUpdateComponents: update,
@@ -403,6 +405,7 @@ export function createLabDevice(scenario: string) {
     for (const key of Object.keys(values)) delete (values as Params)[key];
     Object.assign(values, fresh.values);
     Object.assign(state, fresh, { values });
+    extraCa.reset(name);
     downUntil = 0;
     window.clearInterval(downloadTimer);
     window.clearInterval(updateTimer);

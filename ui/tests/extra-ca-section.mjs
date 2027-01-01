@@ -394,6 +394,104 @@ try {
   await id("extra-ca-not-yet").waitFor();
   await close();
 
+  // 12. Replace: preview next to the saved file, back out, then confirm. Nothing is removed first.
+  const installed = id("extra-ca-installed");
+  const replaceDialog = page.getByRole("dialog", { name: "extra_ca_replace_title" });
+  const previewB = async () => {
+    await id("extra-ca-pem").fill("TEXT B");
+    await id("extra-ca-check").click();
+    await answer("checkExtraCA", checkOf([b]));
+    await id("extra-ca-preview").waitFor();
+  };
+  const confirmReplace = async () => {
+    await id("extra-ca-save").click();
+    await replaceDialog.getByRole("button", { name: "extra_ca_replace_save" }).click();
+  };
+  await open();
+  await answer("getExtraCA", file([a]));
+  await installed.waitFor();
+  assert.equal(await id("extra-ca-pem").count(), 0, "a usable file is not edited unasked");
+  await id("extra-ca-replace").click();
+  assert.equal(await id("extra-ca-save").isDisabled(), true, "nothing is saved unchecked");
+  await previewB();
+  assert.match(await id("extra-ca-preview").textContent(), /CN=b/);
+  assert.match(await installed.textContent(), /CN=a/, "the saved file is still shown");
+  assert.match(await id("extra-ca-save").textContent(), /extra_ca_replace_save/);
+
+  // Cancel in the dialog: nothing is sent, the preview stays.
+  await id("extra-ca-save").click();
+  await replaceDialog.waitFor();
+  assert.deepEqual(await sent("setExtraCA"), [], "Save only asks");
+  await replaceDialog.getByRole("button", { name: "cancel" }).click();
+  await replaceDialog.waitFor({ state: "detached" });
+  assert.deepEqual(await sent("setExtraCA"), []);
+  assert.equal(await id("extra-ca-pem").inputValue(), "TEXT B");
+  assert.equal(await id("extra-ca-preview").count(), 1);
+
+  // Keep current: the editor closes, and opens empty the next time.
+  await id("extra-ca-replace-cancel").click();
+  assert.equal(await id("extra-ca-pem").count(), 0);
+  assert.equal(await id("extra-ca-preview").count(), 0);
+  assert.match(await installed.textContent(), /CN=a/);
+  await id("extra-ca-replace").click();
+  assert.equal(await id("extra-ca-pem").inputValue(), "");
+  assert.equal(await id("extra-ca-preview").count(), 0);
+
+  // A refused replacement keeps the old file and the text to try again.
+  await previewB();
+  await confirmReplace();
+  assert.deepEqual(await sent("setExtraCA"), [{ pem: "TEXT B", fingerprints: ["FP:b"] }]);
+  await answerError("setExtraCA", "no space");
+  await replaceDialog.waitFor({ state: "detached" });
+  await answer("getExtraCA", file([a]));
+  assert.match(await installed.textContent(), /CN=a/);
+  assert.equal(await id("extra-ca-pem").inputValue(), "TEXT B");
+
+  await confirmReplace();
+  await answer("setExtraCA", file([b], { restartNeeded: true }));
+  await id("extra-ca-pending").waitFor();
+  await replaceDialog.waitFor({ state: "detached" });
+  assert.match(await installed.textContent(), /CN=b/);
+  assert.equal(await id("extra-ca-pem").count(), 0);
+  assert.deepEqual(await sent("removeExtraCA"), []);
+  await close();
+
+  // 13. A read sent before a save or a removal, answered after it, is dropped.
+  const readOnReturn = async () => {
+    const before = (await sent("getExtraCA")).length;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    assert.equal((await sent("getExtraCA")).length, before + 1, "a read is under way");
+  };
+
+  await loadEmpty();
+  await id("extra-ca-pem").fill("TEXT B");
+  await id("extra-ca-check").click();
+  await answer("checkExtraCA", checkOf([b]));
+  await id("extra-ca-preview").waitFor();
+  await readOnReturn();
+  await id("extra-ca-save").click();
+  await answer("setExtraCA", file([b], { restartNeeded: true }));
+  await installed.waitFor();
+  await answer("getExtraCA", file()); // as the file was before the save
+  await page.waitForTimeout(50);
+  assert.equal(await installed.count(), 1, "the saved file stays");
+  assert.equal(await id("extra-ca-pem").count(), 0);
+  await close();
+
+  await open();
+  await answer("getExtraCA", file([a]));
+  await installed.waitFor();
+  await readOnReturn();
+  await id("extra-ca-remove").click();
+  await dialog.getByRole("button", { name: "extra_ca_remove", exact: true }).click();
+  await answer("removeExtraCA", file([], { restartNeeded: true, loaded: 1 }));
+  await page.getByText("extra_ca_removed_title").waitFor();
+  await answer("getExtraCA", file([a])); // as the file was before the removal
+  await page.waitForTimeout(50);
+  assert.equal(await installed.count(), 0, "the removed file does not come back");
+  assert.equal(await page.getByText("extra_ca_removed_title").count(), 1);
+  await close();
+
   console.log("extra CA section: ok");
 } finally {
   await browser.close();

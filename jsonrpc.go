@@ -840,8 +840,15 @@ var factoryResetPaths = []string{
 	extraCAPath,
 }
 
-// removeUserData removes the paths and stops later saves of the config.
+// removeUserData removes the paths and stops later saves of the config and of
+// the extra CA file.
 func removeUserData(paths []string) []error {
+	// Waits for a save in progress, so that its file is removed below. Nothing
+	// that holds extraCAMu takes another lock, so this cannot invert with the
+	// locks of the caller or with configLock.
+	extraCAMu.Lock()
+	defer extraCAMu.Unlock()
+	extraCAResetting = true
 	configLock.Lock()
 	defer configLock.Unlock()
 	configRemoved = true

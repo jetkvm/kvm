@@ -162,31 +162,35 @@ export function extraCaFile(tokens: string[], patch: Partial<ExtraCaFile> = {}):
   };
 }
 
-export function createExtraCa(values: Params, rebooted: boolean) {
+export function createExtraCa(values: Params, scenario: string, rebooted: boolean) {
   const current = () => values.getExtraCA as ExtraCaFile;
+  // One file per scenario: the frames of a tab share the session storage.
+  let key = `${STORAGE}:${scenario}`;
+  const remember = () => window.sessionStorage.setItem(key, JSON.stringify(current()));
 
-  // After a reboot, what was saved is what the app loaded.
-  const stored = window.sessionStorage.getItem(STORAGE);
-  window.sessionStorage.removeItem(STORAGE);
-  if (stored && rebooted) {
-    const certificates = JSON.parse(stored) as Certificate[];
+  // The file outlives reloads. After a reboot, what is in it is what the app loaded.
+  const stored = window.sessionStorage.getItem(key);
+  if (stored) values.getExtraCA = JSON.parse(stored) as ExtraCaFile;
+  if (rebooted && (stored || current().restartNeeded)) {
     values.getExtraCA = {
-      ...extraCaFile([]),
-      status: certificates.length ? "ok" : "absent",
-      certificates,
-      total: certificates.length,
-      canRemove: certificates.length > 0,
-      loaded: certificates.length,
+      ...current(),
+      restartNeeded: false,
+      loaded: current().certificates.filter(cert => !cert.problem).length,
     };
+    remember();
   }
 
   const fail = (data: string): never => {
     throw { code: -32603, message: "Internal error", data };
   };
-  const remember = () =>
-    window.sessionStorage.setItem(STORAGE, JSON.stringify(current().certificates));
 
-  return {
+  /** A scenario that is loaded anew starts from its own file. */
+  const reset = (next: string) => {
+    key = `${STORAGE}:${next}`;
+    window.sessionStorage.removeItem(key);
+  };
+
+  const actions = {
     getExtraCA: () => ({ ...current(), now: new Date().toISOString() }),
     checkExtraCA: ({ pem }: Params) => check(String(pem)),
     setExtraCA: ({ pem, fingerprints }: Params) => {
@@ -223,4 +227,6 @@ export function createExtraCa(values: Params, rebooted: boolean) {
       return { ...current(), now: new Date().toISOString() };
     },
   };
+
+  return { actions, reset };
 }
