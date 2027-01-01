@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { useRTCStore } from "@hooks/stores";
 import { LuHdmiPort, LuSettings2 } from "react-icons/lu";
 
-import { m } from "@localizations/messages.js";
-import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import notifications from "@/notifications";
 import { Button } from "@components/Button";
 import Card from "@components/Card";
 import { InputFieldWithLabel } from "@components/InputField";
 import LoadingSpinner from "@components/LoadingSpinner";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
-import notifications from "@/notifications";
+import { useRTCStore } from "@hooks/stores";
+import { JsonRpcResponse, useJsonRpc } from "@hooks/useJsonRpc";
+import { m } from "@localizations/messages.js";
 
 interface HdmiSwitchState {
   activeInput: number; // 0-based index into labels, -1 = unknown
@@ -269,7 +269,7 @@ export function HdmiSwitchControl() {
           <LoadingSpinner className="h-6 w-6 text-blue-500 dark:text-blue-400" />
         </Card>
       ) : (
-        <Card className="min-h-[120px] animate-fadeIn opacity-0">
+        <Card className="animate-fadeIn min-h-[120px] opacity-0">
           <div className="space-y-4 p-3">
             {/* Status */}
             <div className="flex items-center justify-between">
