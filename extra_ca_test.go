@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
@@ -218,6 +219,11 @@ func TestDefaultTransportTrustsExtraCAOnlyWithTheFile(t *testing.T) {
 	}
 }
 
+const (
+	wantTrusted          = "trusted"
+	wantUnknownAuthority = "unknown-authority"
+)
+
 // SetFallbackRoots can be called once per process, so installRootCAs runs in a
 // fresh process. GODEBUG=x509usefallbackroots=1 makes Go use the fallback
 // roots as on a device without an OS certificate bundle.
@@ -229,8 +235,19 @@ func TestInstallRootCAsFallbackRoots(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := leaf.Verify(x509.VerifyOptions{DNSName: "localhost"}); err != nil {
-			t.Fatalf("verify: %v", err)
+		_, err = leaf.Verify(x509.VerifyOptions{DNSName: "localhost"})
+		switch want := os.Getenv("EXTRA_CA_TEST_WANT"); want {
+		case wantTrusted:
+			if err != nil {
+				t.Fatalf("verify: %v", err)
+			}
+		case wantUnknownAuthority:
+			var unknown x509.UnknownAuthorityError
+			if !errors.As(err, &unknown) {
+				t.Fatalf("verify: got %v, want x509.UnknownAuthorityError", err)
+			}
+		default:
+			t.Fatalf("unknown expected outcome %q", want)
 		}
 		return
 	}
@@ -241,31 +258,26 @@ func TestInstallRootCAsFallbackRoots(t *testing.T) {
 	file := writeTestFile(t, ca.pem)
 	missing := filepath.Join(t.TempDir(), "missing.pem")
 
-	run := func(t *testing.T, godebug, path string) error {
+	// The child checks the verification outcome, so it must always exit cleanly.
+	run := func(t *testing.T, godebug, path, want string) {
+		t.Helper()
 		cmd := exec.Command(os.Args[0], "-test.run=^TestInstallRootCAsFallbackRoots$")
-		cmd.Env = append(os.Environ(), "EXTRA_CA_TEST_FILE="+path, "EXTRA_CA_TEST_LEAF="+leafPEM, "GODEBUG="+godebug)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Logf("%s", out)
+		cmd.Env = append(os.Environ(), "EXTRA_CA_TEST_FILE="+path, "EXTRA_CA_TEST_LEAF="+leafPEM,
+			"EXTRA_CA_TEST_WANT="+want, "GODEBUG="+godebug)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("child expecting %s failed: %v\n%s", want, err, out)
 		}
-		return err
 	}
 
 	t.Run("no system store: fallback roots", func(t *testing.T) {
-		if err := run(t, "x509usefallbackroots=1", file); err != nil {
-			t.Fatalf("extra CA not trusted through the fallback roots: %v", err)
-		}
-		if err := run(t, "x509usefallbackroots=1", missing); err == nil {
-			t.Fatal("test CA trusted without the file")
-		}
+		run(t, "x509usefallbackroots=1", file, wantTrusted)
+		run(t, "x509usefallbackroots=1", missing, wantUnknownAuthority)
 	})
 	t.Run("system store present: not added to it", func(t *testing.T) {
 		if _, err := os.Stat("/etc/ssl/certs"); err != nil {
 			t.Skip("no system certificate store on this machine")
 		}
-		if err := run(t, "", file); err == nil {
-			t.Fatal("extra CA was added to the system store")
-		}
+		run(t, "", file, wantUnknownAuthority)
 	})
 }
 
