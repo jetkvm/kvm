@@ -235,20 +235,29 @@ func TestInstallRootCAsFallbackRoots(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = leaf.Verify(x509.VerifyOptions{DNSName: "localhost"})
-		switch want := os.Getenv("EXTRA_CA_TEST_WANT"); want {
-		case wantTrusted:
-			if err != nil {
-				t.Fatalf("verify: %v", err)
+		check := func(name string, roots *x509.CertPool, want string) {
+			t.Helper()
+			_, err := leaf.Verify(x509.VerifyOptions{DNSName: "localhost", Roots: roots})
+			switch want {
+			case wantTrusted:
+				if err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+			case wantUnknownAuthority:
+				var unknown x509.UnknownAuthorityError
+				if !errors.As(err, &unknown) {
+					t.Fatalf("%s: got %v, want x509.UnknownAuthorityError", name, err)
+				}
+			default:
+				t.Fatalf("unknown expected outcome %q", want)
 			}
-		case wantUnknownAuthority:
-			var unknown x509.UnknownAuthorityError
-			if !errors.As(err, &unknown) {
-				t.Fatalf("verify: got %v, want x509.UnknownAuthorityError", err)
-			}
-		default:
-			t.Fatalf("unknown expected outcome %q", want)
 		}
+		check("default roots", nil, os.Getenv("EXTRA_CA_TEST_WANT"))
+		tr, ok := http.DefaultTransport.(*http.Transport)
+		if !ok || tr.TLSClientConfig == nil || tr.TLSClientConfig.RootCAs == nil {
+			t.Fatal("installRootCAs did not configure the default transport's root pool")
+		}
+		check("HTTP transport", tr.TLSClientConfig.RootCAs, os.Getenv("EXTRA_CA_TEST_HTTP_WANT"))
 		return
 	}
 
@@ -259,25 +268,26 @@ func TestInstallRootCAsFallbackRoots(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing.pem")
 
 	// The child checks the verification outcome, so it must always exit cleanly.
-	run := func(t *testing.T, godebug, path, want string) {
+	run := func(t *testing.T, godebug, path, want, wantHTTP string) {
 		t.Helper()
 		cmd := exec.Command(os.Args[0], "-test.run=^TestInstallRootCAsFallbackRoots$")
 		cmd.Env = append(os.Environ(), "EXTRA_CA_TEST_FILE="+path, "EXTRA_CA_TEST_LEAF="+leafPEM,
-			"EXTRA_CA_TEST_WANT="+want, "GODEBUG="+godebug)
+			"EXTRA_CA_TEST_WANT="+want, "EXTRA_CA_TEST_HTTP_WANT="+wantHTTP, "GODEBUG="+godebug)
 		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("child expecting %s failed: %v\n%s", want, err, out)
+			t.Fatalf("child failed: %v\n%s", err, out)
 		}
 	}
 
 	t.Run("no system store: fallback roots", func(t *testing.T) {
-		run(t, "x509usefallbackroots=1", file, wantTrusted)
-		run(t, "x509usefallbackroots=1", missing, wantUnknownAuthority)
+		run(t, "x509usefallbackroots=1", file, wantTrusted, wantTrusted)
+		run(t, "x509usefallbackroots=1", missing, wantUnknownAuthority, wantUnknownAuthority)
 	})
 	t.Run("system store present: not added to it", func(t *testing.T) {
 		if _, err := os.Stat("/etc/ssl/certs"); err != nil {
 			t.Skip("no system certificate store on this machine")
 		}
-		run(t, "", file, wantUnknownAuthority)
+		// The explicit HTTP pool still includes the extra CA even with a system store.
+		run(t, "", file, wantUnknownAuthority, wantTrusted)
 	})
 }
 
