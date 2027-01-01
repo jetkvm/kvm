@@ -178,7 +178,7 @@ func TestAdminTokenCannotManageAccess(t *testing.T) {
 	at := setupAPIAccessTest(t)
 	secret := at.token("admin", 0)
 
-	for _, method := range []string{"getApiAccess", "setApiAccessEnabled", "setPersonControl", "createApiToken", "revokeApiToken", "setSSHKeyState", "setDevModeState"} {
+	for _, method := range []string{"getApiAccess", "setApiAccessEnabled", "setPersonControl", "createApiToken", "revokeApiToken", "setSSHKeyState", "setDevModeState", "checkExtraCA", "getExtraCA", "setExtraCA", "removeExtraCA"} {
 		got := at.call("Bearer "+secret, method)
 		if got.status != http.StatusForbidden || got.Error.Code != apiErrForbidden {
 			t.Errorf("%s: got status %d code %d", method, got.status, got.Error.Code)

@@ -1,3 +1,4 @@
+import { type ExtraCaFile, extraCaFile } from "./extraCa";
 import type { DeviceState } from "./state";
 
 const merge = (state: DeviceState, getter: string, patch: Record<string, unknown>) => {
@@ -28,6 +29,10 @@ const speakerNoRoom = (state: DeviceState, fixes: { device: string; enabled: boo
 const extension = (state: DeviceState, id: string, getter?: string, patch = {}) => {
   state.values.getActiveExtension = id;
   if (getter) merge(state, getter, patch);
+};
+
+const extraCa = (state: DeviceState, tokens: string[], patch: Partial<ExtraCaFile> = {}) => {
+  state.values.getExtraCA = extraCaFile(tokens, patch);
 };
 
 const wireguardKeys = [
@@ -165,6 +170,32 @@ export const scenarios: Record<string, (state: DeviceState) => void> = {
   },
   "wake-fails": state => {
     state.failures.sendWOLMagicPacket = { code: -32000, message: "Internal error" };
+  },
+  "extra-ca-saved": state => extraCa(state, ["ROOTAAA"]),
+  "extra-ca-two": state => extraCa(state, ["ROOTAAA", "ISSUEBB"]),
+  "extra-ca-pending": state => extraCa(state, ["ROOTAAA"], { restartNeeded: true, loaded: 0 }),
+  "extra-ca-expiring": state => extraCa(state, ["SOONDDD"]),
+  "extra-ca-expired": state => extraCa(state, ["LATEEEE"]),
+  "extra-ca-future": state => extraCa(state, ["FUTUREE"]),
+  "extra-ca-mixed": state =>
+    extraCa(state, ["ROOTAAA", "LEAFCCC", "ROOTAAA"], { unreadable: 1, loaded: 1 }),
+  "extra-ca-removed": state => extraCa(state, [], { restartNeeded: true, loaded: 1 }),
+  "extra-ca-unusable": state =>
+    extraCa(state, [], {
+      status: "unusable",
+      reason: "no_usable",
+      canRemove: true,
+      loaded: 0,
+    }),
+  "extra-ca-special": state =>
+    extraCa(state, [], {
+      status: "unusable",
+      reason: "not_regular",
+      canRemove: false,
+      loaded: 0,
+    }),
+  "extra-ca-unreachable": state => {
+    state.failures.getExtraCA = { code: -32603, message: "Internal error", data: "device busy" };
   },
   "wireguard-connected": state => wireguard(state),
   "wireguard-connecting": state => {

@@ -31,6 +31,11 @@ type testCert struct {
 
 func newTestCert(t *testing.T, name string, isCA bool, parent *testCert) *testCert {
 	t.Helper()
+	return newTestCertValid(t, name, isCA, parent, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+}
+
+func newTestCertValid(t *testing.T, name string, isCA bool, parent *testCert, notBefore, notAfter time.Time) *testCert {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -38,8 +43,8 @@ func newTestCert(t *testing.T, name string, isCA bool, parent *testCert) *testCe
 	tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(time.Now().UnixNano()),
 		Subject:               pkix.Name{CommonName: name},
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(time.Hour),
+		NotBefore:             notBefore,
+		NotAfter:              notAfter,
 		BasicConstraintsValid: true,
 		IsCA:                  isCA,
 	}

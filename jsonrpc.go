@@ -836,6 +836,8 @@ var factoryResetPaths = []string{
 	SerialCommandHistoryPath,
 	failsafeDefaultLastCrashPath,
 	osServicesKeyPath,
+	// A reset device must not keep trusting the previous owner's CA.
+	extraCAPath,
 }
 
 // removeUserData removes the paths and stops later saves of the config.
@@ -1766,6 +1768,10 @@ var rpcHandlers = map[string]RPCHandler{
 	"getCameraState":             {Func: rpcGetCameraState},
 	"getMicrophoneState":         {Func: rpcGetMicrophoneState},
 	"setCloudUrl":                {Func: rpcSetCloudUrl, Params: []string{"apiUrl", "appUrl"}},
+	"checkExtraCA":               {Func: rpcCheckExtraCA, Params: []string{"pem"}, Role: APIRoleWebUI},
+	"getExtraCA":                 {Func: rpcGetExtraCA, Role: APIRoleWebUI},
+	"setExtraCA":                 {Func: rpcSetExtraCA, Params: []string{"pem", "fingerprints"}, Role: APIRoleWebUI},
+	"removeExtraCA":              {Func: rpcRemoveExtraCA, Role: APIRoleWebUI},
 	"startCloudAdoption":         {Func: rpcStartCloudAdoption, Role: APIRoleWebUI},
 	"getKeyboardLayout":          {Func: rpcGetKeyboardLayout, Role: APIRoleView},
 	"setKeyboardLayout":          {Func: rpcSetKeyboardLayout, Params: []string{"layout"}},

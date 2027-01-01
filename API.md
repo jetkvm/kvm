@@ -442,13 +442,17 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 
 | Method | Parameters | Result |
 |---|---|---|
+| `checkExtraCA` | `pem`: string | object |
 | `createApiToken` | `name`: string, `role`: string, `client`: string, `expiresInDays?`: number | object |
 | `emitTestLog` | `level`: string |  |
 | `getApiAccess` |  | object |
+| `getExtraCA` |  | object |
 | `getLocalAccess` |  | object |
+| `removeExtraCA` |  | object |
 | `revokeApiToken` | `id`: string |  |
 | `setApiAccessEnabled` | `enabled`: boolean |  |
 | `setDevModeState` | `enabled`: boolean |  |
+| `setExtraCA` | `pem`: string, `fingerprints`: string[] | object |
 | `setLocalAccess` | `enabled`: boolean | object |
 | `setPersonControl` | `held`: boolean |  |
 | `setSSHKeyState` | `sshKey`: string |  |

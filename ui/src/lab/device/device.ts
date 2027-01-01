@@ -3,6 +3,7 @@ import { CLOUD_API } from "@/ui.config";
 import { HID_RPC_MESSAGE_TYPES } from "@hooks/hidRpc";
 import { hidKeyBufferSize } from "@hooks/stores";
 
+import { createExtraCa } from "./extraCa";
 import { keyboardLayout } from "./layouts";
 import { netbirdConnected, scenarios } from "./scenarios";
 import { createScreen } from "./screen";
@@ -126,6 +127,7 @@ export function createLabDevice(scenario: string) {
 
   const actions: Record<string, Handler> = {
     ...createWireguard(values, state),
+    ...createExtraCa(values, Boolean(rebooted)),
     reboot,
     tryUpdate: update,
     tryUpdateComponents: update,
