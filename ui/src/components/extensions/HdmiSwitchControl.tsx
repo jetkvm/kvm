@@ -269,7 +269,7 @@ export function HdmiSwitchControl() {
           <LoadingSpinner className="h-6 w-6 text-blue-500 dark:text-blue-400" />
         </Card>
       ) : (
-        <Card className="animate-fadeIn min-h-[120px] opacity-0">
+        <Card className="min-h-[120px]">
           <div className="space-y-4 p-3">
             {/* Status */}
             <div className="flex items-center justify-between">
