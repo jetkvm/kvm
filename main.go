@@ -2,7 +2,6 @@ package kvm
 
 import (
 	"context"
-	"crypto/x509"
 	"fmt"
 	"net/http"
 	"os"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/erikdubbelboer/gspt"
-	"github.com/gwatts/rootcerts"
 	"github.com/rs/zerolog"
 )
 
@@ -68,6 +66,11 @@ func Main() {
 		Interface("app_version", appVersionLocal).
 		Msg("starting JetKVM")
 
+	// NetBird uses the system pool for gRPC and relay connections. On devices
+	// without an OS certificate bundle, use the same roots as the HTTP client.
+	// This comes before anything that can make an HTTP request.
+	installRootCAs()
+
 	go runWatchdog()
 
 	// initialize usb gadget
@@ -80,17 +83,6 @@ func Main() {
 	initDisplay()
 
 	http.DefaultClient.Timeout = 1 * time.Minute
-
-	// NetBird uses the system pool for gRPC and relay connections. On devices
-	// without an OS certificate bundle, use the same roots as the HTTP client.
-	x509.SetFallbackRoots(rootcerts.ServerCertPool())
-	err = rootcerts.UpdateDefaultTransport()
-	if err != nil {
-		logger.Warn().Err(err).Msg("failed to load Root CA certificates")
-	}
-	logger.Info().
-		Int("ca_certs_loaded", len(rootcerts.Certs())).
-		Msg("loaded Root CA certificates")
 
 	initOta()
 
