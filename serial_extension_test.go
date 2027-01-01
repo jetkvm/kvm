@@ -456,3 +456,28 @@ func TestFailedActivationRestoresExtensionWithSameName(t *testing.T) {
 		t.Fatalf("extension %q started=%v after a failed re-activation, want serial-console restored", extension, started)
 	}
 }
+
+func TestUnloadDoesNotOpenTheSerialPort(t *testing.T) {
+	useFakeExtensionPort(t)
+	if err := extPort.activate("hdmi-switch"); err != nil {
+		t.Fatal(err)
+	}
+
+	extPort.open = func(*serial.Mode) (serial.Port, error) {
+		return nil, errors.New("serial port unavailable")
+	}
+
+	if err := extPort.activate(""); err != nil {
+		t.Fatalf("unloading required the serial port: %v", err)
+	}
+	extPort.mu.Lock()
+	extension := extPort.extension
+	extPort.mu.Unlock()
+	if extension != "" || extPort.active("hdmi-switch") {
+		t.Fatalf("extension %q still active after unload", extension)
+	}
+
+	if err := extPort.activate("serial-console"); err == nil {
+		t.Fatal("activating an extension that owns the serial port must still fail")
+	}
+}

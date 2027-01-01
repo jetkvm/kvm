@@ -98,6 +98,14 @@ func (e *extensionPort) activate(extension string) error {
 }
 
 func (e *extensionPort) start(extension string) error {
+	if extension == "" {
+		// Unloading leaves nothing to start, so it must not open the serial
+		// port: a network-only extension has to stay unloadable when the port
+		// cannot be opened.
+		e.extension = ""
+		e.started = true
+		return nil
+	}
 	if extension == "hdmi-switch" {
 		// The HDMI switch extension talks to the switch over the network,
 		// so it does not own the serial port: skip opening it entirely.
