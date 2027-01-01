@@ -427,3 +427,15 @@ func TestMCPSerialSendsToThePortAndSharesTheOutputWithTheBrowser(t *testing.T) {
 		return strings.Contains(browser.text.String(), "JetOS 1.2") && strings.Contains(browser.text.String(), "switch> ")
 	})
 }
+
+func TestAPIStreamWaitsForTextAfterControlSequences(t *testing.T) {
+	session := testStreamSession(time.Millisecond, 2*time.Second, 1024)
+	_, _ = session.Write([]byte("\x1b[?25h"))
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		_, _ = session.Write([]byte("later\n"))
+	}()
+	if text, _ := session.exchange(&APIToken{}, nil); text != "later\n" {
+		t.Errorf("got %q", text)
+	}
+}

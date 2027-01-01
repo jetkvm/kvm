@@ -67,6 +67,13 @@ func newAPIStreamSession(token *APIToken) *apiStreamSession {
 	}
 }
 
+// hasText reports whether the unread output is more than control sequences;
+// called with the lock held.
+func (s *apiStreamSession) hasText() bool {
+	text, _ := stripTerminalCodes(s.unread)
+	return text != ""
+}
+
 func (s *apiStreamSession) Write(data []byte) (int, error) {
 	s.mu.Lock()
 	if s.ended == "" && len(data) > 0 {
@@ -75,10 +82,7 @@ func (s *apiStreamSession) Write(data []byte) (int, error) {
 			s.unread = s.unread[over:]
 			s.dropped = true
 		}
-		if !s.fresh {
-			text, _ := stripTerminalCodes(s.unread)
-			s.fresh = text != ""
-		}
+		s.fresh = s.fresh || s.hasText()
 		s.lastOutput = time.Now()
 	}
 	s.mu.Unlock()
@@ -153,7 +157,7 @@ func (s *apiStreamSession) watch() {
 func (s *apiStreamSession) exchange(token *APIToken, input []byte) (string, error) {
 	s.mu.Lock()
 	s.owner, s.lastUse = token, time.Now()
-	s.fresh = len(input) == 0 && len(s.unread) > s.held
+	s.fresh = len(input) == 0 && len(s.unread) > s.held && s.hasText()
 	s.mu.Unlock()
 
 	if len(input) > 0 {
