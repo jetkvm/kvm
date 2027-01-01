@@ -75,7 +75,10 @@ func (s *apiStreamSession) Write(data []byte) (int, error) {
 			s.unread = s.unread[over:]
 			s.dropped = true
 		}
-		s.fresh = true
+		if !s.fresh {
+			text, _ := stripTerminalCodes(s.unread)
+			s.fresh = text != ""
+		}
 		s.lastOutput = time.Now()
 	}
 	s.mu.Unlock()
@@ -284,6 +287,36 @@ func stripTerminalCodes(data []byte) (string, []byte) {
 		i++
 	}
 	return string(out), nil
+}
+
+const (
+	cursorPositionQuery = "\x1b[6n"
+	cursorPositionReply = "\x1b[1;1R"
+)
+
+// cursorQueries counts the cursor position queries in terminal output. The
+// pseudo console of Windows sends one when it starts, and runs nothing until
+// the terminal replies.
+type cursorQueries struct {
+	matched int
+	waiting int
+}
+
+func (q *cursorQueries) read(data []byte) {
+	for _, c := range data {
+		switch c {
+		case cursorPositionQuery[q.matched]:
+			q.matched++
+		case cursorPositionQuery[0]:
+			q.matched = 1
+		default:
+			q.matched = 0
+		}
+		if q.matched == len(cursorPositionQuery) {
+			q.matched = 0
+			q.waiting++
+		}
+	}
 }
 
 type apiStream struct {
