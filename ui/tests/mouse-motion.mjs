@@ -52,8 +52,6 @@ try {
         cancelPosition?.();
         send({ type: "touch", offsetX: x, buttons: 1 });
       };
-      video.addEventListener("pointerdown", send, { signal: controller.signal });
-      video.addEventListener("pointerup", send, { signal: controller.signal });
       video.addEventListener("wheel", () => sent.push("wheel"));
       window.take = () => sent.splice(0);
       window.stopListening = () => controller.abort();
@@ -277,6 +275,30 @@ try {
       ["mousemove", 15, 0],
       [4, -2, 0],
     ]);
+  }
+
+  // Firefox and Safari on macOS report no button for a click that mouse
+  // software makes.
+  for (const localControl of [false, true]) {
+    await setup("http://localhost", { localControl });
+    await page.evaluate(() => {
+      const video = document.querySelector("video");
+      const press = (type, button, buttons) =>
+        video.dispatchEvent(new PointerEvent(type, { pointerType: "mouse", button, buttons }));
+      press("pointerdown", 2, 0);
+      press("pointerup", 2, 0);
+      press("pointerdown", 1, 1);
+      press("pointerup", 0, 0);
+    });
+    assert.deepEqual(
+      (await take()).map(([type, , buttons]) => [type, buttons]),
+      [
+        ["pointerdown", 2],
+        ["pointerup", 0],
+        ["pointerdown", 5],
+        ["pointerup", 0],
+      ],
+    );
   }
 } finally {
   await browser.close();

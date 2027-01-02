@@ -11,13 +11,31 @@ interface MotionOptions {
   localControl: boolean;
 }
 
+const buttonBits = [1, 4, 2, 8, 16];
+
+// On macOS, Firefox and Safari read `buttons` from the state of the hardware,
+// which misses a click that mouse software makes. `button` has it.
+function buttonSample(e: PointerEvent): MouseMotion {
+  const bit = buttonBits[e.button] ?? 0;
+  return {
+    offsetX: e.offsetX,
+    offsetY: e.offsetY,
+    movementX: e.movementX,
+    movementY: e.movementY,
+    buttons: e.type === "pointerdown" ? e.buttons | bit : e.buttons & ~bit,
+  };
+}
+
 export function listenForMouseMotion(
   video: HTMLVideoElement,
   send: (event: MouseEvent, sample?: MouseMotion, locked?: boolean) => void,
   { signal, mode, localControl }: MotionOptions,
 ) {
+  const sendButton = (e: PointerEvent) => send(e, buttonSample(e));
   if (!localControl || !("onpointerrawupdate" in video)) {
     video.addEventListener("mousemove", send, { signal });
+    video.addEventListener("pointerdown", sendButton, { signal });
+    video.addEventListener("pointerup", sendButton, { signal });
     return;
   }
 
@@ -157,6 +175,8 @@ export function listenForMouseMotion(
   video.addEventListener("pointerdown", button, options);
   video.addEventListener("pointerup", button, options);
   video.addEventListener("pointercancel", button, options);
+  video.addEventListener("pointerdown", sendButton, { signal });
+  video.addEventListener("pointerup", sendButton, { signal });
   video.addEventListener("wheel", flush, options);
   window.addEventListener("blur", reset, options);
   document.addEventListener("visibilitychange", reset, options);
