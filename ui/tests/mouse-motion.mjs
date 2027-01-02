@@ -281,40 +281,51 @@ try {
   // software makes.
   for (const localControl of [false, true]) {
     await setup("http://localhost", { localControl });
-    await page.evaluate(() => {
-      const video = document.querySelector("video");
-      const press = (type, button, buttons, target = video) =>
-        target.dispatchEvent(
-          new PointerEvent(type, { pointerType: "mouse", button, buttons, bubbles: true }),
-        );
-      press("pointerdown", 2, 0);
-      press("pointermove", -1, 0);
-      press("mousemove", 0, 0);
-      press("pointerup", 2, 0);
-      press("mousemove", 0, 0);
-      press("pointerdown", 1, 1);
-      press("pointerup", 1, 1);
-      press("pointerup", 0, 0);
-      press("pointerdown", 2, 0);
-      press("pointermove", 0, 1);
-      press("mousemove", 0, 1);
-      press("pointerrawupdate", -1, 1);
-      press("pointermove", 2, 1);
-      press("mousemove", 0, 1);
-      press("pointerup", 0, 0);
-      press("pointerdown", 2, 0);
-      press("pointerup", 2, 0, document.body);
-      press("pointermove", -1, 0);
-      press("mousemove", 0, 0);
-      press("pointerdown", 2, 0);
-      window.dispatchEvent(new Event("blur"));
-      press("pointermove", -1, 0);
-      press("mousemove", 0, 0);
-    });
-    const states = (await take()).map(([, , buttons]) => buttons);
+    const down = (button, buttons) => [["pointerdown", button, buttons]];
+    const up = (button, buttons) => [["pointerup", button, buttons]];
+    const move = (button, buttons) => [
+      ["pointerrawupdate", -1, buttons],
+      ["pointermove", button, buttons],
+      ["mousemove", 0, buttons],
+    ];
+    const steps = [
+      [down(2, 0), 2],
+      [move(-1, 0), 2],
+      [up(2, 0), 0],
+      [move(-1, 0), 0],
+      [down(1, 1), 5],
+      [up(1, 1), 1],
+      [up(0, 0), 0],
+      // Another button goes down and stays down during the release.
+      [down(2, 0), 2],
+      [move(0, 1), 3],
+      [move(2, 1), 1],
+      [up(0, 0), 0],
+      [down(2, 0), 2],
+      [[["pointerup", 2, 0, "body"]], 2],
+      [move(-1, 0), 0],
+      [down(2, 0), 2],
+      [[["blur"]], 2],
+      [move(-1, 0), 0],
+    ];
+    const states = await page.evaluate(steps => {
+      let state = 0;
+      return steps.map(([events]) => {
+        for (const [type, button, buttons, target = "video"] of events) {
+          if (type === "blur") window.dispatchEvent(new Event(type));
+          else
+            document
+              .querySelector(target)
+              .dispatchEvent(
+                new PointerEvent(type, { pointerType: "mouse", button, buttons, bubbles: true }),
+              );
+        }
+        return (state = take().at(-1)?.[2] ?? state);
+      });
+    }, steps);
     assert.deepEqual(
-      states.filter((buttons, i) => buttons !== states[i - 1]),
-      [2, 0, 5, 1, 0, 2, 3, 1, 0, 2, 0, 2, 0],
+      states,
+      steps.map(([, expected]) => expected),
     );
   }
 } finally {
