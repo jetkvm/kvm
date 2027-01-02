@@ -147,7 +147,14 @@ func (s *osServicesService) DisplayPresent(width, height, serial uint32, fast bo
 		// it does not follow the target to the mode of the KVM display.
 		// The stop does nothing when no capture runs.
 		stopNativeVideo()
-		if err := changeHostDisplay("os_services_present"); err != nil {
+		// The host sees its display change, so a recording that holds the
+		// pipeline before or by the end of the change is not of one display.
+		// stopNativeVideo took videoPauseMu, so a recording that was being
+		// started when this began has its lease by now; one that starts later
+		// is refused because the display is owned. The second check covers a
+		// restore, which is not refused.
+		err := changeHostDisplayUnderRecording("os_services_present")
+		if err != nil {
 			osServicesLogger.Warn().Err(err).Msg("cannot present the KVM display")
 			if !v.displayChanged(want, false) {
 				return
@@ -183,6 +190,24 @@ func (v *guestVideo) displayChanged(want *string, presented bool) bool {
 	return true
 }
 
+// changeHostDisplayUnderRecording changes the host display and records that it
+// did so against any recording holding the pipeline. The change lowers HPD and
+// waits, so a recording that ends during it must already be marked: the
+// interruption is counted before the change for a recording that exists, and
+// again after it for one that was acquired meanwhile (a restore is not refused
+// the way a present is).
+func changeHostDisplayUnderRecording(reason string) error {
+	heldBefore := captureHoldsVideo()
+	if heldBefore {
+		captureInterruptions.Add(1)
+	}
+	err := changeHostDisplay(reason)
+	if !heldBefore && captureHoldsVideo() {
+		captureInterruptions.Add(1)
+	}
+	return err
+}
+
 func (s *osServicesService) DisplayRestore() {
 	v := &s.video
 	v.displayMu.Lock()
@@ -194,7 +219,8 @@ func (s *osServicesService) DisplayRestore() {
 		if v.edid.Load() != nil {
 			return
 		}
-		if err := changeHostDisplay("os_services_restore"); err != nil {
+		err := changeHostDisplayUnderRecording("os_services_restore")
+		if err != nil {
 			osServicesLogger.Warn().Err(err).Msg("cannot restore the hardware capture's EDID")
 		}
 		if !v.displayChanged(nil, false) {
