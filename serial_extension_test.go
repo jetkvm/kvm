@@ -425,3 +425,59 @@ func TestSameExtensionCanBeRetriedAfterPortFailure(t *testing.T) {
 	port.deliver(t, "1111\n")
 	eventually(t, "the ATX power LED to turn off", func() bool { return !ledPWRState.Load() })
 }
+
+func TestFailedActivationRestoresExtensionWithSameName(t *testing.T) {
+	useFakeExtensionPort(t)
+	if err := extPort.activate("serial-console"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A concurrent activation can deactivate the console another caller already
+	// started and then fail to reopen it. The restore has to run even though the
+	// requested name matches the previous one, or the console stays stopped
+	// while that other caller reports success.
+	original := extPort.open
+	var failed atomic.Bool
+	extPort.open = func(mode *serial.Mode) (serial.Port, error) {
+		if !failed.Swap(true) {
+			return nil, errors.New("transient open failure")
+		}
+		return original(mode)
+	}
+
+	if err := extPort.activate("serial-console"); err == nil {
+		t.Fatal("expected the transient open failure to be reported")
+	}
+
+	extPort.mu.Lock()
+	started, extension := extPort.started, extPort.extension
+	extPort.mu.Unlock()
+	if !started || extension != "serial-console" {
+		t.Fatalf("extension %q started=%v after a failed re-activation, want serial-console restored", extension, started)
+	}
+}
+
+func TestUnloadDoesNotOpenTheSerialPort(t *testing.T) {
+	useFakeExtensionPort(t)
+	if err := extPort.activate("hdmi-switch"); err != nil {
+		t.Fatal(err)
+	}
+
+	extPort.open = func(*serial.Mode) (serial.Port, error) {
+		return nil, errors.New("serial port unavailable")
+	}
+
+	if err := extPort.activate(""); err != nil {
+		t.Fatalf("unloading required the serial port: %v", err)
+	}
+	extPort.mu.Lock()
+	extension := extPort.extension
+	extPort.mu.Unlock()
+	if extension != "" || extPort.active("hdmi-switch") {
+		t.Fatalf("extension %q still active after unload", extension)
+	}
+
+	if err := extPort.activate("serial-console"); err == nil {
+		t.Fatal("activating an extension that owns the serial port must still fail")
+	}
+}

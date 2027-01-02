@@ -5,6 +5,7 @@ import { Button } from "@components/Button";
 import { Panel } from "@components/Card";
 import { ATXPowerControl } from "@components/extensions/ATXPowerControl";
 import { DCPowerControl } from "@components/extensions/DCPowerControl";
+import { HdmiSwitchControl } from "@components/extensions/HdmiSwitchControl";
 import { SerialConsole } from "@components/extensions/SerialConsole";
 import { usePopoverClose } from "@components/Popover";
 import { SettingsPageHeader } from "@components/SettingsPageheader";
@@ -28,6 +29,11 @@ const AVAILABLE_EXTENSIONS: Extension[] = [
     id: "dc-power",
     name: m.extensions_dc_power_control(),
     description: m.extensions_dc_power_control_description(),
+  },
+  {
+    id: "hdmi-switch",
+    name: m.hdmi_switch(),
+    description: m.hdmi_switch_description(),
   },
   {
     id: "serial-console",
@@ -89,6 +95,11 @@ export default function ExtensionPopover() {
         {activeExtension ? (
           activeExtension.id === "serial-console" ? (
             <SerialConsole footer={unload} />
+          ) : activeExtension.id === "hdmi-switch" ? (
+            <>
+              <HdmiSwitchControl />
+              {unload}
+            </>
           ) : (
             <>
               {activeExtension.id === "atx-power" ? <ATXPowerControl /> : <DCPowerControl />}
