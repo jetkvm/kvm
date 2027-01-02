@@ -5,6 +5,7 @@ import { isOnDevice } from "@/main";
 import notifications from "@/notifications";
 import { cloudAdoptUrl } from "@/utils";
 import { Button } from "@components/Button";
+import { ExtraCaSection } from "@components/ExtraCaSection";
 import { InputFieldWithLabel } from "@components/InputField";
 import { LinkCard, LinkCards } from "@components/LinkCard";
 import { CloudArt } from "@components/LinkCardArt";
@@ -211,6 +212,8 @@ export default function SettingsAccessCloudRoute() {
           </SettingsSection>
         </>
       )}
+
+      <ExtraCaSection />
     </>
   );
 }

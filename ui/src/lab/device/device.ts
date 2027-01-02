@@ -3,6 +3,7 @@ import { CLOUD_API } from "@/ui.config";
 import { HID_RPC_MESSAGE_TYPES } from "@hooks/hidRpc";
 import { hidKeyBufferSize } from "@hooks/stores";
 
+import { createExtraCa } from "./extraCa";
 import { keyboardLayout } from "./layouts";
 import { netbirdConnected, scenarios } from "./scenarios";
 import { createScreen } from "./screen";
@@ -124,8 +125,11 @@ export function createLabDevice(scenario: string) {
     emit("netbirdStatus", values.getNetbirdStatus);
   };
 
+  const extraCa = createExtraCa(values, scenario, Boolean(rebooted));
+
   const actions: Record<string, Handler> = {
     ...createWireguard(values, state),
+    ...extraCa.actions,
     reboot,
     tryUpdate: update,
     tryUpdateComponents: update,
@@ -401,6 +405,7 @@ export function createLabDevice(scenario: string) {
     for (const key of Object.keys(values)) delete (values as Params)[key];
     Object.assign(values, fresh.values);
     Object.assign(state, fresh, { values });
+    extraCa.reset(name);
     downUntil = 0;
     window.clearInterval(downloadTimer);
     window.clearInterval(updateTimer);

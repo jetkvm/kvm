@@ -123,6 +123,17 @@ export function createDeviceState() {
         dropped: 0,
         rejected: 0,
       },
+      getExtraCA: {
+        status: "absent",
+        certificates: [],
+        total: 0,
+        unreadable: 0,
+        canRemove: false,
+        path: "/userdata/jetkvm/extra-ca.pem",
+        restartNeeded: false,
+        loaded: 0,
+        now: minutes(0),
+      },
       getCloudState: {
         connected: false,
         url: "https://api.jetkvm.com",

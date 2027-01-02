@@ -268,6 +268,15 @@ func TestSaveConfigNeverLeavesAPartialFile(t *testing.T) {
 func TestFactoryResetStopsLaterSaves(t *testing.T) {
 	previousConfig, previousPath := config, configPath
 	t.Cleanup(func() { config, configPath, configRemoved = previousConfig, previousPath, false })
+	// removeUserData also stops later saves of the extra CA file.
+	extraCAMu.Lock()
+	previousResetting := extraCAResetting
+	extraCAMu.Unlock()
+	t.Cleanup(func() {
+		extraCAMu.Lock()
+		defer extraCAMu.Unlock()
+		extraCAResetting = previousResetting
+	})
 	configPath = filepath.Join(t.TempDir(), "kvm_config.json")
 	stored := getDefaultConfig()
 	config = &stored

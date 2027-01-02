@@ -836,10 +836,19 @@ var factoryResetPaths = []string{
 	SerialCommandHistoryPath,
 	failsafeDefaultLastCrashPath,
 	osServicesKeyPath,
+	// A reset device must not keep trusting the previous owner's CA.
+	extraCAPath,
 }
 
-// removeUserData removes the paths and stops later saves of the config.
+// removeUserData removes the paths and stops later saves of the config and of
+// the extra CA file.
 func removeUserData(paths []string) []error {
+	// Waits for a save in progress, so that its file is removed below. Nothing
+	// that holds extraCAMu takes another lock, so this cannot invert with the
+	// locks of the caller or with configLock.
+	extraCAMu.Lock()
+	defer extraCAMu.Unlock()
+	extraCAResetting = true
 	configLock.Lock()
 	defer configLock.Unlock()
 	configRemoved = true
@@ -1766,6 +1775,10 @@ var rpcHandlers = map[string]RPCHandler{
 	"getCameraState":             {Func: rpcGetCameraState},
 	"getMicrophoneState":         {Func: rpcGetMicrophoneState},
 	"setCloudUrl":                {Func: rpcSetCloudUrl, Params: []string{"apiUrl", "appUrl"}},
+	"checkExtraCA":               {Func: rpcCheckExtraCA, Params: []string{"pem"}, Role: APIRoleWebUI},
+	"getExtraCA":                 {Func: rpcGetExtraCA, Role: APIRoleWebUI},
+	"setExtraCA":                 {Func: rpcSetExtraCA, Params: []string{"pem", "fingerprints"}, Role: APIRoleWebUI},
+	"removeExtraCA":              {Func: rpcRemoveExtraCA, Role: APIRoleWebUI},
 	"startCloudAdoption":         {Func: rpcStartCloudAdoption, Role: APIRoleWebUI},
 	"getKeyboardLayout":          {Func: rpcGetKeyboardLayout, Role: APIRoleView},
 	"setKeyboardLayout":          {Func: rpcSetKeyboardLayout, Params: []string{"layout"}},

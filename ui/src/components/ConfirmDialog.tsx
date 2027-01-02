@@ -1,4 +1,4 @@
-import { CloseButton } from "@headlessui/react";
+import { CloseButton, DialogDescription, DialogTitle } from "@headlessui/react";
 import { WarningIcon } from "@phosphor-icons/react/Warning";
 import { WarningCircleIcon } from "@phosphor-icons/react/WarningCircle";
 
@@ -19,6 +19,8 @@ interface ConfirmDialogPanelProps {
   cancelText?: string | null;
   onConfirm: () => void;
   isConfirming?: boolean;
+  // Set when the panel is inside a Dialog, so the dialog is named and described by it.
+  inDialog?: boolean;
 }
 
 interface ConfirmDialogProps extends ConfirmDialogPanelProps {
@@ -50,8 +52,11 @@ export function ConfirmDialogPanel({
   cancelText = m.cancel(),
   onConfirm,
   isConfirming = false,
+  inDialog = false,
 }: ConfirmDialogPanelProps) {
   const { icon: Icon, iconClass, buttonTheme } = variantConfig[variant];
+  const Title = inDialog ? DialogTitle : "h2";
+  const Description = inDialog ? DialogDescription : "div";
 
   return (
     <form
@@ -69,10 +74,12 @@ export function ConfirmDialogPanel({
         {Icon && (
           <Icon aria-hidden weight="fill" className={cx("size-[18px] shrink-0", iconClass)} />
         )}
-        <h2 className="text-[15px] leading-6 font-semibold text-ink">{title}</h2>
+        <Title className="text-[15px] leading-6 font-semibold text-ink">{title}</Title>
       </div>
       {description && (
-        <div className="mt-1 space-y-2 text-[13px] leading-5 text-ink-muted">{description}</div>
+        <Description className="mt-1 space-y-2 text-[13px] leading-5 text-ink-muted">
+          {description}
+        </Description>
       )}
       {children && (
         <div className="mt-3 space-y-3 text-[13px] leading-5 text-ink-muted">{children}</div>
@@ -127,7 +134,7 @@ export function ConfirmDialog({ open, onClose, ...panel }: ConfirmDialogProps) {
   return (
     <div onKeyDown={handleKeyDown}>
       <Modal open={open} onClose={onClose} placement="center">
-        <ConfirmDialogPanel {...panel} />
+        <ConfirmDialogPanel {...panel} inDialog />
       </Modal>
     </div>
   );
