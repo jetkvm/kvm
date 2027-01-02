@@ -9,5 +9,15 @@
     "max": 10,
     "tolerateSeconds": 2,
     "recoverySeconds": 4
+  },
+  {
+    "issue": "https://github.com/jetkvm/kvm/blob/dev/tools/combined_load/KNOWN_FAILURES.md#kf-1",
+    "host": "linux",
+    "change": { "httpMountCdrom": false },
+    "while": { "hid": true },
+    "measure": "mouseMovesLost",
+    "max": 30,
+    "tolerateSeconds": 2,
+    "recoverySeconds": 4
   }
 ]
