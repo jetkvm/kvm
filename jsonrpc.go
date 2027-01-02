@@ -929,16 +929,43 @@ func rpcGetActiveExtension() (string, error) {
 	return config.ActiveExtension, nil
 }
 
+// switchExtension hands the serial port to another extension. It holds
+// serialSettingsMu so that a settings save can't restart network access
+// half way through.
+func switchExtension(extensionId string) error {
+	serialSettingsMu.Lock()
+	defer serialSettingsMu.Unlock()
+
+	// Network clients must be gone before another extension takes the UART.
+	if extensionId != "serial-console" {
+		_ = unmountSerialConsole()
+	}
+	if err := extPort.activate(extensionId); err != nil {
+		// activate puts the previous extension back when it can.
+		if config.ActiveExtension == "serial-console" && extPort.active("serial-console") {
+			_ = mountSerialConsoleLocked()
+		}
+		return fmt.Errorf("failed to open the serial port: %w", err)
+	}
+	config.ActiveExtension = extensionId
+	// The port is the console's from here on whether or not the save
+	// below works, so its network access starts now. Failures show up in
+	// getSerialNetworkStatus; the extension itself still loads.
+	if extensionId == "serial-console" {
+		_ = mountSerialConsoleLocked()
+	}
+	if err := SaveConfig(); err != nil {
+		return fmt.Errorf("switched extension, but failed to save config, so a restart will undo it: %w", err)
+	}
+	return nil
+}
+
 func rpcSetActiveExtension(extensionId string) error {
 	if config.ActiveExtension == extensionId && extPort.active(extensionId) {
 		return nil
 	}
-	if err := extPort.activate(extensionId); err != nil {
-		return fmt.Errorf("failed to open the serial port: %w", err)
-	}
-	config.ActiveExtension = extensionId
-	if err := SaveConfig(); err != nil {
-		return fmt.Errorf("failed to save config: %w", err)
+	if err := switchExtension(extensionId); err != nil {
+		return err
 	}
 
 	// Re-publish MQTT HA Discovery for the new extension
@@ -1753,6 +1780,7 @@ var rpcHandlers = map[string]RPCHandler{
 	"setATXPowerAction":          {Func: rpcSetATXPowerAction, Params: []string{"action"}, Role: APIRoleControl},
 	"getSerialSettings":          {Func: rpcGetSerialSettings},
 	"setSerialSettings":          {Func: rpcSetSerialSettings, Params: []string{"settings"}},
+	"getSerialNetworkStatus":     {Func: rpcGetSerialNetworkStatus},
 	"sendCustomCommand":          {Func: rpcSendCustomCommand, Params: []string{"command"}},
 	"getSerialCommandHistory":    {Func: rpcGetSerialCommandHistory},
 	"setSerialCommandHistory":    {Func: rpcSetSerialCommandHistory, Params: []string{"commandHistory"}},
