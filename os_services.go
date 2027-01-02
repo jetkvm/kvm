@@ -233,6 +233,7 @@ func (s *osServicesService) ticker() {
 			currentSession.setPlayoutDelay(s.session)
 		}
 		s.flushTerminalCredits()
+		s.answerCursorQueries()
 		s.link.Mu.Unlock()
 		s.link.Wake()
 	}

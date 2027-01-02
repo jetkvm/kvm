@@ -62,6 +62,8 @@ type guestTerminal struct {
 	// Output sent to the browser and not yet credited to the sender.
 	pendingCredit uint32
 	stream        *apiStreamSession
+	// Queries that the stream answers, because no browser terminal does.
+	queries cursorQueries
 }
 
 type guestDrop struct {
@@ -201,6 +203,7 @@ func (s *osServicesService) TerminalOutput(id uint32, data []byte) bool {
 	}
 	if t.stream != nil {
 		_, _ = t.stream.Write(data)
+		t.queries.read(data)
 		t.pendingCredit += uint32(len(data))
 		return true
 	}
@@ -242,6 +245,18 @@ func (s *osServicesService) flushTerminalCredits() {
 		if credit := t.credit(); credit > 0 {
 			s.session.TerminalCredit(id, credit)
 			t.pendingCredit -= credit
+		}
+	}
+}
+
+// answerCursorQueries replies to the queries in the output of API terminals;
+// called with the session lock held.
+func (s *osServicesService) answerCursorQueries() {
+	for id, t := range s.terminals {
+		if t.queries.waiting > 0 {
+			reply := strings.Repeat(cursorPositionReply, t.queries.waiting)
+			t.queries.waiting = 0
+			s.session.TerminalInput(id, []byte(reply))
 		}
 	}
 }

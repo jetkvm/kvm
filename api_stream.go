@@ -67,6 +67,13 @@ func newAPIStreamSession(token *APIToken) *apiStreamSession {
 	}
 }
 
+// hasText reports whether the unread output is more than control sequences;
+// called with the lock held.
+func (s *apiStreamSession) hasText() bool {
+	text, _ := stripTerminalCodes(s.unread)
+	return text != ""
+}
+
 func (s *apiStreamSession) Write(data []byte) (int, error) {
 	s.mu.Lock()
 	if s.ended == "" && len(data) > 0 {
@@ -75,7 +82,7 @@ func (s *apiStreamSession) Write(data []byte) (int, error) {
 			s.unread = s.unread[over:]
 			s.dropped = true
 		}
-		s.fresh = true
+		s.fresh = s.fresh || s.hasText()
 		s.lastOutput = time.Now()
 	}
 	s.mu.Unlock()
@@ -150,7 +157,7 @@ func (s *apiStreamSession) watch() {
 func (s *apiStreamSession) exchange(token *APIToken, input []byte) (string, error) {
 	s.mu.Lock()
 	s.owner, s.lastUse = token, time.Now()
-	s.fresh = len(input) == 0 && len(s.unread) > s.held
+	s.fresh = len(input) == 0 && len(s.unread) > s.held && s.hasText()
 	s.mu.Unlock()
 
 	if len(input) > 0 {
@@ -284,6 +291,36 @@ func stripTerminalCodes(data []byte) (string, []byte) {
 		i++
 	}
 	return string(out), nil
+}
+
+const (
+	cursorPositionQuery = "\x1b[6n"
+	cursorPositionReply = "\x1b[1;1R"
+)
+
+// cursorQueries counts the cursor position queries in terminal output. The
+// pseudo console of Windows sends one when it starts, and runs nothing until
+// the terminal replies.
+type cursorQueries struct {
+	matched int
+	waiting int
+}
+
+func (q *cursorQueries) read(data []byte) {
+	for _, c := range data {
+		switch c {
+		case cursorPositionQuery[q.matched]:
+			q.matched++
+		case cursorPositionQuery[0]:
+			q.matched = 1
+		default:
+			q.matched = 0
+		}
+		if q.matched == len(cursorPositionQuery) {
+			q.matched = 0
+			q.waiting++
+		}
+	}
 }
 
 type apiStream struct {
