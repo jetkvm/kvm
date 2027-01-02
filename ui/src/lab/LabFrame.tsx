@@ -2,8 +2,10 @@ import { lazy, Suspense, useEffect, useMemo, useSyncExternalStore } from "react"
 
 import {
   type OtaState,
+  type RpcApiAccess,
   type RpcVideoState,
   type USBStates,
+  useAgentStore,
   useDeviceStore,
   useHidStore,
   useUpdateStore,
@@ -26,6 +28,7 @@ const subscribe = (notify: () => void) => {
 const readHash = () => decodeURIComponent(window.location.hash.slice(1));
 
 const deviceEvents: Record<string, (params: never) => void> = {
+  apiAccessState: (access: RpcApiAccess) => useAgentStore.getState().setApiAccess(access),
   usbState: (state: USBStates) => useHidStore.getState().setUsbState(state),
   otaState: (state: OtaState) => useUpdateStore.getState().setOtaState(state),
   videoInputState: (state: RpcVideoState) => useVideoStore.getState().applyVideoState(state),

@@ -25,7 +25,7 @@ func handleAPIRPC(c *gin.Context) {
 	body := http.MaxBytesReader(c.Writer, c.Request.Body, apiMaxBodyBytes)
 	decodeErr := json.NewDecoder(body).Decode(&request)
 
-	token, apiErr := authenticateAPIToken(c.GetHeader("Authorization"))
+	token, apiErr := authenticateAPIToken(c.GetHeader("Authorization"), false)
 	if apiErr != nil {
 		writeAPIError(c, nil, apiErr)
 		return
@@ -36,6 +36,10 @@ func handleAPIRPC(c *gin.Context) {
 	}
 
 	result, apiErr := callAPIMethod(token, request.Method, request.Params)
+	if denied := apiAccessError(token); denied != nil {
+		writeAPIError(c, request.ID, denied)
+		return
+	}
 	if apiErr != nil {
 		writeAPIError(c, request.ID, apiErr)
 		return

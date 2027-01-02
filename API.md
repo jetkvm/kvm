@@ -10,7 +10,8 @@ switch the power, mount disk images, and change settings.
 | `GET /api/screenshot` | Get the screen of the connected computer as a JPEG image. |
 | `POST /api/mcp` | Connect an AI agent through the Model Context Protocol (MCP). |
 
-All endpoints use the same tokens, roles, and rules.
+All endpoints use the same tokens and roles. The [MCP switch](#pause-mcp)
+also controls where an agent token can be used.
 
 ## Before you begin
 
@@ -166,6 +167,24 @@ The role of the token sets the tools that the agent gets.
 - A failed tool call returns a result with `isError` and a message that says
   what to do.
 
+## Pause MCP
+
+Select **MCP On** next to **Virtual Keyboard** to turn off MCP on this device.
+On small screens, open **More**. When the button reads **MCP Off**:
+
+- The device refuses all requests to `/api/mcp`, including screenshots.
+- Tokens from **Connect an agent** also lose access to `/api/rpc` and
+  `/api/screenshot`. Only tokens from **Create API token** still work on
+  those two routes. Keep these script tokens separate from agents.
+- Pending MCP tool results are discarded and MCP terminal sessions close.
+  Turning off MCP cannot undo actions already performed or stop a program
+  already running on the connected computer.
+
+Select **MCP Off** to resume with the same valid tokens and roles. The device
+remembers the setting across restarts. **Allow agents and API access** in
+Settings takes precedence. Turning that off blocks scripts as well and the
+toolbar cannot override it. **Take control** still pauses input independently.
+
 ## Roles
 
 Each token has one role. A role includes the methods of the roles before it.
@@ -199,7 +218,7 @@ says what to do.
 | 400 | -32602 | A parameter of `/api/screenshot` is not valid. |
 | 401 | -32001 | The token is missing, not valid, revoked, or expired. |
 | 403 | -32002 | The role of the token does not include the method. |
-| 403 | -32004 | API access is off. |
+| 403 | -32004 | API access is off or MCP access was paused. |
 | 409 | -32005 | A person is using the keyboard or mouse, or has control of them. |
 | 200 | -32601 | The method does not exist. |
 | 200 | -32603 | The method failed. The cause is in `data`. |
@@ -450,6 +469,7 @@ go test -run TestAPIReferenceIsCurrent -update-api-reference .
 | `setApiAccessEnabled` | `enabled`: boolean |  |
 | `setDevModeState` | `enabled`: boolean |  |
 | `setLocalAccess` | `enabled`: boolean | object |
+| `setMcpEnabled` | `enabled`: boolean |  |
 | `setPersonControl` | `held`: boolean |  |
 | `setSSHKeyState` | `sshKey`: string |  |
 | `setVNCPassword` | `password`: string | object |

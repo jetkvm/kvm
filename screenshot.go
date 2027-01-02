@@ -160,7 +160,7 @@ func parseScreenshotRegion(raw string) (region [4]int, err error) {
 }
 
 func handleAPIScreenshot(c *gin.Context) {
-	token, apiErr := authenticateAPIToken(c.GetHeader("Authorization"))
+	token, apiErr := authenticateAPIToken(c.GetHeader("Authorization"), false)
 	if apiErr != nil {
 		writeAPIError(c, nil, apiErr)
 		return
@@ -191,6 +191,10 @@ func handleAPIScreenshot(c *gin.Context) {
 		}
 	}
 	snapshot, err := captureScreenshot(opts)
+	if denied := apiAccessError(token); denied != nil {
+		writeAPIError(c, nil, denied)
+		return
+	}
 	if err == nil && view != nil {
 		err = view.shows(snapshot)
 	}

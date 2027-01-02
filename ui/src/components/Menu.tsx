@@ -17,6 +17,7 @@ import { FluidHighlight } from "@components/FluidHighlight";
 export interface MenuItem {
   id: string;
   label: string;
+  description?: string;
   section?: string;
   icon?: FC<{ className?: string }>;
   signal?: "on" | "live";
@@ -188,6 +189,7 @@ export function Menu({
                       }}
                       type="button"
                       role="menuitem"
+                      aria-description={item.description}
                       tabIndex={-1}
                       disabled={item.disabled}
                       data-focus={active === index && !item.disabled ? "" : undefined}
@@ -199,7 +201,17 @@ export function Menu({
                       }}
                     >
                       {item.icon && <item.icon className="size-[18px] shrink-0 text-ink-subtle" />}
-                      <span className="flex-1">{item.label}</span>
+                      <span className="flex-1">
+                        {item.label}
+                        {item.description && (
+                          <span
+                            aria-hidden
+                            className="block max-w-56 text-xs font-normal whitespace-normal text-ink-subtle"
+                          >
+                            {item.description}
+                          </span>
+                        )}
+                      </span>
                       {item.signal && (
                         <span
                           aria-hidden

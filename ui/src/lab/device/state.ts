@@ -81,6 +81,7 @@ export function createDeviceState() {
       getActiveExtension: "",
       getApiAccess: {
         enabled: true,
+        mcpEnabled: true,
         personControl: false,
         tokens: [
           {
