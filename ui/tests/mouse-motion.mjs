@@ -283,8 +283,10 @@ try {
     await setup("http://localhost", { localControl });
     await page.evaluate(() => {
       const video = document.querySelector("video");
-      const press = (type, button, buttons) =>
-        video.dispatchEvent(new PointerEvent(type, { pointerType: "mouse", button, buttons }));
+      const press = (type, button, buttons, target = video) =>
+        target.dispatchEvent(
+          new PointerEvent(type, { pointerType: "mouse", button, buttons, bubbles: true }),
+        );
       press("pointerdown", 2, 0);
       press("pointermove", -1, 0);
       press("mousemove", 0, 0);
@@ -292,6 +294,17 @@ try {
       press("mousemove", 0, 0);
       press("pointerdown", 1, 1);
       press("pointerup", 1, 1);
+      press("pointerup", 0, 0);
+      press("pointerdown", 2, 0);
+      press("pointermove", 0, 1);
+      press("mousemove", 0, 1);
+      press("pointermove", 2, 1);
+      press("mousemove", 0, 1);
+      press("pointerup", 0, 0);
+      press("pointerdown", 2, 0);
+      press("pointerup", 2, 0, document.body);
+      press("pointermove", -1, 0);
+      press("mousemove", 0, 0);
       press("pointerdown", 2, 0);
       window.dispatchEvent(new Event("blur"));
       press("pointermove", -1, 0);
@@ -300,7 +313,7 @@ try {
     const states = (await take()).map(([, , buttons]) => buttons);
     assert.deepEqual(
       states.filter((buttons, i) => buttons !== states[i - 1]),
-      [2, 0, 5, 1, 2, 0],
+      [2, 0, 5, 1, 0, 2, 3, 1, 0, 2, 0, 2, 0],
     );
   }
 } finally {

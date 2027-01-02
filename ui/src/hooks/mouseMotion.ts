@@ -38,8 +38,11 @@ export function listenForMouseMotion(
       buttons: pressed(e),
     });
   video.addEventListener("pointerdown", trackMissed, { signal });
-  video.addEventListener("pointerup", trackMissed, { signal });
-  video.addEventListener("pointercancel", clearMissed, { signal });
+  // The release can be outside the video. While another button is down, it is
+  // a pointermove.
+  window.addEventListener("pointerup", trackMissed, { signal, capture: true });
+  window.addEventListener("pointermove", trackMissed, { signal, capture: true });
+  window.addEventListener("pointercancel", clearMissed, { signal, capture: true });
   window.addEventListener("blur", clearMissed, { signal });
   if (!localControl || !("onpointerrawupdate" in video)) {
     video.addEventListener("mousemove", sendMouse, { signal });
