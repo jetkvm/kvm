@@ -286,18 +286,21 @@ try {
       const press = (type, button, buttons) =>
         video.dispatchEvent(new PointerEvent(type, { pointerType: "mouse", button, buttons }));
       press("pointerdown", 2, 0);
+      press("pointermove", -1, 0);
+      press("mousemove", 0, 0);
       press("pointerup", 2, 0);
+      press("mousemove", 0, 0);
       press("pointerdown", 1, 1);
-      press("pointerup", 0, 0);
+      press("pointerup", 1, 1);
+      press("pointerdown", 2, 0);
+      window.dispatchEvent(new Event("blur"));
+      press("pointermove", -1, 0);
+      press("mousemove", 0, 0);
     });
+    const states = (await take()).map(([, , buttons]) => buttons);
     assert.deepEqual(
-      (await take()).map(([type, , buttons]) => [type, buttons]),
-      [
-        ["pointerdown", 2],
-        ["pointerup", 0],
-        ["pointerdown", 5],
-        ["pointerup", 0],
-      ],
+      states.filter((buttons, i) => buttons !== states[i - 1]),
+      [2, 0, 5, 1, 2, 0],
     );
   }
 } finally {
