@@ -165,7 +165,7 @@ export function listenForMouseMotion(
       previous &&
       previous.clientX === e.clientX &&
       previous.clientY === e.clientY &&
-      previous.buttons === e.buttons
+      buttons === pressed(e)
     )
       return;
     move(e);

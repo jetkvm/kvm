@@ -298,6 +298,7 @@ try {
       press("pointerdown", 2, 0);
       press("pointermove", 0, 1);
       press("mousemove", 0, 1);
+      press("pointerrawupdate", -1, 1);
       press("pointermove", 2, 1);
       press("mousemove", 0, 1);
       press("pointerup", 0, 0);
