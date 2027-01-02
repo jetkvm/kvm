@@ -290,7 +290,11 @@ func (u *UsbGadget) applyEndpointLayout() {
 	u.effectiveDevices = d
 	u.layout = l
 	if item, ok := u.configMap["audio"]; ok {
+		name := item.attrs["function_name"] // the product name, from loadGadgetConfig
 		item.attrs = audioAttrs(d, l.audioStatus)
+		if name != "" {
+			item.attrs["function_name"] = name
+		}
 		u.configMap["audio"] = item
 	}
 }

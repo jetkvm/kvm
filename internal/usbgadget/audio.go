@@ -24,6 +24,11 @@ func audioAttrs(d Devices, status bool) gadgetAttributes {
 		captureMask = "3"
 	}
 	attrs := gadgetAttributes{
+		// The name the host shows for the audio device, the kernel's own
+		// default being "Source/Sink"; loadGadgetConfig sets it to the product
+		// name. The kernel drops the last character of a write without a
+		// trailing newline.
+		"function_name":    "JetKVM USB Emulation Device\n",
 		"c_chmask":         captureMask,
 		"c_srate":          "48000",
 		"c_ssize":          "2",
