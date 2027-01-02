@@ -1,5 +1,6 @@
 import { selectCloudUiVersion } from "@/cloudVersion";
 import { CLOUD_BACKWARDS_COMPATIBLE_VERSION, CLOUD_ENABLE_VERSIONED_UI } from "@/ui.config";
+import { timeAgoPart } from "@/utils/timeAgo";
 import { KeySequence } from "@hooks/stores";
 import { m } from "@localizations/messages.js";
 import { getLocale, locales, type LocalizedString } from "@localizations/runtime.js";
@@ -47,28 +48,8 @@ export const formatters = {
       ...(options || {}),
     });
 
-    // Note, do not translate the unit names in DIVISIONS, as they must match Intl.RelativeTimeFormatUnit
-    const DIVISIONS: {
-      amount: number;
-      name: Intl.RelativeTimeFormatUnit;
-    }[] = [
-      { amount: 60, name: "seconds" },
-      { amount: 60, name: "minutes" },
-      { amount: 24, name: "hours" },
-      { amount: 7, name: "days" },
-      { amount: 4.34524, name: "weeks" },
-      { amount: 12, name: "months" },
-      { amount: Number.POSITIVE_INFINITY, name: "years" },
-    ];
-
-    let duration = (date.valueOf() - new Date().valueOf()) / 1000;
-
-    for (const division of DIVISIONS) {
-      if (Math.abs(duration) < division.amount) {
-        return relativeTimeFormat.format(Math.round(duration), division.name);
-      }
-      duration /= division.amount;
-    }
+    const part = timeAgoPart((date.valueOf() - new Date().valueOf()) / 1000);
+    return part && relativeTimeFormat.format(part.value, part.unit);
   },
 
   price: (price: number | bigint | string, options?: Intl.NumberFormatOptions) => {
