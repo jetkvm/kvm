@@ -52,8 +52,6 @@ try {
         cancelPosition?.();
         send({ type: "touch", offsetX: x, buttons: 1 });
       };
-      video.addEventListener("pointerdown", send, { signal: controller.signal });
-      video.addEventListener("pointerup", send, { signal: controller.signal });
       video.addEventListener("wheel", () => sent.push("wheel"));
       window.take = () => sent.splice(0);
       window.stopListening = () => controller.abort();
@@ -277,6 +275,58 @@ try {
       ["mousemove", 15, 0],
       [4, -2, 0],
     ]);
+  }
+
+  // Firefox and Safari on macOS report no button for a click that mouse
+  // software makes.
+  for (const localControl of [false, true]) {
+    await setup("http://localhost", { localControl });
+    const down = (button, buttons) => [["pointerdown", button, buttons]];
+    const up = (button, buttons) => [["pointerup", button, buttons]];
+    const move = (button, buttons) => [
+      ["pointerrawupdate", -1, buttons],
+      ["pointermove", button, buttons],
+      ["mousemove", 0, buttons],
+    ];
+    const steps = [
+      [down(2, 0), 2],
+      [move(-1, 0), 2],
+      [up(2, 0), 0],
+      [move(-1, 0), 0],
+      [down(1, 1), 5],
+      [up(1, 1), 1],
+      [up(0, 0), 0],
+      // Another button goes down and stays down during the release.
+      [down(2, 0), 2],
+      [move(0, 1), 3],
+      [move(2, 1), 1],
+      [up(0, 0), 0],
+      [down(2, 0), 2],
+      [[["pointerup", 2, 0, "body"]], 2],
+      [move(-1, 0), 0],
+      [down(2, 0), 2],
+      [[["blur"]], 2],
+      [move(-1, 0), 0],
+    ];
+    const states = await page.evaluate(steps => {
+      let state = 0;
+      return steps.map(([events]) => {
+        for (const [type, button, buttons, target = "video"] of events) {
+          if (type === "blur") window.dispatchEvent(new Event(type));
+          else
+            document
+              .querySelector(target)
+              .dispatchEvent(
+                new PointerEvent(type, { pointerType: "mouse", button, buttons, bubbles: true }),
+              );
+        }
+        return (state = take().at(-1)?.[2] ?? state);
+      });
+    }, steps);
+    assert.deepEqual(
+      states,
+      steps.map(([, expected]) => expected),
+    );
   }
 } finally {
   await browser.close();

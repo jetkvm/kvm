@@ -11,13 +11,43 @@ interface MotionOptions {
   localControl: boolean;
 }
 
+const buttonBits = [1, 4, 2, 8, 16];
+
 export function listenForMouseMotion(
   video: HTMLVideoElement,
   send: (event: MouseEvent, sample?: MouseMotion, locked?: boolean) => void,
   { signal, mode, localControl }: MotionOptions,
 ) {
+  // On macOS, Firefox and Safari read `buttons` from the state of the hardware,
+  // which misses a click that mouse software makes. `button` has it.
+  let missed = 0;
+  const pressed = (e: MouseEvent) => e.buttons | missed;
+  const trackMissed = (e: PointerEvent) => {
+    const bit = buttonBits[e.button] ?? 0;
+    missed = e.type === "pointerdown" ? missed | (bit & ~e.buttons) : missed & ~bit;
+  };
+  const clearMissed = () => {
+    missed = 0;
+  };
+  const sendMouse = (e: MouseEvent) =>
+    send(e, {
+      offsetX: e.offsetX,
+      offsetY: e.offsetY,
+      movementX: e.movementX,
+      movementY: e.movementY,
+      buttons: pressed(e),
+    });
+  video.addEventListener("pointerdown", trackMissed, { signal });
+  // The release can be outside the video. While another button is down, it is
+  // a pointermove.
+  window.addEventListener("pointerup", trackMissed, { signal, capture: true });
+  window.addEventListener("pointermove", trackMissed, { signal, capture: true });
+  window.addEventListener("pointercancel", clearMissed, { signal, capture: true });
+  window.addEventListener("blur", clearMissed, { signal });
   if (!localControl || !("onpointerrawupdate" in video)) {
-    video.addEventListener("mousemove", send, { signal });
+    video.addEventListener("mousemove", sendMouse, { signal });
+    video.addEventListener("pointerdown", sendMouse, { signal });
+    video.addEventListener("pointerup", sendMouse, { signal });
     return;
   }
 
@@ -74,10 +104,11 @@ export function listenForMouseMotion(
   }
 
   function move(e: MouseEvent, dx = e.movementX, dy = e.movementY) {
-    const changed = buttons !== e.buttons;
+    const held = pressed(e);
+    const changed = buttons !== held;
     if (locked && !changed && !dx && !dy) return;
     if (changed && locked) flush();
-    buttons = e.buttons;
+    buttons = held;
     // Offsets can become document-relative after dispatch. Save the latest
     // position now. Under pointer lock every delta contributes to travel.
     const delta = locked ? pending?.sample : undefined;
@@ -102,7 +133,7 @@ export function listenForMouseMotion(
     syncLock();
     if (locked) {
       if (!hasRawDeltas) move(e);
-    } else if (mode === "relative") send(e);
+    } else if (mode === "relative") sendMouse(e);
   }
 
   function pointerMotion(e: Event) {
@@ -124,7 +155,7 @@ export function listenForMouseMotion(
     // A second button can change through pointermove alone. Under lock,
     // movement comes from raw reports or mousemove, never both.
     if (locked) {
-      if (e.buttons !== buttons) move(e, 0, 0);
+      if (pressed(e) !== buttons) move(e, 0, 0);
       return;
     }
     // A pointermove can repeat the position just sent by pointerrawupdate.
@@ -134,7 +165,7 @@ export function listenForMouseMotion(
       previous &&
       previous.clientX === e.clientX &&
       previous.clientY === e.clientY &&
-      previous.buttons === e.buttons
+      buttons === pressed(e)
     )
       return;
     move(e);
@@ -148,7 +179,7 @@ export function listenForMouseMotion(
     if (e.type === "pointercancel") return reset();
     if (locked) flush();
     else reset();
-    buttons = e.buttons;
+    buttons = pressed(e);
   };
   const options = { signal, passive: true };
   video.addEventListener("pointerrawupdate", pointerMotion, options);
@@ -157,6 +188,8 @@ export function listenForMouseMotion(
   video.addEventListener("pointerdown", button, options);
   video.addEventListener("pointerup", button, options);
   video.addEventListener("pointercancel", button, options);
+  video.addEventListener("pointerdown", sendMouse, { signal });
+  video.addEventListener("pointerup", sendMouse, { signal });
   video.addEventListener("wheel", flush, options);
   window.addEventListener("blur", reset, options);
   document.addEventListener("visibilitychange", reset, options);
