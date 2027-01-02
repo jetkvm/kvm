@@ -48,7 +48,7 @@ func TestDeregisterClearsTheRegistrationWhateverTheCloudAnswers(t *testing.T) {
 				cloudConnectionState = previousState
 				cloudConnectionStateLock.Unlock()
 			})
-			config = &Config{CloudURL: cloud.URL, CloudToken: "existing-token", GoogleIdentity: "existing-identity"}
+			config = &Config{CloudURL: cloud.URL, CloudToken: "existing-token", GoogleIdentity: "existing-identity", CloudOIDCIssuer: "https://existing-issuer.example"}
 			configPath = filepath.Join(t.TempDir(), "kvm_config.json")
 
 			if err := rpcDeregisterDevice(); err != nil {
@@ -71,8 +71,8 @@ func TestDeregisterClearsTheRegistrationWhateverTheCloudAnswers(t *testing.T) {
 			if err := json.Unmarshal(data, &saved); err != nil {
 				t.Fatal(err)
 			}
-			if saved.CloudToken != "" || saved.GoogleIdentity != "" {
-				t.Fatalf("saved registration is token %q, identity %q, want both empty", saved.CloudToken, saved.GoogleIdentity)
+			if saved.CloudToken != "" || saved.GoogleIdentity != "" || saved.CloudOIDCIssuer != "" {
+				t.Fatalf("saved registration is token %q, identity %q, issuer %q, want all empty", saved.CloudToken, saved.GoogleIdentity, saved.CloudOIDCIssuer)
 			}
 			if saved.CloudURL != cloud.URL {
 				t.Fatalf("saved cloud URL is %q, want %q", saved.CloudURL, cloud.URL)
